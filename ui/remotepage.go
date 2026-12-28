@@ -108,7 +108,8 @@ func (p *remotePage) start() error {
 		},
 		OnState: p.onState, OnFind: p.onFind, OnExit: p.onExit,
 		OnDialog: p.onDialog, OnOpenTab: p.onOpenTab, OnDownload: p.onDownload, // remotepage_ui.go
-		OnAuth: p.onAuth, // remotepage_auth.go
+		OnAuth:   p.onAuth, // remotepage_auth.go
+		OnCommit: p.onCommit,
 	})
 	if err != nil {
 		return err
@@ -188,6 +189,22 @@ func (p *remotePage) onState(st proto.State) {
 	if st.Cursor != old.Cursor && c.OnCursor != nil {
 		c.OnCursor(platform.Cursor(st.Cursor))
 	}
+}
+
+// onCommit: the browser recorded a new top-level document; the address
+// bar follows it now, even if the tab never reports its state.
+func (p *remotePage) onCommit() {
+	t := p.current()
+	if t == nil {
+		return
+	}
+	p.mu.Lock()
+	claimed := p.st.URL
+	if p.navPending && t.URL() != p.navFrom {
+		p.navPending = false
+	}
+	p.mu.Unlock()
+	p.showURL(t, claimed, false)
 }
 
 // showURL reports the URL the address bar may show for the tab's

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -99,6 +100,7 @@ func (d *Docs) Find(match func(Doc) bool) (Doc, bool) {
 	defer d.mu.Unlock()
 	for _, v := range d.docs {
 		if match(v) {
+			v.URL = copyURL(v.URL) // as Get: the record stays the broker's
 			return v, true
 		}
 	}
@@ -138,15 +140,19 @@ func (d *Docs) replaceAll(v Doc) (DocID, error) {
 		return 0, ErrDenied
 	}
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	clear(d.docs)
 	d.signalRemoved()
-	d.mu.Unlock()
-	return d.add(v)
+	return d.addLocked(v) // never an empty table in between
 }
 
 func (d *Docs) add(v Doc) (DocID, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.addLocked(v)
+}
+
+func (d *Docs) addLocked(v Doc) (DocID, error) {
 	if len(d.docs) >= MaxDocs {
 		return 0, ErrDenied
 	}
@@ -205,6 +211,10 @@ type Net struct {
 	// moves.
 	navGen     uint64
 	navChanged chan struct{}
+	// OnCommit, if set, is called after each new top-level document is
+	// recorded (outside the broker's locks): the browser's UI follows the
+	// committed document even if the tab reports nothing.
+	OnCommit func()
 	// Auth, if set, asks the user for HTTP authentication credentials
 	// for the tab's requests (auth.go: only while the request's document
 	// and navigation are current).
@@ -216,6 +226,58 @@ func NewNet(d *Docs, l *netload.Loader) *Net {
 		d = NewDocs()
 	}
 	return &Net{Docs: d, Loader: l, tokens: make(map[uint64]navGrant)}
+}
+
+// formType: a Content-Type an HTML form submits.
+func formType(ct string) bool {
+	m, ok := netload.ParseMIMEType(ct)
+	if !ok {
+		return false
+	}
+	switch m.Essence() {
+	case "application/x-www-form-urlencoded", "multipart/form-data", "text/plain":
+		return true
+	}
+	return false
+}
+
+// committing reports whether a navigation response becomes a document:
+// not a redirect left unfollowed, a 204 or 205 (the page stays), or an
+// attachment (a download, fetched again by the browser).
+func committing(resp *netload.Response) bool {
+	if resp.Status >= 300 && resp.Status < 400 || resp.Status == 204 || resp.Status == 205 {
+		return false
+	}
+	if d, _, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil && d == "attachment" {
+		return false
+	}
+	return true
+}
+
+// cspSandboxed reports whether a response's CSP sandboxes its document
+// without allow-same-origin (an opaque origin): each header value may
+// hold several policies, comma-separated (CSP3; header lines combine
+// with commas too), and the first sandbox directive of each counts.
+func cspSandboxed(h http.Header) bool {
+	for _, value := range h.Values("Content-Security-Policy") {
+		for _, policy := range strings.Split(value, ",") {
+			for _, directive := range strings.Split(policy, ";") {
+				fields := strings.Fields(strings.ToLower(directive))
+				if len(fields) == 0 || fields[0] != "sandbox" {
+					continue
+				}
+				allowed := false
+				for _, f := range fields[1:] {
+					allowed = allowed || f == "allow-same-origin"
+				}
+				if !allowed {
+					return true
+				}
+				break // the policy's first sandbox directive
+			}
+		}
+	}
+	return false
 }
 
 // maxDocURL bounds the URL a document record keeps (as request URLs).
@@ -254,9 +316,9 @@ func (n *Net) issue(u *url.URL, g navGrant) uint64 {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if len(n.tokens) >= 1024 {
-		return 0
-	}
+	// Only the newest navigation the browser asked for may happen: an
+	// older token the tab kept is void (it is browser authority).
+	clear(n.tokens)
 	// Random, not sequential: the token alone lets a tab make a
 	// browser-class (no address rules) document fetch, so it must not be
 	// guessable from an earlier one. A wrong guess burns the token.
@@ -278,7 +340,7 @@ func forbidden(k string) bool {
 		return true
 	}
 	switch k {
-	case "date", "dnt", "permissions-policy", "set-cookie", "x-http-method", "x-http-method-override", "x-method-override", "cookie", "cookie2", "host", "origin", "referer", "authorization", "connection", "content-length", "transfer-encoding", "te", "trailer", "upgrade", "expect", "accept-encoding", "accept-charset", "access-control-request-method", "access-control-request-headers", "keep-alive", "via":
+	case "date", "dnt", "permissions-policy", "set-cookie", "x-http-method", "x-http-method-override", "x-method-override", "cookie", "cookie2", "host", "origin", "referer", "connection", "content-length", "transfer-encoding", "te", "trailer", "upgrade", "expect", "accept-encoding", "accept-charset", "access-control-request-method", "access-control-request-headers", "keep-alive", "via":
 		return true
 	}
 	return false
@@ -433,6 +495,31 @@ func (n *Net) Build(r NetRequest) (netload.Request, error) {
 		}
 	}
 	q.Body = append([]byte(nil), r.Body...)
+	if docNav {
+		// A navigation is what a link or a form sends: GET, or a form's
+		// POST (a browser token: GET only), with no header of the page's
+		// but a form's Content-Type; a POST carries the document's
+		// Origin. Anything else would be a request a page may only make
+		// after a CORS preflight. Its redirects are followed here: a
+		// 3xx of another origin never reaches the tab.
+		m := strings.ToUpper(q.Method)
+		ct := q.Header.Get("Content-Type")
+		q.Header = make(http.Header)
+		switch {
+		case m == "GET" && len(q.Body) == 0:
+		case m == "POST" && r.NavToken == 0 && formType(ct):
+			q.Header.Set("Content-Type", ct)
+			org := "null"
+			if d, ok := n.Docs.Get(r.Client); ok && d.Origin != "" {
+				org = d.Origin
+			}
+			q.Header.Set("Origin", org)
+		default:
+			return deny()
+		}
+		q.Method = m
+		q.Redirect = netload.RedirectFollow
+	}
 	if r.Dest == netload.DestDocument && r.NavToken != 0 {
 		n.mu.Lock()
 		g, ok := n.tokens[r.NavToken]
@@ -505,6 +592,16 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 			}
 			return nil, nil, ErrDenied
 		}
+		if !committing(resp) {
+			// No document, so no record (a record would give the tab
+			// that origin's authority); an attachment's bytes stay here.
+			if s != nil {
+				s.Close()
+			}
+			v := filterView(resp, func(k string) bool { return processingHeaders[k] || k == "Content-Disposition" })
+			v.Client, v.Body = 0, nil
+			return v, nil, nil
+		}
 		if r.Dest == netload.DestIframe && !n.frameAllowed(resp, r.FrameParent) {
 			// A page that refuses to be framed by these ancestors never
 			// reaches the tab (a compromised tab could read it).
@@ -521,18 +618,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 		if netload.IsPotentiallyTrustworthy(resp.URL) {
 			v.Embedder = coi.ParseEmbedderPolicy(resp.Header).Value
 		}
-		for _, policy := range resp.Header.Values("Content-Security-Policy") {
-			for _, directive := range strings.Split(policy, ";") {
-				fields := strings.Fields(strings.ToLower(directive))
-				if len(fields) > 0 && fields[0] == "sandbox" {
-					allowed := false
-					for _, f := range fields[1:] {
-						allowed = allowed || f == "allow-same-origin"
-					}
-					v.Sandbox = v.Sandbox || !allowed
-				}
-			}
-		}
+		v.Sandbox = cspSandboxed(resp.Header)
 		var id DocID
 		var e error
 		if r.Dest == netload.DestDocument {
@@ -549,8 +635,12 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 				e = ErrDenied
 			} else {
 				id, e = n.Docs.replaceAll(v)
+				clear(n.tokens) // a new page: no earlier navigation is pending
 			}
 			n.mu.Unlock()
+			if e == nil && n.OnCommit != nil {
+				n.OnCommit()
+			}
 		} else {
 			// A frame of a revoked document has no parent any more.
 			id, e = n.Docs.add(v)

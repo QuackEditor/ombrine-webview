@@ -190,6 +190,13 @@ func (t *Tab) openTab(m wire.Msg) {
 	if !ok {
 		return
 	}
+	// A sandboxed opener (by its claim, or by the CSP sandbox the browser
+	// recorded) would need a sandboxed popup, which runs in the browser
+	// process (engine pages only, for now): refused, so a tab cannot move
+	// a page out of its sandbox.
+	if o.Sandboxed || from.Sandbox {
+		return
+	}
 	t.stateMu.Lock()
 	defer t.stateMu.Unlock()
 	if !t.closed {

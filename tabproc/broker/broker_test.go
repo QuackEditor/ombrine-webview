@@ -334,3 +334,19 @@ func TestRevokeFrame(t *testing.T) {
 		}
 	}
 }
+
+// Only the newest browser navigation's token works: one the tab kept
+// from an earlier navigation is void.
+func TestNavTokenSuperseded(t *testing.T) {
+	n := NewNet(nil, netload.NewLoader())
+	bank, _ := url.Parse("https://bank.example/")
+	other, _ := url.Parse("https://other.example/")
+	old := n.IssueNavToken(bank)
+	tok := n.IssueNavToken(other)
+	if _, err := n.Build(NetRequest{URL: bank.String(), NavToken: old, Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"}); !errors.Is(err, ErrDenied) {
+		t.Fatalf("superseded token: %v", err)
+	}
+	if _, err := n.Build(NetRequest{URL: other.String(), NavToken: tok, Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -406,6 +406,19 @@ type sender struct {
 	closed  bool
 }
 
+// StreamErr reports why a stream from Responder.Stream cannot be used
+// (a notification has none; a peer over MaxStreams gets none), nil if it
+// can: check it before starting the work the stream answers.
+func StreamErr(w StreamWriter) error {
+	s, ok := w.(*sender)
+	if !ok {
+		return nil
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.err
+}
+
 func (s *sender) Write(p []byte) (int, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

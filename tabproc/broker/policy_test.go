@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"browser/internal/origin"
 	"browser/netload"
 )
 
@@ -524,5 +525,108 @@ func TestFrameGoneRevokesPendingNavigation(t *testing.T) {
 	}
 	if e.n.Docs.Len() != 1 {
 		t.Fatal("revoked frame committed a document")
+	}
+}
+
+// A navigation response that commits no document (an attachment, a 204,
+// a redirect) gives the tab no document of that origin to act as, and no
+// attachment bytes.
+func TestNonCommittingFrameResponse(t *testing.T) {
+	for name, h := range map[string]func(http.ResponseWriter, *http.Request){
+		"attachment": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Disposition", `attachment; filename="a.txt"`)
+			w.Write([]byte("secret"))
+		},
+		"204": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) },
+		"205": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(205) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newPolicyEnv(t, nil)
+			e.serve(h)
+			for _, dest := range []netload.Destination{netload.DestIframe, netload.DestDocument} {
+				r := NetRequest{URL: e.b.URL + "/x", Dest: dest, Mode: "navigate"}
+				if dest == netload.DestIframe {
+					r.FrameParent = e.doc
+				}
+				body, resp, err := e.fetch(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if resp.Client != 0 || len(body) != 0 || e.n.Docs.Len() != 1 {
+					t.Fatalf("%v: client %d, body %q, %d docs", dest, resp.Client, body, e.n.Docs.Len())
+				}
+				if top, _ := e.n.Docs.Top(); top.Origin != origin.FromURL(mustURL(e.a.URL)).String() {
+					t.Fatalf("top document now %s", top.URL)
+				}
+			}
+		})
+	}
+}
+
+func mustURL(s string) *url.URL {
+	u, err := url.Parse(s)
+	if err != nil {
+		panic(err)
+	}
+	return u
+}
+
+// A navigation is GET or a form's POST: no other method, no header of the
+// page's, no manual redirects (each would need a CORS preflight).
+func TestNavigationRequestShape(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	var got []string
+	var mu sync.Mutex
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.Method+" ct="+r.Header.Get("Content-Type")+" x="+r.Header.Get("X-Requested-With")+" origin="+r.Header.Get("Origin"))
+		mu.Unlock()
+		w.Write([]byte("<p>ok"))
+	})
+	nav := func(method, ct string, body string, redirect netload.RedirectMode) error {
+		h := http.Header{"X-Requested-With": {"XMLHttpRequest"}}
+		if ct != "" {
+			h.Set("Content-Type", ct)
+		}
+		_, _, err := e.fetch(NetRequest{URL: e.b.URL + "/x", Method: method, Header: h, Body: []byte(body), Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc, Redirect: redirect})
+		return err
+	}
+	for _, c := range []struct {
+		method, ct string
+	}{{"DELETE", ""}, {"PUT", "text/plain"}, {"POST", "application/json"}} {
+		if err := nav(c.method, c.ct, "{}", netload.RedirectFollow); !errors.Is(err, ErrDenied) {
+			t.Fatalf("%s %s navigation: %v", c.method, c.ct, err)
+		}
+	}
+	if err := nav("POST", "application/x-www-form-urlencoded", "a=1", netload.RedirectFollow); err != nil {
+		t.Fatal(err)
+	}
+	q, err := e.n.Build(NetRequest{URL: e.b.URL + "/x", Dest: netload.DestIframe, Mode: "navigate", Credentials: "include", FrameParent: e.doc, Client: e.doc, Redirect: netload.RedirectManual})
+	if err != nil || q.Redirect != netload.RedirectFollow {
+		t.Fatalf("manual-redirect navigation: %v %v", q.Redirect, err)
+	}
+	a := origin.FromURL(mustURL(e.a.URL)).String()
+	if len(got) != 1 || got[0] != "POST ct=application/x-www-form-urlencoded x= origin="+a {
+		t.Fatalf("requests sent: %q", got)
+	}
+}
+
+// A CSP sandbox among comma-separated policies still sandboxes.
+func TestCSPSandboxPolicies(t *testing.T) {
+	for _, v := range [][]string{
+		{"sandbox"}, {"default-src 'none', sandbox"}, {"sandbox, frame-ancestors *"},
+		{"script-src 'self'", "sandbox allow-scripts"},
+	} {
+		if !cspSandboxed(http.Header{"Content-Security-Policy": v}) {
+			t.Errorf("%q: not sandboxed", v)
+		}
+	}
+	for _, v := range [][]string{
+		{"sandbox allow-same-origin"}, {"default-src 'none'"}, {"script-src sandbox"},
+		{"sandbox allow-same-origin; sandbox"},
+	} {
+		if cspSandboxed(http.Header{"Content-Security-Policy": v}) {
+			t.Errorf("%q: sandboxed", v)
+		}
 	}
 }

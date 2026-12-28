@@ -56,6 +56,9 @@ type Options struct {
 	// OnDownload starts a download the page asked for (the browser
 	// fetches it; its limiter decides with r.Activation).
 	OnDownload func(r Download)
+	// OnCommit is called after the browser records a new top-level
+	// document of the tab (Tab.URL changed), whatever the tab reports.
+	OnCommit func()
 	// OnAuth asks the user for HTTP authentication credentials for a
 	// request of the tab (netload.AuthPrompter; it should rate-limit per
 	// tab). The credentials never reach the tab process.
@@ -130,6 +133,13 @@ func Start(o Options) (*Tab, error) {
 	// prompt and the credentials stay here (netload decides which
 	// requests may ask; the broker ends a prompt with its document).
 	t.net.Auth = o.OnAuth
+	t.net.OnCommit = func() {
+		t.stateMu.Lock()
+		defer t.stateMu.Unlock()
+		if !t.closed && o.OnCommit != nil {
+			o.OnCommit()
+		}
+	}
 	// One worker keeps the tab's messages in order; no handler blocks
 	// (fetches run on their own goroutines, bounded by MaxStreams).
 	t.mux = wire.NewMux(wire.NewMsgConn(proc.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})
@@ -382,12 +392,22 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 	case proto.KDownload:
 		t.download(m)
 	case proto.KFetch:
+		if m.ID == 0 {
+			// A fetch is a stream call: as a notification it would escape
+			// the stream limit (and have nowhere to answer).
+			t.fail(errors.New("host: fetch without a call"))
+			return
+		}
 		q, err := proto.DecodeRequest(m.Payload)
 		if err != nil {
 			t.fail(fmt.Errorf("host: bad request: %w", err))
 			return
 		}
 		s := r.Stream()
+		if wire.StreamErr(s) != nil {
+			r.Error("too many requests at once") // over MaxStreams: not fetched
+			return
+		}
 		go t.fetch(q, s, r.Canceled())
 	default:
 		t.fail(fmt.Errorf("host: unexpected message kind %d", m.Kind))

@@ -52,13 +52,19 @@ document's URL), and tab processes run without the back-forward cache,
 so every history step goes through the browser. A URL the user typed
 stays in the address bar only while it may still commit: if no new
 document commits within 15 seconds, or the tab says it stopped loading,
-the address bar shows the committed URL again.
+the address bar shows the committed URL again. The browser updates the
+address bar when it commits a document, even if the tab reports
+nothing. Known gaps: back, forward and reload go out with the current
+document as initiator (so `SameSite=Strict` cookies of another site are
+not sent on a history step), and internal `about:` pages still load in
+the tab process with the previous site in the address bar.
 
 JavaScript dialogs, new tabs and downloads go through the browser. A
 dialog names the origin of one of the tab's documents (else the
 top-level one's); one is shown at a time. A page opens a new tab only
 right after the user's click or key press in it (the browser's record
-of the input it sent, one tab per press), and the new tab's first
+of the input it sent, one tab per press), never as a sandboxed popup
+(that would run in the browser process), and the new tab's first
 request goes with the opener document's authority as the browser
 recorded it (initiator, referrer), not the browser's own. A
 `window.open` opener does not cross processes: the new tab has none,
@@ -204,7 +210,16 @@ cannot reach other tabs, other profiles or documents it does not host.
   receive cross-origin data a correct engine would not see. This also
   covers service-worker responses.
 - Navigations are started by the browser after a tab asks for one;
-  the tab never commits a URL on its own.
+  the tab never commits a URL on its own. A navigation request is a GET
+  or a form's POST (a form's `Content-Type`, the document's `Origin`),
+  with no other header from the page, and its redirects are followed in
+  the browser. A response that commits no document (a redirect, 204,
+  205, an attachment) creates no document record and passes no body;
+  a document sandboxed by any `sandbox` CSP directive without
+  `allow-same-origin` (comma-separated policies included) gets an
+  opaque origin. Only the newest navigation token the browser issued
+  is valid. A fetch must be a stream call within the stream limit:
+  a notification ends the tab.
 - WebSocket, WebTransport, DNS prefetch, preconnect and WebRTC network
   traffic go through the broker the same way.
 

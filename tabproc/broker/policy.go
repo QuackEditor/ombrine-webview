@@ -25,7 +25,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -345,7 +344,7 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 		})
 		if err != nil {
 			if secfetch.IsPolicyError(err) {
-				return nil, nil, fmt.Errorf("%w: %v", ErrBlocked, err)
+				return nil, nil, ErrBlocked // the details (the server's CORS headers) stay here
 			}
 			return nil, nil, err
 		}
