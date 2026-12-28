@@ -7,6 +7,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- Pointer Lock, for games and 3D viewers that steer with the mouse.
+  After a click, a site can hide the pointer and read its movement. A
+  notice names the site, and Esc always brings the pointer back, as do
+  switching tabs or windows. On Linux with X11 for now; Wayland,
+  Windows and macOS follow.
+
 ### Fixed
 
 - `word-break` and `line-break` on a link or other inline element now

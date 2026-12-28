@@ -953,8 +953,11 @@ func (c *conn) pushEvent(ev [32]byte) {
 	}
 	code := ev[0] & 0x7f
 	if n := len(c.evq); n > 0 && code == evMotionNotify && c.evq[n-1][0]&0x7f == evMotionNotify &&
-		le.Uint32(c.evq[n-1][12:]) == le.Uint32(ev[12:]) && le.Uint16(c.evq[n-1][28:]) == le.Uint16(ev[28:]) {
-		// Coalesce consecutive motion with identical button/modifier state.
+		le.Uint32(c.evq[n-1][12:]) == le.Uint32(ev[12:]) && le.Uint16(c.evq[n-1][28:]) == le.Uint16(ev[28:]) &&
+		le.Uint16(c.evq[n-1][2:]) == le.Uint16(ev[2:]) {
+		// Coalesce consecutive motion with identical button/modifier state
+		// and sequence number (a pointer warp in between changes the
+		// origin of the positions: pointerlock.go).
 		c.evq[n-1] = ev
 		return
 	}

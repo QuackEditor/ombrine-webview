@@ -36,6 +36,8 @@ type Window struct {
 	xkbEvents    bool
 	xkbEventBase byte
 
+	plock pointerLock // pointerlock.go
+
 	mu     sync.Mutex
 	w, h   int
 	title  string
@@ -720,6 +722,7 @@ func (w *Window) handle(ev [32]byte) {
 		if !ok {
 			return
 		}
+		w.notePointer(x, y) // pointerlock.go
 		buttons := w.buttonsFromState(state)
 		kind := ptypes.MouseDown
 		if code == evButtonPress {
@@ -740,6 +743,13 @@ func (w *Window) handle(ev [32]byte) {
 		state := le.Uint16(ev[28:])
 		x, y, mods := i16at(ev[24:]), i16at(ev[26:]), w.keymap().mods(state)
 		w.smooth.pointer(true, x, y, mods)
+		if dx, dy, lx, ly, ok := w.lockedMotion(x, y, le.Uint16(ev[2:])); ok { // pointerlock.go
+			if dx != 0 || dy != 0 {
+				w.emit(ptypes.MouseEvent{X: lx, Y: ly, DX: float64(dx), DY: float64(dy),
+					Buttons: w.buttonsFromState(state), Mods: mods, Kind: ptypes.MouseMove})
+			}
+			return
+		}
 		w.emit(ptypes.MouseEvent{X: x, Y: y, Buttons: w.buttonsFromState(state),
 			Mods: mods, Kind: ptypes.MouseMove})
 	case evEnterNotify, evLeaveNotify:

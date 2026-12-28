@@ -273,6 +273,12 @@ more than 180 days old. See [Updating Ombrine](updates.md) and
   showing over their own content.
 - Going full screen always shows the site's name and "Press Esc to exit
   full screen", and Esc always works.
+- A site can hide and capture the mouse pointer (Pointer Lock) only in
+  the current tab and right after a click or key press. The browser
+  then shows the site's name and "Press Esc to show your cursor". Esc,
+  switching tabs or windows, and any browser dialog give the pointer
+  back, and the site never sees that Esc. Sandboxed frames need
+  `allow-pointer-lock`.
 - **Sign-in and credential prompts** (HTTP sign-in, passkeys, unlocking
   the password vault) are drawn by the browser and start above the
   page's edge, over the toolbar, where a page can never draw. They show

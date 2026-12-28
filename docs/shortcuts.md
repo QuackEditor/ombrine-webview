@@ -39,6 +39,7 @@ When "Always open private windows" is on, Ctrl+N opens a private window too.
 | Move between the address bar, bookmarks bar, infobars and page | F6 (Shift+F6 goes back) | F6 (⇧F6 goes back) |
 | Full screen on or off | F11 | ⌃⌘F |
 | Leave full screen | Esc | Esc |
+| Show the pointer a game has hidden | Esc | Esc |
 
 The mouse's back and forward side buttons also go back and forward.
 
