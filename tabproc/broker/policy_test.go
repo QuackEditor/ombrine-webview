@@ -802,3 +802,61 @@ func TestCommitLocal(t *testing.T) {
 		t.Fatalf("subresource of a local document: %v %v", q.Initiator, err)
 	}
 }
+
+// A source view stays opaque when reloaded, and shows an attachment's
+// source instead of dropping it. From Sol's review.
+func TestViewSourceReloadAndAttachment(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Content-Disposition", "attachment; filename=t.txt")
+		w.Write([]byte("source text"))
+	})
+	u, _ := url.Parse(e.b.URL + "/t.txt")
+	resp, s, err := e.n.Do(context.Background(), NetRequest{URL: u.String(), NavToken: e.n.IssueViewSourceToken(u), Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
+	var body []byte
+	if err == nil {
+		body = append(body, resp.Body...)
+		if s != nil {
+			rest, _ := s.ReadAll()
+			s.Close()
+			body = append(body, rest...)
+		}
+	}
+	if err != nil || resp.Client == 0 || string(body) != "source text" {
+		t.Fatalf("source view of an attachment: %v %q %v", resp, body, err)
+	}
+	e.n.GrantHistory()
+	_, resp, err = e.fetch(NetRequest{URL: u.String(), Client: DocID(resp.Client), Dest: netload.DestDocument, Mode: "navigate"})
+	if err != nil || resp.Client == 0 {
+		t.Fatalf("reload: %v %v", resp, err)
+	}
+	if d, _ := e.n.Docs.Get(DocID(resp.Client)); d.Origin != "" {
+		t.Fatalf("reloaded source view recorded with origin %q", d.Origin)
+	}
+}
+
+// Frames of a local page keep their own origin (and credentials); the
+// user's history grant ends with the local navigation. From vibe's
+// review.
+func TestCommitLocalFramesAndGrant(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	e.serve(typed("text/html", "frame"))
+	e.n.Loader.AllowPrivateNetwork = true // an opaque page may not reach the loopback test server otherwise
+	e.n.GrantHistory()
+	id, err := e.n.CommitLocal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := e.n.Build(NetRequest{URL: e.a.URL + "/", Client: id, Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
+	if err != nil || q.Initiator == nil {
+		t.Fatalf("history grant survived a local navigation: %v %v", q.Initiator, err)
+	}
+	_, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/f", Client: id, FrameParent: id, Dest: netload.DestIframe, Mode: "navigate"})
+	if err != nil || resp.Client == 0 {
+		t.Fatalf("frame: %v %v", resp, err)
+	}
+	if d, _ := e.n.Docs.Get(DocID(resp.Client)); d.Origin == "" {
+		t.Fatal("a local page's frame was recorded opaque")
+	}
+}

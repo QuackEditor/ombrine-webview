@@ -229,6 +229,16 @@ func (t *Tab) URL() string {
 	return ""
 }
 
+// Committed is the top-level document the browser recorded: its URL,
+// and whether it is opaque (a sandboxed, source or local document: its
+// URL is no origin it may speak for).
+func (t *Tab) Committed() (u string, opaque bool) {
+	if top, ok := t.net.Docs.Top(); ok {
+		return top.URL.String(), top.Origin == ""
+	}
+	return "", false
+}
+
 // Err is why the tab ended, nil while it runs.
 func (t *Tab) Err() error {
 	t.errMu.Lock()
@@ -278,8 +288,22 @@ func (t *Tab) Navigate(u string) error {
 	if strings.EqualFold(pu.Scheme, "view-source") {
 		return t.viewSource(u[len("view-source:"):])
 	}
-	if pu.Scheme != "http" && pu.Scheme != "https" && pu.Scheme != "data" &&
-		!(pu.Scheme == "about" && (pu.Opaque == "blank" || pu.Opaque == "srcdoc")) {
+	if strings.EqualFold(pu.Scheme, "about") {
+		// about:blank in any spelling (about:BLANK, about://blank).
+		name := pu.Opaque
+		if name == "" {
+			name = pu.Host
+		}
+		switch strings.ToLower(strings.TrimLeft(name, "/")) {
+		case "blank":
+			u, pu.Scheme = "about:blank", "about"
+		case "srcdoc":
+			u, pu.Scheme = "about:srcdoc", "about"
+		default:
+			return broker.ErrDenied
+		}
+	}
+	if pu.Scheme != "http" && pu.Scheme != "https" && pu.Scheme != "data" && pu.Scheme != "about" {
 		return broker.ErrDenied
 	}
 	if pu.Scheme == "data" || pu.Scheme == "about" {

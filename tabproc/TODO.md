@@ -13,3 +13,9 @@
 - History steps get a 15 s browser-class grant limited to URLs the tab
   committed; a per-entry record (as the engine's session history) would
   be tighter.
+- Opaque frames under a web page (an iframe with `sandbox` without
+  `allow-same-origin`, a `data:` iframe) get client 0 from the engine,
+  so the broker refuses their subresources (images, scripts inside them
+  do not load; fail-closed). Give them an opaque broker record (the
+  engine reports the frame; the broker records it opaque under its
+  parent) and have the engine use it.

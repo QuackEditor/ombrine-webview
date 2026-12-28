@@ -295,7 +295,13 @@ func (p *remotePage) onCommit() {
 func (p *remotePage) showURL(t *host.Tab, claimed string, force bool) {
 	p.addrMu.Lock()
 	defer p.addrMu.Unlock()
-	p.showAddressLocked(t.URL(), claimed, force) // the committed URL read in turn
+	committed, opaque := t.Committed() // read in turn
+	if opaque && remoteLocalURL(claimed) == "" && claimed != "view-source:"+committed {
+		// An opaque document speaks for no origin: of its claims only
+		// the local ones (less trust) and its exact source view.
+		claimed = committed
+	}
+	p.showAddressLocked(committed, claimed, force)
 }
 
 func (p *remotePage) showAddress(committed, claimed string, force bool) {

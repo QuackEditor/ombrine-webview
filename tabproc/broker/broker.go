@@ -211,6 +211,9 @@ type Net struct {
 	// lets one of them be fetched as the browser's navigation.
 	visited   []string
 	histUntil time.Time
+	// sourceView: the URLs (requested, final) of the top-level source
+	// view on screen, whose reload stays a source view.
+	sourceView []string
 	// navGen numbers the top-level document fetches: only the newest
 	// one may commit a document (a superseded one that answers late
 	// gets no authority). navChanged is closed (and replaced) when it
@@ -255,10 +258,12 @@ func formType(ct string) bool {
 // not a redirect left unfollowed, a 204 or 205 (the page stays), or an
 // attachment (a download, fetched again by the browser).
 func committing(resp *netload.Response, top bool) bool {
-	if resp.Status >= 300 && resp.Status < 400 || resp.Status == 204 || resp.Status == 205 {
-		return false
-	}
-	return !isDownload(resp, top) // navdownload.go: as the engine decides
+	return committingStatus(resp) && !isDownload(resp, top) // navdownload.go: as the engine decides
+}
+
+// committingStatus: not a redirect left unfollowed, a 204 or a 205.
+func committingStatus(resp *netload.Response) bool {
+	return !(resp.Status >= 300 && resp.Status < 400 || resp.Status == 204 || resp.Status == 205)
 }
 
 // cspSandboxed reports whether a response's CSP sandboxes its document
@@ -328,10 +333,17 @@ func (n *Net) nextNav() uint64 {
 // running top-level fetches. It returns the document's ID.
 func (n *Net) CommitLocal() (DocID, error) {
 	n.mu.Lock()
-	defer n.mu.Unlock()
 	clear(n.tokens)
 	n.nextNav()
-	return n.Docs.replaceAll(Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}, Sandbox: true})
+	n.histUntil, n.sourceView = time.Time{}, nil // a history grant ends here too
+	// Opaque by its Origin, not by Sandbox: the frames it hosts keep
+	// their own origins and credentials (a sandbox would pass down).
+	id, err := n.Docs.replaceAll(Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}})
+	n.mu.Unlock()
+	if err == nil && n.OnCommit != nil {
+		n.OnCommit() // the UI follows, as for any commit
+	}
+	return id, err
 }
 
 // maxVisited bounds Net.visited.
@@ -706,7 +718,16 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			}
 			return nil, nil, ErrDenied
 		}
-		if !committing(resp, r.Dest == netload.DestDocument) {
+		// A source view: the browser's view-source: navigation, or the
+		// reload of the source view on screen (the engine keeps showing
+		// source). Recorded opaque, and never a download.
+		viewSource := grant.opaque
+		if r.Dest == netload.DestDocument && r.NavToken == 0 {
+			n.mu.Lock()
+			viewSource = slices.Contains(n.sourceView, withoutFragment(q.URL))
+			n.mu.Unlock()
+		}
+		if !viewSource && !committing(resp, r.Dest == netload.DestDocument) || viewSource && !committingStatus(resp) {
 			// No document, so no record (a record would give the tab
 			// that origin's authority); an attachment's bytes stay here.
 			if s != nil {
@@ -734,7 +755,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		}
 		// Opaque: a CSP sandbox, a view-source page, or a top-level book
 		// (the engine's archive sandbox).
-		v.Sandbox = cspSandboxed(resp.Header) || grant.opaque ||
+		v.Sandbox = cspSandboxed(resp.Header) || viewSource ||
 			r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
 		var id DocID
 		var e error
@@ -754,6 +775,10 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 				id, e = n.Docs.replaceAll(v)
 				clear(n.tokens) // a new page: no earlier navigation is pending
 				n.visit(resp.URL)
+				n.sourceView = nil
+				if viewSource {
+					n.sourceView = []string{withoutFragment(q.URL), withoutFragment(resp.URL)}
+				}
 			}
 			n.mu.Unlock()
 			if e == nil && n.OnCommit != nil {
