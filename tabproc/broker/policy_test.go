@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"browser/netload"
 )
@@ -335,5 +336,44 @@ func TestFramePolicyInParent(t *testing.T) {
 	_, _, err := e.fetch(NetRequest{URL: e.a.URL + "/", Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// From a security review: the blocking decision reads enough of a
+// streamed body (the loader's prefix can be 3 bytes), HTML tags end at
+// any HTML whitespace, and a redirect cannot carry a request a page may
+// not send to the next origin.
+func TestNoCORSReviewCases(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	release := make(chan struct{})
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte("<!d"))
+		w.(http.Flusher).Flush()
+		<-release
+		w.Write([]byte("octype html><html><body>SECRET"))
+	})
+	go func() { time.Sleep(200 * time.Millisecond); close(release) }()
+	if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/private", Mode: "no-cors", Dest: netload.DestImage}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("streamed HTML: %v", err)
+	}
+	// A short body that ends early is judged on what there is.
+	e.serve(typed("text/html; charset=utf-8", "var a"))
+	if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/s", Mode: "no-cors", Dest: netload.DestScript}); err != nil {
+		t.Fatalf("short script served as HTML: %v", err)
+	}
+	for _, ws := range []string{"\n", "\t", "\r", "\f"} {
+		e.serve(typed("text/html", "<html"+ws+"lang=en><body>SECRET</body>"))
+		if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/private", Mode: "no-cors", Dest: netload.DestImage}); !errors.Is(err, ErrBlocked) {
+			t.Errorf("HTML tag ended by %q: %v", ws, err)
+		}
+	}
+	e.serve(typed("text/javascript", "ok"))
+	_, _, err := e.fetch(NetRequest{URL: e.a.URL + "/go?to=" + url.QueryEscape(e.b.URL+"/private"), Mode: "no-cors", Header: http.Header{"X-Private": {"yes"}}})
+	if !errors.Is(err, ErrDenied) {
+		t.Fatalf("unsafe header redirected cross-origin: %v", err)
+	}
+	if got := e.requests(); len(got) != 0 {
+		t.Fatalf("the request reached the other origin: %q", got)
 	}
 }

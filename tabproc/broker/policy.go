@@ -26,6 +26,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -236,8 +237,8 @@ func blockOpaque(resp *netload.Response, prefix []byte) bool {
 		return true
 	}
 	p := prefix
-	if len(p) > 1024 {
-		p = p[:1024]
+	if len(p) > sniffLen {
+		p = p[:sniffLen]
 	}
 	if parserBreaker(p) {
 		return true
@@ -273,7 +274,7 @@ func parserBreaker(p []byte) bool {
 func sniffHTML(p []byte) bool {
 	p = skipSpace(p)
 	for _, sig := range []string{"<!doctype html", "<html", "<head", "<script", "<iframe", "<h1", "<div", "<font", "<table", "<a", "<style", "<title", "<b", "<body", "<br", "<p"} {
-		if len(p) > len(sig) && bytes.EqualFold(p[:len(sig)], []byte(sig)) && (p[len(sig)] == ' ' || p[len(sig)] == '>') {
+		if len(p) > len(sig) && bytes.EqualFold(p[:len(sig)], []byte(sig)) && strings.IndexByte(" \t\n\f\r>", p[len(sig)]) >= 0 {
 			return true
 		}
 	}
@@ -361,6 +362,30 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 			q.Credentials = netload.CredentialsOmit
 		}
 	}
+	// A redirect followed here may leave the document's origin: the
+	// request must then be one a page may send there without CORS, and
+	// credentialless keeps it from carrying credentials it already
+	// carries (refused: netload cannot drop them mid-chain).
+	pageHeader := q.Header.Clone() // before the browser's own headers below
+	prevCheck := q.CheckRedirect
+	q.CheckRedirect = func(h *netload.RedirectHop) error {
+		if !origin.SameOriginURL(o, h.URL) {
+			m := strings.ToUpper(h.Method)
+			if m == "" {
+				m = q.Method
+			}
+			if !noCORSAllowed(m, pageHeader) {
+				return ErrDenied
+			}
+			if d.Embedder == coi.EmbedderCredentialless && q.Credentials != netload.CredentialsOmit {
+				return ErrBlocked
+			}
+		}
+		if prevCheck != nil {
+			return prevCheck(h)
+		}
+		return nil
+	}
 	if q.Method != "GET" && q.Method != "HEAD" {
 		q.Header.Set("Origin", o.Serialize())
 	}
@@ -396,10 +421,40 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 		resp.Body = nil
 		return resp, nil, nil
 	}
+	if s != nil && needsSniff(resp) {
+		// The loader's prefix may be a few bytes only (enough for the
+		// encoding): read what the decision needs before releasing the
+		// stream. The bytes read stay the response's prefix.
+		pre := append([]byte(nil), resp.Body...)
+		for len(pre) < sniffLen {
+			b, err := s.Next()
+			pre = append(pre, b...)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				s.Close()
+				return nil, nil, err
+			}
+		}
+		resp.Body = pre
+	}
 	if blockOpaque(resp, resp.Body) {
 		return block()
 	}
 	return resp, s, nil
+}
+
+// sniffLen is how much of a body the blocking decision looks at.
+const sniffLen = 1024
+
+// needsSniff: blockOpaque would look at the body of resp.
+func needsSniff(resp *netload.Response) bool {
+	essence := ""
+	if m, ok := netload.ParseMIMEType(resp.Header.Get("Content-Type")); ok {
+		essence = m.Essence()
+	}
+	return !neverEmbedded[essence] && protectedType(essence) != notProtected && len(resp.Body) < sniffLen
 }
 
 // frameAllowed applies X-Frame-Options and CSP frame-ancestors to a
