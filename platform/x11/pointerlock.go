@@ -33,8 +33,9 @@ type pointerLock struct {
 	px, py  int    // last pointer position seen (window coordinates)
 	lx, ly  int    // where the pointer was locked (and goes back to)
 	last    [2]int // previous position, in the frame of the current origin
-	warping bool   // a warp is in flight
+	warping bool   // a warp is in flight (at most one)
 	warpSeq uint16 // its sequence number
+	warpTo  [2]int // and its destination
 }
 
 // LockPointer implements ptypes.PointerLocker.
@@ -70,8 +71,8 @@ func (w *Window) LockPointer(on bool) error {
 	pl.on = true
 	pl.lx, pl.ly = pl.px, pl.py
 	pl.last = [2]int{pl.px, pl.py}
+	w.warpToMiddleLocked() // before any locked motion is handled
 	pl.mu.Unlock()
-	w.warpToMiddle()
 	return nil
 }
 
@@ -90,16 +91,18 @@ func (w *Window) unlockPointer() error {
 	return w.c.sendVoid(newReq(opUngrabPointer, 0, 4).u32(0 /* CurrentTime */))
 }
 
-// warpToMiddle moves the pointer to the middle of the window and records
-// the warp's sequence number.
-func (w *Window) warpToMiddle() {
+// warpToMiddleLocked moves the pointer to the middle of the window and
+// records the warp's sequence number and destination (a resize before
+// its event arrives does not move the origin). plock.mu is held, which
+// keeps a single warp in flight; the lock order is plock.mu, then the
+// connection's.
+func (w *Window) warpToMiddleLocked() {
 	ww, wh := w.Size()
 	pl := &w.plock
-	r := newReq(opWarpPointer, 0, 20).u32(0).u32(w.id).i16(0).i16(0).u16(0).u16(0).i16(int16(ww / 2)).i16(int16(wh / 2))
+	mx, my := ww/2, wh/2
+	r := newReq(opWarpPointer, 0, 20).u32(0).u32(w.id).i16(0).i16(0).u16(0).u16(0).i16(int16(mx)).i16(int16(my))
 	w.c.sendVoidHook(r, func(seq uint64) {
-		pl.mu.Lock()
-		pl.warping, pl.warpSeq = true, uint16(seq)
-		pl.mu.Unlock()
+		pl.warping, pl.warpSeq, pl.warpTo = true, uint16(seq), [2]int{mx, my}
 	})
 }
 
@@ -118,16 +121,15 @@ func (w *Window) lockedMotion(x, y int, seq uint16) (dx, dy int, lx, ly int, ok 
 	mx, my := ww/2, wh/2
 	if pl.warping && int16(seq-pl.warpSeq) >= 0 {
 		pl.warping = false
-		pl.last = [2]int{mx, my} // the server has warped: positions are from the middle now
+		pl.last = pl.warpTo // the server has warped: positions are from there now
 	}
 	dx, dy = x-pl.last[0], y-pl.last[1]
 	pl.last = [2]int{x, y}
-	stray := !pl.warping && (abs(x-mx) > ww/4 || abs(y-my) > wh/4)
+	if !pl.warping && (abs(x-mx) > ww/4 || abs(y-my) > wh/4) {
+		w.warpToMiddleLocked()
+	}
 	lx, ly = pl.lx, pl.ly
 	pl.mu.Unlock()
-	if stray {
-		w.warpToMiddle()
-	}
 	return dx, dy, lx, ly, true
 }
 
