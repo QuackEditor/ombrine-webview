@@ -14,9 +14,18 @@ messages, and takes mouse, wheel and key input. Navigations started by the page 
 forms, scripts) go through the broker with the starting document's
 authority, never the browser's; a new top-level document revokes every
 earlier document and frame of the tab, and a navigation overtaken by a
-newer one commits nothing. Tested end to end on Linux. Not yet: the
-crash page, revoking a frame's previous document on a frame
-navigation, CORS/CORP/COEP in the broker, and anything of the UI.
+newer one commits nothing. The browser decides what a document may
+read of other origins (`tabproc/broker/policy.go`): CORS requests run
+through secfetch in the browser (Origin from the document record, the
+preflight, the CORS check); no-cors requests to another origin must be
+simple, and their responses pass the CORP check (with the document's
+COEP) and opaque-response blocking after Chromium's CORB/ORB (HTML,
+JSON, XML, PDF, archives, CSV and the like never reach the tab; what a
+page can embed does, as in Chromium). Tested end to end on Linux. Not
+yet: the crash page, revoking a frame's previous document on a frame
+navigation, X-Frame-Options and frame-ancestors in the browser (a tab
+can still ask for any page as a frame and read it), and anything of the
+UI.
 
 ## Goal
 

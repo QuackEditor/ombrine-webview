@@ -268,6 +268,15 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		Header: req.Header, Body: req.Body, Dest: req.Dest, Redirect: req.Redirect,
 		Mode: "no-cors", Credentials: credentials(req.Credentials),
 	}
+	// secfetch (inside this process) marks each hop with its request
+	// mode, and with "Origin: null" once a redirect tainted the origin.
+	// The browser decides from the document what the request may read:
+	// these only tell it what the page asked for.
+	switch m := req.Header.Get("Sec-Fetch-Mode"); m {
+	case "cors", "same-origin":
+		q.Mode = m
+	}
+	q.TaintedOrigin = req.Header.Get("Origin") == "null"
 	switch req.Dest {
 	case netload.DestDocument:
 		q.Mode = "navigate"

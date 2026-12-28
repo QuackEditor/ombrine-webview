@@ -361,6 +361,11 @@ func EncodeRequest(q broker.NetRequest) []byte {
 	w.U8(uint8(q.Redirect))
 	w.U64(uint64(q.FrameParent))
 	w.U64(q.NavToken)
+	if q.TaintedOrigin {
+		w.U8(1)
+	} else {
+		w.U8(0)
+	}
 	return w.Out()
 }
 
@@ -377,6 +382,13 @@ func DecodeRequest(b []byte) (broker.NetRequest, error) {
 	q.Redirect = netload.RedirectMode(r.U8())
 	q.FrameParent = broker.DocID(r.U64())
 	q.NavToken = r.U64()
+	switch r.U8() {
+	case 0:
+	case 1:
+		q.TaintedOrigin = true
+	default:
+		return broker.NetRequest{}, ErrBad
+	}
 	if r.Done() != nil {
 		return broker.NetRequest{}, ErrBad
 	}

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"browser/internal/coi"
 	"browser/internal/origin"
 	"browser/netload"
 )
@@ -32,6 +33,9 @@ type Doc struct {
 	Top     DocID
 	Parent  DocID
 	Sandbox bool
+	// Embedder is the document's Cross-Origin-Embedder-Policy (secure
+	// contexts only), for the CORP check of its no-cors requests.
+	Embedder coi.EmbedderPolicyValue
 }
 type Docs struct {
 	mu   sync.Mutex
@@ -127,6 +131,10 @@ type NetRequest struct {
 	Redirect    netload.RedirectMode
 	FrameParent DocID
 	NavToken    uint64
+	// TaintedOrigin: a cross-origin redirect tainted the request origin
+	// ("Origin: null" from then on). It can only lower what the request
+	// may read.
+	TaintedOrigin bool
 }
 type Net struct {
 	Docs   *Docs
@@ -362,6 +370,9 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 	if n.Loader == nil || n.Loader.Remote != nil {
 		return nil, nil, ErrDenied
 	}
+	if r.Dest != netload.DestDocument && r.Dest != netload.DestIframe {
+		return n.doSubresource(ctx, r, q)
+	}
 	var gen uint64
 	if r.Dest == netload.DestDocument {
 		n.mu.Lock()
@@ -393,10 +404,21 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 			}
 			return nil, nil, ErrDenied
 		}
+		if r.Dest == netload.DestIframe && !n.frameAllowed(resp, r.FrameParent) {
+			// A page that refuses to be framed by these ancestors never
+			// reaches the tab (a compromised tab could read it).
+			if s != nil {
+				s.Close()
+			}
+			return nil, nil, ErrBlocked
+		}
 		org := origin.FromURL(resp.URL)
 		v := Doc{URL: resp.URL, Parent: r.FrameParent}
 		if !org.IsOpaque() {
 			v.Origin = org.Serialize()
+		}
+		if netload.IsPotentiallyTrustworthy(resp.URL) {
+			v.Embedder = coi.ParseEmbedderPolicy(resp.Header).Value
 		}
 		for _, policy := range resp.Header.Values("Content-Security-Policy") {
 			for _, directive := range strings.Split(policy, ";") {

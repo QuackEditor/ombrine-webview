@@ -1,0 +1,423 @@
+package broker
+
+// The cross-origin read policy the parent enforces on a tab's requests:
+// a compromised tab skips any check made inside it, so what a document
+// may read of another origin is decided here.
+//
+//   - Mode "cors" and "same-origin" requests run through secfetch in the
+//     parent: the request origin is the client document's (never the
+//     tab's word), the parent sends Origin, runs the CORS preflight (with
+//     the profile's preflight cache) and the CORS check; a failed check
+//     returns no response at all.
+//   - Mode "no-cors" requests to another origin must be what a page can
+//     send without CORS (GET, HEAD or POST, CORS-safelisted headers), and
+//     their responses must pass the Cross-Origin-Resource-Policy check
+//     (with the document's embedder policy) and the opaque-response
+//     blocking below: a response a page can only embed (image, script,
+//     style sheet, media, font) gets through, a document or data format
+//     it has no use for (HTML, JSON, XML, PDF, archives, CSV...) does
+//     not, as in Chromium's CORB/ORB. What gets through is still readable
+//     by a compromised tab: the residual risk Chromium has too.
+//   - Navigations (documents, frames) are not filtered here: a tab may
+//     host any frame (docs/tab-isolation.md).
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"browser/internal/coi"
+	"browser/internal/framepolicy"
+	"browser/internal/origin"
+	"browser/internal/secfetch"
+	"browser/netload"
+)
+
+// ErrBlocked: a cross-origin response the requesting document may not
+// read (CORS, CORP or opaque-response blocking).
+var ErrBlocked = errors.New("broker: cross-origin response blocked")
+
+// The CORS-safelisted request-header checks are adapted from webapi
+// (network_headers.go), the Fetch Standard's definitions.
+
+func corsUnsafeByte(c byte) bool {
+	return (c < 0x20 && c != '\t') || c == 0x7f || strings.IndexByte("\"():<>?@[\\]{}", c) >= 0
+}
+
+// corsSafelisted is Fetch's "CORS-safelisted request-header".
+func corsSafelisted(name, value string) bool {
+	if len(value) > 128 {
+		return false
+	}
+	switch strings.ToLower(name) {
+	case "accept":
+		for i := 0; i < len(value); i++ {
+			if corsUnsafeByte(value[i]) {
+				return false
+			}
+		}
+		return true
+	case "accept-language", "content-language":
+		for i := 0; i < len(value); i++ {
+			c := value[i]
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || strings.IndexByte(" *,-.;=", c) >= 0) {
+				return false
+			}
+		}
+		return true
+	case "content-type":
+		for i := 0; i < len(value); i++ {
+			if corsUnsafeByte(value[i]) {
+				return false
+			}
+		}
+		m, ok := netload.ParseMIMEType(value)
+		if !ok {
+			return false
+		}
+		switch m.Essence() {
+		case "application/x-www-form-urlencoded", "multipart/form-data", "text/plain":
+			return true
+		}
+		return false
+	case "range":
+		v, ok := strings.CutPrefix(value, "bytes=")
+		if !ok {
+			return false
+		}
+		first, last, ok := strings.Cut(v, "-")
+		if !ok || first == "" || strings.Contains(last, "-") {
+			return false
+		}
+		for _, part := range []string{first, last} {
+			for j := 0; j < len(part); j++ {
+				if part[j] < '0' || part[j] > '9' {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// unsafeHeaderNames is Fetch's "CORS-unsafe request-header names": the
+// lower-case names a CORS request must be preflighted for.
+func unsafeHeaderNames(h http.Header) []string {
+	var unsafe, safe []string
+	size := 0
+	for k, vs := range h {
+		name := strings.ToLower(k)
+		for _, v := range vs {
+			if !corsSafelisted(name, v) {
+				unsafe = append(unsafe, name)
+				break
+			}
+			size += len(v)
+			safe = append(safe, name)
+		}
+	}
+	if size > 1024 {
+		unsafe = append(unsafe, safe...)
+	}
+	return dedupSorted(unsafe)
+}
+
+func dedupSorted(s []string) []string {
+	// a handful of names: insertion sort, then drop repeats
+	for i := 1; i < len(s); i++ {
+		for j := i; j > 0 && s[j] < s[j-1]; j-- {
+			s[j], s[j-1] = s[j-1], s[j]
+		}
+	}
+	out := s[:0]
+	for i, v := range s {
+		if i == 0 || v != s[i-1] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// noCORSAllowed: what a page may send to another origin without CORS
+// (Fetch: a no-cors request's method is CORS-safelisted and its headers
+// are no-CORS-safelisted; Range as media elements send it).
+func noCORSAllowed(method string, h http.Header) bool {
+	switch method {
+	case "GET", "HEAD", "POST":
+	default:
+		return false
+	}
+	for k, vs := range h {
+		switch strings.ToLower(k) {
+		case "accept", "accept-language", "content-language", "content-type", "range":
+		default:
+			return false
+		}
+		for _, v := range vs {
+			if !corsSafelisted(k, v) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Opaque-response blocking, after Chromium's CORB with ORB's list of
+// types that are never embeddable.
+
+// neverEmbedded are MIME types no image, script, style sheet, media or
+// font load can use: blocked without sniffing (ORB's "opaque-blocklisted
+// never-sniffed" list).
+var neverEmbedded = map[string]bool{
+	"application/gzip": true, "application/x-gzip": true, "application/zip": true, "application/x-protobuf": true,
+	"application/msexcel": true, "application/mspowerpoint": true, "application/msword": true, "application/msword-template": true,
+	"application/pdf": true, "application/vnd.ces-quickpoint": true, "application/vnd.ces-quicksheet": true, "application/vnd.ces-quickword": true,
+	"application/vnd.ms-excel": true, "application/vnd.ms-excel.sheet.macroenabled.12": true, "application/vnd.ms-powerpoint": true,
+	"application/vnd.ms-powerpoint.presentation.macroenabled.12": true, "application/vnd.ms-word": true, "application/vnd.ms-word.document.12": true,
+	"application/vnd.ms-word.document.macroenabled.12": true, "application/vnd.msword": true,
+	"application/vnd.openxmlformats-officedocument.presentationml.presentation": true,
+	"application/vnd.openxmlformats-officedocument.presentationml.template":     true,
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":         true,
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.template":      true,
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   true,
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.template":   true,
+	"application/vnd.presentation-openxml":                                      true, "application/vnd.presentation-openxmlm": true,
+	"application/vnd.spreadsheet-openxml": true, "application/vnd.wordprocessing-openxml": true,
+	"multipart/byteranges": true, "multipart/signed": true, "text/event-stream": true, "text/csv": true,
+}
+
+type protectedKind int
+
+const (
+	notProtected protectedKind = iota
+	kindHTML
+	kindXML
+	kindJSON
+	kindPlain
+)
+
+func protectedType(essence string) protectedKind {
+	switch {
+	case essence == "text/html":
+		return kindHTML
+	case essence == "image/svg+xml":
+		return notProtected // an image
+	case essence == "text/xml" || essence == "application/xml" || strings.HasSuffix(essence, "+xml"):
+		return kindXML
+	case essence == "application/json" || essence == "text/json" || essence == "text/x-json" || strings.HasSuffix(essence, "+json"):
+		return kindJSON
+	case essence == "text/plain":
+		return kindPlain
+	}
+	return notProtected
+}
+
+// blockOpaque reports whether a cross-origin no-cors response must not
+// reach the tab. prefix is the start of its body.
+func blockOpaque(resp *netload.Response, prefix []byte) bool {
+	ct := resp.Header.Get("Content-Type")
+	essence := ""
+	if m, ok := netload.ParseMIMEType(ct); ok {
+		essence = m.Essence()
+	}
+	if neverEmbedded[essence] {
+		return true
+	}
+	kind := protectedType(essence)
+	if kind == notProtected {
+		return false
+	}
+	nosniff := strings.EqualFold(strings.TrimSpace(resp.Header.Get("X-Content-Type-Options")), "nosniff")
+	if nosniff && kind != kindPlain || resp.Status == 206 && kind != kindPlain {
+		return true
+	}
+	p := prefix
+	if len(p) > 1024 {
+		p = p[:1024]
+	}
+	if parserBreaker(p) {
+		return true
+	}
+	switch kind {
+	case kindHTML:
+		return sniffHTML(p)
+	case kindXML:
+		return sniffXML(p)
+	case kindJSON:
+		return sniffJSON(p)
+	}
+	return sniffHTML(p) || sniffXML(p) || sniffJSON(p)
+}
+
+func skipSpace(p []byte) []byte {
+	p = bytes.TrimPrefix(p, []byte("\xef\xbb\xbf"))
+	return bytes.TrimLeft(p, " \t\r\n\f")
+}
+
+// parserBreaker: a prefix sites put before JSON so that a script tag
+// cannot run it; such a body is never a resource to embed.
+func parserBreaker(p []byte) bool {
+	p = skipSpace(p)
+	for _, b := range []string{")]}'", "{}&&", "{} &&", "for(;;);", "for (;;);", "while(1);", "while (1);"} {
+		if bytes.HasPrefix(p, []byte(b)) {
+			return true
+		}
+	}
+	return false
+}
+
+func sniffHTML(p []byte) bool {
+	p = skipSpace(p)
+	for _, sig := range []string{"<!doctype html", "<html", "<head", "<script", "<iframe", "<h1", "<div", "<font", "<table", "<a", "<style", "<title", "<b", "<body", "<br", "<p"} {
+		if len(p) > len(sig) && bytes.EqualFold(p[:len(sig)], []byte(sig)) && (p[len(sig)] == ' ' || p[len(sig)] == '>') {
+			return true
+		}
+	}
+	return bytes.HasPrefix(p, []byte("<!--"))
+}
+
+func sniffXML(p []byte) bool {
+	p = skipSpace(p)
+	return len(p) >= 5 && bytes.EqualFold(p[:5], []byte("<?xml"))
+}
+
+// sniffJSON matches an object with a string key ({ "key" :), which no
+// script starts with (a bare array could be one).
+func sniffJSON(p []byte) bool {
+	p = skipSpace(p)
+	if len(p) == 0 || p[0] != '{' {
+		return false
+	}
+	p = skipSpace(p[1:])
+	if len(p) == 0 || p[0] != '"' {
+		return false
+	}
+	for i := 1; i < len(p); i++ {
+		switch p[i] {
+		case '\\':
+			i++
+		case '"':
+			rest := skipSpace(p[i+1:])
+			return len(rest) > 0 && rest[0] == ':'
+		case '\n', '\r':
+			return false
+		}
+	}
+	return false
+}
+
+// doSubresource fetches a request that is not a navigation, with the
+// read policy above.
+func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request) (*netload.Response, *netload.Stream, error) {
+	d, ok := n.Docs.Get(r.Client)
+	if !ok {
+		return nil, nil, ErrDenied
+	}
+	o := origin.NewOpaque()
+	if d.Origin != "" && !r.TaintedOrigin {
+		o = origin.FromURL(d.URL)
+	}
+	q.Method = strings.ToUpper(q.Method)
+	switch r.Mode {
+	case "cors", "same-origin":
+		mode := secfetch.CORS
+		if r.Mode == "same-origin" {
+			mode = secfetch.SameOrigin
+		}
+		cred := secfetch.CredSameOrigin
+		switch q.Credentials {
+		case netload.CredentialsOmit:
+			cred = secfetch.CredOmit
+		case netload.CredentialsInclude:
+			cred = secfetch.CredInclude
+		}
+		resp, s, err := secfetch.FetchStream(ctx, n.Loader, secfetch.Request{
+			URL: q.URL, Method: q.Method, Header: q.Header, Body: q.Body, Dest: q.Dest,
+			Mode: mode, Credentials: cred, Redirect: q.Redirect, Origin: o,
+			Initiator: q.Initiator, TopLevel: q.TopLevel, Referrer: q.Referrer, NoReferrer: q.NoReferrer,
+			UnsafeHeaders: unsafeHeaderNames(q.Header), CrossSiteAncestor: q.CrossSiteAncestor, CheckRedirect: q.CheckRedirect,
+		})
+		if err != nil {
+			if secfetch.IsPolicyError(err) {
+				return nil, nil, fmt.Errorf("%w: %v", ErrBlocked, err)
+			}
+			return nil, nil, err
+		}
+		return resp.Response, s, nil
+	case "no-cors":
+	default:
+		return nil, nil, ErrDenied
+	}
+	same := origin.SameOriginURL(o, q.URL)
+	if !same {
+		if !noCORSAllowed(q.Method, q.Header) {
+			return nil, nil, ErrDenied
+		}
+		if d.Embedder == coi.EmbedderCredentialless {
+			q.Credentials = netload.CredentialsOmit
+		}
+	}
+	if q.Method != "GET" && q.Method != "HEAD" {
+		q.Header.Set("Origin", o.Serialize())
+	}
+	q.Header.Set("Sec-Fetch-Mode", "no-cors")
+	resp, s, err := n.Loader.FetchStream(ctx, q)
+	if err != nil || resp == nil {
+		return resp, s, err
+	}
+	cross := !same || resp.URL != nil && !origin.SameOriginURL(o, resp.URL)
+	for _, u := range resp.URLList {
+		cross = cross || !origin.SameOriginURL(o, u)
+	}
+	if !cross {
+		return resp, s, nil
+	}
+	block := func() (*netload.Response, *netload.Stream, error) {
+		if s != nil {
+			s.Close()
+		}
+		return nil, nil, ErrBlocked
+	}
+	v := coi.CheckCORP(coi.CORPCheck{Origin: o, Embedder: coi.EmbedderPolicy{Value: d.Embedder}, URL: resp.URL, Header: resp.Header,
+		CredentialsIncluded: q.Credentials == netload.CredentialsInclude})
+	if !v.Allowed {
+		return block()
+	}
+	if resp.Status >= 300 && resp.Status < 400 && resp.Header.Get("Location") != "" {
+		// A redirect the tab follows itself (one hop at a time): it
+		// needs the status and Location, never the body.
+		if s != nil {
+			s.Close()
+		}
+		resp.Body = nil
+		return resp, nil, nil
+	}
+	if blockOpaque(resp, resp.Body) {
+		return block()
+	}
+	return resp, s, nil
+}
+
+// frameAllowed applies X-Frame-Options and CSP frame-ancestors to a
+// frame response, against the origins of the documents that would
+// contain it (parent first). Unknown ancestors refuse.
+func (n *Net) frameAllowed(resp *netload.Response, parent DocID) bool {
+	var ancestors []origin.Origin
+	for id, i := parent, 0; id != 0; i++ {
+		d, ok := n.Docs.Get(id)
+		if !ok || i >= MaxDocs {
+			return false
+		}
+		o := origin.NewOpaque()
+		if d.Origin != "" {
+			o = origin.FromURL(d.URL)
+		}
+		ancestors = append(ancestors, o)
+		id = d.Parent
+	}
+	return framepolicy.Allowed(resp.Header, ancestors, resp.URL)
+}

@@ -257,7 +257,11 @@ func doFetch(ctx context.Context, l *netload.Loader, req Request, stream bool) (
 		if httpish && (tainting == CORSOK || method != "GET" && method != "HEAD") {
 			header.Set("Origin", ser)
 		}
-		if httpish && tainting == CORSOK && (req.ForcePreflight || !IsSimpleMethod(method) || len(unsafe) > 0) {
+		// A remote loader (a sandboxed tab's: the browser process does the
+		// network) runs the preflight and the CORS checks in the browser,
+		// against the document it knows; preflighting here too would send
+		// each preflight twice.
+		if httpish && tainting == CORSOK && (req.ForcePreflight || !IsSimpleMethod(method) || len(unsafe) > 0) && l.Remote == nil {
 			if err := preflight(ctx, l, &req, cur, urlList, method, unsafe, ser); err != nil {
 				return nil, nil, err
 			}

@@ -334,3 +334,73 @@ func TestCloseWaitsForCallbacks(t *testing.T) {
 		t.Fatal("a callback ran after Close")
 	}
 }
+
+// Cross-origin reads from a tab are decided by the browser: fetch()
+// with CORS (the browser preflights), and embedding without it.
+func TestTabCrossOriginFetch(t *testing.T) {
+	skipUnavailable(t)
+	var mu sync.Mutex
+	var seen []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		allow := r.Header.Get("Origin")
+		switch r.URL.Path {
+		case "/open":
+			w.Header().Set("Access-Control-Allow-Origin", allow)
+			w.Write([]byte("open"))
+		case "/closed":
+			w.Write([]byte("closed"))
+		case "/rpc":
+			w.Header().Set("Access-Control-Allow-Origin", allow)
+			w.Header().Set("Access-Control-Allow-Methods", "PUT")
+			w.Header().Set("Access-Control-Allow-Headers", "x-custom")
+			w.Write([]byte("rpc"))
+		case "/inbox":
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"mail": "secret"}`))
+		}
+	}))
+	defer other.Close()
+	page := `<title>start</title><script>
+const o = ` + "`" + other.URL + "`" + `;
+const r = [];
+const tryFetch = (p, init) => fetch(o + p, init).then(x => x.text(), () => "error");
+(async () => {
+  r.push(await tryFetch("/open"));
+  r.push(await tryFetch("/closed"));
+  r.push(await tryFetch("/rpc", {method: "PUT", headers: {"X-Custom": "1"}}));
+  r.push(await fetch(o + "/inbox", {mode: "no-cors", credentials: "include"}).then(x => "opaque:" + x.type, () => "error"));
+  document.title = r.join(",");
+})();
+</script>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(page))
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	tab, err := Start(Options{W: 200, H: 100, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/")
+	var title string
+	w.until(t, "the fetches", func(s proto.State, _ *image.RGBA) bool { title = s.Title; return strings.Contains(s.Title, ",") })
+	// no-cors fetch() of a JSON: the browser blocks it, the page sees a
+	// network error (in-process the page would get an opaque response;
+	// neither can read it).
+	if title != "open,error,rpc,error" && title != "open,error,rpc,opaque:opaque" {
+		mu.Lock()
+		defer mu.Unlock()
+		t.Fatalf("results %q (server saw %q)", title, seen)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	got := strings.Join(seen, " ")
+	if strings.Count(got, "OPTIONS /rpc") != 1 || !strings.Contains(got, "OPTIONS /rpc PUT /rpc") {
+		t.Fatalf("expected one preflight then the PUT: %q", got)
+	}
+}

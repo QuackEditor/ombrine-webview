@@ -1,0 +1,339 @@
+package broker
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"browser/netload"
+)
+
+// policyEnv is a tab whose document is on server a, fetching from a and
+// from another origin, b.
+type policyEnv struct {
+	n      *Net
+	a, b   *httptest.Server
+	doc    DocID
+	mu     sync.Mutex
+	seen   []string // "METHOD path origin=..." as b saw them
+	handle func(w http.ResponseWriter, r *http.Request)
+}
+
+func newPolicyEnv(t *testing.T, docHeader http.Header) *policyEnv {
+	e := &policyEnv{}
+	e.a = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range docHeader {
+			w.Header()[k] = v
+		}
+		if r.URL.Path == "/go" {
+			http.Redirect(w, r, r.URL.Query().Get("to"), http.StatusFound)
+			return
+		}
+		if r.URL.Path == "/json" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"secret": 1}`))
+			return
+		}
+		w.Write([]byte("<!doctype html><title>a</title>"))
+	}))
+	t.Cleanup(e.a.Close)
+	e.b = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.mu.Lock()
+		e.seen = append(e.seen, r.Method+" "+r.URL.Path+" origin="+r.Header.Get("Origin"))
+		h := e.handle
+		e.mu.Unlock()
+		h(w, r)
+	}))
+	t.Cleanup(e.b.Close)
+	e.n = NewNet(NewDocs(), &netload.Loader{})
+	u, _ := url.Parse(e.a.URL + "/")
+	resp, s, err := e.n.Do(context.Background(), NetRequest{URL: u.String(), Dest: netload.DestDocument, Mode: "navigate", Credentials: "include", NavToken: e.n.IssueNavToken(u)})
+	if s != nil {
+		s.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.doc = DocID(resp.Client)
+	return e
+}
+
+func (e *policyEnv) serve(h func(w http.ResponseWriter, r *http.Request)) {
+	e.mu.Lock()
+	e.handle, e.seen = h, nil
+	e.mu.Unlock()
+}
+
+func (e *policyEnv) requests() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.seen...)
+}
+
+func (e *policyEnv) fetch(r NetRequest) ([]byte, *netload.Response, error) {
+	r.Client = e.doc
+	if r.Credentials == "" {
+		r.Credentials = "include"
+	}
+	if r.Redirect == 0 {
+		r.Redirect = netload.RedirectFollow
+	}
+	resp, s, err := e.n.Do(context.Background(), r)
+	if err != nil {
+		return nil, nil, err
+	}
+	body := append([]byte(nil), resp.Body...)
+	if s != nil {
+		rest, _ := s.ReadAll()
+		s.Close()
+		body = append(body, rest...)
+	}
+	return body, resp, nil
+}
+
+func typed(ct, body string, extra ...string) func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", ct)
+		for i := 0; i+1 < len(extra); i += 2 {
+			w.Header().Set(extra[i], extra[i+1])
+		}
+		w.Write([]byte(body))
+	}
+}
+
+func TestCORSInParent(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	aOrigin := strings.TrimSuffix(e.a.URL, "/")
+
+	// No Access-Control-Allow-Origin: nothing reaches the tab.
+	e.serve(typed("application/json", `{"secret": 1}`))
+	if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/data", Mode: "cors"}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("CORS without ACAO: %v", err)
+	}
+	if got := e.requests(); len(got) != 1 || got[0] != "GET /data origin="+aOrigin {
+		t.Fatalf("the browser must send the document's Origin: %q", got)
+	}
+	// Allowed for the document's origin.
+	e.serve(typed("application/json", `{"ok": 1}`, "Access-Control-Allow-Origin", aOrigin))
+	if body, _, err := e.fetch(NetRequest{URL: e.b.URL + "/data", Mode: "cors", Credentials: "omit"}); err != nil || string(body) != `{"ok": 1}` {
+		t.Fatalf("allowed CORS: %q %v", body, err)
+	}
+	// A wildcard does not allow a credentialed request.
+	e.serve(typed("application/json", `{"ok": 1}`, "Access-Control-Allow-Origin", "*"))
+	if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/data", Mode: "cors"}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("credentialed CORS with *: %v", err)
+	}
+	// A tainted origin is "null", even towards the document's own origin.
+	e.serve(typed("application/json", `{"ok": 1}`, "Access-Control-Allow-Origin", aOrigin))
+	if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/data", Mode: "cors", Credentials: "omit", TaintedOrigin: true}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("tainted origin read with the document's ACAO: %v", err)
+	}
+
+	// A non-simple request is preflighted by the browser; refused, the
+	// request itself never reaches the server.
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", aOrigin)
+	})
+	_, _, err := e.fetch(NetRequest{URL: e.b.URL + "/rpc", Method: "PUT", Header: http.Header{"X-Custom": {"1"}}, Mode: "cors", Credentials: "omit"})
+	if !errors.Is(err, ErrBlocked) {
+		t.Fatalf("refused preflight: %v", err)
+	}
+	if got := e.requests(); len(got) != 1 || !strings.HasPrefix(got[0], "OPTIONS /rpc") {
+		t.Fatalf("expected only the preflight, got %q", got)
+	}
+	// A simple method with a header that is not safelisted is
+	// preflighted too.
+	_, _, err = e.fetch(NetRequest{URL: e.b.URL + "/rpc", Method: "POST", Header: http.Header{"X-Custom": {"1"}}, Mode: "cors", Credentials: "omit"})
+	if !errors.Is(err, ErrBlocked) {
+		t.Fatalf("refused preflight (header): %v", err)
+	}
+	if got := e.requests(); len(got) != 2 || !strings.HasPrefix(got[1], "OPTIONS /rpc") {
+		t.Fatalf("expected only preflights, got %q", got)
+	}
+	// Accepted: preflight, then the request.
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", aOrigin)
+		w.Header().Set("Access-Control-Allow-Methods", "PUT")
+		w.Header().Set("Access-Control-Allow-Headers", "x-custom")
+		w.Write([]byte("done"))
+	})
+	body, _, err := e.fetch(NetRequest{URL: e.b.URL + "/rpc2", Method: "PUT", Header: http.Header{"X-Custom": {"1"}}, Mode: "cors", Credentials: "omit"})
+	if err != nil || string(body) != "done" {
+		t.Fatalf("accepted preflight: %q %v", body, err)
+	}
+	if got := e.requests(); len(got) != 2 || !strings.HasPrefix(got[0], "OPTIONS /rpc2") || !strings.HasPrefix(got[1], "PUT /rpc2") {
+		t.Fatalf("expected preflight then PUT, got %q", got)
+	}
+	// Same origin: readable without CORS.
+	if body, _, err := e.fetch(NetRequest{URL: e.a.URL + "/json", Mode: "cors"}); err != nil || !strings.Contains(string(body), "secret") {
+		t.Fatalf("same-origin CORS: %q %v", body, err)
+	}
+}
+
+func TestNoCORSInParent(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	png := "\x89PNG\r\n\x1a\nrest"
+	cases := []struct {
+		name  string
+		h     func(w http.ResponseWriter, r *http.Request)
+		block bool
+	}{
+		{"JSON", typed("application/json", `{"secret": 1}`), true},
+		{"JSON with a parser breaker", typed("application/javascript", `)]}'`+"\n"+`{"secret": 1}`), false}, // not a protected type
+		{"JSON as text/plain", typed("text/plain", `{"secret": 1}`), true},
+		{"breaker as JSON", typed("application/json", `for(;;);{"a":1}`), true},
+		{"HTML", typed("text/html", "<!DOCTYPE html><title>inbox</title>"), true},
+		{"HTML comment", typed("text/html", "  <!-- x -->"), true},
+		{"script served as HTML", typed("text/html", "var x = 1;"), false},
+		{"HTML with nosniff", typed("text/html", "var x = 1;", "X-Content-Type-Options", "nosniff"), true},
+		{"XML", typed("application/xml", `<?xml version="1.0"?><a/>`), true},
+		{"SVG", typed("image/svg+xml", `<?xml version="1.0"?><svg/>`), false},
+		{"PDF", typed("application/pdf", "%PDF-1.7"), true},
+		{"CSV", typed("text/csv", "a,b"), true},
+		{"partial HTML", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Content-Range", "bytes 0-3/10")
+			w.WriteHeader(206)
+			w.Write([]byte("var "))
+		}, true},
+		{"image", typed("image/png", png), false},
+		{"script", typed("text/javascript", "var x = 1;"), false},
+		{"style sheet", typed("text/css", "body{}"), false},
+		{"image with CORP same-origin", typed("image/png", png, "Cross-Origin-Resource-Policy", "same-origin"), true},
+		{"image with CORP cross-origin", typed("image/png", png, "Cross-Origin-Resource-Policy", "cross-origin"), false},
+	}
+	for _, c := range cases {
+		e.serve(c.h)
+		_, _, err := e.fetch(NetRequest{URL: e.b.URL + "/r", Mode: "no-cors", Dest: netload.DestImage})
+		if c.block != errors.Is(err, ErrBlocked) || err != nil && !errors.Is(err, ErrBlocked) {
+			t.Errorf("%s: block %v, got %v", c.name, c.block, err)
+		}
+	}
+	// The document's own origin reads anything.
+	if body, _, err := e.fetch(NetRequest{URL: e.a.URL + "/json", Mode: "no-cors"}); err != nil || !strings.Contains(string(body), "secret") {
+		t.Fatalf("same-origin no-cors: %q %v", body, err)
+	}
+	// What a page cannot send without CORS is refused before the network.
+	e.serve(typed("image/png", png))
+	for _, r := range []NetRequest{
+		{URL: e.b.URL + "/r", Mode: "no-cors", Method: "PUT"},
+		{URL: e.b.URL + "/r", Mode: "no-cors", Method: "DELETE"},
+		{URL: e.b.URL + "/r", Mode: "no-cors", Header: http.Header{"X-Requested-With": {"1"}}},
+		{URL: e.b.URL + "/r", Mode: "no-cors", Header: http.Header{"Content-Type": {"application/json"}}, Method: "POST"},
+	} {
+		if _, _, err := e.fetch(r); !errors.Is(err, ErrDenied) {
+			t.Errorf("%s %v: %v", r.Method, r.Header, err)
+		}
+	}
+	if got := e.requests(); len(got) != 0 {
+		t.Fatalf("refused requests reached the server: %q", got)
+	}
+	// A simple cross-origin POST carries the document's Origin.
+	if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/form", Mode: "no-cors", Method: "POST", Header: http.Header{"Content-Type": {"text/plain"}}, Body: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.requests(); len(got) != 1 || got[0] != "POST /form origin="+strings.TrimSuffix(e.a.URL, "/") {
+		t.Fatalf("no-cors POST: %q", got)
+	}
+	// A redirect the tab follows itself: status and Location, no body.
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Location", "/elsewhere")
+		w.WriteHeader(302)
+		w.Write([]byte("<html><body>secret page</body></html>"))
+	})
+	body, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/moved", Mode: "no-cors", Redirect: netload.RedirectManual})
+	if err != nil || resp.Status != 302 || len(body) != 0 {
+		t.Fatalf("manual redirect: %v %q %v", resp, body, err)
+	}
+	// Followed by the browser to a cross-origin JSON: blocked, though
+	// the first URL is the document's own origin.
+	e.serve(typed("application/json", `{"secret": 1}`))
+	if _, _, err := e.fetch(NetRequest{URL: e.a.URL + "/go?to=" + url.QueryEscape(e.b.URL+"/data"), Mode: "no-cors"}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("same-origin URL redirected to cross-origin JSON: %v", err)
+	}
+	// Through another origin and back: the response is the document's
+	// origin, but the chain was not (Fetch taints it).
+	e.serve(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, e.a.URL+"/json", http.StatusFound) })
+	if _, _, err := e.fetch(NetRequest{URL: e.a.URL + "/go?to=" + url.QueryEscape(e.b.URL+"/bounce"), Mode: "no-cors"}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("A -> B -> A JSON: %v", err)
+	}
+}
+
+func TestCOEPInParent(t *testing.T) {
+	e := newPolicyEnv(t, http.Header{"Cross-Origin-Embedder-Policy": {"require-corp"}})
+	// httptest serves http on 127.0.0.1, a potentially trustworthy
+	// origin, so the policy applies.
+	e.serve(typed("image/png", "\x89PNG\r\n\x1a\n"))
+	if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/i", Mode: "no-cors", Dest: netload.DestImage}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("require-corp without CORP: %v", err)
+	}
+	e.serve(typed("image/png", "\x89PNG\r\n\x1a\n", "Cross-Origin-Resource-Policy", "cross-origin"))
+	if _, _, err := e.fetch(NetRequest{URL: e.b.URL + "/i", Mode: "no-cors", Dest: netload.DestImage}); err != nil {
+		t.Fatalf("require-corp with CORP cross-origin: %v", err)
+	}
+}
+
+func TestUnsafeHeaderNames(t *testing.T) {
+	got := unsafeHeaderNames(http.Header{
+		"Accept": {"*/*"}, "Content-Type": {"application/json"}, "X-B": {"1"}, "X-A": {"1"}, "Range": {"bytes=0-"},
+	})
+	if strings.Join(got, ",") != "content-type,x-a,x-b" {
+		t.Fatalf("%q", got)
+	}
+	if got := unsafeHeaderNames(http.Header{"Accept": {strings.Repeat("a", 120)}, "Accept-Language": {strings.Repeat("b", 120)},
+		"Content-Language": {strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120)}}); len(got) != 3 {
+		t.Fatalf("over 1024 bytes of safelisted values: %q", got)
+	}
+}
+
+func FuzzBlockOpaque(f *testing.F) {
+	for _, s := range []string{"", "{\"a\":1}", "<!doctype html>", ")]}'", "\xef\xbb\xbf<?xml", "{\"\\", "{ \"a\"\n:"} {
+		f.Add("text/html", s)
+		f.Add("application/json", s)
+		f.Add("text/plain", s)
+	}
+	f.Fuzz(func(t *testing.T, ct, body string) {
+		resp := &netload.Response{Status: 200, Header: http.Header{"Content-Type": {ct}}}
+		blockOpaque(resp, []byte(body))
+	})
+}
+
+// A page that refuses framing never reaches the tab as a frame.
+func TestFramePolicyInParent(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	aOrigin := strings.TrimSuffix(e.a.URL, "/")
+	frame := func(path string) error {
+		_, _, err := e.fetch(NetRequest{URL: e.b.URL + path, Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc})
+		return err
+	}
+	cases := []struct {
+		name  string
+		h     []string
+		block bool
+	}{
+		{"no policy", nil, false},
+		{"XFO DENY", []string{"X-Frame-Options", "DENY"}, true},
+		{"XFO SAMEORIGIN, cross-origin parent", []string{"X-Frame-Options", "SAMEORIGIN"}, true},
+		{"frame-ancestors 'none'", []string{"Content-Security-Policy", "frame-ancestors 'none'"}, true},
+		{"frame-ancestors 'self'", []string{"Content-Security-Policy", "frame-ancestors 'self'"}, true},
+		{"frame-ancestors the parent", []string{"Content-Security-Policy", "frame-ancestors " + aOrigin}, false},
+		{"frame-ancestors overrides XFO", []string{"Content-Security-Policy", "frame-ancestors *", "X-Frame-Options", "DENY"}, false},
+	}
+	for _, c := range cases {
+		e.serve(typed("text/html", "<title>inbox</title>secret", c.h...))
+		if err := frame("/f"); c.block != errors.Is(err, ErrBlocked) || err != nil && !errors.Is(err, ErrBlocked) {
+			t.Errorf("%s: block %v, got %v", c.name, c.block, err)
+		}
+	}
+	// Same origin as its parent, SAMEORIGIN is fine.
+	_, _, err := e.fetch(NetRequest{URL: e.a.URL + "/", Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
