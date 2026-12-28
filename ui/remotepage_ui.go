@@ -9,10 +9,26 @@ import (
 	"browser/netload"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
+	"time"
 )
 
 func (p *remotePage) onDialog(d proto.Dialog, closed <-chan struct{}) proto.DialogResult {
-	if p.cfg.OnJSDialog == nil {
+	p.mu.Lock()
+	now := time.Now()
+	keep := p.dialogRecent[:0]
+	for _, at := range p.dialogRecent {
+		if now.Sub(at) < time.Minute {
+			keep = append(keep, at)
+		}
+	}
+	p.dialogRecent = keep
+	blocked := p.dialogSuppressed || len(keep) >= remoteAuthPerMinute
+	if !blocked {
+		p.dialogRecent = append(p.dialogRecent, now)
+	}
+	d.OfferSuppress = len(p.dialogRecent) > 1
+	p.mu.Unlock()
+	if blocked || p.cfg.OnJSDialog == nil {
 		return proto.DialogResult{}
 	}
 	// Also dismissed when this page closes or its tab process ends;
@@ -31,6 +47,11 @@ func (p *remotePage) onDialog(d proto.Dialog, closed <-chan struct{}) proto.Dial
 	}()
 	r := p.cfg.OnJSDialog(engine.DialogRequest{Kind: d.Kind, Message: d.Message, Default: d.Default, Reload: d.Reload,
 		Origin: d.Origin, OfferSuppress: d.OfferSuppress, Closed: done})
+	if r.Suppress || r.Abort {
+		p.mu.Lock()
+		p.dialogSuppressed = true
+		p.mu.Unlock()
+	}
 	return proto.DialogResult{OK: r.OK, Value: r.Value, Suppress: r.Suppress, Abort: r.Abort}
 }
 
@@ -74,14 +95,24 @@ func (p *remotePage) onDownload(d host.Download) {
 	if dm == nil {
 		return
 	}
+	if req, ok := p.downloadRequest(d); ok {
+		dm.Start(req)
+	}
+}
+
+func (p *remotePage) downloadRequest(d host.Download) (download.Request, bool) {
 	u, err := netload.ParseURL(d.URL)
 	if err != nil || u == nil {
-		return
+		return download.Request{}, false
 	}
-	dm.Start(download.Request{URL: u, Method: d.Method, Body: d.Body, ContentType: d.ContentType,
+	req := download.Request{URL: u, Method: d.Method, Body: d.Body, ContentType: d.ContentType,
 		Initiator: d.Initiator, TopLevel: d.TopLevel, InitiatorOrigin: d.Origin, Frame: d.Frame,
 		ReferrerPolicy: d.ReferrerPolicy, NoReferrer: d.NoReferrer, Suggested: d.Suggested,
-		Tab: p, Activation: d.Activation, Loader: p.cfg.Loader})
+		Tab: p, Activation: d.Activation, Loader: p.cfg.Loader, CrossSiteAncestor: d.CrossSiteAncestor}
+	if p.cfg.Profile != nil {
+		req.Permissions = p.cfg.Profile.PermissionPrefs()
+	}
+	return req, true
 }
 
 // openerRef is the authority a new tab's first navigation goes with.

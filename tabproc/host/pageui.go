@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"browser/internal/origin"
+	"browser/netload"
 	"browser/platform"
 	"browser/tabproc/broker"
 	"browser/tabproc/proto"
@@ -136,10 +137,11 @@ type OpenTab struct {
 // of its initiator and of the user's last activation of the tab.
 type Download struct {
 	proto.Download
-	Initiator  *url.URL // a document of the tab (nil before the first commit)
-	TopLevel   *url.URL
-	Origin     string // the initiator's serialized origin ("null": opaque)
-	Activation time.Time
+	Initiator         *url.URL // a document of the tab (nil before the first commit)
+	TopLevel          *url.URL
+	Origin            string // the initiator's serialized origin ("null": opaque)
+	Activation        time.Time
+	CrossSiteAncestor bool
 }
 
 func (t *Tab) dialog(m wire.Msg, r wire.Responder) {
@@ -193,7 +195,7 @@ func (t *Tab) openTab(m wire.Msg) {
 	}
 	// Only with a fresh user activation (one tab per click or key), to
 	// a web URL; the opener is a document the browser committed.
-	if u.Scheme != "http" && u.Scheme != "https" || u.User != nil || !t.consumeActivation() {
+	if u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Hostname() == "" || !t.consumeActivation() {
 		return
 	}
 	from, ok := t.doc(o.Initiator)
@@ -247,6 +249,9 @@ func (t *Tab) download(m wire.Msg) {
 			dl.TopLevel = opaque
 		}
 	}
+	// Derive the cookie context from the recorded ancestor chain.
+	dl.CrossSiteAncestor = t.downloadCrossSite(from)
+	dl.Frame = from.Parent != 0 || d.Frame
 	// The browser's download limiter decides with the activation.
 	t.stateMu.Lock()
 	defer t.stateMu.Unlock()
@@ -255,11 +260,39 @@ func (t *Tab) download(m wire.Msg) {
 	}
 }
 
+func (t *Tab) downloadCrossSite(d broker.Doc) bool {
+	top, ok := t.net.Docs.Top()
+	if !ok {
+		return true
+	}
+	site := netload.CookiePartitionKey(top.URL)
+	for i := 0; i < broker.MaxDocs; i++ {
+		if d.Origin == "" || site == "" || netload.CookiePartitionKey(d.URL) != site {
+			return true
+		}
+		if d.Parent == 0 {
+			return false
+		}
+		d, ok = t.net.Docs.Get(d.Parent)
+		if !ok {
+			return true
+		}
+	}
+	return true
+}
+
 // NavigateFrom navigates the tab's page as a navigation opener started:
 // a link it opened in this new tab. The request carries the opener's
 // URL as initiator and referrer, not the browser's own authority.
 func (t *Tab) NavigateFrom(u string, from Opener, refPolicy string) error {
 	pu, err := url.Parse(u)
+	if err != nil {
+		return err
+	}
+	if pu.Scheme != "http" && pu.Scheme != "https" || pu.Opaque != "" || pu.Hostname() == "" || pu.User != nil {
+		return broker.ErrDenied
+	}
+	pu, err = netload.ParseURL(u)
 	if err != nil {
 		return err
 	}

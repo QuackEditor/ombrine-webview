@@ -211,17 +211,12 @@ func (t *Tab) failAs(reason ExitReason, err error) {
 	t.proc.Kill()
 }
 
-// Exit is how the tab ended; Reason is ExitRunning until Done is closed
-// and the exit is known.
+// Exit is how the tab ended; Reason is ExitRunning until the exit is
+// known (after Done is closed, before OnExit is called).
 func (t *Tab) Exit() Exit {
-	select {
-	case <-t.exitDone:
-	default:
-		return Exit{}
-	}
 	t.errMu.Lock()
 	defer t.errMu.Unlock()
-	return t.exit
+	return t.exit // the zero Exit (ExitRunning) until it is known
 }
 
 // URL is the tab's current top-level document as the browser committed
@@ -279,8 +274,21 @@ func (t *Tab) Navigate(u string) error {
 	if err != nil {
 		return err
 	}
+	if pu.Scheme != "http" && pu.Scheme != "https" && pu.Scheme != "data" &&
+		!(pu.Scheme == "about" && (pu.Opaque == "blank" || pu.Opaque == "srcdoc")) {
+		return broker.ErrDenied
+	}
 	var tok uint64
 	if pu.Scheme == "http" || pu.Scheme == "https" {
+		// Use the engine's URL parser for the token too (notably the
+		// trailing slash of a bare origin).
+		if pu.Opaque != "" || pu.Hostname() == "" || pu.User != nil {
+			return broker.ErrDenied
+		}
+		pu, err = netload.ParseURL(u)
+		if err != nil {
+			return err
+		}
 		tok = t.net.IssueNavToken(pu)
 		if tok == 0 {
 			return broker.ErrDenied

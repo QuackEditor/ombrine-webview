@@ -649,7 +649,7 @@ func (s *dlShared) askAutoDownload(page any, origin string, decide func(allow, u
 	s.mu.Lock()
 	ws := append([]*Browser(nil), s.wins...)
 	s.mu.Unlock()
-	p, _ := page.(*engine.Page)
+	p, _ := page.(Page)
 	if p == nil || len(ws) == 0 {
 		decide(false, false)
 		return
@@ -676,7 +676,7 @@ func (s *dlShared) askAutoDownload(page any, origin string, decide func(allow, u
 }
 
 // tabOfPage returns the tab showing page, nil if none.
-func (b *Browser) tabOfPage(p *engine.Page) *tab {
+func (b *Browser) tabOfPage(p Page) *tab {
 	for _, t := range b.tabs {
 		if t.page == p {
 			return t

@@ -150,6 +150,11 @@ type Config struct {
 	OnVideoLayers func(layers []VideoLayer)
 	OnTitle       func(title string)
 	OnURL         func(url string)
+	// WebNavigation, if set, is offered each top-level navigation to an
+	// http(s) URL before the page starts it: true means the caller takes
+	// it over (a page kept for internal pages, whose web navigations run
+	// in a sandboxed tab process) and this page does not load it.
+	WebNavigation func(url string) bool
 	OnCursor      func(c platform.Cursor)
 	OnStatus      func(status string) // link URL under the pointer ("" clears)
 	OnLoading     func(loading bool)

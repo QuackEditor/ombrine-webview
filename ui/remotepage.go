@@ -42,6 +42,8 @@ var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
 	cfg engine.Config
+	// Called only for a browser navigation, never a tab's claim/request.
+	internalNavigate func(string)
 
 	mu       sync.Mutex
 	tab      *host.Tab
@@ -53,6 +55,11 @@ type remotePage struct {
 	zoom     float64
 	crashed  *image.RGBA // the last frame, dimmed, once the tab process ended
 	crashURL string      // the last committed URL then (host.Exit.URL)
+
+	// Local claims only remove trust, until the next broker commit.
+	localURL         string
+	dialogRecent     []time.Time
+	dialogSuppressed bool
 
 	// A navigation the browser asked for: the committed URL then, and
 	// a generation for its revert timer.
@@ -170,6 +177,11 @@ func (p *remotePage) current() *host.Tab {
 func trustedURL(t *host.Tab, claimed string) string { return shownTabURL(t.URL(), claimed) }
 
 func shownTabURL(committed, claimed string) string {
+	// Local claims may remove trust, but never name an origin or an
+	// internal browser page. Blob origins belong to the untrusted claim.
+	if local := remoteLocalURL(claimed); local != "" {
+		return local
+	}
 	ku, err := url.Parse(committed)
 	if err != nil || committed == "" {
 		return ""
@@ -185,6 +197,21 @@ func shownTabURL(committed, claimed string) string {
 	}
 	cu.User = nil
 	return cu.String()
+}
+
+// remoteLocalURL reduces local documents to an opaque address.
+func remoteLocalURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	switch u.Scheme {
+	case "data":
+		return "data:"
+	case "blob", "about":
+		return "about:blank"
+	}
+	return ""
 }
 
 func (p *remotePage) onState(st proto.State) {
@@ -231,24 +258,36 @@ func (p *remotePage) onCommit() {
 		return
 	}
 	p.mu.Lock()
-	claimed := p.st.URL
+	p.localURL = ""
+	p.dialogSuppressed = false
+	claimed := "" // the broker commit supersedes an earlier local claim
 	if p.navPending && t.URL() != p.navFrom {
 		p.navPending = false
 	}
 	p.mu.Unlock()
-	p.showURL(t, claimed, false)
+	p.showURL(t, claimed, true)
 }
 
 // showURL reports the URL the address bar may show for the tab's
 // claim, if it changed or force (to replace what the UI showed for a
 // navigation that did not commit).
 func (p *remotePage) showURL(t *host.Tab, claimed string, force bool) {
-	u := trustedURL(t, claimed)
+	p.showAddress(t.URL(), claimed, force)
+}
+
+func (p *remotePage) showAddress(committed, claimed string, force bool) {
+	u := shownTabURL(committed, claimed)
 	p.mu.Lock()
+	if local := remoteLocalURL(claimed); local != "" {
+		p.localURL = local
+	}
+	if p.localURL != "" {
+		u = p.localURL
+	}
 	changed := u != p.shownURL || force
 	p.shownURL = u
 	p.mu.Unlock()
-	if !changed || u == "" {
+	if !changed {
 		return
 	}
 	if c := p.cfg; c.OnSecurity != nil {
@@ -377,6 +416,11 @@ func (p *remotePage) NavigateNewTab(r engine.NewTabRequest) {
 }
 
 func (p *remotePage) navigate(u string, from *openerRef, _ string) {
+	if parsed, err := url.Parse(u); from == nil && err == nil && parsed.Scheme == "about" &&
+		parsed.Opaque != "blank" && parsed.Opaque != "srcdoc" && p.internalNavigate != nil {
+		p.internalNavigate(u)
+		return
+	}
 	if p.isCrashed() {
 		p.restart(u, from)
 		return
@@ -387,14 +431,41 @@ func (p *remotePage) navigate(u string, from *openerRef, _ string) {
 }
 
 func (p *remotePage) navTo(t *host.Tab, u string, from *openerRef) {
+	p.navStarted(t)
+	p.pendingURL(t, u)
 	var err error
 	if from != nil {
 		err = t.NavigateFrom(u, from.opener, from.refPolicy)
 	} else {
 		err = t.Navigate(u)
 	}
-	if err == nil {
-		p.navStarted(t)
+	if err != nil {
+		p.mu.Lock()
+		p.navPending = false
+		p.mu.Unlock()
+		p.showURL(t, "", true)
+	}
+}
+
+// pendingURL pairs the address with the document still on screen, as
+// engine.notifyURL does for browser navigations.
+func (p *remotePage) pendingURL(t *host.Tab, raw string) {
+	p.pendingAddress(t.URL(), raw)
+}
+
+func (p *remotePage) pendingAddress(fallback, raw string) {
+	u := stripURLUserinfo(raw)
+	p.mu.Lock()
+	committed := p.shownURL
+	p.mu.Unlock()
+	if committed == "" {
+		committed = fallback
+	}
+	if p.cfg.OnSecurity != nil {
+		p.cfg.OnSecurity(u, engine.PageSecurity{Pending: true, Committed: engine.CommittedDoc{URL: committed}})
+	}
+	if p.cfg.OnURL != nil {
+		p.cfg.OnURL(u)
 	}
 }
 
@@ -402,6 +473,10 @@ func (p *remotePage) NavigateRestore(rawURL string, _, _ float64) { p.Navigate(r
 
 func (p *remotePage) command(c proto.Command) {
 	if t := p.current(); t != nil && !p.isCrashed() {
+		if c.Op == proto.CmdBack || c.Op == proto.CmdForward || c.Op == proto.CmdGoTo || c.Op == proto.CmdReload {
+			p.navStarted(t)
+			p.pendingURL(t, t.URL())
+		}
 		t.Command(c)
 	}
 }

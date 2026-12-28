@@ -341,6 +341,9 @@ func (p *Page) navigate(req navRequest) {
 		}
 		p.showError(raw, err)
 	}
+	if err == nil && u != nil && (u.Scheme == "http" || u.Scheme == "https") && p.cfg.WebNavigation != nil && p.cfg.WebNavigation(u.String()) {
+		return // taken over (Config.WebNavigation)
+	}
 	if err != nil || u == nil {
 		fail(fmt.Errorf("invalid address %q", truncateUTF8(raw, 256)))
 		return

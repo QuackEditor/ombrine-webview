@@ -90,7 +90,14 @@ func (b *Browser) dialogHandler(t *tab) func(engine.DialogRequest) engine.Dialog
 		}
 		h := t.owner() // the window that shows the tab now (windows.go)
 		select {
-		case h.ui <- func() { h.showDialog(t, d) }: // never dropped (b.post may drop)
+		case h.ui <- func() {
+			select {
+			case <-req.Closed:
+				return
+			default:
+			}
+			h.showDialog(t, d)
+		}: // never dropped (b.post may drop)
 		case <-req.Closed:
 			return engine.DialogResult{Abort: true}
 		}
@@ -98,6 +105,7 @@ func (b *Browser) dialogHandler(t *tab) func(engine.DialogRequest) engine.Dialog
 		case r := <-d.reply:
 			return r
 		case <-req.Closed:
+			t.postUser(func(w *Browser) { w.dropDialog(t, d) })
 			return engine.DialogResult{Abort: true}
 		}
 	}

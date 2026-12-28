@@ -57,13 +57,20 @@ address bar when it commits a document, even if the tab reports
 nothing. After the user's back, forward or reload, one top-level GET
 of a page this tab already committed goes as the browser's navigation
 (its `SameSite=Strict` cookies are sent), within 15 seconds; other
-navigations of the page go with its document's authority. Known gap:
-internal `about:` pages still load in the tab process with the
-previous site in the address bar.
+navigations of the page go with its document's authority. Internal
+pages (`about:` settings, downloads, passwords, the new tab page) never
+load in a tab process: the browser shows them in its own process, and
+that tab's next navigation to the web goes to a new tab process. A tab
+cannot cause either switch. While a tab shows a `data:`, `blob:` or
+`about:blank` document it reports, the address bar shows `data:` or
+`about:blank` without a padlock until the browser records a new
+document.
 
 JavaScript dialogs, new tabs and downloads go through the browser. A
 dialog names the origin of one of the tab's documents (else the
-top-level one's); one is shown at a time. A page opens a new tab only
+top-level one's); one is shown at a time, at most eight a minute, and
+none after the user dismisses one with "prevent more" or by navigating
+until a new document commits. A page opens a new tab only
 right after the user's click or key press in it (the browser's record
 of the input it sent, one tab per press), never as a sandboxed popup
 (that would run in the browser process), and the new tab's first

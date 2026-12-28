@@ -611,14 +611,54 @@ func (b *Browser) newTabPage(t *tab) Page {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
 		}
+		// Page.Navigate is browser-owned. Requests from content use
+		// NavigateFrom/NewTab instead, and cannot enter this handoff.
+		p.internalNavigate = func(u string) {
+			w := t.owner()
+			if w == nil || t.page != p {
+				return
+			}
+			p.Close()
+			t.page = w.newInternalPage(t)
+			t.page.Navigate(u)
+		}
 		return p
 	}
 	return b.newEnginePage(t)
 }
 
-func (b *Browser) newEnginePage(t *tab) *engine.Page {
+func (b *Browser) newEnginePage(t *tab) *engine.Page { return b.newEnginePageWith(t, nil) }
+
+// newInternalPage is the in-process page of a tab with tab processes on
+// while it shows an internal page (about:settings, the new tab page...):
+// its first navigation to the web moves the tab back to a new tab
+// process, which loads it.
+func (b *Browser) newInternalPage(t *tab) *engine.Page {
+	var self *engine.Page
+	return b.newEnginePageWith(t, func(cfg *engine.Config) {
+		cfg.WebNavigation = func(u string) bool {
+			t.postUser(func(w *Browser) {
+				if self == nil || t.page != Page(self) {
+					return
+				}
+				t.page = w.newTabPage(t)
+				self.Close()
+				t.page.Navigate(u)
+			})
+			return true
+		}
+	}, &self)
+}
+
+func (b *Browser) newEnginePageWith(t *tab, adjust func(*engine.Config), out ...**engine.Page) *engine.Page {
 	cfg, sw := b.tabPageConfig(t)
+	if adjust != nil {
+		adjust(&cfg)
+	}
 	p := engine.NewPage(cfg)
+	for _, o := range out {
+		*o = p
+	}
 	sw.page.Store(p)
 	b.agentPageCreated(t, p)
 	b.inspectPageCreated(t, p)

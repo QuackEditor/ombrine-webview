@@ -97,7 +97,7 @@ func (b *Browser) syncURL() {
 			t.back, t.fwd = bk, fw
 			b.dirtyCh = true
 		}
-		if s == "" {
+		if s == "" && seq == 0 {
 			continue
 		}
 		if s != t.url || b.cur() == t && !b.addrFocus && seq != t.optSeq && string(b.addr) != string(addrText(s)) {
