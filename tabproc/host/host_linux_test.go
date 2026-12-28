@@ -3,6 +3,7 @@
 package host
 
 import (
+	"browser/tabproc/wire"
 	"fmt"
 	"image"
 	"image/color"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -402,5 +404,107 @@ const tryFetch = (p, init) => fetch(o + p, init).then(x => x.text(), () => "erro
 	got := strings.Join(seen, " ")
 	if strings.Count(got, "OPTIONS /rpc") != 1 || !strings.Contains(got, "OPTIONS /rpc PUT /rpc") {
 		t.Fatalf("expected one preflight then the PUT: %q", got)
+	}
+}
+
+// When a frame navigates, the browser revokes the frame's previous
+// document: the table keeps the top document and the new frame only.
+func TestTabFrameNavigationRevokes(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/":
+			w.Write([]byte(`<title>top</title><iframe id=f src="/f1"></iframe>
+<script>document.getElementById("f").onload = () => {
+  const f = document.getElementById("f");
+  if (f.src.endsWith("/f1")) { f.src = "/f2"; } else { document.title = "done"; }
+};</script>`))
+		default:
+			w.Write([]byte(`<p>frame</p>`))
+		}
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	tab, err := Start(Options{W: 200, H: 100, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/")
+	w.until(t, "the second frame", func(s proto.State, _ *image.RGBA) bool { return s.Title == "done" })
+	if n := tab.net.Docs.Len(); n != 2 {
+		t.Fatalf("%d documents recorded, want 2 (top and the current frame)", n)
+	}
+}
+
+// How a tab ended reaches the browser: a crash, a kill, a protocol
+// violation, or Close (which reports nothing).
+func TestTabExit(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`<title>page</title>`))
+	}))
+	defer srv.Close()
+	start := func() (*Tab, *watcher, chan Exit) {
+		exits := make(chan Exit, 2)
+		w := newWatcher()
+		tab, err := Start(Options{W: 100, H: 100, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+			OnExit: func(e Exit) { exits <- e }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tab.Navigate(srv.URL + "/")
+		w.until(t, "the page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "page" })
+		return tab, w, exits
+	}
+	wait := func(exits chan Exit) Exit {
+		select {
+		case e := <-exits:
+			return e
+		case <-time.After(10 * time.Second):
+			t.Fatal("no exit reported")
+		}
+		return Exit{}
+	}
+
+	tab, _, exits := start()
+	// As the kernel's out-of-memory killer would (a Go crash exits with
+	// status 2 instead).
+	if err := syscall.Kill(tab.Pid(), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	e := wait(exits)
+	if e.Reason != ExitCrashed || e.Code != -1 || !strings.Contains(e.Status, "killed") || e.URL != srv.URL+"/" {
+		t.Fatalf("crash: %+v", e)
+	}
+	if got := tab.Exit(); got.Reason != ExitCrashed {
+		t.Fatalf("Exit after a crash: %+v", got)
+	}
+	tab.Close()
+
+	tab, _, exits = start()
+	tab.Kill()
+	if e := wait(exits); e.Reason != ExitKilled {
+		t.Fatalf("kill: %+v", e)
+	}
+	tab.Close()
+
+	tab, _, exits = start()
+	tab.handle(wire.Msg{Kind: 200}, nil)
+	if e := wait(exits); e.Reason != ExitViolation {
+		t.Fatalf("violation: %+v", e)
+	}
+	tab.Close()
+
+	tab, _, exits = start()
+	tab.Close()
+	select {
+	case e := <-exits:
+		t.Fatalf("Close reported an exit: %+v", e)
+	default:
+	}
+	if got := tab.Exit(); got.Reason != ExitClosed {
+		t.Fatalf("Exit after Close: %+v", got)
 	}
 }

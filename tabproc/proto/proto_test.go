@@ -55,7 +55,7 @@ func TestRoundTrips(t *testing.T) {
 	if EncodeInput(platform.ResizeEvent{W: 1, H: 1}) != nil {
 		t.Fatal("resize event encoded as input")
 	}
-	q := broker.NetRequest{Client: 4, URL: "https://example.com/x", Method: "POST", Header: http.Header{"X-A": {"1", "2"}},
+	q := broker.NetRequest{Client: 4, Replaces: 9, TaintedOrigin: true, URL: "https://example.com/x", Method: "POST", Header: http.Header{"X-A": {"1", "2"}},
 		Body: []byte("b"), Dest: netload.DestStyle, Mode: "no-cors", Credentials: "include", FrameParent: 0}
 	if got, err := DecodeRequest(EncodeRequest(q)); err != nil || !reflect.DeepEqual(got, q) {
 		t.Fatalf("request: %+v %v", got, err)

@@ -22,6 +22,18 @@ func WithClient(ctx context.Context, id uint64) context.Context {
 	return context.WithValue(ctx, clientKey{}, id)
 }
 func ClientFrom(ctx context.Context) uint64 { id, _ := ctx.Value(clientKey{}).(uint64); return id }
+
+type replacesKey struct{}
+
+// WithReplaces marks a frame navigation with the browser-side ID of the
+// document the frame shows now, which the new one replaces (the browser
+// then revokes it).
+func WithReplaces(ctx context.Context, id uint64) context.Context {
+	return context.WithValue(ctx, replacesKey{}, id)
+}
+
+// ReplacesFrom returns what WithReplaces stored, or 0.
+func ReplacesFrom(ctx context.Context) uint64 { id, _ := ctx.Value(replacesKey{}).(uint64); return id }
 func remoteURL(u *url.URL) bool {
 	if u == nil {
 		return false

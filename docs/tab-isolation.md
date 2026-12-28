@@ -21,11 +21,16 @@ preflight, the CORS check); no-cors requests to another origin must be
 simple, and their responses pass the CORP check (with the document's
 COEP) and opaque-response blocking after Chromium's CORB/ORB (HTML,
 JSON, XML, PDF, archives, CSV and the like never reach the tab; what a
-page can embed does, as in Chromium). Tested end to end on Linux. Not
-yet: the crash page, revoking a frame's previous document on a frame
-navigation, X-Frame-Options and frame-ancestors in the browser (a tab
-can still ask for any page as a frame and read it), and anything of the
-UI.
+page can embed does, as in Chromium). Frame loads get X-Frame-Options and CSP frame-ancestors in the
+browser too (`internal/framepolicy`, shared with the engine), so a tab
+can only read, as a frame, a page that allows the framing. A frame
+navigation revokes the frame's previous document and its frames. When
+a tab process ends, the browser learns why (`host.Exit`: closed,
+killed, protocol violation, or crashed, with the exit status) and the
+last top-level page it committed, for a reload. Tested end to end on
+Linux. Not yet: the crash page itself and anything else of the UI;
+revoking the document of a frame element the page removes (until the
+next top-level navigation, which clears all).
 
 ## Goal
 

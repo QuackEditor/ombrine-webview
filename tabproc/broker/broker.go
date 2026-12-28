@@ -59,6 +59,27 @@ func (d *Docs) Get(id DocID) (Doc, bool) {
 	v.URL = copyURL(v.URL)
 	return v, ok
 }
+
+// Top returns the top-level document (a tab has at most one).
+func (d *Docs) Top() (Doc, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, v := range d.docs {
+		if v.Parent == 0 {
+			v.URL = copyURL(v.URL)
+			return v, true
+		}
+	}
+	return Doc{}, false
+}
+
+// Len returns how many documents are recorded.
+func (d *Docs) Len() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.docs)
+}
+
 func (d *Docs) Remove(id DocID) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -135,6 +156,10 @@ type NetRequest struct {
 	// ("Origin: null" from then on). It can only lower what the request
 	// may read.
 	TaintedOrigin bool
+	// Replaces is, for a frame navigation, the document the frame shows
+	// now: revoked (with its frames) when the new one commits. Only a
+	// child of FrameParent is.
+	Replaces DocID
 }
 type Net struct {
 	Docs   *Docs
@@ -447,6 +472,11 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 		} else {
 			// A frame of a revoked document has no parent any more.
 			id, e = n.Docs.add(v)
+			if e == nil && r.Replaces != 0 {
+				if old, ok := n.Docs.Get(r.Replaces); ok && old.Parent == r.FrameParent && r.Replaces != id {
+					n.Docs.Remove(r.Replaces)
+				}
+			}
 		}
 		if e != nil {
 			if s != nil {

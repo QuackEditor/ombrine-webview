@@ -42,6 +42,10 @@ type Options struct {
 	// OnState receives the tab's title, URL and loading state (claims
 	// of the tab; the broker's records are the authority).
 	OnState func(proto.State)
+	// OnExit is called once when the tab process has ended, unless
+	// Close ended it: the browser shows a crash page and offers a
+	// reload (Exit.URL). Close waits for it, so it must not call Close.
+	OnExit  func(Exit)
 	Shm     int64 // 0: tabproc.DefaultShm
 	Require sandbox.Level
 	Stderr  *os.File
@@ -69,7 +73,10 @@ type Tab struct {
 
 	closeOnce sync.Once
 	err       error
+	reason    ExitReason
 	errMu     sync.Mutex
+	exit      Exit          // set before exitDone closes
+	exitDone  chan struct{} // closed once the exit is known and OnExit returned
 }
 
 type frameNote struct{ a frames.Announce }
@@ -89,17 +96,33 @@ func Start(o Options) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}}
+	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}, exitDone: make(chan struct{})}
 	// One worker keeps the tab's messages in order; no handler blocks
 	// (fetches run on their own goroutines, bounded by MaxStreams).
 	t.mux = wire.NewMux(wire.NewMsgConn(proc.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})
 	go func() {
 		select {
 		case <-t.mux.Done():
-			t.fail(errors.New("host: tab connection closed"))
+			t.failAs(ExitCrashed, errors.New("host: tab connection closed"))
 		case <-proc.Done():
-			t.fail(errors.New("host: tab process exited"))
+			t.failAs(ExitCrashed, errors.New("host: tab process exited"))
 		}
+		<-proc.Done()
+		e := Exit{Code: -1}
+		if ps := proc.ExitState(); ps != nil {
+			e.Code, e.Status = ps.ExitCode(), ps.String()
+		}
+		if top, ok := t.net.Docs.Top(); ok {
+			e.URL = top.URL.String()
+		}
+		t.errMu.Lock()
+		e.Reason, e.Err = t.reason, t.err
+		t.exit = e
+		t.errMu.Unlock()
+		if e.Reason != ExitClosed && o.OnExit != nil {
+			o.OnExit(e)
+		}
+		close(t.exitDone)
 	}()
 	l, err := frames.Plan(int64(len(proc.Shm)), o.W, o.H)
 	if err != nil {
@@ -129,14 +152,40 @@ func (t *Tab) setLayout(l frames.Layout, epoch uint32) {
 	t.frameMu.Unlock()
 }
 
-// fail records why the tab ended and kills it.
-func (t *Tab) fail(err error) {
+// fail kills a tab that broke the protocol.
+func (t *Tab) fail(err error) { t.failAs(ExitViolation, err) }
+
+// failAs records why the tab ended (the first reason counts) and kills
+// it.
+func (t *Tab) failAs(reason ExitReason, err error) {
 	t.errMu.Lock()
 	if t.err == nil {
-		t.err = err
+		t.err, t.reason = err, reason
 	}
 	t.errMu.Unlock()
 	t.proc.Kill()
+}
+
+// Exit is how the tab ended; Reason is ExitRunning until Done is closed
+// and the exit is known.
+func (t *Tab) Exit() Exit {
+	select {
+	case <-t.exitDone:
+	default:
+		return Exit{}
+	}
+	t.errMu.Lock()
+	defer t.errMu.Unlock()
+	return t.exit
+}
+
+// URL is the tab's current top-level document as the browser committed
+// it ("" if none).
+func (t *Tab) URL() string {
+	if top, ok := t.net.Docs.Top(); ok {
+		return top.URL.String()
+	}
+	return ""
 }
 
 // Err is why the tab ended, nil while it runs.
@@ -151,7 +200,7 @@ func (t *Tab) Done() <-chan struct{} { return t.proc.Done() }
 
 // Kill ends the tab process (a hung or misbehaving tab); Close still
 // releases it.
-func (t *Tab) Kill() { t.fail(errors.New("host: killed")) }
+func (t *Tab) Kill() { t.failAs(ExitKilled, errors.New("host: killed")) }
 
 // Pid is the tab process's ID.
 func (t *Tab) Pid() int { return t.proc.Pid }
@@ -161,9 +210,10 @@ func (t *Tab) Pid() int { return t.proc.Pid }
 // called from OnFrame or OnState.
 func (t *Tab) Close() {
 	t.closeOnce.Do(func() {
-		t.fail(errors.New("host: closed"))
+		t.failAs(ExitClosed, errors.New("host: closed"))
 		t.mux.Close()
 		<-t.proc.Done()
+		<-t.exitDone
 		// Callbacks may still be running on the mux worker: the locks
 		// wait for them, and the flag stops later ones (and any reading
 		// of the mapping once it is gone).

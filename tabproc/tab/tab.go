@@ -302,6 +302,7 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		n.t.mu.Unlock()
 	case netload.DestIframe:
 		q.Mode, q.FrameParent = "navigate", q.Client
+		q.Replaces = broker.DocID(netload.ReplacesFrom(ctx))
 	}
 	payload := proto.EncodeRequest(q)
 	if payload == nil {

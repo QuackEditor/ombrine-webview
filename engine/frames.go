@@ -421,6 +421,9 @@ func (ds *docState) navigateFrame(el *dom.Node, req navRequest) {
 	}
 	ctx, cancel := context.WithCancel(ds.ctx)
 	ctx = withSWFrame(ctx, el) // the frame's service worker (serviceworker.go)
+	if child != nil && child.client != 0 {
+		ctx = netload.WithReplaces(ctx, child.client) // revoked when the new document commits (tabproc/broker)
+	}
 	if el.IsHTMLElement("embed") || el.IsHTMLElement("object") {
 		ctx = withCSPReq(ctx, cspReq{directive: csp.ObjectSrc}) // object-src, not frame-src (csp.go)
 	}

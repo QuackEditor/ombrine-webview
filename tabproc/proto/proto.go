@@ -366,6 +366,7 @@ func EncodeRequest(q broker.NetRequest) []byte {
 	} else {
 		w.U8(0)
 	}
+	w.U64(uint64(q.Replaces))
 	return w.Out()
 }
 
@@ -389,6 +390,7 @@ func DecodeRequest(b []byte) (broker.NetRequest, error) {
 	default:
 		return broker.NetRequest{}, ErrBad
 	}
+	q.Replaces = broker.DocID(r.U64())
 	if r.Done() != nil {
 		return broker.NetRequest{}, ErrBad
 	}

@@ -77,7 +77,9 @@ func (e *policyEnv) requests() []string {
 }
 
 func (e *policyEnv) fetch(r NetRequest) ([]byte, *netload.Response, error) {
-	r.Client = e.doc
+	if r.Client == 0 {
+		r.Client = e.doc
+	}
 	if r.Credentials == "" {
 		r.Credentials = "include"
 	}
@@ -375,5 +377,35 @@ func TestNoCORSReviewCases(t *testing.T) {
 	}
 	if got := e.requests(); len(got) != 0 {
 		t.Fatalf("the request reached the other origin: %q", got)
+	}
+}
+
+// A frame navigation revokes the document the frame showed (and its
+// frames), never another one.
+func TestFrameNavigationRevokes(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	e.serve(typed("text/html", "<title>f</title>"))
+	frame := func(replaces DocID) DocID {
+		_, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/f", Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc, Replaces: replaces})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return DocID(resp.Client)
+	}
+	alive := func(id DocID) bool { _, ok := e.n.Docs.Get(id); return ok }
+	f1 := frame(0)
+	_, resp, err := e.fetch(NetRequest{Client: f1, URL: e.b.URL + "/g", Dest: netload.DestIframe, Mode: "navigate", FrameParent: f1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grandchild := DocID(resp.Client)
+	f2 := frame(f1)
+	if alive(f1) || alive(grandchild) || !alive(f2) {
+		t.Fatalf("after the frame navigated: old %v, its frame %v, new %v", alive(f1), alive(grandchild), alive(f2))
+	}
+	// Naming a document that is not a child of the parent revokes nothing.
+	frame(e.doc)
+	if !alive(e.doc) || !alive(f2) {
+		t.Fatal("a frame navigation revoked a document that was not its frame's")
 	}
 }
