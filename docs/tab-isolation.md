@@ -217,7 +217,12 @@ cannot reach other tabs, other profiles or documents it does not host.
 - CORS, CORP, COEP and opaque-response rules are applied **in the
   browser** before bytes reach the tab, so a compromised tab does not
   receive cross-origin data a correct engine would not see. This also
-  covers service-worker responses.
+  covers service-worker responses. Opaque (no-cors) responses of other
+  origins are sniffed unless their type is one pages embed (images,
+  audio, video, fonts, CSS, scripts, Wasm): HTML, XML, JSON (arrays
+  too), PDF and archives are blocked. Known gap: non-initial ranges of
+  `application/octet-stream` responses stay readable, since video is
+  served so.
 - Navigations are started by the browser after a tab asks for one;
   the tab never commits a URL on its own. A navigation request is a GET
   or a form's POST (a form's `Content-Type`, the document's `Origin`),

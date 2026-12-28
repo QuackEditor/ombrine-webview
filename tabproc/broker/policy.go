@@ -234,10 +234,27 @@ func protectedType(essence string) protectedKind {
 		return kindXML
 	case essence == "application/json" || essence == "text/json" || essence == "text/x-json" || strings.HasSuffix(essence, "+json"):
 		return kindJSON
-	case essence == "text/plain" || essence == "":
-		return kindPlain
+	case embeddable(essence):
+		return notProtected
 	}
-	return notProtected
+	// text/plain, untyped, application/octet-stream and any other type
+	// a page has no use for embedding: sniffed (Chromium's ORB likewise
+	// blocks JSON under an unknown type).
+	return kindPlain
+}
+
+// embeddable: a type no-cors embedding has a use for, not sniffed.
+func embeddable(essence string) bool {
+	for _, p := range []string{"image/", "audio/", "video/", "font/"} {
+		if strings.HasPrefix(essence, p) {
+			return true
+		}
+	}
+	switch essence {
+	case "text/css", "application/wasm", "text/vtt", "application/font-woff", "application/vnd.ms-fontobject", "application/x-font-ttf", "application/x-font-otf":
+		return true
+	}
+	return secfetch.IsJavaScriptMIME(essence)
 }
 
 // blockOpaque reports whether a cross-origin no-cors response must not
@@ -258,9 +275,14 @@ func blockOpaque(resp *netload.Response, prefix []byte) bool {
 	// hides a JSON or HTML prefix): never for a protected type. Media
 	// ranges keep working, also as application/octet-stream.
 	if resp.Status == http.StatusPartialContent {
-		return true
+		// Except application/octet-stream: video is served so too. Its
+		// non-initial ranges stay readable (a known gap, narrower than
+		// leaving the type unsniffed).
+		return essence != "application/octet-stream"
 	}
-	if resp.NoSniff {
+	// nosniff: what is labelled HTML, XML, JSON or text/plain is never
+	// embedded. Other types are only sniffed (octet-stream media).
+	if resp.NoSniff && (kind != kindPlain || essence == "text/plain" || essence == "") {
 		return true
 	}
 	p := prefix
@@ -311,6 +333,16 @@ func sniffXML(p []byte) bool {
 // script starts with (a bare array could be one).
 func sniffJSON(p []byte) bool {
 	p = skipSpace(p)
+	if len(p) > 0 && p[0] == '[' {
+		// A JSON array (a standalone script starting so would do
+		// nothing; scripts with a script type are not sniffed).
+		q := skipSpace(p[1:])
+		if len(q) > 0 && (q[0] == ']' || q[0] == '{' || q[0] == '[' || q[0] == '"' || q[0] == '-' || q[0] >= '0' && q[0] <= '9' ||
+			bytes.HasPrefix(q, []byte("true")) || bytes.HasPrefix(q, []byte("false")) || bytes.HasPrefix(q, []byte("null"))) {
+			return true
+		}
+		return false
+	}
 	if len(p) == 0 || p[0] != '{' {
 		return false
 	}
@@ -558,7 +590,11 @@ func needsSniff(resp *netload.Response) bool {
 	if m, ok := netload.ExtractMIMEType(resp.Header.Values("Content-Type")); ok {
 		essence = m.Essence()
 	}
-	return !resp.NoSniff && resp.Status != http.StatusPartialContent && !neverEmbedded[essence] && protectedType(essence) != notProtected && len(resp.Body) < sniffLen
+	k := protectedType(essence)
+	if k == notProtected || neverEmbedded[essence] || resp.Status == http.StatusPartialContent || len(resp.Body) >= sniffLen {
+		return false
+	}
+	return !resp.NoSniff || k == kindPlain && essence != "text/plain" && essence != ""
 }
 
 // frameAllowed applies CORP under the parent's COEP, and

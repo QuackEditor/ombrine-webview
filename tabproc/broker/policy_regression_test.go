@@ -195,3 +195,39 @@ func TestPartialOctetStream(t *testing.T) {
 		t.Fatal("text/plain range allowed")
 	}
 }
+
+// JSON arrays and secrets under unknown types are blocked; media and
+// fonts under application/octet-stream still load, nosniff or not.
+// From Grok's review.
+func TestOpaqueArraysAndUnknownTypes(t *testing.T) {
+	r := func(ct string, nosniff bool) *netload.Response {
+		h := http.Header{}
+		if ct != "-" {
+			h.Set("Content-Type", ct)
+		}
+		return &netload.Response{Status: 200, Header: h, NoSniff: nosniff}
+	}
+	for _, c := range []struct {
+		ct, body string
+	}{
+		{"application/json", `[{"mail":"secret"}]`}, {"text/plain", `[{"mail":"secret"}]`}, {"-", ` [ "a" ]`},
+		{"application/octet-stream", `{"mail":"secret"}`}, {"application/octet-stream", "%PDF-1.7 x"},
+		{"application/x-unknown", `[1, 2]`},
+	} {
+		if !blockOpaque(r(c.ct, false), []byte(c.body)) {
+			t.Errorf("%s %q not blocked", c.ct, c.body)
+		}
+	}
+	mp4 := []byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00")
+	for _, nosniff := range []bool{false, true} {
+		if blockOpaque(r("application/octet-stream", nosniff), mp4) {
+			t.Errorf("octet-stream video blocked (nosniff %v)", nosniff)
+		}
+		if blockOpaque(r("font/woff2", nosniff), []byte("wOF2")) {
+			t.Errorf("font blocked (nosniff %v)", nosniff)
+		}
+	}
+	if blockOpaque(r("text/javascript", false), []byte(`["a","b"].forEach(f)`)) {
+		t.Error("a script was sniffed")
+	}
+}
