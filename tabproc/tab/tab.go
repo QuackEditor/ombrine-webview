@@ -11,6 +11,7 @@ import (
 	"image"
 	"io"
 	"runtime/debug"
+	"strings"
 	"sync"
 
 	"browser/download"
@@ -79,6 +80,7 @@ type tab struct {
 	state     proto.State
 	seq       uint64
 	top       uint64 // the browser's ID of the current top-level document
+	topLocal  bool   // top is the opaque record of a local document (data:, about:blank)
 }
 
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
@@ -120,7 +122,11 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			if len(t.navTokens) == maxNavTokens {
 				t.navTokens = t.navTokens[1:]
 			}
-			t.navTokens = append(t.navTokens, navToken{nv.URL, nv.Token})
+			// view-source: fetches the URL it shows.
+			t.navTokens = append(t.navTokens, navToken{strings.TrimPrefix(nv.URL, "view-source:"), nv.Token})
+		}
+		if err == nil && nv.Local != 0 {
+			t.top, t.topLocal = nv.Local, true
 		}
 		t.mu.Unlock()
 		if err == nil && p != nil {
@@ -329,6 +335,16 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		q.Mode = m
 	}
 	q.TaintedOrigin = req.Header.Get("Origin") == "null"
+	if q.Client == 0 && req.Dest != netload.DestDocument {
+		// A document with no ID of its own (opaque: data:,
+		// about:blank) under a local top-level document: that
+		// document's opaque record. Never a network document's.
+		n.t.mu.Lock()
+		if n.t.topLocal {
+			q.Client = broker.DocID(n.t.top)
+		}
+		n.t.mu.Unlock()
+	}
 	switch req.Dest {
 	case netload.DestDocument:
 		q.Mode = "navigate"
@@ -403,7 +419,7 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 	}
 	if req.Dest == netload.DestDocument && resp.Client != 0 {
 		n.t.mu.Lock()
-		n.t.top = resp.Client
+		n.t.top, n.t.topLocal = resp.Client, false
 		n.t.mu.Unlock()
 	}
 	limit := req.MaxBodySize

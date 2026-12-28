@@ -63,8 +63,13 @@ load in a tab process: the browser shows them in its own process, and
 that tab's next navigation to anything but an internal page or a file
 (the web, `data:`, `view-source:`) goes to a new tab process, a link of
 the internal page with that page's (opaque) authority. A tab cannot
-cause either switch. While a tab shows a `data:`, `blob:` or
-`about:blank` document it reports, the address bar shows `data:` or
+cause either switch. A `data:` or `about:blank` page the user opens gets an opaque record
+in the browser (its requests and navigations go with it, not with the
+previous site), and voids older navigation tokens. `view-source:` of a
+web page is the browser's navigation to that page, recorded opaque; a
+top-level e-book is recorded opaque as the engine shows it, and a
+top-level CSV or TSV is a document (the table preview). While a tab
+shows a `data:`, `blob:` or `about:blank` document it reports, the address bar shows `data:` or
 `about:blank` without a padlock until the browser records a new
 document.
 

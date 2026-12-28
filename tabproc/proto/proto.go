@@ -213,18 +213,23 @@ func DecodeResize(b []byte, shm int64) (Resize, error) {
 type Navigate struct {
 	URL   string
 	Token uint64
+	// Local, for a browser navigation to a document the tab makes itself
+	// (data:, about:blank): the opaque document the browser recorded for
+	// it, which its requests go with.
+	Local uint64
 }
 
 func (m Navigate) Encode() []byte {
 	var w wire.Writer
 	w.Str(m.URL)
 	w.U64(m.Token)
+	w.U64(m.Local)
 	return w.Out()
 }
 
 func DecodeNavigate(b []byte) (Navigate, error) {
 	r := wire.NewReader(b)
-	m := Navigate{URL: r.Str(maxURL), Token: r.U64()}
+	m := Navigate{URL: r.Str(maxURL), Token: r.U64(), Local: r.U64()}
 	if r.Done() != nil {
 		return Navigate{}, ErrBad
 	}

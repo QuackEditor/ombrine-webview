@@ -254,11 +254,11 @@ func formType(ct string) bool {
 // committing reports whether a navigation response becomes a document:
 // not a redirect left unfollowed, a 204 or 205 (the page stays), or an
 // attachment (a download, fetched again by the browser).
-func committing(resp *netload.Response) bool {
+func committing(resp *netload.Response, top bool) bool {
 	if resp.Status >= 300 && resp.Status < 400 || resp.Status == 204 || resp.Status == 205 {
 		return false
 	}
-	return !isDownload(resp) // navdownload.go: as the engine decides
+	return !isDownload(resp, top) // navdownload.go: as the engine decides
 }
 
 // cspSandboxed reports whether a response's CSP sandboxes its document
@@ -302,9 +302,14 @@ type navGrant struct {
 	from      *Doc
 	refPolicy string
 	gen       uint64 // the navigation generation it was issued in
+	opaque    bool   // the document is shown opaque (view-source)
 }
 
 func (n *Net) IssueNavToken(u *url.URL) uint64 { return n.issue(u, navGrant{}) }
+
+// IssueViewSourceToken is IssueNavToken for view-source: of u: the
+// document is recorded opaque (it shows u's source, runs nothing of it).
+func (n *Net) IssueViewSourceToken(u *url.URL) uint64 { return n.issue(u, navGrant{opaque: true}) }
 
 // nextNav starts a new top-level navigation generation, superseding
 // the running one; n.mu is held.
@@ -315,6 +320,18 @@ func (n *Net) nextNav() uint64 {
 		n.navChanged = nil
 	}
 	return n.navGen
+}
+
+// CommitLocal records the opaque document of a browser navigation the
+// tab makes without the network (data:, about:blank): the previous
+// document's authority ends there, as do older navigation tokens and
+// running top-level fetches. It returns the document's ID.
+func (n *Net) CommitLocal() (DocID, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	clear(n.tokens)
+	n.nextNav()
+	return n.Docs.replaceAll(Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}, Sandbox: true})
 }
 
 // maxVisited bounds Net.visited.
@@ -430,13 +447,13 @@ func (n *Net) Build(r NetRequest) (netload.Request, error) {
 
 // build is Build, and for a browser navigation the generation its token
 // was issued in (do refuses it once a newer one started).
-func (n *Net) build(r NetRequest) (netload.Request, uint64, error) {
-	var gen uint64
-	q, err := n.buildGen(r, &gen)
-	return q, gen, err
+func (n *Net) build(r NetRequest) (netload.Request, navGrant, error) {
+	var g navGrant
+	q, err := n.buildGrant(r, &g)
+	return q, g, err
 }
 
-func (n *Net) buildGen(r NetRequest, gen *uint64) (netload.Request, error) {
+func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error) {
 	q := netload.Request{}
 	deny := func() (netload.Request, error) { return netload.Request{}, ErrDenied }
 	if len(r.URL) > 16384 || len(r.Body) > 8<<20 || len(r.Method) > 32 || len(r.Header) > 128 || r.Dest < netload.DestEmpty || r.Dest > netload.DestObject || r.Redirect < netload.RedirectFollow || r.Redirect > netload.RedirectManual {
@@ -613,7 +630,7 @@ func (n *Net) buildGen(r NetRequest, gen *uint64) (netload.Request, error) {
 		if !ok || g.url != r.URL {
 			return deny()
 		}
-		*gen = g.gen
+		*grant = g
 		if d := g.from; d != nil {
 			q.Initiator, q.Referrer, q.ReferrerPolicy = copyURL(d.URL), copyURL(d.URL), g.refPolicy
 			if d.Origin == "" {
@@ -625,15 +642,15 @@ func (n *Net) buildGen(r NetRequest, gen *uint64) (netload.Request, error) {
 	return q, nil
 }
 func (n *Net) Do(ctx context.Context, r NetRequest) (*netload.Response, *netload.Stream, error) {
-	q, tokGen, err := n.build(r)
+	q, g, err := n.build(r)
 	if err != nil {
 		return nil, nil, err
 	}
-	return n.do(ctx, r, q, tokGen)
+	return n.do(ctx, r, q, g)
 }
 
 // do fetches a request Build has made from r.
-func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, tokGen uint64) (*netload.Response, *netload.Stream, error) {
+func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant navGrant) (*netload.Response, *netload.Stream, error) {
 	if n.Loader == nil || n.Loader.Remote != nil {
 		return nil, nil, ErrDenied
 	}
@@ -652,7 +669,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, tokGen ui
 				n.mu.Unlock()
 				return nil, nil, ErrDenied
 			}
-		} else if tokGen != n.navGen {
+		} else if grant.gen != n.navGen {
 			// The browser issued a newer token since this one.
 			n.mu.Unlock()
 			return nil, nil, ErrSuperseded
@@ -689,7 +706,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, tokGen ui
 			}
 			return nil, nil, ErrDenied
 		}
-		if !committing(resp) {
+		if !committing(resp, r.Dest == netload.DestDocument) {
 			// No document, so no record (a record would give the tab
 			// that origin's authority); an attachment's bytes stay here.
 			if s != nil {
@@ -715,7 +732,10 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, tokGen ui
 		if netload.IsPotentiallyTrustworthy(resp.URL) {
 			v.Embedder = coi.ParseEmbedderPolicy(resp.Header).Value
 		}
-		v.Sandbox = cspSandboxed(resp.Header)
+		// Opaque: a CSP sandbox, a view-source page, or a top-level book
+		// (the engine's archive sandbox).
+		v.Sandbox = cspSandboxed(resp.Header) || grant.opaque ||
+			r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
 		var id DocID
 		var e error
 		if r.Dest == netload.DestDocument {

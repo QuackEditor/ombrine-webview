@@ -704,12 +704,12 @@ func TestTokenCheckedBeforeSupersession(t *testing.T) {
 	old, _ := url.Parse(e.a.URL + "/old")
 	newer, _ := url.Parse(e.a.URL + "/new")
 	r := NetRequest{URL: old.String(), Mode: "navigate", Dest: netload.DestDocument, Credentials: "include", NavToken: e.n.IssueNavToken(old)}
-	q, gen, err := e.n.build(r)
+	q, g, err := e.n.build(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := e.n.IssueNavToken(newer)
-	_, s, err := e.n.do(context.Background(), r, q, gen)
+	_, s, err := e.n.do(context.Background(), r, q, g)
 	if s != nil {
 		s.Close()
 	}
@@ -727,7 +727,7 @@ func TestNavigationDownloadNotCommitted(t *testing.T) {
 	for _, h := range []http.Header{
 		{"Content-Disposition": {"attachment; filename=bank statement.csv"}, "Content-Type": {"text/html"}},
 		{"Content-Type": {"application/zip"}},
-		{"Content-Type": {"text/csv"}},
+		{"Content-Type": {"text/calendar"}},
 		{"Content-Type": {"application/octet-stream"}},
 	} {
 		e := newPolicyEnv(t, nil)
@@ -744,5 +744,61 @@ func TestNavigationDownloadNotCommitted(t *testing.T) {
 		if resp.Client != 0 || len(body) != 0 || e.n.Docs.Len() != 1 {
 			t.Fatalf("%v: committed (client %d, body %q)", h, resp.Client, body)
 		}
+	}
+}
+
+// A top-level CSV is previewed (a document), a frame's downloaded; a
+// top-level book is recorded opaque, as the engine shows it. From Sol's
+// and Grok's reviews.
+func TestNavigationTablesAndBooks(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".csv") {
+			w.Header().Set("Content-Type", "text/csv")
+		} else {
+			w.Header().Set("Content-Type", "application/epub+zip")
+		}
+		w.Write([]byte("a,b\n1,2\n"))
+	})
+	_, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/frame.csv", Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc})
+	if err != nil || resp.Client != 0 {
+		t.Fatalf("frame CSV committed: %v %v", resp, err)
+	}
+	body, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/t.csv", Client: e.doc, Dest: netload.DestDocument, Mode: "navigate"})
+	if err != nil || resp.Client == 0 || len(body) == 0 {
+		t.Fatalf("top-level CSV: %v %q %v", resp, body, err)
+	}
+	_, resp, err = e.fetch(NetRequest{URL: e.b.URL + "/b.epub", Client: DocID(resp.Client), Dest: netload.DestDocument, Mode: "navigate"})
+	if err != nil || resp.Client == 0 {
+		t.Fatalf("book: %v %v", resp, err)
+	}
+	if d, _ := e.n.Docs.Get(DocID(resp.Client)); d.Origin != "" {
+		t.Fatalf("book recorded with origin %q", d.Origin)
+	}
+}
+
+// A browser navigation to data: or about:blank ends the previous
+// document's authority and older tokens; its record is opaque. From
+// Grok's review.
+func TestCommitLocal(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	old, _ := url.Parse(e.a.URL + "/slow")
+	tok := e.n.IssueNavToken(old)
+	id, err := e.n.CommitLocal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.n.Docs.Get(e.doc); ok {
+		t.Fatal("previous document still valid")
+	}
+	if d, ok := e.n.Docs.Get(id); !ok || d.Origin != "" {
+		t.Fatalf("local record %+v", d)
+	}
+	if _, err := e.n.Build(NetRequest{URL: old.String(), NavToken: tok, Mode: "navigate", Dest: netload.DestDocument, Credentials: "include"}); err == nil {
+		t.Fatal("older token survived a local navigation")
+	}
+	q, err := e.n.Build(NetRequest{URL: e.b.URL + "/img", Client: id, Mode: "no-cors", Dest: netload.DestImage, Credentials: "include"})
+	if err != nil || q.Initiator == nil || !origin.FromURL(q.Initiator).IsOpaque() {
+		t.Fatalf("subresource of a local document: %v %v", q.Initiator, err)
 	}
 }

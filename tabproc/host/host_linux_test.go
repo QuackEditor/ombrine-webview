@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -641,5 +642,63 @@ func TestBackSendsSameSiteStrict(t *testing.T) {
 	}
 	if !strings.Contains(back, "sid=secret") {
 		t.Fatalf("back to A did not send SameSite=Strict cookie; requests: %q", cookies)
+	}
+}
+
+// A data: page loads its images through its own opaque record, and its
+// navigations go without the previous site's cookies; view-source: of
+// a site loads in the tab. From Grok's and Sol's reviews.
+func TestLocalPagesAndViewSource(t *testing.T) {
+	skipUnavailable(t)
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.URL.Path+" cookie="+r.Header.Get("Cookie"))
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/":
+			http.SetCookie(w, &http.Cookie{Name: "sid", Value: "s", Path: "/", SameSite: http.SameSiteStrictMode})
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte("<title>site</title>"))
+		case "/img":
+			w.Header().Set("Content-Type", "image/gif")
+			w.Write([]byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"))
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte("<title>next</title>"))
+		}
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	l := netload.NewLoader()
+	l.AllowPrivateNetwork = true // an opaque page may not reach the loopback test server otherwise
+	tab, err := Start(Options{W: 200, H: 100, Scripting: true, Loader: l, OnFrame: w.onFrame, OnState: w.onState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/")
+	w.until(t, "site", func(s proto.State, _ *image.RGBA) bool { return s.Title == "site" })
+	tab.Navigate("data:text/html,<title>dat</title><img src='" + srv.URL + "/img'><script>setTimeout(()=>location.href='" + srv.URL + "/next',300)</script>")
+	w.until(t, "next", func(s proto.State, _ *image.RGBA) bool { return s.Title == "next" })
+	mu.Lock()
+	got := append([]string(nil), seen...)
+	mu.Unlock()
+	if !slices.Contains(got, "/img cookie=") && !slices.Contains(got, "/img cookie=sid=s") {
+		t.Fatalf("the data: page's image was not fetched: %q", got)
+	}
+	if slices.Contains(got, "/next cookie=sid=s") {
+		t.Fatalf("a data: page navigated with the previous site's Strict cookie: %q", got)
+	}
+	if err := tab.Navigate("view-source:" + srv.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for tab.URL() != srv.URL+"/" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if tab.URL() != srv.URL+"/" {
+		t.Fatalf("view-source did not load: at %q", tab.URL())
 	}
 }

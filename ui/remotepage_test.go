@@ -14,6 +14,8 @@ func TestShownTabURL(t *testing.T) {
 		{"https://a.example/x", "https://a.example/y#f", "https://a.example/y#f"},
 		{"https://a.example/x", "https://b.example/", "https://a.example/x"},
 		{"https://a.example/x", "https://u:p@a.example/y", "https://a.example/y"},
+		{"https://a.example/x", "view-source:https://a.example/x", "view-source:https://a.example/x"},
+		{"https://a.example/x", "view-source:https://b.example/", "https://a.example/x"},
 		{"https://u:p@a.example/x", "https://b.example/", "https://a.example/x"},
 		{"http://127.0.0.1:8080/", long, "http://127.0.0.1:8080/"},
 		{"https://a.example/x", "javascript:alert(1)", "https://a.example/x"},

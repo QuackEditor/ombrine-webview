@@ -15,7 +15,10 @@ import (
 // the engine downloads must never become a document record here: the
 // tab would get that origin's authority, and the address bar would name
 // it over the page still shown. Keep in step with the engine.
-func isDownload(resp *netload.Response) bool {
+//
+// top: a top-level navigation, which may preview a CSV or TSV table
+// (engine inlineTable); a frame downloads it.
+func isDownload(resp *netload.Response, top bool) bool {
 	if resp.Status < 200 || resp.Status > 299 || resp.Status == 204 || resp.Status == 205 {
 		return false
 	}
@@ -23,27 +26,38 @@ func isDownload(resp *netload.Response) bool {
 		return true
 	}
 	ct := strings.ToLower(strings.TrimSpace(resp.ContentType))
-	if renderedFile(resp, ct) {
+	if bookFile(resp, ct) || comicFile(resp, ct) || top && dataview.CSV(ct) {
 		return false
 	}
 	return !renderable(ct)
 }
 
-// renderedFile: the e-book and comic viewers, which go by type or, for
-// generic types, by extension.
-func renderedFile(resp *netload.Response, ct string) bool {
+// bookFile: the e-book viewer's (engine bookType), by type or, for
+// generic types, by extension. The engine shows a top-level book in an
+// opaque sandbox (archiveSandbox), so the broker records it opaque.
+func bookFile(resp *netload.Response, ct string) bool {
 	switch ct {
-	case "application/epub+zip", "application/x-fictionbook+xml", "application/fb2+xml", "application/x-fictionbook",
-		"application/vnd.comicbook+zip", "application/x-cbz":
+	case "application/epub+zip", "application/x-fictionbook+xml", "application/fb2+xml", "application/x-fictionbook":
 		return true
 	case "", "application/octet-stream", "application/zip", "application/x-zip-compressed", "application/xml", "text/xml", "text/plain":
 		if resp.URL == nil {
 			return false
 		}
 		switch strings.ToLower(path.Ext(resp.URL.Path)) {
-		case ".epub", ".fb2", ".cbz":
+		case ".epub", ".fb2":
 			return true
 		}
+	}
+	return false
+}
+
+// comicFile: the comic viewer's (engine isComic).
+func comicFile(resp *netload.Response, ct string) bool {
+	switch ct {
+	case "application/vnd.comicbook+zip", "application/x-cbz":
+		return true
+	case "application/zip", "application/octet-stream", "application/x-zip-compressed":
+		return resp.URL != nil && strings.EqualFold(path.Ext(resp.URL.Path), ".cbz")
 	}
 	return false
 }

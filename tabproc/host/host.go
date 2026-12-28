@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 
 	"browser/netload"
@@ -274,9 +275,21 @@ func (t *Tab) Navigate(u string) error {
 	if err != nil {
 		return err
 	}
+	if strings.EqualFold(pu.Scheme, "view-source") {
+		return t.viewSource(u[len("view-source:"):])
+	}
 	if pu.Scheme != "http" && pu.Scheme != "https" && pu.Scheme != "data" &&
 		!(pu.Scheme == "about" && (pu.Opaque == "blank" || pu.Opaque == "srcdoc")) {
 		return broker.ErrDenied
+	}
+	if pu.Scheme == "data" || pu.Scheme == "about" {
+		// A document the tab makes itself: opaque, with an opaque
+		// record its requests go with (not the previous page's).
+		id, err := t.net.CommitLocal()
+		if err != nil {
+			return err
+		}
+		return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: u, Local: uint64(id)}.Encode())
 	}
 	var tok uint64
 	if pu.Scheme == "http" || pu.Scheme == "https" {
@@ -296,6 +309,23 @@ func (t *Tab) Navigate(u string) error {
 		u = pu.String()
 	}
 	return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: u, Token: tok}.Encode())
+}
+
+// viewSource navigates the tab to view-source: of inner (http or https):
+// the browser's navigation to inner, recorded as an opaque document.
+func (t *Tab) viewSource(inner string) error {
+	pu, err := url.Parse(inner)
+	if err != nil || pu.Scheme != "http" && pu.Scheme != "https" || pu.Opaque != "" || pu.Hostname() == "" || pu.User != nil {
+		return broker.ErrDenied
+	}
+	if pu, err = netload.ParseURL(inner); err != nil {
+		return err
+	}
+	tok := t.net.IssueViewSourceToken(pu)
+	if tok == 0 {
+		return broker.ErrDenied
+	}
+	return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: "view-source:" + pu.String(), Token: tok}.Encode())
 }
 
 // Command sends a browser command (back, forward, reload, stop, find,

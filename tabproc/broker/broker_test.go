@@ -265,7 +265,7 @@ func TestRevokedPageNavigationAfterBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := browserNav("/b") // revokes a
-	if _, s, err := n.do(context.Background(), r, q, 0); err == nil {
+	if _, s, err := n.do(context.Background(), r, q, navGrant{}); err == nil {
 		if s != nil {
 			s.Close()
 		}

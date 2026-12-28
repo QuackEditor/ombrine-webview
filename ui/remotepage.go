@@ -190,6 +190,11 @@ func shownTabURL(committed, claimed string) string {
 		return ""
 	}
 	ku.User = nil
+	// The source of the committed document, as the tab says it shows:
+	// only of exactly that URL (its record is opaque, so no padlock).
+	if strings.HasPrefix(claimed, "view-source:") && strings.TrimPrefix(claimed, "view-source:") == committed {
+		return "view-source:" + ku.String()
+	}
 	// Only a plain URL of the committed document's scheme and host: not
 	// a URL with one inside (blob:https://...), whose origin is the
 	// inner URL's.
