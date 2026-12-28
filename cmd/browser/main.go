@@ -43,8 +43,10 @@ import (
 	gpuhelper "browser/platform/gpu/helper"
 	_ "browser/platform/gpu/helper/glesbackend" // the GPU server for the helper role (purego, helper only)
 	fakecapture "browser/platform/headless"
+	"browser/platform/sandbox"
 	"browser/profile"
 	"browser/rtc/pc"
+	_ "browser/tabproc/tab" // the tab process role
 	"browser/ui"
 )
 
@@ -55,6 +57,9 @@ func main() {
 		gpuhelper.Main()
 		return
 	}
+	// The other sandboxed roles (platform/sandbox): the tab process
+	// (tabproc/tab). RunIfChild never returns in one.
+	sandbox.RunIfChild()
 	gctune.Start(gctune.Config{}) // heap-goal floor + soft memory limit (internal/gctune)
 	headless := flag.Bool("headless", false, "render without a window; needs an output: -o FILE.png, -dump, -dump-dom, -save-page FILE, -print-to-pdf FILE or -mcp")
 	width := flag.Int("w", 1280, "viewport width (CSS px)")

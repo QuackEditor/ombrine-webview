@@ -28,7 +28,18 @@ navigation revokes the frame's previous document and its frames. When
 a tab process ends, the browser learns why (`host.Exit`: closed,
 killed, protocol violation, or crashed, with the exit status) and the
 last top-level page it committed, for a reload. Tested end to end on
-Linux. Not yet: the crash page itself and anything else of the UI;
+Linux. The browser can run its tabs this way, as an experiment:
+`BROWSER_TAB_PROCESS=1` on Linux (not for private tabs or sandboxed
+popups yet). The UI drives a `ui.Page`, either an in-process page or a
+tab process (`ui/remotepage.go`); browsing, input, resizing, zoom,
+back and forward, reload, stop and find work, and a crashed tab shows
+its last frame dimmed with the crash message until a reload starts a
+new process. The address bar shows the URL the tab reports only within
+the origin of the document the browser committed (else that
+document's URL), and tab processes run without the back-forward cache,
+so every history step goes through the browser. Most other features
+(dialogs, downloads, permissions, passwords, printing, the inspector)
+are not there yet. Not yet either:
 revoking the document of a frame element the page removes (until the
 next top-level navigation, which clears all).
 

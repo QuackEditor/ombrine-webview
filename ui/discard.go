@@ -286,7 +286,7 @@ func (b *Browser) restoreDiscarded(t *tab) {
 	d := t.x.disc
 	t.x.disc = nil
 	old := t.page
-	t.page = b.newEnginePage(t)
+	t.page = b.newTabPage(t)
 	b.closePage(old, nil)
 	b.clearTabReloadBars(t)
 	t.x.muteSent = 0

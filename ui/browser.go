@@ -584,7 +584,7 @@ func (b *Browser) newTabWith(u string, sb engine.Sandbox) *tab {
 	} else {
 		t.ctr.id = b.ctrNext // containers.go
 	}
-	t.page = b.newEnginePage(t)
+	t.page = b.newTabPage(t)
 	b.tabs = append(b.tabs, t)
 	b.switchTab(len(b.tabs) - 1)
 	if u != "" {
@@ -596,7 +596,39 @@ func (b *Browser) newTabWith(u string, sb engine.Sandbox) *tab {
 // newEnginePage creates t's engine page (also when a discarded tab comes
 // back, discard.go). Its callbacks reach the window that owns the tab
 // when they run (tab.post), so a tab can move to another window.
+// newTabPage makes t's page: in a sandboxed tab process when they are
+// enabled (remotepage.go; an in-process page if one cannot start), else
+// in this process.
+func (b *Browser) newTabPage(t *tab) Page {
+	// Not yet for private tabs and sandboxed popups (their settings are
+	// not passed to a tab process yet).
+	if remoteTabsEnabled() && !t.priv && !t.x.sandbox.On {
+		cfg, _ := b.tabPageConfig(t)
+		p, err := newRemotePage(cfg)
+		if err == nil {
+			return p
+		}
+		fmt.Fprintf(os.Stderr, "tab process: %v; the tab runs in the browser process\n", err)
+	}
+	return b.newEnginePage(t)
+}
+
 func (b *Browser) newEnginePage(t *tab) *engine.Page {
+	cfg, sw := b.tabPageConfig(t)
+	p := engine.NewPage(cfg)
+	sw.page.Store(p)
+	b.agentPageCreated(t, p)
+	b.inspectPageCreated(t, p)
+	if b.a11yp.caret {
+		p.SetCaretBrowsing(true) // a11yprefs.go
+	}
+	return p
+}
+
+// tabPageConfig is the configuration of a new page for t: its size,
+// profile and every hook the UI handles (a sandboxed tab process's page
+// gets the same hooks: remotepage.go).
+func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 	pw, ph := b.pageSize()
 	gen := t.x.pageGen.Add(1)
 	prof := b.tabProfile(t)
@@ -740,14 +772,7 @@ func (b *Browser) newEnginePage(t *tab) *engine.Page {
 	cfg.WebProfile = b.cfg.WebProfile
 	// videolayer.go: hardware video layers (Android)
 	b.videoLayerConfigure(t, &cfg)
-	p := engine.NewPage(cfg)
-	sw.page.Store(p)
-	b.agentPageCreated(t, p)
-	b.inspectPageCreated(t, p)
-	if b.a11yp.caret {
-		p.SetCaretBrowsing(true) // a11yprefs.go
-	}
-	return p
+	return cfg, sw
 }
 
 func (b *Browser) closeTab(i int) {
