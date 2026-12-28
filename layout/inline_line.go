@@ -904,14 +904,20 @@ func (l *lctx) ellipsizeLine(root *Box, ln *lineBox, limit float64) {
 			continue
 		}
 		if fr.kind == fragText && fr.x < cut {
+			// keep whole clusters (a letter with its marks)
 			var g text.PackedGlyphs
 			w := 0.0
-			for _, gl := range fr.glyphs {
-				if fr.x+w+gl.Advance > cut {
+			for i := 0; i < len(fr.glyphs); {
+				j, cw := i+1, fr.glyphs[i].Advance
+				for ; j < len(fr.glyphs) && fr.glyphs[j].Cluster == fr.glyphs[i].Cluster; j++ {
+					cw += fr.glyphs[j].Advance
+				}
+				if fr.x+w+cw > cut {
 					break
 				}
-				g = append(g, gl)
-				w += gl.Advance
+				g = append(g, fr.glyphs[i:j]...)
+				w += cw
+				i = j
 			}
 			if len(g) > 0 {
 				nf := *fr
@@ -965,12 +971,19 @@ func (l *lctx) ellipsizeLineRTL(root *Box, ln *lineBox, limit float64) {
 			continue
 		}
 		if fr.kind == fragText && fr.x+fr.w > cut {
-			// keep the glyphs right of the cut (the start of the text)
+			// keep the whole clusters right of the cut (the start of the text)
 			k := len(fr.glyphs)
 			w := 0.0
-			for k > 0 && fr.x+fr.w-w-fr.glyphs[k-1].Advance >= cut {
-				k--
-				w += fr.glyphs[k].Advance
+			for k > 0 {
+				i, cw := k-1, fr.glyphs[k-1].Advance
+				for i > 0 && fr.glyphs[i-1].Cluster == fr.glyphs[k-1].Cluster {
+					i--
+					cw += fr.glyphs[i].Advance
+				}
+				if fr.x+fr.w-w-cw < cut {
+					break
+				}
+				k, w = i, w+cw
 			}
 			if k < len(fr.glyphs) {
 				g := make(text.PackedGlyphs, len(fr.glyphs)-k)
