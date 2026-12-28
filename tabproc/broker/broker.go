@@ -305,6 +305,17 @@ type navGrant struct {
 
 func (n *Net) IssueNavToken(u *url.URL) uint64 { return n.issue(u, navGrant{}) }
 
+// nextNav starts a new top-level navigation generation, superseding
+// the running one; n.mu is held.
+func (n *Net) nextNav() uint64 {
+	n.navGen++
+	if n.navChanged != nil {
+		close(n.navChanged)
+		n.navChanged = nil
+	}
+	return n.navGen
+}
+
 // maxVisited bounds Net.visited.
 const maxVisited = 64
 
@@ -369,8 +380,11 @@ func (n *Net) issue(u *url.URL, g navGrant) uint64 {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	// Only the newest navigation the browser asked for may happen: an
-	// older token the tab kept is void (it is browser authority).
+	// older token the tab kept is void (it is browser authority), and so
+	// is a top-level fetch already running (its commit would void this
+	// token).
 	clear(n.tokens)
+	n.nextNav()
 	// Random, not sequential: the token alone lets a tab make a
 	// browser-class (no address rules) document fetch, so it must not be
 	// guessable from an earlier one. A wrong guess burns the token.
@@ -624,13 +638,22 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 				return nil, nil, ErrDenied
 			}
 		}
-		n.navGen++
-		gen = n.navGen
-		if n.navChanged != nil {
-			close(n.navChanged)
-			n.navChanged = nil
-		}
+		gen = n.nextNav()
 		n.mu.Unlock()
+	}
+	if r.Dest == netload.DestIframe {
+		// Each redirect a frame navigation follows passes the parent's
+		// COEP too, not only the final response.
+		prev := q.CheckRedirect
+		q.CheckRedirect = func(h *netload.RedirectHop) error {
+			if !n.frameCORP(r.FrameParent, h.From, h.Header) {
+				return ErrBlocked
+			}
+			if prev != nil {
+				return prev(h)
+			}
+			return nil
+		}
 	}
 	ctx = n.withAuth(ctx, r, gen) // auth.go
 	resp, s, err := n.Loader.FetchStream(ctx, q)

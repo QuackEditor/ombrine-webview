@@ -645,3 +645,53 @@ func TestCSPSandboxPolicies(t *testing.T) {
 		}
 	}
 }
+
+// A frame navigation's redirect without CORP, under the parent's
+// require-corp, stops the chain (not only the final response counts).
+// From Sol's review.
+func TestFrameRedirectCORP(t *testing.T) {
+	e := newPolicyEnv(t, http.Header{"Cross-Origin-Embedder-Policy": {"require-corp"}})
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hop" {
+			http.Redirect(w, r, e.b.URL+"/final", 302)
+			return
+		}
+		typed("text/html", "<html>frame", "Cross-Origin-Resource-Policy", "cross-origin")(w, r)
+	})
+	body, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/hop", Mode: "navigate", Dest: netload.DestIframe, FrameParent: e.doc})
+	if !errors.Is(err, ErrBlocked) {
+		t.Fatalf("hop without CORP followed: requests=%v body=%q response=%+v err=%v", e.requests(), body, resp, err)
+	}
+}
+
+// A token the browser issues supersedes a top-level fetch already
+// running: the older response cannot commit and void the newer token.
+// From Sol's review.
+func TestIssuedTokenSupersedesInflight(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	started, release := make(chan struct{}), make(chan struct{})
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		typed("text/html", "<html>old")(w, r)
+	})
+	old, _ := url.Parse(e.b.URL + "/old")
+	tok := e.n.IssueNavToken(old)
+	done := make(chan error, 1)
+	go func() {
+		_, s, err := e.n.Do(context.Background(), NetRequest{URL: old.String(), Mode: "navigate", Dest: netload.DestDocument, Credentials: "include", NavToken: tok})
+		if s != nil {
+			s.Close()
+		}
+		done <- err
+	}()
+	<-started
+	newer, _ := url.Parse(e.a.URL + "/new")
+	next := e.n.IssueNavToken(newer)
+	close(release)
+	oldErr := <-done
+	_, newErr := e.n.Build(NetRequest{URL: newer.String(), Mode: "navigate", Dest: netload.DestDocument, Credentials: "include", NavToken: next})
+	if !errors.Is(oldErr, ErrSuperseded) || newErr != nil {
+		t.Fatalf("old response err=%v; newer issued token err=%v", oldErr, newErr)
+	}
+}

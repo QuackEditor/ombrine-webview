@@ -565,6 +565,25 @@ func needsSniff(resp *netload.Response) bool {
 // X-Frame-Options and CSP frame-ancestors to a
 // frame response, against the origins of the documents that would
 // contain it (parent first). Unknown ancestors refuse.
+// frameCORP: a frame response (or redirect) from u passes the CORP
+// check of the parent's COEP.
+func (n *Net) frameCORP(parent DocID, u *url.URL, h http.Header) bool {
+	d, ok := n.Docs.Get(parent)
+	if !ok {
+		return false
+	}
+	o := origin.NewOpaque()
+	if d.Origin != "" {
+		o = origin.FromURL(d.URL)
+	}
+	return corpForFrame(d, o, u, h)
+}
+
+func corpForFrame(d Doc, o origin.Origin, u *url.URL, h http.Header) bool {
+	return coi.CheckCORP(coi.CORPCheck{Origin: o, Embedder: coi.EmbedderPolicy{Value: d.Embedder},
+		URL: u, Header: h, ForNavigation: true, CredentialsIncluded: true}).Allowed
+}
+
 func (n *Net) frameAllowed(resp *netload.Response, parent DocID) bool {
 	var ancestors []origin.Origin
 	for id, i := parent, 0; id != 0; i++ {
@@ -576,9 +595,7 @@ func (n *Net) frameAllowed(resp *netload.Response, parent DocID) bool {
 		if d.Origin != "" {
 			o = origin.FromURL(d.URL)
 		}
-		if i == 0 && !coi.CheckCORP(coi.CORPCheck{Origin: o,
-			Embedder: coi.EmbedderPolicy{Value: d.Embedder}, URL: resp.URL, Header: resp.Header,
-			ForNavigation: true, CredentialsIncluded: true}).Allowed {
+		if i == 0 && !corpForFrame(d, o, resp.URL, resp.Header) {
 			return false
 		}
 		ancestors = append(ancestors, o)
