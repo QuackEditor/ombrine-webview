@@ -360,6 +360,7 @@
   "phone_layout.find": {"en": "Find in page", "fr": "Rechercher dans la page"},
   "phone_layout.desktop_site": {"en": "Desktop site", "fr": "Version pour ordinateur"},
   "sessionbar.crashed": {"en": "The browser did not shut down correctly.", "fr": "Le navigateur ne s’est pas fermé correctement."},
+  "tabproc.start_failed": {"en": "The sandboxed tab could not start. Reload to try again.", "fr": "L’onglet isolé n’a pas pu démarrer. Rechargez pour réessayer."},
   "sessionbar.restore": {"en": "Restore tabs", "fr": "Restaurer les onglets"},
   "sessionbar.restored": {"en": "The browser did not shut down correctly. Your tabs were restored without loading them.", "fr": "Le navigateur ne s’est pas fermé correctement. Vos onglets ont été restaurés sans être chargés."},
   "sessionbar.show_last": {"en": "Show last tab", "fr": "Afficher le dernier onglet"},

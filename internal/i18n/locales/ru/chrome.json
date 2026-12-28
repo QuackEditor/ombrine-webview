@@ -359,6 +359,7 @@
   "phone_layout.find": {"en": "Find in page", "ru": "Найти на странице"},
   "phone_layout.desktop_site": {"en": "Desktop site", "ru": "Версия для ПК"},
   "sessionbar.crashed": {"en": "The browser did not shut down correctly.", "ru": "Работа браузера завершилась некорректно."},
+  "tabproc.start_failed": {"en": "The sandboxed tab could not start. Reload to try again.", "ru": "Не удалось запустить изолированную вкладку. Перезагрузите, чтобы повторить попытку."},
   "sessionbar.restore": {"en": "Restore tabs", "ru": "Восстановить вкладки"},
   "sessionbar.restored": {"en": "The browser did not shut down correctly. Your tabs were restored without loading them.", "ru": "Работа браузера завершилась некорректно. Ваши вкладки восстановлены без загрузки."},
   "sessionbar.show_last": {"en": "Show last tab", "ru": "Показать последнюю вкладку"},

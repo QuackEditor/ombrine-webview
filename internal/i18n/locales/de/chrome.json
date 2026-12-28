@@ -359,6 +359,7 @@
   "phone_layout.find": {"en": "Find in page", "de": "Auf Seite suchen"},
   "phone_layout.desktop_site": {"en": "Desktop site", "de": "Desktop-Website"},
   "sessionbar.crashed": {"en": "The browser did not shut down correctly.", "de": "Der Browser wurde nicht ordnungsgemäß beendet."},
+  "tabproc.start_failed": {"en": "The sandboxed tab could not start. Reload to try again.", "de": "Der isolierte Tab konnte nicht gestartet werden. Neu laden, um es erneut zu versuchen."},
   "sessionbar.restore": {"en": "Restore tabs", "de": "Tabs wiederherstellen"},
   "sessionbar.restored": {"en": "The browser did not shut down correctly. Your tabs were restored without loading them.", "de": "Der Browser wurde nicht ordnungsgemäß beendet. Ihre Tabs wurden wiederhergestellt, ohne sie zu laden."},
   "sessionbar.show_last": {"en": "Show last tab", "de": "Letzten Tab anzeigen"},

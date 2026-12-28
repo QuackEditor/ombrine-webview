@@ -39,6 +39,7 @@ run Ombrine from a terminal, it starts in [text mode](text-mode.md).
 | `-extra-ca FILE` | Also trust the certificate authorities in this PEM file for this run (home lab, intranet, test servers). They're added to the system's roots. To trust one for good, use Settings › Advanced › Trusted certificates. |
 | `-webrtc` | Turn WebRTC on for this run even if the setting is off (secure pages only). WebRTC is on by default: see [Calls](calls.md). |
 | `-no-webrtc` | Turn WebRTC off for this run: no calls, and camera and microphone requests are refused. |
+| `-tab-process` | Experimental, Linux only: run each tab in its own sandboxed process (the same as `BROWSER_TAB_PROCESS=1`). Private tabs stay in the browser process, and many features (permissions, passwords, printing, the inspector) don't work in such tabs yet. See [Tab isolation](tab-isolation.md). |
 
 Examples:
 

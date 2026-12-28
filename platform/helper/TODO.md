@@ -49,3 +49,20 @@
 - ARCHITECTURE.md (not ours) — Done (stale-done, verified 2026-12-25):
   Windows restricted token / AppContainer / job / pipes / section are
   documented there.
+
+## From tab isolation (tabproc), 2026-12-28
+
+- seccomp: the base allowlist (`seccompAllow`) is shared by every role,
+  with `ioctl` and `memfd_create` for GPU drivers. A role without
+  devices (the tab role: `sandbox` Caps ReadFonts only) should not get
+  them; also refuse `PROT_EXEC` in `mprotect`/`mmap` for it (no JIT).
+- seccomp: check the high word of `clone` flags (`offArg0H == 0`), as
+  for kill/tgkill/prlimit64.
+- Helpers inherit the browser's stderr (spawn_linux.go): from a
+  terminal, a compromised GPU or media helper can issue tty ioctls
+  (TIOCSTI where the kernel still allows it). tabproc/host now passes
+  tab processes a pipe; the GPU and media helpers should get one too,
+  or tty ioctls should be denied.
+- UsernsAvailable only reads the AppArmor sysctl: with an AppArmor
+  profile granting `userns` to Ombrine (to ship with the packages, an
+  owner decision), it should probe instead.

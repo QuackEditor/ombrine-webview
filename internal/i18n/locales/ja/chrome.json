@@ -359,6 +359,7 @@
   "phone_layout.find": {"en": "Find in page", "ja": "ページ内検索"},
   "phone_layout.desktop_site": {"en": "Desktop site", "ja": "PC 版サイト"},
   "sessionbar.crashed": {"en": "The browser did not shut down correctly.", "ja": "ブラウザが正常に終了しませんでした。"},
+  "tabproc.start_failed": {"en": "The sandboxed tab could not start. Reload to try again.", "ja": "分離されたタブを起動できませんでした。再読み込みしてもう一度お試しください。"},
   "sessionbar.restore": {"en": "Restore tabs", "ja": "タブを復元"},
   "sessionbar.restored": {"en": "The browser did not shut down correctly. Your tabs were restored without loading them.", "ja": "ブラウザが正常に終了しませんでした。タブは読み込まれない状態で復元されました。"},
   "sessionbar.show_last": {"en": "Show last tab", "ja": "最後のタブを表示"},

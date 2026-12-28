@@ -21,16 +21,24 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/internal/i18n"
 	"browser/internal/origin"
 	"browser/platform"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
 )
 
-// remoteTabsEnabled: new tabs run in sandboxed tab processes.
-func remoteTabsEnabled() bool {
-	return runtime.GOOS == "linux" && os.Getenv("BROWSER_TAB_PROCESS") == "1"
+// remoteTabsEnabled: new tabs run in sandboxed tab processes (on: the
+// -tab-process flag, Config.TabProcesses; or BROWSER_TAB_PROCESS=1).
+func remoteTabsEnabled(on bool) bool {
+	return runtime.GOOS == "linux" && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
 }
+
+// navRevert is how long the address bar keeps a URL the user asked for
+// while the tab commits no new document: then it shows the committed
+// one again (a compromised tab could otherwise ignore the navigation
+// and leave its page under the address the user typed).
+var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
 	cfg engine.Config
@@ -45,17 +53,49 @@ type remotePage struct {
 	zoom     float64
 	crashed  *image.RGBA // the last frame, dimmed, once the tab process ended
 	crashURL string      // the last committed URL then (host.Exit.URL)
+
+	// A navigation the browser asked for: the committed URL then, and
+	// a generation for its revert timer.
+	navPending bool
+	navFrom    string
+	navGen     uint64
+	closing    chan struct{} // closed by Close (closedCh)
 }
 
+// newRemotePage starts a page in a tab process. If the process cannot
+// start, the page says so (the user asked for sandboxed tabs: it does
+// not quietly run in this process); Reload tries again.
 func newRemotePage(cfg engine.Config) (*remotePage, error) {
 	p := &remotePage{cfg: cfg, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
 	if p.zoom == 0 {
 		p.zoom = 1
 	}
 	if err := p.start(); err != nil {
-		return nil, err
+		p.failed(err)
+		return p, err
 	}
 	return p, nil
+}
+
+// failed shows that the tab process could not start.
+func (p *remotePage) failed(err error) {
+	img := image.NewRGBA(image.Rect(0, 0, max(p.w, 1), max(p.h, 1)))
+	for i := range img.Pix {
+		img.Pix[i] = 0xf0
+	}
+	p.mu.Lock()
+	p.crashed = img
+	p.mu.Unlock()
+	c := p.cfg
+	if c.OnLoading != nil {
+		c.OnLoading(false)
+	}
+	if c.OnTitle != nil {
+		c.OnTitle(i18n.T("tabproc.start_failed", "The sandboxed tab could not start. Reload to try again.") + " (" + engine.TerminalSafe(err.Error()) + ")")
+	}
+	if c.OnFrame != nil {
+		c.OnFrame(img, img.Rect)
+	}
 }
 
 func (p *remotePage) start() error {
@@ -66,6 +106,7 @@ func (p *remotePage) start() error {
 			}
 		},
 		OnState: p.onState, OnFind: p.onFind, OnExit: p.onExit,
+		OnDialog: p.onDialog, OnOpenTab: p.onOpenTab, OnDownload: p.onDownload, // remotepage_ui.go
 	})
 	if err != nil {
 		return err
@@ -121,19 +162,17 @@ func (p *remotePage) onState(st proto.State) {
 		c.OnTitle(st.Title)
 	}
 	if t != nil {
-		u := trustedURL(t, st.URL)
+		force := false
 		p.mu.Lock()
-		changed := u != p.shownURL
-		p.shownURL = u
-		p.mu.Unlock()
-		if changed {
-			if c.OnSecurity != nil {
-				c.OnSecurity(u, engine.PageSecurity{})
-			}
-			if c.OnURL != nil {
-				c.OnURL(u)
+		if p.navPending {
+			if t.URL() != p.navFrom {
+				p.navPending = false // a new document committed
+			} else if old.Loading && !st.Loading {
+				p.navPending, force = false, true // the navigation ended without one
 			}
 		}
+		p.mu.Unlock()
+		p.showURL(t, st.URL, force)
 	}
 	if st.Loading != old.Loading && c.OnLoading != nil {
 		c.OnLoading(st.Loading)
@@ -147,6 +186,49 @@ func (p *remotePage) onState(st proto.State) {
 	if st.Cursor != old.Cursor && c.OnCursor != nil {
 		c.OnCursor(platform.Cursor(st.Cursor))
 	}
+}
+
+// showURL reports the URL the address bar may show for the tab's
+// claim, if it changed or force (to replace what the UI showed for a
+// navigation that did not commit).
+func (p *remotePage) showURL(t *host.Tab, claimed string, force bool) {
+	u := trustedURL(t, claimed)
+	p.mu.Lock()
+	changed := u != p.shownURL || force
+	p.shownURL = u
+	p.mu.Unlock()
+	if !changed || u == "" {
+		return
+	}
+	if c := p.cfg; c.OnSecurity != nil {
+		c.OnSecurity(u, engine.PageSecurity{})
+	}
+	if c := p.cfg; c.OnURL != nil {
+		c.OnURL(u)
+	}
+}
+
+// navStarted notes a navigation the browser asked for: if no document
+// commits within navRevert (or the tab says it stopped loading), the
+// address bar goes back to the committed URL.
+func (p *remotePage) navStarted(t *host.Tab) {
+	p.mu.Lock()
+	p.navPending, p.navFrom = true, t.URL()
+	p.navGen++
+	gen := p.navGen
+	p.mu.Unlock()
+	time.AfterFunc(navRevert, func() {
+		p.mu.Lock()
+		revert := p.navPending && p.navGen == gen && p.tab == t && t.URL() == p.navFrom
+		if revert {
+			p.navPending = false
+		}
+		claimed := p.st.URL
+		p.mu.Unlock()
+		if revert {
+			p.showURL(t, claimed, true)
+		}
+	})
 }
 
 func (p *remotePage) onFind(f proto.FindResult) {
@@ -198,25 +280,50 @@ func (p *remotePage) Close() {
 	p.mu.Lock()
 	t := p.tab
 	p.closed = true
+	if p.closing != nil {
+		select {
+		case <-p.closing:
+		default:
+			close(p.closing)
+		}
+	}
 	p.mu.Unlock()
 	if t != nil {
 		t.Close()
 	}
 }
 
-func (p *remotePage) Navigate(u string) {
+func (p *remotePage) Navigate(u string) { p.navigate(u, nil, "") }
+
+// NavigateFrom is a navigation a page started (a link it opened in a
+// new tab): with the opener's authority (host.Opener, from the
+// browser's records of the opener's tab), never the browser's own.
+func (p *remotePage) NavigateFrom(rawURL, initiator string) {
+	o := takeOpener(rawURL, initiator) // remotepage_ui.go
+	p.navigate(rawURL, &o, "")
+}
+
+func (p *remotePage) navigate(u string, from *openerRef, _ string) {
 	if p.isCrashed() {
-		p.restart(u)
+		p.restart(u, from)
 		return
 	}
 	if t := p.current(); t != nil {
-		t.Navigate(u)
+		p.navTo(t, u, from)
 	}
 }
 
-// NavigateFrom is a navigation the UI starts on behalf of a page (the
-// initiator's authority is not carried over to a tab process yet).
-func (p *remotePage) NavigateFrom(rawURL, _ string) { p.Navigate(rawURL) }
+func (p *remotePage) navTo(t *host.Tab, u string, from *openerRef) {
+	var err error
+	if from != nil {
+		err = t.NavigateFrom(u, from.opener, from.refPolicy)
+	} else {
+		err = t.Navigate(u)
+	}
+	if err == nil {
+		p.navStarted(t)
+	}
+}
 
 func (p *remotePage) NavigateRestore(rawURL string, _, _ float64) { p.Navigate(rawURL) }
 
@@ -238,7 +345,7 @@ func (p *remotePage) Reload() {
 	crashed, u := p.crashed != nil, p.crashURL
 	p.mu.Unlock()
 	if crashed {
-		p.restart(u)
+		p.restart(u, nil)
 		return
 	}
 	p.command(proto.Command{Op: proto.CmdReload})
@@ -247,7 +354,7 @@ func (p *remotePage) Reload() {
 func (p *remotePage) ReloadForSetting(engine.ReloadNoticeReason) { p.Reload() }
 
 // restart replaces an ended tab process with a new one on u.
-func (p *remotePage) restart(u string) {
+func (p *remotePage) restart(u string, from *openerRef) {
 	p.mu.Lock()
 	old, closed := p.tab, p.closed
 	p.mu.Unlock()
@@ -258,10 +365,11 @@ func (p *remotePage) restart(u string) {
 		go old.Close()
 	}
 	if err := p.start(); err != nil {
+		p.failed(err)
 		return
 	}
 	if u != "" {
-		p.current().Navigate(u)
+		p.navTo(p.current(), u, from)
 	}
 }
 

@@ -360,6 +360,7 @@
   "phone_layout.find": {"en": "Find in page", "es": "Buscar en la página"},
   "phone_layout.desktop_site": {"en": "Desktop site", "es": "Versión para ordenador"},
   "sessionbar.crashed": {"en": "The browser did not shut down correctly.", "es": "El navegador no se cerró correctamente."},
+  "tabproc.start_failed": {"en": "The sandboxed tab could not start. Reload to try again.", "es": "No se pudo iniciar la pestaña aislada. Recarga para volver a intentarlo."},
   "sessionbar.restore": {"en": "Restore tabs", "es": "Restaurar pestañas"},
   "sessionbar.restored": {"en": "The browser did not shut down correctly. Your tabs were restored without loading them.", "es": "El navegador no se cerró correctamente. Tus pestañas se han restaurado sin cargarlas."},
   "sessionbar.show_last": {"en": "Show last tab", "es": "Mostrar la última pestaña"},

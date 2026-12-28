@@ -359,6 +359,7 @@
   "phone_layout.find": {"en": "Find in page", "zh-CN": "在页面中查找"},
   "phone_layout.desktop_site": {"en": "Desktop site", "zh-CN": "桌面版网站"},
   "sessionbar.crashed": {"en": "The browser did not shut down correctly.", "zh-CN": "浏览器上次未能正常关闭。"},
+  "tabproc.start_failed": {"en": "The sandboxed tab could not start. Reload to try again.", "zh-CN": "无法启动隔离的标签页。请重新加载以重试。"},
   "sessionbar.restore": {"en": "Restore tabs", "zh-CN": "恢复标签页"},
   "sessionbar.restored": {"en": "The browser did not shut down correctly. Your tabs were restored without loading them.", "zh-CN": "浏览器上次未能正常关闭。已恢复您的标签页，但暂未加载。"},
   "sessionbar.show_last": {"en": "Show last tab", "zh-CN": "显示上一个标签页"},

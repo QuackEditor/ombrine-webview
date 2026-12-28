@@ -28,18 +28,42 @@ navigation revokes the frame's previous document and its frames. When
 a tab process ends, the browser learns why (`host.Exit`: closed,
 killed, protocol violation, or crashed, with the exit status) and the
 last top-level page it committed, for a reload. Tested end to end on
-Linux. The browser can run its tabs this way, as an experiment:
-`BROWSER_TAB_PROCESS=1` on Linux (not for private tabs or sandboxed
-popups yet). The UI drives a `ui.Page`, either an in-process page or a
+Linux. The browser can run its tabs this way, as an experiment you
+turn on: `-tab-process` or `BROWSER_TAB_PROCESS=1` on Linux (not for
+private tabs or sandboxed popups yet). It stays off by default. If a
+tab process cannot start (for example where unprivileged user
+namespaces are restricted, as on recent Ubuntu), the tab says so and
+Reload tries again: it never quietly runs in the browser process. A
+tab process's stderr is a pipe the browser copies out with control
+characters replaced, never the browser's terminal. The UI drives a `ui.Page`, either an in-process page or a
 tab process (`ui/remotepage.go`); browsing, input, resizing, zoom,
 back and forward, reload, stop and find work, and a crashed tab shows
 its last frame dimmed with the crash message until a reload starts a
 new process. The address bar shows the URL the tab reports only within
 the origin of the document the browser committed (else that
 document's URL), and tab processes run without the back-forward cache,
-so every history step goes through the browser. Most other features
-(dialogs, downloads, permissions, passwords, printing, the inspector)
-are not there yet. Not yet either:
+so every history step goes through the browser. A URL the user typed
+stays in the address bar only while it may still commit: if no new
+document commits within 15 seconds, or the tab says it stopped loading,
+the address bar shows the committed URL again.
+
+JavaScript dialogs, new tabs and downloads go through the browser. A
+dialog names the origin of one of the tab's documents (else the
+top-level one's); one is shown at a time. A page opens a new tab only
+right after the user's click or key press in it (the browser's record
+of the input it sent, one tab per press), and the new tab's first
+request goes with the opener document's authority as the browser
+recorded it (initiator, referrer), not the browser's own. A
+`window.open` opener does not cross processes: the new tab has none,
+as with `noopener`. Downloads are fetched again by the browser, with
+the initiating document from its records and its last record of the
+user's activation for the download limiter; downloads of `blob:` URLs,
+and form posts with a body over 64 KiB, are not supported yet. Most
+other features (permissions, HTTP authentication, passwords,
+printing, the inspector) are not there yet. An iframe sandboxed by
+its `sandbox` attribute only is known to the browser by its URL's
+origin: a compromised tab can act as it, which is the limit accepted
+above (a tab can act as any frame it hosts). Not yet either:
 revoking the document of a frame element the page removes (until the
 next top-level navigation, which clears all).
 

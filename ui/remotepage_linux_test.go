@@ -53,6 +53,23 @@ func TestRemoteTab(t *testing.T) {
 	// The address bar follows (the browser committed the page again).
 	h.waitFor("the first URL again", func(b *Browser) bool { return b.cur().url == srv.URL+"/one" })
 
+	// A navigation that commits nothing (here a refused connection; a
+	// compromised tab could ignore the navigation): the address bar
+	// goes back to the committed URL.
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL + "/x"
+	dead.Close()
+	var shown string
+	h.onUI(func(b *Browser) {
+		shown = string(b.addr)
+		b.setAddrOptimistic(b.cur(), deadURL)
+		if string(b.addr) == shown {
+			t.Error("the optimistic address did not show")
+		}
+		b.cur().page.Navigate(deadURL)
+	})
+	h.waitFor("the committed address again", func(b *Browser) bool { return string(b.addr) == shown })
+
 	// The page's frames reach the UI.
 	var painted bool
 	h.waitFor("a frame", func(b *Browser) bool {

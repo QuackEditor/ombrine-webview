@@ -37,10 +37,13 @@ type Config struct {
 	Scripting     bool
 	SearchURL     string // "internal" (about:search), "ddg", or a search URL prefix; "" = the profile's search engine setting
 	// Resolver checks ambiguous address-bar input (default: the profile's secure DNS policy, netload.HostLookup).
-	Resolver   HostResolver
-	Home       string // initial URL ("" = about:blank)
-	Quiet      bool   // do not print console messages
-	ForcedDark bool   // forced dark reading mode (toggled with Ctrl+Shift+D)
+	Resolver HostResolver
+	Home     string // initial URL ("" = about:blank)
+	Quiet    bool   // do not print console messages
+	// TabProcesses runs tabs in sandboxed tab processes (experimental,
+	// Linux: docs/tab-isolation.md; also BROWSER_TAB_PROCESS=1).
+	TabProcesses bool
+	ForcedDark   bool // forced dark reading mode (toggled with Ctrl+Shift+D)
 	// Private marks a private window: the chrome uses the private theme
 	// (theme.go). The caller also passes an in-memory Profile.
 	Private bool
@@ -597,18 +600,18 @@ func (b *Browser) newTabWith(u string, sb engine.Sandbox) *tab {
 // back, discard.go). Its callbacks reach the window that owns the tab
 // when they run (tab.post), so a tab can move to another window.
 // newTabPage makes t's page: in a sandboxed tab process when they are
-// enabled (remotepage.go; an in-process page if one cannot start), else
-// in this process.
+// enabled (remotepage.go; if one cannot start, a page that says so,
+// never quietly one in this process), else in this process.
 func (b *Browser) newTabPage(t *tab) Page {
 	// Not yet for private tabs and sandboxed popups (their settings are
 	// not passed to a tab process yet).
-	if remoteTabsEnabled() && !t.priv && !t.x.sandbox.On {
+	if remoteTabsEnabled(b.cfg.TabProcesses) && !t.priv && !t.x.sandbox.On {
 		cfg, _ := b.tabPageConfig(t)
-		p, err := newRemotePage(cfg)
-		if err == nil {
-			return p
+		p, err := newRemotePage(cfg) // on an error, a page that says so
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
 		}
-		fmt.Fprintf(os.Stderr, "tab process: %v; the tab runs in the browser process\n", err)
+		return p
 	}
 	return b.newEnginePage(t)
 }

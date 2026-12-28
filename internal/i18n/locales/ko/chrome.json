@@ -359,6 +359,7 @@
   "phone_layout.find": {"en": "Find in page", "ko": "페이지에서 찾기"},
   "phone_layout.desktop_site": {"en": "Desktop site", "ko": "데스크톱 사이트"},
   "sessionbar.crashed": {"en": "The browser did not shut down correctly.", "ko": "브라우저가 정상적으로 종료되지 않았습니다."},
+  "tabproc.start_failed": {"en": "The sandboxed tab could not start. Reload to try again.", "ko": "격리된 탭을 시작할 수 없습니다. 다시 시도하려면 새로고침하세요."},
   "sessionbar.restore": {"en": "Restore tabs", "ko": "탭 복원"},
   "sessionbar.restored": {"en": "The browser did not shut down correctly. Your tabs were restored without loading them.", "ko": "브라우저가 정상적으로 종료되지 않았습니다. 탭을 로드하지 않은 상태로 복원했습니다."},
   "sessionbar.show_last": {"en": "Show last tab", "ko": "마지막 탭 보기"},
