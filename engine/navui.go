@@ -179,6 +179,10 @@ type NewTabRequest struct {
 	// link's referrerpolicy or rel=noreferrer, else the opener
 	// document's); Page.NavigateNewTab applies it.
 	ReferrerPolicy string
+	// Opener, if set, is the UI's own record of the opening document,
+	// handed back unchanged to the new page's NavigateNewTab (a page in
+	// a tab process, ui/remotepage.go); the engine never sets or reads it.
+	Opener any
 }
 
 func (p *Page) canOpenTabs() bool {

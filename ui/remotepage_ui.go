@@ -4,9 +4,6 @@ package ui
 // has checked it first): dialogs, new tabs, downloads.
 
 import (
-	"sync"
-	"time"
-
 	"browser/download"
 	"browser/engine"
 	"browser/netload"
@@ -60,9 +57,14 @@ func (p *remotePage) onOpenTab(r host.OpenTab) {
 	if p.cfg.OnNewTab == nil {
 		return
 	}
-	putOpener(r.URL, r.From.URL(), openerRef{opener: r.From, refPolicy: r.ReferrerPolicy})
-	p.cfg.OnNewTab(engine.NewTabRequest{URL: r.URL, Initiator: r.From.URL(), ReferrerPolicy: r.ReferrerPolicy,
-		Sandbox: engine.Sandbox{On: r.Sandboxed, Allow: r.SandboxAllow}})
+	// The opener goes with the request; an in-process (sandboxed) popup
+	// gets its initiator URL, about:blank for an opaque opener.
+	initiator := r.From.URL()
+	if r.From.Opaque() {
+		initiator = "about:blank"
+	}
+	p.cfg.OnNewTab(engine.NewTabRequest{URL: r.URL, Initiator: initiator, ReferrerPolicy: r.ReferrerPolicy,
+		Sandbox: engine.Sandbox{On: r.Sandboxed, Allow: r.SandboxAllow}, Opener: &openerRef{opener: r.From, refPolicy: r.ReferrerPolicy}})
 }
 
 func (p *remotePage) onDownload(d host.Download) {
@@ -86,46 +88,13 @@ type openerRef struct {
 	refPolicy string
 }
 
-// The openers of new tabs a tab process asked for, from onOpenTab until
-// the new tab's NavigateFrom takes them (the UI passes only URLs on).
-var openers struct {
-	sync.Mutex
-	m map[[2]string]openerEntry
-}
-
-type openerEntry struct {
-	ref openerRef
-	at  time.Time
-}
-
-func putOpener(u, initiator string, r openerRef) {
-	openers.Lock()
-	defer openers.Unlock()
-	if openers.m == nil {
-		openers.m = map[[2]string]openerEntry{}
+// openerOf returns the opener a new tab's request carries: the
+// browser's record from the opening tab process (onOpenTab), else one
+// from the initiator URL, which only an engine page of this process set
+// (its NavigateNewTab and NavigateFrom).
+func openerOf(r engine.NewTabRequest) openerRef {
+	if o, ok := r.Opener.(*openerRef); ok && o != nil {
+		return *o
 	}
-	for k, e := range openers.m {
-		if time.Since(e.at) > time.Minute {
-			delete(openers.m, k)
-		}
-	}
-	if len(openers.m) < 64 {
-		openers.m[[2]string{u, initiator}] = openerEntry{r, time.Now()}
-	}
-}
-
-// takeOpener returns the opener recorded for a new tab's navigation,
-// else one from the initiator URL alone: from a page of this process,
-// whose initiator the engine set.
-func takeOpener(u, initiator string) openerRef {
-	openers.Lock()
-	e, ok := openers.m[[2]string{u, initiator}]
-	if ok {
-		delete(openers.m, [2]string{u, initiator})
-	}
-	openers.Unlock()
-	if ok {
-		return e.ref
-	}
-	return openerRef{opener: host.OpenerFromURL(initiator)}
+	return openerRef{opener: host.OpenerFromURL(r.Initiator), refPolicy: r.ReferrerPolicy}
 }

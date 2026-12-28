@@ -101,6 +101,10 @@ func OpenerFromURL(s string) Opener {
 	return Opener{d}
 }
 
+// Opaque reports whether the opener has an opaque origin (a sandboxed
+// document): its URL gives no authority.
+func (o Opener) Opaque() bool { return o.doc.Origin == "" }
+
 // URL is the opener document's URL.
 func (o Opener) URL() string {
 	if o.doc.URL == nil {

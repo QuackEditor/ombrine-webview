@@ -299,7 +299,7 @@ func (p *remotePage) Navigate(u string) { p.navigate(u, nil, "") }
 // new tab): with the opener's authority (host.Opener, from the
 // browser's records of the opener's tab), never the browser's own.
 func (p *remotePage) NavigateFrom(rawURL, initiator string) {
-	o := takeOpener(rawURL, initiator) // remotepage_ui.go
+	o := openerRef{opener: host.OpenerFromURL(initiator)} // set by an engine page of this process
 	p.navigate(rawURL, &o, "")
 }
 
@@ -308,10 +308,7 @@ func (p *remotePage) NavigateFrom(rawURL, initiator string) {
 // discarded (the opener's proxy reads closed), as with noopener.
 func (p *remotePage) NavigateNewTab(r engine.NewTabRequest) {
 	r.Popup.Discard()
-	o := takeOpener(r.URL, r.Initiator) // remotepage_ui.go
-	if o.refPolicy == "" {
-		o.refPolicy = r.ReferrerPolicy
-	}
+	o := openerOf(r) // remotepage_ui.go
 	p.navigate(r.URL, &o, "")
 }
 

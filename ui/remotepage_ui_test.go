@@ -10,20 +10,21 @@ import (
 	"browser/tabproc/proto"
 )
 
-// The UI starts a tab a page opened with NavigateNewTab: it takes the
-// recorded opener (and navigates with it).
-func TestRemoteNewTabTakesOpener(t *testing.T) {
-	u, initiator := "https://target.example/", "https://opener.example/"
-	putOpener(u, initiator, openerRef{opener: host.OpenerFromURL(initiator)})
-	defer takeOpener(u, initiator)
-	p := &remotePage{}
-	p.NavigateNewTab(engine.NewTabRequest{URL: u, Initiator: initiator})
-	openers.Lock()
-	_, remains := openers.m[[2]string{u, initiator}]
-	openers.Unlock()
-	if remains {
-		t.Fatal("NavigateNewTab did not take its opener")
+// A new tab's first navigation goes with the opener the request
+// carries (an opaque one stays opaque whatever its URL); only a request
+// without one, from an engine page of this process, uses its initiator.
+func TestRemoteNewTabOpener(t *testing.T) {
+	opaque := host.OpenerFromURL("")
+	r := engine.NewTabRequest{URL: "https://example.test/", Initiator: "https://example.test/opaque", Opener: &openerRef{opener: opaque}}
+	if o := openerOf(r); !o.opener.Opaque() {
+		t.Fatal("an opaque opener lost its opacity")
 	}
+	r.Opener = nil
+	if o := openerOf(r); o.opener.Opaque() || o.opener.URL() != r.Initiator {
+		t.Fatalf("in-process opener %+v", o)
+	}
+	p := &remotePage{}
+	p.NavigateNewTab(r) // no tab process: nothing to do, no panic
 }
 
 // An answered dialog leaves no goroutine behind.
