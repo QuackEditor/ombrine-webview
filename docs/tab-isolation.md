@@ -75,9 +75,13 @@ features (permissions, passwords, printing, the inspector) are not
 there yet. An iframe sandboxed by
 its `sandbox` attribute only is known to the browser by its URL's
 origin: a compromised tab can act as it, which is the limit accepted
-above (a tab can act as any frame it hosts). Not yet either:
-revoking the document of a frame element the page removes (until the
-next top-level navigation, which clears all).
+above (a tab can act as any frame it hosts). The tab reports discarded
+frame documents: removing a frame element,
+replacing its document with about:blank, or discarding its parent revokes
+the browser's frame record and its descendants. Unknown and top-level
+IDs in these notifications are ignored. A compromised tab can withhold
+these notifications; the browser still revokes all records on top-level
+navigation or process exit.
 
 ## Goal
 

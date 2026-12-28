@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"browser/netload"
+	"browser/platform"
 	"browser/platform/helper"
 	"browser/platform/sandbox"
 	"browser/tabproc/proto"
@@ -506,5 +507,51 @@ func TestTabExit(t *testing.T) {
 	}
 	if got := tab.Exit(); got.Reason != ExitClosed {
 		t.Fatalf("Exit after Close: %+v", got)
+	}
+}
+
+// Discarding a frame's context withdraws its broker authority, including
+// nested frames, while inherited blank documents leave their parent live.
+func TestTabFrameGoneRevokes(t *testing.T) {
+	skipUnavailable(t)
+	for _, action := range []string{"f.remove()", "f.src = 'about:blank'", "f.srcdoc = '<p>local</p>'"} {
+		t.Run(action, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				switch r.URL.Path {
+				case "/":
+					fmt.Fprintf(w, `<title>top</title><iframe id=f src="/frame"></iframe><script>
+var f = document.getElementById('f');
+f.onload = () => { f.onload = null; document.title = 'ready'; };
+addEventListener('keydown', () => { %s; document.title = 'done'; });
+</script>`, action)
+				case "/frame":
+					w.Write([]byte(`<iframe src="/nested"></iframe>`))
+				default:
+					w.Write([]byte(`<p>nested</p>`))
+				}
+			}))
+			defer srv.Close()
+			watch := newWatcher()
+			tab, err := Start(Options{W: 200, H: 100, Scripting: true, Loader: netload.NewLoader(), OnFrame: watch.onFrame, OnState: watch.onState})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tab.Close()
+			tab.Navigate(srv.URL + "/")
+			watch.until(t, "loaded frames", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+			if n := tab.net.Docs.Len(); n != 3 {
+				t.Fatalf("before discard: %d documents, want 3", n)
+			}
+			tab.SendInput(platform.KeyEvent{Key: "x", Code: "KeyX", Down: true})
+			watch.until(t, "discarded frame", func(s proto.State, _ *image.RGBA) bool { return s.Title == "done" })
+			deadline := time.Now().Add(5 * time.Second)
+			for tab.net.Docs.Len() != 1 && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if n := tab.net.Docs.Len(); n != 1 {
+				t.Fatalf("after discard: %d documents, want only top", n)
+			}
+		})
 	}
 }

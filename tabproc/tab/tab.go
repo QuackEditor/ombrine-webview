@@ -214,9 +214,10 @@ func (t *tab) start(in proto.Init) error {
 			t.mu.Unlock()
 			t.poke()
 		},
-		OnTitle:   func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
-		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
-		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnFrameGone: func(id uint64) { t.mux.Notify(proto.KFrameGone, proto.EncodeFrameGone(id)) },
+		OnTitle:     func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
+		OnURL:       func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
+		OnLoading:   func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
 		OnHistory: func(back, fwd bool) {
 			t.setState(func(st *proto.State) { st.CanBack, st.CanForward = back, fwd })
 		},

@@ -303,3 +303,34 @@ func TestNavTokenFrom(t *testing.T) {
 		t.Fatalf("%+v %v", q, err)
 	}
 }
+
+func TestRevokeFrame(t *testing.T) {
+	d := NewDocs()
+	u, _ := url.Parse("https://example.test/")
+	top, _ := d.add(Doc{URL: u})
+	frame, _ := d.add(Doc{URL: u, Parent: top})
+	nested, _ := d.add(Doc{URL: u, Parent: frame})
+	sibling, _ := d.add(Doc{URL: u, Parent: top})
+	n := NewNet(d, nil)
+	for _, id := range []DocID{0, top, ^DocID(0)} {
+		n.RevokeFrame(id)
+	}
+	if d.Len() != 4 {
+		t.Fatal("unknown or top-level ID revoked documents")
+	}
+	n.RevokeFrame(frame)
+	n.RevokeFrame(frame)
+	for _, id := range []DocID{frame, nested} {
+		if _, ok := d.Get(id); ok {
+			t.Fatalf("revoked %d still recorded", id)
+		}
+		if _, err := n.Build(NetRequest{Client: id, URL: u.String(), Mode: "cors", Credentials: "omit"}); !errors.Is(err, ErrDenied) {
+			t.Fatalf("revoked request: %v", err)
+		}
+	}
+	for _, id := range []DocID{top, sibling} {
+		if _, ok := d.Get(id); !ok {
+			t.Fatalf("live %d removed", id)
+		}
+	}
+}

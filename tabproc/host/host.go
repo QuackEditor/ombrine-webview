@@ -335,6 +335,13 @@ func (t *Tab) Resize(ctx context.Context, w, h int) error {
 
 func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 	switch m.Kind {
+	case proto.KFrameGone:
+		id, err := proto.DecodeFrameGone(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad frame gone: %w", err))
+			return
+		}
+		t.net.RevokeFrame(broker.DocID(id))
 	case proto.KFrame:
 		epoch, a, err := proto.DecodeFrame(m.Payload)
 		if err != nil {

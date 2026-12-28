@@ -421,8 +421,8 @@ func (ds *docState) navigateFrame(el *dom.Node, req navRequest) {
 	}
 	ctx, cancel := context.WithCancel(ds.ctx)
 	ctx = withSWFrame(ctx, el) // the frame's service worker (serviceworker.go)
-	if child != nil && child.client != 0 {
-		ctx = netload.WithReplaces(ctx, child.client) // revoked when the new document commits (tabproc/broker)
+	if child != nil && child.frameClient != 0 {
+		ctx = netload.WithReplaces(ctx, child.frameClient) // revoked when the new document commits (tabproc/broker)
 	}
 	if el.IsHTMLElement("embed") || el.IsHTMLElement("object") {
 		ctx = withCSPReq(ctx, cspReq{directive: csp.ObjectSrc}) // object-src, not frame-src (csp.go)
@@ -816,4 +816,13 @@ func (ds *docState) blobURLAccess(u *url.URL) (known, ok bool) {
 		}
 	}
 	return webapi.BlobURLAccess(u.String(), w)
+}
+
+// frameGone withdraws only this frame's own broker record, including
+// opaque documents whose requests have no client authority.
+func (ds *docState) frameGone() {
+	if ds.frameClient != 0 && ds.p.cfg.OnFrameGone != nil {
+		ds.p.cfg.OnFrameGone(ds.frameClient)
+	}
+	ds.frameClient = 0
 }

@@ -572,3 +572,13 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 	}
 	return resp, s, nil
 }
+
+// RevokeFrame removes a frame and its descendants from this tab. Unknown
+// IDs and top-level documents are ignored. Serialize with document commits.
+func (n *Net) RevokeFrame(id DocID) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if d, ok := n.Docs.Get(id); ok && d.Parent != 0 {
+		n.Docs.Remove(id)
+	}
+}

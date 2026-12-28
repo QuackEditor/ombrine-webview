@@ -28,7 +28,8 @@ import (
 
 // docState is everything the engine keeps for one loaded document.
 type docState struct {
-	client uint64
+	client      uint64
+	frameClient uint64 // broker-issued ID; never inherited by blank documents
 
 	certificateChain netload.CertificateChain
 	disabledRoot     bool
@@ -739,6 +740,7 @@ func (ds *docState) destroy() {
 		ds.ipage.insp.clearResponsive()
 	}
 	ds.unloaded = true
+	ds.frameGone()
 	if ds.unwatchSite != nil {
 		defer ds.unwatchSite()
 		defer close(ds.siteDone)
@@ -807,6 +809,9 @@ func (ds *docState) destroy() {
 func (ds *docState) responseClient(resp *netload.Response) {
 	if resp == nil {
 		return
+	}
+	if ds.parent != nil {
+		ds.frameClient = resp.Client
 	}
 	if !ds.org.IsOpaque() && aboutName(ds.url) != "blank" && aboutName(ds.url) != "srcdoc" {
 		ds.client = resp.Client

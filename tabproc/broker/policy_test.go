@@ -490,3 +490,39 @@ func TestCORSResponseView(t *testing.T) {
 		t.Fatalf("CORS response headers: %v", resp.Header)
 	}
 }
+
+// Revocation while a frame's top navigation is in flight must win over
+// that navigation's commit, just as a replacement frame does.
+func TestFrameGoneRevokesPendingNavigation(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	e.serve(typed("text/html", "frame"))
+	_, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/frame", Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := DocID(resp.Client)
+	arrived, release := make(chan struct{}), make(chan struct{})
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		close(arrived)
+		<-release
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("late"))
+	})
+	result := make(chan error, 1)
+	go func() {
+		_, body, err := e.n.Do(context.Background(), NetRequest{Client: frame, URL: e.b.URL + "/late", Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
+		if body != nil {
+			body.Close()
+		}
+		result <- err
+	}()
+	<-arrived
+	e.n.RevokeFrame(frame)
+	close(release)
+	if err := <-result; !errors.Is(err, ErrDenied) {
+		t.Fatalf("late navigation: %v", err)
+	}
+	if e.n.Docs.Len() != 1 {
+		t.Fatal("revoked frame committed a document")
+	}
+}

@@ -153,6 +153,10 @@ type Config struct {
 	OnCursor      func(c platform.Cursor)
 	OnStatus      func(status string) // link URL under the pointer ("" clears)
 	OnLoading     func(loading bool)
+
+	// OnFrameGone reports the broker document of a discarded frame.
+	// Called on the page loop; used by tabproc to withdraw its authority.
+	OnFrameGone func(client uint64)
 	// OnSecurity, called right before every OnURL with the same URL,
 	// reports the security state of what the address bar shows: an
 	// error page instead of the site's document (no padlock), a TLS or

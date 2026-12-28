@@ -58,3 +58,37 @@ func TestDocumentClientContext(t *testing.T) {
 		}
 	}
 }
+
+// Only broker-issued frame IDs are withdrawn: a blank document may use
+// its creator's client for requests but does not own that record.
+func TestFrameGoneClient(t *testing.T) {
+	var gone []uint64
+	p := newWebPage(t, func(c *Config) { c.OnFrameGone = func(id uint64) { gone = append(gone, id) } })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if !p.Do(ctx, func(*Doc) {
+		u, _ := url.Parse("https://example.test/")
+		parent := p.newDoc(u)
+		parent.loadResponse(&netload.Response{URL: u, Client: 11, ContentType: "text/html"})
+		frame := p.newDocIn(u, parent, nil, sandboxFlags{}, parent, false)
+		frame.loadResponse(&netload.Response{URL: u, Client: 12, ContentType: "text/html"})
+		blankURL, _ := url.Parse("about:blank")
+		blank := p.newDocIn(blankURL, frame, nil, sandboxFlags{}, frame, false)
+		blank.loadResponse(&netload.Response{URL: blankURL, ContentType: "text/html"})
+		blank.destroy()
+		if len(gone) != 0 {
+			t.Error("blank revoked its creator")
+		}
+		opaque := p.newDocIn(u, frame, nil, sandboxFlags{on: true}, frame, false)
+		opaque.loadResponse(&netload.Response{URL: u, Client: 13, ContentType: "text/html"})
+		opaque.destroy()
+		frame.destroy()
+		frame.destroy()
+		parent.destroy()
+	}) {
+		t.Fatal("timeout")
+	}
+	if len(gone) != 2 || gone[0] != 13 || gone[1] != 12 {
+		t.Fatalf("revoked %v, want [13 12]", gone)
+	}
+}

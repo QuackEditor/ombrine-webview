@@ -97,6 +97,7 @@ func FuzzDecoders(f *testing.F) {
 	l, _ := frames.Plan(shm, 64, 64)
 	f.Add(Init{W: 64, H: 64, DPR: 1, Layout: l}.Encode())
 	f.Add(EncodeInput(platform.KeyEvent{Key: "a"}))
+	f.Add(EncodeFrameGone(7))
 	f.Add(EncodeRequest(broker.NetRequest{URL: "https://a/", Mode: "cors", Credentials: "omit"}))
 	u, _ := url.Parse("https://a/")
 	f.Add(EncodeHead(&netload.Response{URL: u, Status: 200}, false))
@@ -108,6 +109,7 @@ func FuzzDecoders(f *testing.F) {
 	f.Add(EncodeOpenTab(OpenTab{URL: "https://a/", Initiator: "https://b/"}))
 	f.Add(EncodeDownload(Download{URL: "https://a/f", Method: "POST", Body: []byte("x=1")}))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		DecodeFrameGone(b)
 		DecodeDialog(b)
 		DecodeDialogResult(b)
 		DecodeOpenTab(b)
@@ -178,6 +180,23 @@ func TestPageUIMessages(t *testing.T) {
 	for _, bad := range []Download{{URL: ""}, {URL: "https://a/", Method: "PUT"}, {URL: "https://a/", Body: []byte("x")}} {
 		if _, err := DecodeDownload(EncodeDownload(bad)); err == nil {
 			t.Errorf("%+v accepted", bad)
+		}
+	}
+}
+
+func TestFrameGone(t *testing.T) {
+	for _, id := range []uint64{0, 7, ^uint64(0)} {
+		b := EncodeFrameGone(id)
+		if got, err := DecodeFrameGone(b); err != nil || got != id {
+			t.Fatalf("%d: %d %v", id, got, err)
+		}
+		for i := 0; i < len(b); i++ {
+			if _, err := DecodeFrameGone(b[:i]); err == nil {
+				t.Fatal("truncated ID accepted")
+			}
+		}
+		if _, err := DecodeFrameGone(append(b, 0)); err == nil {
+			t.Fatal("trailing byte accepted")
 		}
 	}
 }

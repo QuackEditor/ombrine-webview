@@ -30,13 +30,14 @@ const (
 	KState // notify: State
 	KFetch // stream call: broker.NetRequest; stream: response head, then body
 	// Parent to tab (added after the first kinds: values must not move).
-	KVisible  // notify: one byte, 1 if the tab is shown
-	KTrim     // notify: one byte, 1 to also drop decoded images: release what can be rebuilt
-	KCommand  // notify: Command (parent to tab)
-	KFind     // notify: FindResult (tab to parent)
-	KDialog   // call: Dialog (tab to parent); reply: DialogResult, once the user answered
-	KOpenTab  // notify: OpenTab (tab to parent)
-	KDownload // notify: Download (tab to parent)
+	KVisible   // notify: one byte, 1 if the tab is shown
+	KTrim      // notify: one byte, 1 to also drop decoded images: release what can be rebuilt
+	KCommand   // notify: Command (parent to tab)
+	KFind      // notify: FindResult (tab to parent)
+	KDialog    // call: Dialog (tab to parent); reply: DialogResult, once the user answered
+	KOpenTab   // notify: OpenTab (tab to parent)
+	KDownload  // notify: Download (tab to parent)
+	KFrameGone // notify: broker document ID (tab to parent)
 )
 
 // Command ops (KCommand).
@@ -625,4 +626,20 @@ func DecodeHead(b []byte) (resp *netload.Response, complete bool, err error) {
 		return nil, false, ErrBad
 	}
 	return resp, complete, nil
+}
+
+// EncodeFrameGone encodes one discarded frame document, a fixed eight bytes.
+func EncodeFrameGone(id uint64) []byte {
+	var w wire.Writer
+	w.U64(id)
+	return w.Out()
+}
+
+func DecodeFrameGone(b []byte) (uint64, error) {
+	r := wire.NewReader(b)
+	id := r.U64()
+	if r.Done() != nil {
+		return 0, ErrBad
+	}
+	return id, nil
 }
