@@ -19,3 +19,9 @@
   do not load; fail-closed). Give them an opaque broker record (the
   engine reports the frame; the broker records it opaque under its
   parent) and have the engine use it.
+- Pointer Lock in tab processes (remote tabs get NotSupportedError):
+  forward engine Config.OnPointerLock (on, origin) to the browser
+  through the UI's pointerLockHook(t), Page.SetPointerLockState(false)
+  back to the tab, and MouseEvent.DX/DY in proto input encoding (a
+  move coalescing in tabproc, if added, must sum DX/DY). The grab,
+  banner, Escape and PointerUnlockEvent stay in the browser.
