@@ -427,6 +427,29 @@ func encodeHeader(w *wire.Writer, h http.Header) {
 	}
 }
 
+// SecretResponseHeader reports whether a response header is the
+// browser's own and never reaches a tab: cookies (the Fetch standard's
+// forbidden response header names; HttpOnly ones included), which the
+// browser's loader stores itself.
+func SecretResponseHeader(name string) bool {
+	switch http.CanonicalHeaderKey(name) {
+	case "Set-Cookie", "Set-Cookie2":
+		return true
+	}
+	return false
+}
+
+// encodeResponseHeader is encodeHeader without the secret headers.
+func encodeResponseHeader(w *wire.Writer, h http.Header) {
+	clean := make(http.Header, len(h))
+	for k, vs := range h {
+		if !SecretResponseHeader(k) {
+			clean[k] = vs
+		}
+	}
+	encodeHeader(w, clean)
+}
+
 func decodeHeader(r *wire.Reader, max int) http.Header {
 	n := int(r.U32())
 	if n > max {
@@ -520,7 +543,7 @@ func EncodeHead(resp *netload.Response, complete bool) []byte {
 	}
 	w.U32(uint32(resp.Status))
 	w.Str(resp.StatusText)
-	encodeHeader(&w, resp.Header)
+	encodeResponseHeader(&w, resp.Header) // never cookies, whatever the caller did
 	w.Str(resp.ContentType)
 	w.Str(resp.Charset)
 	w.Str(resp.MIMEType.Type)

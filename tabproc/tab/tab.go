@@ -34,10 +34,11 @@ func Main(c *sandbox.Child) {
 	// the tab's document (the address bar, the authority of its
 	// requests) would lag. Every history step goes through the browser.
 	engine.SetBFCacheMode(nil, engine.BFCacheOff)
-	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{})}
+	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{}), muxReady: make(chan struct{})}
 	// One worker: navigations and input events must keep their order,
 	// and every handler here returns at once.
 	t.mux = wire.NewMux(wire.NewMsgConn(c.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024})
+	close(t.muxReady)
 	if err := c.Ready(nil); err != nil {
 		c.Fail(err)
 	}
@@ -63,10 +64,11 @@ type navToken struct {
 const maxNavTokens = 16
 
 type tab struct {
-	shm  []byte
-	mux  *wire.Mux
-	kick chan struct{}
-	stop chan struct{}
+	shm      []byte
+	mux      *wire.Mux
+	muxReady chan struct{} // closed once mux is set (handle waits for it)
+	kick     chan struct{}
+	stop     chan struct{}
 
 	mu        sync.Mutex
 	page      *engine.Page
@@ -80,6 +82,7 @@ type tab struct {
 }
 
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
+	<-t.muxReady // t.mux is set (the mux may deliver before NewMux returns)
 	switch m.Kind {
 	case proto.KInit:
 		in, err := proto.DecodeInit(m.Payload, int64(len(t.shm)))

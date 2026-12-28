@@ -68,7 +68,10 @@ func TestAuthPromptEndsWithDocument(t *testing.T) {
 	}
 	// A revoked document's late challenge does not prompt at all.
 	asked := false
-	n.Auth = func(context.Context, *netload.AuthPrompt) netload.AuthAnswer { asked = true; return netload.AuthAnswer{} }
+	n.Auth = func(context.Context, *netload.AuthPrompt) netload.AuthAnswer {
+		asked = true
+		return netload.AuthAnswer{}
+	}
 	if _, s, _ := n.Do(context.Background(), NetRequest{Client: id, URL: srv.URL + "/auth", Mode: "no-cors", Credentials: "include"}); s != nil {
 		s.Close()
 	}

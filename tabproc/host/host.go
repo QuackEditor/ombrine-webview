@@ -460,6 +460,10 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		s.Close(errors.New("host: no response"))
 		return
 	}
+	// Cookies stay in the browser (its loader stored them): a tab
+	// never sees Set-Cookie, HttpOnly or not, on any response (EncodeHead
+	// drops them too).
+	resp = withoutSecretHeaders(resp)
 	head := proto.EncodeHead(resp, body == nil)
 	if head == nil {
 		s.Close(errors.New("host: response head too large"))
@@ -495,4 +499,24 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 			return
 		}
 	}
+}
+
+// withoutSecretHeaders returns resp without the headers a tab must
+// never see (proto.SecretResponseHeader), leaving resp itself as it is.
+func withoutSecretHeaders(resp *netload.Response) *netload.Response {
+	secret := false
+	for k := range resp.Header {
+		secret = secret || proto.SecretResponseHeader(k)
+	}
+	if !secret {
+		return resp
+	}
+	c := *resp
+	c.Header = resp.Header.Clone()
+	for k := range c.Header {
+		if proto.SecretResponseHeader(k) {
+			delete(c.Header, k)
+		}
+	}
+	return &c
 }
