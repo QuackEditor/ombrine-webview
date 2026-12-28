@@ -100,7 +100,12 @@ func FuzzDecoders(f *testing.F) {
 	f.Add(EncodeRequest(broker.NetRequest{URL: "https://a/", Mode: "cors", Credentials: "omit"}))
 	u, _ := url.Parse("https://a/")
 	f.Add(EncodeHead(&netload.Response{URL: u, Status: 200}, false))
+	f.Add(EncodeCommand(Command{Op: CmdFind, Flags: FindNext, Str: "x"}))
+	f.Add(EncodeFind(FindResult{Query: "x", Active: 1, Total: 2}))
+	f.Add(EncodeState(State{Title: "t", CanBack: true, Cursor: 2}, 1))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		DecodeCommand(b)
+		DecodeFind(b)
 		DecodeInit(b, shm)
 		DecodeResize(b, shm)
 		DecodeNavigate(b)
@@ -111,4 +116,32 @@ func FuzzDecoders(f *testing.F) {
 		DecodeRequest(b)
 		DecodeHead(b)
 	})
+}
+
+func TestCommandAndFind(t *testing.T) {
+	for _, c := range []Command{{Op: CmdBack}, {Op: CmdGoTo, N: -3}, {Op: CmdFind, Flags: FindBackward | FindCase, Str: "été"}, {Op: CmdZoom, F: 1.5}} {
+		got, err := DecodeCommand(EncodeCommand(c))
+		if err != nil || got != c {
+			t.Errorf("%+v: %+v %v", c, got, err)
+		}
+	}
+	for _, c := range []Command{{}, {Op: cmdEnd}, {Op: CmdZoom, F: 100}, {Op: CmdGoTo, N: 1 << 40}, {Op: CmdFind, Flags: 0xff}} {
+		if _, err := DecodeCommand(EncodeCommand(c)); err == nil {
+			t.Errorf("%+v accepted", c)
+		}
+	}
+	f := FindResult{Query: "q", Active: 2, Total: 5, Final: true}
+	if got, err := DecodeFind(EncodeFind(f)); err != nil || got != f {
+		t.Errorf("%+v %v", got, err)
+	}
+	if _, err := DecodeFind(EncodeFind(FindResult{Active: 3, Total: 1})); err == nil {
+		t.Error("active match beyond the total accepted")
+	}
+	st := State{Title: "t", URL: "https://a/", CanBack: true, Status: "https://a/x", Cursor: 2}
+	if got, seq, err := DecodeState(EncodeState(st, 7)); err != nil || got != st || seq != 7 {
+		t.Errorf("%+v %d %v", got, seq, err)
+	}
+	if _, _, err := DecodeState(EncodeState(State{Cursor: 200}, 1)); err == nil {
+		t.Error("cursor out of range accepted")
+	}
 }

@@ -28,6 +28,11 @@ func init() { tabproc.SetMain(Main) }
 
 // Main serves the browser until the connection ends.
 func Main(c *sandbox.Child) {
+	// No back-forward cache: a document restored from it would come
+	// back without the browser committing it, so the browser's record of
+	// the tab's document (the address bar, the authority of its
+	// requests) would lag. Every history step goes through the browser.
+	engine.SetBFCacheMode(nil, engine.BFCacheOff)
 	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{})}
 	// One worker: navigations and input events must keep their order,
 	// and every handler here returns at once.
@@ -133,6 +138,32 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		if err == nil && p != nil {
 			p.SetVisible(v)
 		}
+	case proto.KCommand:
+		c, err := proto.DecodeCommand(m.Payload)
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if err != nil || p == nil {
+			break
+		}
+		switch c.Op {
+		case proto.CmdBack:
+			p.Back()
+		case proto.CmdForward:
+			p.Forward()
+		case proto.CmdGoTo:
+			p.GoToOffset(int(c.N))
+		case proto.CmdReload:
+			p.Reload()
+		case proto.CmdStop:
+			p.Stop()
+		case proto.CmdFind:
+			p.Find(c.Str, engine.FindOptions{Backward: c.Flags&proto.FindBackward != 0, FindNext: c.Flags&proto.FindNext != 0, CaseSensitive: c.Flags&proto.FindCase != 0})
+		case proto.CmdStopFind:
+			p.StopFind(c.Flags&proto.FindSelect != 0)
+		case proto.CmdZoom:
+			p.SetZoom(c.F)
+		}
 	case proto.KTrim:
 		images, err := proto.DecodeFlag(m.Payload)
 		t.mu.Lock()
@@ -182,6 +213,19 @@ func (t *tab) start(in proto.Init) error {
 		OnTitle:   func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
 		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
 		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnHistory: func(back, fwd bool) {
+			t.setState(func(st *proto.State) { st.CanBack, st.CanForward = back, fwd })
+		},
+		OnStatus: func(s string) { t.setState(func(st *proto.State) { st.Status = s }) },
+		OnCursor: func(c platform.Cursor) {
+			if c < 0 || c >= 64 {
+				c = platform.CursorDefault
+			}
+			t.setState(func(st *proto.State) { st.Cursor = uint8(c) })
+		},
+		OnFind: func(r engine.FindResult) {
+			t.mux.Notify(proto.KFind, proto.EncodeFind(proto.FindResult{Query: r.Query, Active: int32(min(r.Active, 1<<20)), Total: int32(min(r.Total, 1<<20)), Final: r.Final, Capped: r.Capped}))
+		},
 		OnConsole: func(string, string) {},
 	})
 	return nil
@@ -292,6 +336,13 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 					n.t.navTokens = append(n.t.navTokens[:i], n.t.navTokens[i+1:]...)
 					break
 				}
+			}
+			if q.NavToken == 0 {
+				// No token: a history navigation (back, forward,
+				// reload) the page's session history chose. It goes
+				// with the current document's authority, as a link it
+				// follows would (none before the first document).
+				q.Client = broker.DocID(n.t.top)
 			}
 		} else if q.Client == 0 {
 			// Started by the page: the browser builds it with the

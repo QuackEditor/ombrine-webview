@@ -32,7 +32,87 @@ const (
 	// Parent to tab (added after the first kinds: values must not move).
 	KVisible // notify: one byte, 1 if the tab is shown
 	KTrim    // notify: one byte, 1 to also drop decoded images: release what can be rebuilt
+	KCommand // notify: Command (parent to tab)
+	KFind    // notify: FindResult (tab to parent)
 )
+
+// Command ops (KCommand).
+const (
+	CmdBack     = 1 + iota
+	CmdForward  // history
+	CmdGoTo     // N: history offset
+	CmdReload   //
+	CmdStop     //
+	CmdFind     // Str: query; Flags: FindBackward, FindNext, FindCase
+	CmdStopFind // Flags: FindSelect (select the active match)
+	CmdZoom     // F: device pixel ratio
+	cmdEnd
+)
+
+// Command flags.
+const (
+	FindBackward = 1 << iota
+	FindNext
+	FindCase
+	FindSelect
+)
+
+// Command is a browser command for the tab's page.
+type Command struct {
+	Op    uint8
+	Flags uint8
+	N     int64
+	F     float64
+	Str   string
+}
+
+const maxFindQuery = 1024
+
+func EncodeCommand(c Command) []byte {
+	var w wire.Writer
+	w.U8(c.Op)
+	w.U8(c.Flags)
+	w.I64(c.N)
+	w.F64(c.F)
+	w.Str(clip(c.Str, maxFindQuery))
+	return w.Out()
+}
+
+func DecodeCommand(b []byte) (Command, error) {
+	r := wire.NewReader(b)
+	c := Command{Op: r.U8(), Flags: r.U8(), N: r.I64(), F: r.F64(), Str: r.Str(maxFindQuery)}
+	if r.Done() != nil || c.Op == 0 || c.Op >= cmdEnd || c.Flags >= FindSelect<<1 || c.N < -1000 || c.N > 1000 ||
+		c.Op == CmdZoom && !(c.F >= 0.25 && c.F <= 8) {
+		return Command{}, ErrBad
+	}
+	return c, nil
+}
+
+// FindResult is the tab's find-in-page progress (engine.FindResult).
+type FindResult struct {
+	Query         string
+	Active, Total int32
+	Final, Capped bool
+}
+
+func EncodeFind(f FindResult) []byte {
+	var w wire.Writer
+	w.Str(clip(f.Query, maxFindQuery))
+	w.U32(uint32(max(f.Active, 0)))
+	w.U32(uint32(max(f.Total, 0)))
+	w.Bool(f.Final)
+	w.Bool(f.Capped)
+	return w.Out()
+}
+
+func DecodeFind(b []byte) (FindResult, error) {
+	r := wire.NewReader(b)
+	f := FindResult{Query: r.Str(maxFindQuery), Active: int32(r.U32()), Total: int32(r.U32()), Final: r.Bool(), Capped: r.Bool()}
+	if r.Done() != nil || f.Active < 0 || f.Total < 0 || f.Total > 1<<20 || f.Active > f.Total {
+		return FindResult{}, ErrBad
+	}
+	return f, nil
+}
 
 // EncodeFlag and DecodeFlag carry KVisible and KTrim.
 func EncodeFlag(v bool) []byte {
@@ -176,7 +256,14 @@ type State struct {
 	Title   string
 	URL     string
 	Loading bool
+	// CanBack, CanForward: the session history allows them.
+	CanBack, CanForward bool
+	Status              string // link URL under the pointer
+	Cursor              uint8  // platform.Cursor
 }
+
+// maxCursor bounds State.Cursor (platform.Cursor values are below it).
+const maxCursor = 64
 
 // EncodeState adds a sequence number: notifications may be handled out
 // of order, and the browser keeps the newest.
@@ -186,6 +273,10 @@ func EncodeState(m State, seq uint64) []byte {
 	w.Str(clip(m.Title, maxTitle))
 	w.Str(clip(m.URL, maxURL))
 	w.Bool(m.Loading)
+	w.Bool(m.CanBack)
+	w.Bool(m.CanForward)
+	w.Str(clip(m.Status, maxURL))
+	w.U8(m.Cursor)
 	return w.Out()
 }
 
@@ -193,7 +284,8 @@ func DecodeState(b []byte) (State, uint64, error) {
 	r := wire.NewReader(b)
 	seq := r.U64()
 	m := State{Title: r.Str(maxTitle), URL: r.Str(maxURL), Loading: r.Bool()}
-	if r.Done() != nil {
+	m.CanBack, m.CanForward, m.Status, m.Cursor = r.Bool(), r.Bool(), r.Str(maxURL), r.U8()
+	if r.Done() != nil || m.Cursor >= maxCursor {
 		return State{}, 0, ErrBad
 	}
 	return m, seq, nil

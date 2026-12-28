@@ -42,6 +42,8 @@ type Options struct {
 	// OnState receives the tab's title, URL and loading state (claims
 	// of the tab; the broker's records are the authority).
 	OnState func(proto.State)
+	// OnFind receives find-in-page progress (as OnState).
+	OnFind func(proto.FindResult)
 	// OnExit is called once when the tab process has ended, unless
 	// Close ended it: the browser shows a crash page and offers a
 	// reload (Exit.URL). Close waits for it, so it must not call Close.
@@ -245,6 +247,26 @@ func (t *Tab) Navigate(u string) error {
 	return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: u, Token: tok}.Encode())
 }
 
+// Command sends a browser command (back, forward, reload, stop, find,
+// zoom) to the tab's page.
+func (t *Tab) Command(c proto.Command) error {
+	b := proto.EncodeCommand(c)
+	if _, err := proto.DecodeCommand(b); err != nil {
+		return err // what the tab would refuse
+	}
+	return t.mux.Notify(proto.KCommand, b)
+}
+
+// ReadFrame calls fn with the browser's copy of the tab's last frame
+// (nothing before the first one); img is valid only during the call.
+func (t *Tab) ReadFrame(fn func(img *image.RGBA, changed image.Rectangle)) {
+	t.frameMu.Lock()
+	defer t.frameMu.Unlock()
+	if t.img != nil && t.consumer != nil {
+		fn(t.img, t.img.Rect)
+	}
+}
+
 // SetVisible tells the tab whether it is shown (a hidden page stops
 // animating and painting).
 func (t *Tab) SetVisible(v bool) error { return t.mux.Notify(proto.KVisible, proto.EncodeFlag(v)) }
@@ -301,6 +323,17 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			if t.o.OnState != nil {
 				t.o.OnState(st)
 			}
+		}
+		t.stateMu.Unlock()
+	case proto.KFind:
+		f, err := proto.DecodeFind(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad find result: %w", err))
+			return
+		}
+		t.stateMu.Lock()
+		if !t.closed && t.o.OnFind != nil {
+			t.o.OnFind(f)
 		}
 		t.stateMu.Unlock()
 	case proto.KFetch:
