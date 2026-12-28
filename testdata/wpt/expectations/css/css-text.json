@@ -1384,11 +1384,6 @@
   "/css/css-text/text-align/text-align-match-parent-001.html": {
    "status": "FAIL"
   },
-  "/css/css-text/text-align/text-align-match-parent-002.html": {
-   "fail": [
-    "CSS Text Test: text-align - computed value for match-parent on the root element"
-   ]
-  },
   "/css/css-text/text-align/text-align-match-parent-01.html": {
    "status": "FAIL"
   },

@@ -23,3 +23,17 @@ func TestTextAlignMatchParentComputed(t *testing.T) {
 		}
 	}
 }
+
+// On the root, match-parent computes to start, which then follows the
+// root's own direction (WPT text-align-match-parent-002, -root-rtl).
+func TestTextAlignMatchParentRoot(t *testing.T) {
+	for _, sheet := range []string{`html{text-align:match-parent;direction:rtl}`, `html{text-align:match-parent}`} {
+		root := E("html", "id=r", E("body", "id=b"))
+		if got := styleOf(t, sheet, root, "r").TextAlign; got != TextAlignStart {
+			t.Errorf("%s: root text-align %v, want start", sheet, got)
+		}
+		if got := styleOf(t, sheet, root, "b").TextAlign; got != TextAlignStart {
+			t.Errorf("%s: body text-align %v, want start (inherited)", sheet, got)
+		}
+	}
+}

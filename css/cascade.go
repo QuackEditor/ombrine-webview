@@ -1668,12 +1668,13 @@ func fixup(cs, parent *ComputedStyle, isRoot bool, pseudo PseudoElement) {
 		fix(&cs.OverflowY)
 	}
 	// text-align: match-parent computes to the parent's value, with an
-	// inherited start/end resolved against the parent's direction (css-text-3)
+	// inherited start/end resolved against the parent's direction, and to
+	// start on the root (css-text-3)
+	if cs.TextAlign == TextAlignMatchParent && (isRoot || parent == nil) {
+		cs.TextAlign = TextAlignStart
+	}
 	if cs.TextAlign == TextAlignMatchParent {
-		pa, rtl := TextAlignStart, false
-		if parent != nil {
-			pa, rtl = parent.TextAlign, parent.Direction == DirectionRtl
-		}
+		pa, rtl := parent.TextAlign, parent.Direction == DirectionRtl
 		switch pa {
 		case TextAlignStart, TextAlignMatchParent:
 			pa = TextAlignLeft
