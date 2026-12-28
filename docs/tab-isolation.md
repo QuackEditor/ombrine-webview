@@ -21,7 +21,14 @@ preflight, the CORS check); no-cors requests to another origin must be
 simple, and their responses pass the CORP check (with the document's
 COEP) and opaque-response blocking after Chromium's CORB/ORB (HTML,
 JSON, XML, PDF, archives, CSV and the like never reach the tab; what a
-page can embed does, as in Chromium). Frame loads get X-Frame-Options and CSP frame-ancestors in the
+page can embed does, as in Chromium). What a tab gets of a response
+from another origin is filtered too: of a no-cors response, only the
+headers its engine needs to use the resource (type, length, ranges,
+nosniff, caching, an SVG's policy), the final URL without the redirect
+hops (CSS resolves its relative URLs against it, as in a Chromium
+renderer), and no status text; the browser follows such redirects
+itself. Of a CORS response, the headers CORS exposes and those. No
+response a tab gets carries cookies. Frame loads get X-Frame-Options and CSP frame-ancestors in the
 browser too (`internal/framepolicy`, shared with the engine), so a tab
 can only read, as a frame, a page that allows the framing. A frame
 navigation revokes the frame's previous document and its frames. When

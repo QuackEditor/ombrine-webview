@@ -243,16 +243,32 @@ func TestNoCORSInParent(t *testing.T) {
 	if got := e.requests(); len(got) != 1 || got[0] != "POST /form origin="+strings.TrimSuffix(e.a.URL, "/") {
 		t.Fatalf("no-cors POST: %q", got)
 	}
-	// A redirect the tab follows itself: status and Location, no body.
+	// A manual redirect of another origin is followed by the browser:
+	// the tab gets the final response, not the Location, and only the
+	// metadata its engine needs (no private headers, no redirect hops,
+	// no status text).
 	e.serve(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		w.Header().Set("Location", "/elsewhere")
-		w.WriteHeader(302)
-		w.Write([]byte("<html><body>secret page</body></html>"))
+		if r.URL.Path == "/moved" {
+			w.Header().Set("Location", "/private-token/pixel")
+			w.WriteHeader(302)
+			w.Write([]byte("<html><body>secret page</body></html>"))
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("X-Account-Secret", "token")
+		w.Header().Set("ETag", "user-123")
+		w.WriteHeader(200)
+		w.Write([]byte("\x89PNG\r\n\x1a\n"))
 	})
 	body, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/moved", Mode: "no-cors", Redirect: netload.RedirectManual})
-	if err != nil || resp.Status != 302 || len(body) != 0 {
+	if err != nil || resp.Status != 200 || len(body) == 0 {
 		t.Fatalf("manual redirect: %v %q %v", resp, body, err)
+	}
+	if resp.Header.Get("X-Account-Secret") != "" || resp.Header.Get("ETag") != "" || resp.Header.Get("Location") != "" || resp.StatusText != "" {
+		t.Fatalf("opaque response metadata: %v %q", resp.Header, resp.StatusText)
+	}
+	if resp.Header.Get("Content-Type") != "image/png" || len(resp.URLList) != 1 || resp.URLList[0].String() != resp.URL.String() {
+		t.Fatalf("opaque response: %v %v", resp.Header, resp.URLList)
 	}
 	// Followed by the browser to a cross-origin JSON: blocked, though
 	// the first URL is the document's own origin.
@@ -450,5 +466,27 @@ func TestRevokedFrameTopNavigation(t *testing.T) {
 	}
 	if _, ok := e.n.Docs.Get(e.doc); !ok {
 		t.Fatal("the top document was replaced")
+	}
+}
+
+// A CORS response from another origin reaches the tab with the headers
+// CORS exposes (and those its engine needs), not the others.
+func TestCORSResponseView(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Exposed")
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Exposed", "yes")
+		w.Header().Set("X-Private", "token")
+		w.Write([]byte(`{}`))
+	})
+	_, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/api", Mode: "cors"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Header.Get("X-Exposed") != "yes" || resp.Header.Get("Content-Type") != "application/json" || resp.Header.Get("X-Private") != "" {
+		t.Fatalf("CORS response headers: %v", resp.Header)
 	}
 }

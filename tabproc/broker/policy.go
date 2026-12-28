@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"browser/internal/coi"
@@ -348,6 +349,17 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 			}
 			return nil, nil, err
 		}
+		if resp.Response != nil {
+			// A response from another origin, or after a redirect
+			// through one, goes to the tab with what CORS exposes.
+			cross := !origin.SameOriginURL(o, resp.Response.URL)
+			for _, u := range resp.Response.URLList {
+				cross = cross || !origin.SameOriginURL(o, u)
+			}
+			if cross {
+				return corsView(resp.Response, cred == secfetch.CredInclude), s, nil
+			}
+		}
 		return resp.Response, s, nil
 	case "no-cors":
 	default:
@@ -390,6 +402,12 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 		q.Header.Set("Origin", o.Serialize())
 	}
 	q.Header.Set("Sec-Fetch-Mode", "no-cors")
+	if q.Redirect == netload.RedirectManual {
+		// Followed here, hop by hop through CheckRedirect: a redirect
+		// to another origin must not hand the tab its Location (an
+		// opaque redirect shows nothing).
+		q.Redirect = netload.RedirectFollow
+	}
 	resp, s, err := n.Loader.FetchStream(ctx, q)
 	if err != nil || resp == nil {
 		return resp, s, err
@@ -412,14 +430,14 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 	if !v.Allowed {
 		return block()
 	}
-	if resp.Status >= 300 && resp.Status < 400 && resp.Header.Get("Location") != "" {
-		// A redirect the tab follows itself (one hop at a time): it
-		// needs the status and Location, never the body.
+	if resp.Status >= 300 && resp.Status < 400 {
+		// A redirect not followed (too many): status only.
 		if s != nil {
 			s.Close()
 		}
-		resp.Body = nil
-		return resp, nil, nil
+		v := opaqueView(resp)
+		v.Header, v.Body = http.Header{}, nil
+		return v, nil, nil
 	}
 	if s != nil && needsSniff(resp) {
 		// The loader's prefix may be a few bytes only (enough for the
@@ -442,7 +460,66 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 	if blockOpaque(resp, resp.Body) {
 		return block()
 	}
-	return resp, s, nil
+	return opaqueView(resp), s, nil
+}
+
+// processingHeaders are the response headers the tab's engine needs to
+// use a resource it may not read (decode, range requests, caching, an
+// SVG image's policy), as in a Chromium renderer, which gets them and
+// never exposes them to scripts. Other headers of a response from
+// another origin are not the tab's (they may be private to the user's
+// account there).
+var processingHeaders = map[string]bool{
+	"Content-Type": true, "Content-Length": true, "Content-Range": true, "Accept-Ranges": true,
+	"Content-Language": true, "X-Content-Type-Options": true, "Cache-Control": true, "Expires": true,
+	"Last-Modified": true, "Pragma": true, "Age": true, "Vary": true, "Timing-Allow-Origin": true,
+	"Content-Security-Policy": true, "Cross-Origin-Resource-Policy": true,
+}
+
+// filterView returns a copy of resp whose headers are only those keep
+// allows, whose redirect list is its final URL alone (the hops are the
+// other server's business), and without status text (server-chosen).
+func filterView(resp *netload.Response, keep func(string) bool) *netload.Response {
+	v := *resp
+	v.Header = http.Header{}
+	for k, vs := range resp.Header {
+		if ck := http.CanonicalHeaderKey(k); keep(ck) {
+			v.Header[ck] = append([]string(nil), vs...)
+		}
+	}
+	v.URLList = nil
+	if resp.URL != nil {
+		v.URLList = []*url.URL{copyURL(resp.URL)}
+	}
+	v.StatusText = ""
+	return &v
+}
+
+// opaqueView is what a tab gets of a no-cors response from another
+// origin: what its engine needs to use it.
+func opaqueView(resp *netload.Response) *netload.Response {
+	return filterView(resp, func(k string) bool { return processingHeaders[k] })
+}
+
+// corsView is what a tab gets of a CORS response from another origin:
+// the CORS-safelisted and exposed headers (Access-Control-Expose-Headers;
+// "*" only without credentials) and those its engine needs.
+func corsView(resp *netload.Response, credentials bool) *netload.Response {
+	exposed, all := map[string]bool{}, false
+	for _, v := range resp.Header.Values("Access-Control-Expose-Headers") {
+		for _, name := range strings.Split(v, ",") {
+			name = strings.TrimSpace(name)
+			if name == "*" && !credentials {
+				all = true
+			} else if name != "" {
+				exposed[http.CanonicalHeaderKey(name)] = true
+			}
+		}
+	}
+	return filterView(resp, func(k string) bool {
+		return processingHeaders[k] || exposed[k] || all && k != "Set-Cookie" && k != "Set-Cookie2" ||
+			strings.HasPrefix(k, "Access-Control-")
+	})
 }
 
 // sniffLen is how much of a body the blocking decision looks at.
