@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"testing"
@@ -65,6 +66,37 @@ func TestEmphasisCentersLetterSpacing(t *testing.T) {
 		g := fr.glyphs[i]
 		if want := g.X + (g.Advance-20)/2; math.Abs(xs[i]-want) > 0.01 {
 			t.Errorf("mark %d at %.2f, want %.2f (glyph %.2f+%.2f)", i, xs[i], want, g.X, g.Advance)
+		}
+	}
+}
+
+// A base letter and its combining mark form one cluster whose spacing
+// sits on one of its glyphs, which in right-to-left text may be the
+// leftmost; the mark centres on the base letter for positive and negative
+// spacing alike (found by review).
+func TestEmphasisCentersSpacedClusters(t *testing.T) {
+	for _, s := range []string{"a\u0301", "x\u0301", "\u05e9\u05b0"} {
+		for _, ls := range []int{-30, 20} {
+			p := layoutHTML(t, emphReset+fmt.Sprintf(`<div id=a style="text-emphasis:dot red;letter-spacing:%dpx">%s</div>`, ls, s), 800, 200)
+			for _, fr := range textFrags(p, "a") {
+				var xs []float64
+				emphasisCenters(fr, func(x float64) { xs = append(xs, x) })
+				if len(xs) != 1 || len(fr.glyphs) < 2 {
+					continue // shaped as one glyph: covered above
+				}
+				sum := 0.0
+				for _, g := range fr.glyphs {
+					sum += g.Advance
+				}
+				want := (sum - float64(ls)) / 2
+				if fr.level%2 == 1 {
+					g := fr.glyphs[len(fr.glyphs)-1] // the base, visually last
+					want = g.X + g.Advance/2
+				}
+				if math.Abs(xs[0]-want) > 0.01 {
+					t.Errorf("%q letter-spacing %dpx: mark at %.2f, want %.2f (glyphs %+v)", s, ls, xs[0], want, fr.glyphs)
+				}
+			}
 		}
 	}
 }

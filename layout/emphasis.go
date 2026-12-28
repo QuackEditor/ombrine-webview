@@ -14,7 +14,7 @@ import (
 // out:
 //
 //   - one mark per typographic character unit (grapheme) that can take
-//     one (canTakeEmphasis), its ink centred on the unit's advance less letter-spacing;
+//     one (canTakeEmphasis), its ink centred on the unit's advance (clusterInk);
 //   - the mark is the first grapheme of TextEmphasisStyle.Mark() in the
 //     text's font at half its size, its em box (emBox) sitting on the
 //     text's em box (over: mark baseline = baseline - em ascent - mark
@@ -127,22 +127,18 @@ func emphasisCenters(fr *frag, fn func(x float64)) {
 	}
 	spans := glyphSpans(fr)
 	rtl := fr.level%2 == 1
-	// letter-spacing follows each cluster inside its advance; marks centre
-	// on the character alone (CSS Text Decoration 4, emphasis marks)
 	ls := 0.0
 	if fr.style != nil && !fr.style.LetterSpacing.IsNormal() {
 		ls = clampf(fr.style.LetterSpacing.ResolvePx(fontSizeOf(fr.style)))
 	}
 	for i := 0; i < len(fr.glyphs); {
 		s0, s1 := spans[i][0], spans[i][1]
-		x0, x1 := fr.glyphs[i].X, fr.glyphs[i].X+fr.glyphs[i].Advance
 		j := i + 1
-		for ; j < len(fr.glyphs) && spans[j][0] == s0; j++ {
-			g := fr.glyphs[j]
-			x0, x1 = math.Min(x0, g.X), math.Max(x1, g.X+g.Advance)
+		for j < len(fr.glyphs) && spans[j][0] == s0 {
+			j++
 		}
+		x0, x1 := clusterInk(fr.glyphs[i:j], ls)
 		i = j
-		x1 -= ls
 		if s0 < 0 || s1 > len(para) || s0 >= s1 {
 			continue
 		}
@@ -174,6 +170,40 @@ func emphasisCenters(fr *frag, fn func(x float64)) {
 			fn(x0 + (slot+0.5)*w)
 		}
 	}
+}
+
+// clusterInk returns the horizontal extent of the glyphs of one cluster
+// without its letter-spacing, which marks do not centre on (CSS Text
+// Decoration 4). The shapers add the spacing to one glyph's advance (the
+// cluster's logically last glyph, or its base glyph), and in a reordered
+// right-to-left cluster that glyph need not be the rightmost; so the
+// spacing comes off the glyph with the largest advance (the smallest for
+// negative spacing), and glyphs left without a positive advance, such as
+// combining marks, do not count.
+func clusterInk(gs text.PackedGlyphs, ls float64) (x0, x1 float64) {
+	recv := 0
+	for k := range gs {
+		if (ls > 0 && gs[k].Advance > gs[recv].Advance) || (ls < 0 && gs[k].Advance < gs[recv].Advance) {
+			recv = k
+		}
+	}
+	x0, x1 = math.Inf(1), math.Inf(-1)
+	for k := range gs {
+		w := float64(gs[k].Advance)
+		if k == recv {
+			w -= ls
+		}
+		if w > 0 {
+			x0, x1 = math.Min(x0, float64(gs[k].X)), math.Max(x1, float64(gs[k].X)+w)
+		}
+	}
+	if x0 > x1 { // nothing with a width: the cluster's pen extent
+		x0, x1 = float64(gs[0].X), float64(gs[0].X)
+		for k := range gs {
+			x0, x1 = math.Min(x0, float64(gs[k].X)), math.Max(x1, float64(gs[k].X+gs[k].Advance))
+		}
+	}
+	return x0, x1
 }
 
 // paintEmphasis paints the emphasis marks of a text fragment whose glyph
