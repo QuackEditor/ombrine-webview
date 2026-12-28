@@ -303,6 +303,18 @@ func (p *remotePage) NavigateFrom(rawURL, initiator string) {
 	p.navigate(rawURL, &o, "")
 }
 
+// NavigateNewTab starts a tab a page opened (openTabFromPage). A
+// window.open opener does not cross processes: the popup link is
+// discarded (the opener's proxy reads closed), as with noopener.
+func (p *remotePage) NavigateNewTab(r engine.NewTabRequest) {
+	r.Popup.Discard()
+	o := takeOpener(r.URL, r.Initiator) // remotepage_ui.go
+	if o.refPolicy == "" {
+		o.refPolicy = r.ReferrerPolicy
+	}
+	p.navigate(r.URL, &o, "")
+}
+
 func (p *remotePage) navigate(u string, from *openerRef, _ string) {
 	if p.isCrashed() {
 		p.restart(u, from)

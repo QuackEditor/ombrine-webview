@@ -212,12 +212,19 @@ func (t *Tab) download(m wire.Msg) {
 	if !ok {
 		return
 	}
+	// An opaque document (sandboxed, CSP sandbox) has no URL authority:
+	// an opaque initiator and no referrer, as the broker does for its
+	// navigations.
+	opaque := &url.URL{Scheme: "about", Opaque: "blank"}
 	dl := Download{Download: d, Initiator: from.URL, Activation: t.lastActivation(), Origin: from.Origin}
 	if from.Origin == "" {
-		dl.Origin = "null"
+		dl.Origin, dl.Initiator, dl.NoReferrer = "null", opaque, true
 	}
 	if top, ok := t.net.Docs.Top(); ok {
 		dl.TopLevel = top.URL
+		if top.Origin == "" {
+			dl.TopLevel = opaque
+		}
 	}
 	// The browser's download limiter decides with the activation.
 	t.stateMu.Lock()

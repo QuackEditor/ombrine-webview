@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"browser/platform"
 	"browser/platform/helper"
 	"browser/platform/sandbox"
 	_ "browser/tabproc/tab" // the tab process role of this test binary
@@ -30,7 +31,9 @@ func TestRemoteTab(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		switch r.URL.Path {
 		case "/one":
-			w.Write([]byte(`<title>One</title><a id=l href="/two">next</a><p>needle haystack needle</p>`))
+			w.Write([]byte(`<title>One</title><body style="margin:0"><a href="/three" target=_blank style="display:block;height:100px">new tab</a><a id=l href="/two">next</a><p>needle haystack needle</p>`))
+		case "/three":
+			w.Write([]byte(`<title>Three</title>`))
 		default:
 			w.Write([]byte(`<title>Two</title><p>second</p>`))
 		}
@@ -38,9 +41,10 @@ func TestRemoteTab(t *testing.T) {
 	defer srv.Close()
 	h := newKbdHarness(t, srv.URL+"/one")
 	var rp *remotePage
+	var first *tab
 	h.waitFor("the remote page", func(b *Browser) bool {
 		p, ok := b.cur().page.(*remotePage)
-		rp = p
+		rp, first = p, b.cur()
 		return ok && b.cur().title == "One"
 	})
 	h.waitFor("the committed URL in the address bar", func(b *Browser) bool { return b.cur().url == srv.URL+"/one" })
@@ -53,6 +57,30 @@ func TestRemoteTab(t *testing.T) {
 	// The address bar follows (the browser committed the page again).
 	h.waitFor("the first URL again", func(b *Browser) bool { return b.cur().url == srv.URL+"/one" })
 
+	// A target=_blank link the user clicks opens a new tab, also in a
+	// tab process, which loads the link.
+	h.onUI(func(b *Browser) {
+		p := b.cur().page
+		p.SendInput(platform.MouseEvent{X: 20, Y: 50, Kind: platform.MouseMove})
+		p.SendInput(platform.MouseEvent{X: 20, Y: 50, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+		p.SendInput(platform.MouseEvent{X: 20, Y: 50, Kind: platform.MouseUp, Button: platform.ButtonLeft})
+	})
+	h.waitFor("the new tab's page", func(b *Browser) bool {
+		for _, x := range b.tabs {
+			if _, ok := x.page.(*remotePage); ok && x.title == "Three" {
+				return true
+			}
+		}
+		return false
+	})
+	h.onUI(func(b *Browser) {
+		for i, x := range b.tabs {
+			if x == first {
+				b.switchTab(i)
+			}
+		}
+	})
+
 	// A navigation that commits nothing (here a refused connection; a
 	// compromised tab could ignore the navigation): the address bar
 	// goes back to the committed URL.
@@ -62,18 +90,18 @@ func TestRemoteTab(t *testing.T) {
 	var shown string
 	h.onUI(func(b *Browser) {
 		shown = string(b.addr)
-		b.setAddrOptimistic(b.cur(), deadURL)
+		b.setAddrOptimistic(first, deadURL)
 		if string(b.addr) == shown {
 			t.Error("the optimistic address did not show")
 		}
-		b.cur().page.Navigate(deadURL)
+		first.page.Navigate(deadURL)
 	})
 	h.waitFor("the committed address again", func(b *Browser) bool { return string(b.addr) == shown })
 
 	// The page's frames reach the UI.
 	var painted bool
 	h.waitFor("a frame", func(b *Browser) bool {
-		b.cur().page.ReadFrame(func(img *image.RGBA, _ image.Rectangle) { painted = img != nil && img.Rect.Dx() > 0 })
+		first.page.ReadFrame(func(img *image.RGBA, _ image.Rectangle) { painted = img != nil && img.Rect.Dx() > 0 })
 		return painted
 	})
 
@@ -83,9 +111,9 @@ func TestRemoteTab(t *testing.T) {
 	if p, err := os.FindProcess(pid); err == nil {
 		p.Kill()
 	}
-	h.waitFor("the crash message", func(b *Browser) bool { return strings.Contains(b.cur().title, "stopped working") })
-	h.onUI(func(b *Browser) { b.cur().page.Reload() })
-	h.waitFor("the page after a reload", func(b *Browser) bool { return b.cur().title == "One" })
+	h.waitFor("the crash message", func(b *Browser) bool { return strings.Contains(first.title, "stopped working") })
+	h.onUI(func(b *Browser) { first.page.Reload() })
+	h.waitFor("the page after a reload", func(b *Browser) bool { return first.title == "One" })
 	if rp.current().Pid() == pid {
 		t.Fatal("reload did not start a new tab process")
 	}

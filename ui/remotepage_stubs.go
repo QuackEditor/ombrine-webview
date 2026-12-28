@@ -44,8 +44,6 @@ func (p *remotePage) MayPromptOnClose() (r0 bool) { return }
 
 func (p *remotePage) MemoryWeight() (r0 int64) { return }
 
-func (p *remotePage) NavigateNewTab(r engine.NewTabRequest) {}
-
 func (p *remotePage) PDFZoom() (r0 float64, r1 bool) { return }
 
 func (p *remotePage) PDFZoomStep(dir int) {}

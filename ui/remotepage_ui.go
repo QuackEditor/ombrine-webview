@@ -18,8 +18,10 @@ func (p *remotePage) onDialog(d proto.Dialog, closed <-chan struct{}) proto.Dial
 	if p.cfg.OnJSDialog == nil {
 		return proto.DialogResult{}
 	}
-	// Also dismissed when this page closes or its tab process ends.
-	done := make(chan struct{})
+	// Also dismissed when this page closes or its tab process ends;
+	// the waiter ends with the dialog.
+	done, answered := make(chan struct{}), make(chan struct{})
+	defer close(answered)
 	t := p.current()
 	go func() {
 		defer close(done)
@@ -27,6 +29,7 @@ func (p *remotePage) onDialog(d proto.Dialog, closed <-chan struct{}) proto.Dial
 		case <-closed:
 		case <-p.closedCh():
 		case <-tabDone(t):
+		case <-answered:
 		}
 	}()
 	r := p.cfg.OnJSDialog(engine.DialogRequest{Kind: d.Kind, Message: d.Message, Default: d.Default, Reload: d.Reload,
