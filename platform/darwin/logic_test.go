@@ -708,3 +708,17 @@ func TestDesktopBackingScale(t *testing.T) {
 		}
 	}
 }
+
+// TestQueueCoalesceSumsRelativeMotion: coalesced moves keep the sum of
+// their relative motion (pointer lock).
+func TestQueueCoalesceSumsRelativeMotion(t *testing.T) {
+	q := newIdleQueue(4)
+	q.push(ptypes.MouseEvent{Kind: ptypes.MouseMove, DX: 3, DY: -1})
+	q.push(ptypes.MouseEvent{Kind: ptypes.MouseMove, DX: 4, DY: 2})
+	if len(q.items) != 1 {
+		t.Fatalf("%d items", len(q.items))
+	}
+	if m := q.items[0].(ptypes.MouseEvent); m.DX != 7 || m.DY != 1 {
+		t.Fatalf("coalesced move %+v, want DX 7 DY 1", m)
+	}
+}

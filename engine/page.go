@@ -894,6 +894,8 @@ func (p *Page) SendInput(ev platform.Event) {
 		p.pendingWheel = nil
 		p.asyncWheel = nil
 		if p.pendingMove != nil {
+			// relative motion (pointer lock) adds up
+			me.DX, me.DY = me.DX+p.pendingMove.DX, me.DY+p.pendingMove.DY
 			*p.pendingMove = me
 			return
 		}

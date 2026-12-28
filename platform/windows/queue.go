@@ -42,6 +42,7 @@ func (q *evQueue) push(e ptypes.Event) {
 		case ptypes.MouseEvent:
 			if last, ok := q.items[n-1].(ptypes.MouseEvent); ok && ev.Kind == ptypes.MouseMove &&
 				last.Kind == ptypes.MouseMove && last.Buttons == ev.Buttons && last.Mods == ev.Mods {
+				ev.DX, ev.DY = ev.DX+last.DX, ev.DY+last.DY // relative motion adds up (pointer lock)
 				q.items[n-1] = ev
 				q.mu.Unlock()
 				return

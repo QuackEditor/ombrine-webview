@@ -1085,7 +1085,8 @@ func (q *evQueue) push(e ptypes.Event) {
 	if n := len(q.q); n > 0 {
 		if m, ok := e.(ptypes.MouseEvent); ok && m.Kind == ptypes.MouseMove {
 			if p, ok := q.q[n-1].(ptypes.MouseEvent); ok && p.Kind == ptypes.MouseMove && p.Buttons == m.Buttons && p.Mods == m.Mods {
-				q.q[n-1] = e
+				m.DX, m.DY = m.DX+p.DX, m.DY+p.DY // relative motion adds up (pointer lock)
+				q.q[n-1] = m
 				return
 			}
 		}

@@ -149,3 +149,22 @@ func TestSandboxPointerLockFlag(t *testing.T) {
 		t.Error("allow-pointer-lock lost when both levels grant it")
 	}
 }
+
+// TestPointerLockCoalescedMotion: moves coalesced while the page is busy
+// keep the sum of their relative motion.
+func TestPointerLockCoalescedMotion(t *testing.T) {
+	t.Parallel()
+	rec := &plRecorder{}
+	s := newServer(t, map[string]string{"/p": plPage})
+	tp := newWebPage(t, rec.config)
+	tp.load(s.URL + "/p")
+	bx, by := tp.center("b")
+	tp.clickAt(bx, by)
+	plWaitLog(t, tp, "change:t")
+	tp.do(func(*Doc) { // the loop is busy: the moves are coalesced into one task
+		for i := 0; i < 5; i++ {
+			tp.SendInput(platform.MouseEvent{X: 700, Y: 500, Kind: platform.MouseMove, DX: 3, DY: -2})
+		}
+	})
+	plWaitLog(t, tp, "move:15,-10,"+itoa(bx)+","+itoa(by))
+}
