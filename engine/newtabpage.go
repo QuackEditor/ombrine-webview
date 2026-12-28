@@ -228,7 +228,8 @@ html.private a:focus-visible{outline-color:#c9a0ff}
 
 // The <title> stays "New Tab": the tab strip shows that placeholder title
 // translated (ui/tabstrip.go).
-var ntpTemplate = htmltemplate.Must(htmltemplate.New("ntp").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var ntpTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("ntp").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"{{if .Private}} class="private"{{end}}><head><meta charset="utf-8"><title>New Tab</title><style>` + ntpCSS + `</style></head><body><main>
 {{if .Private}}<div class="glyph"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><g fill="#c9a0ff"><rect x="12" y="7" width="16" height="9" rx="3"/><rect x="6" y="16" width="28" height="3" rx="1.5"/></g><g fill="none" stroke="#c9a0ff" stroke-width="2.6"><circle cx="13" cy="27" r="5"/><circle cx="27" cy="27" r="5"/><path d="M18 27h4"/></g></svg></div>
 <h1>{{T "newtabpage.private_title" "You're in a private window"}}</h1>
@@ -239,3 +240,4 @@ var ntpTemplate = htmltemplate.Must(htmltemplate.New("ntp").Funcs(i18n.Funcs()).
 {{if .Tiles}}<nav class="tiles" aria-label="{{T "newtabpage.shortcuts" "Shortcuts"}}">{{range .Tiles}}<a class="tile" href="{{.Link}}" title="{{.Title}}"><span class="ic">{{if .Icon}}<img src="{{.Icon}}" alt="">{{else}}<span class="lt">{{.Letter}}</span>{{end}}</span><span class="t">{{.Title}}</span></a>{{end}}</nav>
 {{else if .HistoryEmpty}}<p class="hint">{{T "newtabpage.hint" "Sites you visit often will appear here."}}</p>{{end}}
 {{end}}</main></body></html>`))
+})

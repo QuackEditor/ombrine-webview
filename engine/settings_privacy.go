@@ -18,7 +18,8 @@ import (
 // switch and the sites allowed over http). The third-party cookie mode
 // itself is the radio group of the "privacy" section.
 
-var privacySettingsTmpl = htmltemplate.Must(htmltemplate.New("privacy").Funcs(i18n.Funcs()).Parse(`
+var privacySettingsTmpl = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("privacy").Funcs(i18n.Funcs()).Parse(`
 {{define "s-site-data"}}<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}<input type="hidden" name="op" value="prefs">
 <div class="opt"><span class="lab">{{T "settings.site_data.clear_exit" "Delete cookies and site data when the browser closes"}}<div class="desc">{{T "settings.site_data.clear_exit_desc" "Every site starts fresh at the next start. History, bookmarks and passwords are kept."}}</div></span><input type="checkbox" name="clearexit"{{if .P.ClearOnExit}} checked{{end}}></div></form>
 <h4>{{T "settings.site_data.exceptions" "Third-party cookie exceptions"}}</h4>
@@ -41,6 +42,7 @@ var privacySettingsTmpl = htmltemplate.Must(htmltemplate.New("privacy").Funcs(i1
 {{range .Sites}}<form action="about:settings" method="get" class="opt" id="http-{{.}}">{{$.C.Hidden}}<input type="hidden" name="site" value="{{.}}"><span class="lab">{{.}}</span><button type="submit" class="link danger" name="op" value="httpforget" aria-label="{{T "settings.https_only.remove_label" "Stop allowing {site} over HTTP" "site" .}}">{{T "common.remove" "Remove"}}</button></form>
 {{end}}{{end}}
 `))
+})
 
 func execPrivacySettings(name string, data any) htmltemplate.HTML {
 	var buf bytes.Buffer

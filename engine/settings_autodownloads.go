@@ -27,7 +27,9 @@ const autoDLSettingsTmpl = `
 {{end}}{{end}}
 {{end}}`
 
-var autoDLSettingsT = htmltemplate.Must(htmltemplate.New("autodownloads").Funcs(i18n.Funcs()).Parse(autoDLSettingsTmpl))
+var autoDLSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("autodownloads").Funcs(i18n.Funcs()).Parse(autoDLSettingsTmpl))
+})
 
 type autoDLSiteRow struct {
 	ID, Origin, Value string

@@ -179,7 +179,8 @@ const internalHeaderNav = `{{$k := pageKey .}}<header class="top"><h1{{if $k}} c
 	`<a href="about:downloads"{{if eq $k "downloads"}} aria-current="page"{{end}}>{{T "internalpages.nav_downloads" "Downloads"}}</a>` +
 	`<a href="about:settings"{{if eq $k "settings"}} aria-current="page"{{end}}>{{T "common.settings" "Settings"}}</a></nav>`
 
-var internalTemplates = htmltemplate.Must(htmltemplate.New("base").Funcs(i18n.Funcs()).Funcs(htmltemplate.FuncMap{"pageKey": internalPageKey}).Parse(`{{define "head"}}<!DOCTYPE html>
+var internalTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("base").Funcs(i18n.Funcs()).Funcs(htmltemplate.FuncMap{"pageKey": internalPageKey}).Parse(`{{define "head"}}<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8">` + internalViewportMeta + `<title>{{.Title}}</title><style>` + internalCSS + `</style></head><body>
 ` + internalHeaderNav + `{{end}}
 
@@ -242,6 +243,7 @@ var internalTemplates = htmltemplate.Must(htmltemplate.New("base").Funcs(i18n.Fu
 {{end}}
 </body></html>{{end}}
 `))
+})
 
 // browseCSS styles about:history and about:bookmarks (after internalCSS).
 const browseCSS = `

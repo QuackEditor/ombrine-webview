@@ -275,7 +275,8 @@ func unwrapDDGLink(base *url.URL, href string) string {
 	return u.String()
 }
 
-var searchTemplate = htmltemplate.Must(htmltemplate.New("search").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var searchTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("search").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8">
 <title>{{if .Q}}{{T "search.title_q" "{q} - Search" "q" .Q}}{{else}}{{T "common.search" "Search"}}{{end}}</title>
 <style>
@@ -303,6 +304,7 @@ footer{color:#777;font-size:12px;padding:0 24px 24px}
 </main>
 <footer>{{T "search.footer" "Results from DuckDuckGo, rebuilt without scripts."}}{{if .Q}} <a href="{{.Direct}}">{{T "search.open_ddg" "Open on duckduckgo.com"}}</a>{{end}}</footer>
 </body></html>`))
+})
 
 // searchPageHTML renders the internal result page. Every value is
 // escaped by html/template; URLs are http(s) or about:search.

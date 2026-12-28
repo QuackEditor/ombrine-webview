@@ -292,7 +292,9 @@ const permSettingsTmpl = `
 <div class="opt"><span class="lab">{{T "settings.media.ids" "Reset device identifiers"}}<div class="desc">{{T "settings.media.ids_desc" "Sites see new IDs for your cameras and microphones (also done when you clear cookies and site data)."}}</div></span><button type="submit">{{T "common.reset" "Reset"}}</button></div></form>
 {{end}}`
 
-var permSettingsT = htmltemplate.Must(htmltemplate.New("media").Funcs(i18n.Funcs()).Parse(permSettingsTmpl))
+var permSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("media").Funcs(i18n.Funcs()).Parse(permSettingsTmpl))
+})
 
 type mediaSiteRow struct {
 	ID, Origin, Camera, Microphone, Location, Embargo string

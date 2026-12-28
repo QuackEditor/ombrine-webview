@@ -117,7 +117,8 @@ func renderRelease(v profile.ReleaseView, weekly bool, hidden htmltemplate.HTML,
 	return htmltemplate.HTML(b.String())
 }
 
-var releaseTemplate = htmltemplate.Must(htmltemplate.New("release").Funcs(i18n.Funcs()).Parse(`
+var releaseTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("release").Funcs(i18n.Funcs()).Parse(`
 <div class="opt" data-keywords="update security checksum sha256"><div class="lab" style="min-width:0;overflow-wrap:anywhere">
 <form method="post" action="{{.Action}}" class="copy" data-apply="change">{{.Hidden}}<label>{{T "updates.auto" "Check for security updates automatically"}}
 <select name="release"{{if .PrefDisabled}} disabled{{end}}><option value="off"{{if not .Weekly}} selected{{end}}>{{T "common.off" "Off"}}</option><option value="weekly"{{if .Weekly}} selected{{end}}>{{T "updates.weekly" "Weekly"}}</option></select></label></form>
@@ -134,3 +135,4 @@ var releaseTemplate = htmltemplate.Must(htmltemplate.New("release").Funcs(i18n.F
 {{if .V.Checked}}<p role="status">{{if .V.ReadError}}{{T "updates.read" "Could not read the file."}}{{else if .V.Match}}{{T "updates.match" "Matches {name} (version {v})." "name" .V.Match "v" .V.Manifest.Latest}}{{else}}{{T "updates.mismatch" "No match for version {v}. Do not use this file." "v" .V.Manifest.Latest}}{{end}}</p>{{end}}
 {{if .V.Show}}<div style="word-break:break-all">SHA-256 · {{.V.Manifest.Latest}}{{range .V.Manifest.Files}}<p>{{.Name}} ({{.Size}} B)<br>{{.SHA256}}</p>{{end}}</div>{{end}}
 {{end}}{{end}}</form></div></div>`))
+})

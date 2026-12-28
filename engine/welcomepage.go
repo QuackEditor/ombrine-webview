@@ -645,7 +645,8 @@ const (
 	welcomeIconImport = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 15v4h16v-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`
 )
 
-var welcomeTemplate = htmltemplate.Must(htmltemplate.New("welcome").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var welcomeTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("welcome").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8"><title>{{T "welcomepage.title" "Welcome"}}</title><style>` + welcomeCSS + brandCSS + `</style></head><body><main>
 <div class="brand">` + string(logoLockup) + `</div>
 <h1>{{T "welcomepage.h1" "Welcome to {brand}" "brand" "` + brand.Name + `"}}</h1>
@@ -683,3 +684,4 @@ var welcomeTemplate = htmltemplate.Must(htmltemplate.New("welcome").Funcs(i18n.F
 <div class="start"><form action="about:welcome" method="post" id="start"><input type="hidden" name="op" value="start"><button type="submit" class="go">{{T "welcomepage.start" "Start browsing"}}</button></form><span class="muted small">{{T "welcomepage.reopen" "Open this page again from the menu: Welcome and tour."}}</span></div>
 {{if .Msg}}<div id="toast" class="toast" role="status">{{.Msg}}</div>{{end}}
 </main></body></html>`))
+})

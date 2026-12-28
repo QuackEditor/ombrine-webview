@@ -95,7 +95,8 @@ input[type=text],input[type=password]{font-size:14px;padding:4px 6px;width:320px
 .small{font-size:12px;color:#666}
 `
 
-var pwTemplates = htmltemplate.Must(htmltemplate.New("pw").Funcs(i18n.Funcs()).Parse(`{{define "pwhead"}}<!DOCTYPE html>
+var pwTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("pw").Funcs(i18n.Funcs()).Parse(`{{define "pwhead"}}<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8"><title>{{.Title}}</title><style>` + internalCSS + pwCSS + `</style></head><body>
 <header><h1>{{.Title}}</h1><nav aria-label="{{T "abouthelp.your_pages" "Your pages"}}"><a href="about:passwords"{{if eq .Page "passwords"}} aria-current="page"{{end}}>{{T "internalpages_passwords.nav_passwords" "Passwords"}}</a><a href="about:passkeys">{{T "internalpages_passwords.nav_passkeys" "Passkeys"}}</a><a href="about:addresses"{{if eq .Page "addresses"}} aria-current="page"{{end}}>{{T "internalpages_passwords.nav_addresses" "Addresses"}}</a><a href="about:settings#autofill">{{T "common.settings" "Settings"}}</a><a href="about:history">{{T "internalpages.nav_history" "History"}}</a></nav></header>
 <main>
@@ -208,6 +209,7 @@ var pwTemplates = htmltemplate.Must(htmltemplate.New("pw").Funcs(i18n.Funcs()).P
 <p><a href="about:addresses?add=1">{{T "internalpages_passwords.addr_add_link" "Add address…"}}</a></p>
 {{end}}
 </main></body></html>{{end}}`))
+})
 
 type pwRow struct {
 	ID, Origin, Username, Password string
@@ -755,11 +757,13 @@ func addrFieldLabel(key, label string) string {
 
 // --- about:settings section -------------------------------------------------
 
-var autofillSettingsTemplate = htmltemplate.Must(htmltemplate.New("s-autofill").Funcs(i18n.Funcs()).Parse(`<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
+var autofillSettingsTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("s-autofill").Funcs(i18n.Funcs()).Parse(`<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
 <div class="opt"><span class="lab">{{T "internalpages_passwords.set_offer" "Offer to save passwords"}}<div class="desc">{{T "internalpages_passwords.set_offer_desc" "Ask to save passwords you type into sign-in forms. Saved passwords are suggested when you click a sign-in field."}}</div></span><input type="checkbox" name="save"{{if .Save}} checked{{end}}></div>
 <div class="opt"><span class="lab">{{T "internalpages_passwords.set_addr" "Save and fill addresses"}}<div class="desc">{{T "internalpages_passwords.set_addr_desc" "Suggest saved names, emails, phone numbers and addresses in forms."}}</div></span><input type="checkbox" name="addr"{{if .Addr}} checked{{end}}></div>
 </form>
 <p class="note"><a href="about:passwords">{{T "internalpages_passwords.manage_pw" "Manage passwords"}}</a> · <a href="about:passkeys">{{T "internalpages_passwords.manage_pk" "Manage passkeys"}}</a> · <a href="about:addresses">{{T "internalpages_passwords.manage_addr" "Manage addresses"}}</a></p>`))
+})
 
 func autofillSettingsSection() SettingsSection {
 	return SettingsSection{ID: "autofill", Title: "Autofill and passwords", TitleMsg: i18n.M("internalpages_passwords.section_title", "Autofill and passwords"), Order: 280,

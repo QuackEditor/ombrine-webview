@@ -46,7 +46,8 @@ type pkPage struct {
 	LockedText, SetupText, BrokenText, NoMatch, ConfirmText htmltemplate.HTML
 }
 
-var passkeysTemplate = htmltemplate.Must(htmltemplate.New("passkeys").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var passkeysTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("passkeys").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8"><title>{{T "internalpages_passkeys.title" "Passkeys"}}</title><style>` + internalCSS + `
 .pk{display:flex;gap:14px;align-items:baseline;padding:10px 0;border-bottom:1px solid #eee}
 .pk .bd{flex:1;min-width:0}
@@ -86,6 +87,7 @@ input.lab{font-size:14px;padding:4px 6px;width:260px;max-width:100%}
 <form action="about:passkeys" method="post"><input type="hidden" name="id" value="{{.Confirm.ID}}"><div class="acts2"><button type="submit" name="do" value="cancel" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</button><button type="submit" class="primary" name="do" value="delete" data-guard>{{T "common.delete" "Delete"}}</button></div></form></div></div>{{end}}
 {{if .Err}}<div id="toast" class="toast" role="status">{{.Err}}</div>{{else if .Msg}}<div id="toast" class="toast" role="status">{{.Msg}}</div>{{end}}
 </body></html>`))
+})
 
 func pkAlgName(a int64) string {
 	switch a {

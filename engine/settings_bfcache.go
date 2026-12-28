@@ -18,11 +18,13 @@ import (
 // changes the regular profile's, like other settings) and applies to
 // the open pages at once.
 
-var bfSettingsT = htmltemplate.Must(htmltemplate.New("bfcache").Funcs(i18n.Funcs()).Parse(`<div class="opt" data-keywords="bfcache history memory"><span class="lab">{{T "settings.bfcache.label" "Back/forward cache"}}<div class="desc">{{T "settings.bfcache.desc" "Pages you leave stay in memory for a while, so that Back and Forward show them at once. Automatic sizes it to your device's memory, and keeps less for a while when memory runs short. Smaller keeps at most two pages per tab, in a quarter of that memory. Off keeps none: Back and Forward load the page again."}}</div></span><select name="bfcache">
+var bfSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("bfcache").Funcs(i18n.Funcs()).Parse(`<div class="opt" data-keywords="bfcache history memory"><span class="lab">{{T "settings.bfcache.label" "Back/forward cache"}}<div class="desc">{{T "settings.bfcache.desc" "Pages you leave stay in memory for a while, so that Back and Forward show them at once. Automatic sizes it to your device's memory, and keeps less for a while when memory runs short. Smaller keeps at most two pages per tab, in a quarter of that memory. Off keeps none: Back and Forward load the page again."}}</div></span><select name="bfcache">
 <option value="auto"{{if eq .Mode "auto"}} selected{{end}}>{{T "settings.bfcache.auto" "Automatic"}}</option>
 <option value="smaller"{{if eq .Mode "smaller"}} selected{{end}}>{{T "settings.bfcache.smaller" "Smaller"}}</option>
 <option value="off"{{if eq .Mode "off"}} selected{{end}}>{{T "common.off" "Off"}}</option>
 </select></div>`))
+})
 
 // BFCacheSettingsRow returns the "Back/forward cache" row of
 // about:settings: a select named "bfcache", to put inside the form of

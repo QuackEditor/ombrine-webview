@@ -64,7 +64,8 @@ dl.keys dd{margin:0}
 ul.quick{padding-left:20px}
 `
 
-var helpTemplate = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Parse(`
+var helpTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Parse(`
 {{define "help"}}{{template "head" .}}</header>
 <style>` + helpCSS + `</style>
 <main>
@@ -77,3 +78,4 @@ var helpTemplate = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()
 <p class="note">{{T "abouthelp.flags" "Command-line flags: run"}} <code>{{.Program}} -help</code>.</p>
 </main></body></html>{{end}}
 `))
+})

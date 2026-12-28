@@ -457,7 +457,8 @@ func UAIdentityHelp() string {
 // ---------------------------------------------------------------------------
 // about:settings "Site compatibility" (Site settings)
 
-var uaIDSettingsT = htmltemplate.Must(htmltemplate.New("uaid").Funcs(i18n.Funcs()).Parse(`
+var uaIDSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("uaid").Funcs(i18n.Funcs()).Parse(`
 {{define "uaid-select"}}<select name="b" aria-label="{{T "uaid.browser" "Browser"}}">{{range .Browsers}}<option value="{{.V}}"{{if .On}} selected{{end}}>{{.L}}</option>{{end}}</select>
 <select name="o" aria-label="{{T "uaid.os" "Operating system"}}"{{if .Tool}} disabled{{end}}>{{range .OSes}}<option value="{{.V}}"{{if .On}} selected{{end}}{{if .Off}} disabled{{end}}>{{.L}}</option>{{end}}</select>{{end}}
 {{define "s-uaid"}}<p class="desc">{{.Help}}</p>
@@ -474,6 +475,7 @@ var uaIDSettingsT = htmltemplate.Must(htmltemplate.New("uaid").Funcs(i18n.Funcs(
 <label>{{T "uaid.add_label" "Add a site"}} <input type="text" name="site" placeholder="example.com" maxlength="253" autocomplete="off"></label>
 {{template "uaid-select" .Add}}
 <button type="submit">{{T "common.add" "Add"}}</button></form>{{end}}`))
+})
 
 type uaIDOpt struct {
 	V, L    string

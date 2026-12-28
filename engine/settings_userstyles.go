@@ -35,7 +35,8 @@ type userStyleIssue struct {
 	Text, Msg string
 }
 
-var userStylesTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
+var userStylesTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
 {{define "s-userstyles"}}<p class="desc">{{.Intro}}{{if .ReadOnly}} {{T "settings.site_styles.read_only" "Private window: changes apply in this window only."}}{{end}}</p>
 {{with .Edit}}<form action="about:settings" method="get" id="style-editor">{{$.C.Hidden}}<input type="hidden" name="site" value="{{.Site}}">
 <h4 style="margin:12px 0 4px">{{T "settings.site_styles.editor_title" "Custom CSS for {site}" "site" .Site}}</h4>
@@ -50,6 +51,7 @@ var userStylesTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.
 <form action="about:settings" method="get" style="margin-top:8px">{{.C.Hidden}}<input type="hidden" name="op" value="edit">
 <div class="opt"><span class="lab">{{T "settings.site_styles.add" "Add a style for a site"}}<input type="text" class="wide" name="site" value="" placeholder="example.com"></span><input type="submit" value="{{T "settings.site_styles.edit" "Edit…"}}"></div></form>{{end}}
 `))
+})
 
 func renderUserStyles(c *SettingsContext) htmltemplate.HTML {
 	svc := c.ContentBlocker

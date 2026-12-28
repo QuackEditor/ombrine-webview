@@ -19,7 +19,8 @@ import (
 // a field to allow another site. Changes apply to new videos and calls;
 // a tab whose video was refused reloads when it may now play.
 
-var hwvSettingsT = htmltemplate.Must(htmltemplate.New("hwv").Funcs(i18n.Funcs()).Parse(`
+var hwvSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("hwv").Funcs(i18n.Funcs()).Parse(`
 {{define "s-hwvideo"}}<p class="desc">{{T "settings.hwvideo.desc" "Videos and calls can be decoded and encoded by your graphics hardware or by the operating system. That is fast and saves battery, but the hardware drivers and system codecs then read video sent by the site, which gives an attack more ways in. By default only the sites below, which need it most, use hardware video; other sites get the browser's own decoders (VP8, VP9, AV1). If a site's video only plays with hardware decoding, the browser asks once."}}</p>
 {{if .Env}}<p class="note">{{.Env}}</p>{{end}}
 <form action="about:settings" method="get" data-apply="change" id="hwv-mode">{{.C.Hidden}}<input type="hidden" name="op" value="mode">
@@ -44,6 +45,7 @@ var hwvSettingsT = htmltemplate.Must(htmltemplate.New("hwv").Funcs(i18n.Funcs())
 <form action="about:settings" method="get" class="opt" id="hwv-add">{{.C.Hidden}}<input type="hidden" name="op" value="add">
 <label>{{T "settings.hwvideo.add_label" "Allow a site"}} <input type="text" name="site" placeholder="example.com" maxlength="253" autocomplete="off"></label>
 <button type="submit">{{T "common.allow" "Allow"}}</button></form>{{end}}`))
+})
 
 type hwvBuiltinRow struct {
 	ID, Host string

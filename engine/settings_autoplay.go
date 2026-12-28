@@ -12,7 +12,8 @@ import (
 // setting and the sites with their own, each changeable or reset, plus a
 // field to add a site. Changes apply from the next load of a page.
 
-var autoplaySettingsT = htmltemplate.Must(htmltemplate.New("autoplay").Funcs(i18n.Funcs()).Parse(`
+var autoplaySettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("autoplay").Funcs(i18n.Funcs()).Parse(`
 {{define "ap-select"}}<select name="v" aria-label="{{T "autoplay.label" "Autoplay"}}">{{range .}}<option value="{{.V}}"{{if .On}} selected{{end}}>{{.L}}</option>{{end}}</select>{{end}}
 {{define "s-autoplay"}}<p class="desc">{{T "settings.autoplay.desc" "Choose whether sites may play video and sound by themselves. When autoplay is blocked, a video shows its first image with a play button: click it to play. Video calls keep working on sites that may use your camera or microphone. Changes apply when a page loads or reloads."}}</p>
 <form action="about:settings" method="get" data-apply="change" id="ap-mode">{{.C.Hidden}}<input type="hidden" name="op" value="mode">
@@ -29,6 +30,7 @@ var autoplaySettingsT = htmltemplate.Must(htmltemplate.New("autoplay").Funcs(i18
 <label>{{T "settings.autoplay.add_label" "Add a site"}} <input type="text" name="site" placeholder="example.com" maxlength="253" autocomplete="off"></label>
 {{template "ap-select" .Add}}
 <button type="submit">{{T "common.add" "Add"}}</button></form>{{end}}`))
+})
 
 type autoplayOpt struct {
 	V, L string

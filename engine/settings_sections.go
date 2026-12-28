@@ -163,7 +163,8 @@ func settingsSections() []SettingsSection {
 
 const settingsCSS = settingsLayoutCSS // settings_layout.go
 
-var settingsTemplates = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
+var settingsTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
 ` + settingsPageTemplate + `
 
 {{define "s-appearance"}}<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
@@ -225,6 +226,7 @@ var settingsTemplates = htmltemplate.Must(htmltemplate.Must(internalTemplates.Cl
 
 {{define "s-placeholder"}}<p class="placeholder">{{.}}</p>{{end}}
 `))
+})
 
 type settingsSectionView struct {
 	ID, Title, Group string

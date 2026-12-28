@@ -15,7 +15,8 @@ import (
 // The "Your profile" section (You and your data) and the "About
 // Ombrine" section (About) of about:settings.
 
-var aboutSettingsTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
+var aboutSettingsTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
 {{define "s-profile"}}<div class="opt" data-keywords="folder directory location disk private"><span class="lab">{{T "settings.profile.folder" "Profile folder"}}<div class="desc">{{if .Remote}}{{T "aboutversion.remote" "encrypted remote profile"}}{{else if .Private}}{{T "settings.profile.private" "Private window: this profile is kept in memory and nothing is written to disk. It is gone when the window closes."}}{{else}}{{T "settings.profile.folder_desc" "Cookies, history, bookmarks, passwords, settings and the cache are kept here."}}{{end}}</div></span>{{if not .Private}}<code class="sname">{{.Dir}}</code>{{end}}</div>{{end}}
 
 {{define "s-about"}}<div class="opt" data-keywords="version build release"><span class="lab">{{T "settings.about.version" "{name} version" "name" .Name}}</span><span>{{.Version}}</span></div>
@@ -25,6 +26,7 @@ var aboutSettingsTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplat
 <div class="opt" data-keywords="telemetry tracking phone home privacy statistics crash reports"><span class="lab">{{T "settings.about.no_telemetry" "No telemetry"}}<div class="desc">{{.Contacts}}</div></span></div>
 <div class="opt" data-keywords="credits licence license open source third party notices copyright"><span class="lab">{{T "settings.about.credits" "Open source credits"}}<div class="desc">{{T "settings.about.credits_desc" "{name} is open source software under the Apache License 2.0 and includes code and data from other projects." "name" .Name}}</div></span><a href="about:credits">{{T "settings.about.licences" "Licences and notices"}}</a></div>{{end}}
 `))
+})
 
 func init() {
 	RegisterSettingsSection(SettingsSection{ID: "profile", Title: "Your profile", TitleMsg: i18n.M("settings.section.profile", "Your profile"), Group: SettingsGroupYou, Order: 10,

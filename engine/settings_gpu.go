@@ -14,7 +14,8 @@ import (
 // with a remembered "Use GPU for 3D graphics" decision, each changeable
 // or reset. Changes reload the affected tabs (gpuPolicyChanged).
 
-var gpuSettingsT = htmltemplate.Must(htmltemplate.New("gpu").Funcs(i18n.Funcs()).Parse(`
+var gpuSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("gpu").Funcs(i18n.Funcs()).Parse(`
 {{define "s-gpu"}}<p class="desc">{{T "settings.gpu.desc" "3D graphics on web pages (WebGL) are drawn in software unless you let a site use the GPU. The GPU is faster, but it runs in a separate sandboxed process and lets a site learn more about your computer. Sites that may not use it only ever see the software renderer."}}</p>
 {{if .Env}}<p class="note">{{.Env}}</p>{{end}}
 <form action="about:settings" method="get" data-apply="change" id="gpu-mode">{{.C.Hidden}}<input type="hidden" name="op" value="mode">
@@ -29,6 +30,7 @@ var gpuSettingsT = htmltemplate.Must(htmltemplate.New("gpu").Funcs(i18n.Funcs())
 <label>{{T "settings.gpu.use" "Use GPU for 3D graphics"}} <select name="v"><option value="allow"{{if eq .Value "allow"}} selected{{end}}>{{T "common.allow" "Allow"}}</option><option value="block"{{if eq .Value "block"}} selected{{end}}>{{T "settings.gpu.dont_use" "Don't use (don't ask again)"}}</option></select></label>
 <button name="do2" value="reset" type="submit" aria-label="{{T "settings.gpu.reset_label" "Reset the GPU permission of {site}" "site" .Site}}">{{T "common.reset" "Reset"}}</button></form>
 {{end}}{{end}}{{end}}`))
+})
 
 type gpuSiteRow struct {
 	ID, Site, Value string

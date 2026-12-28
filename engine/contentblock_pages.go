@@ -84,7 +84,8 @@ type blockedRow struct {
 	Allow, Disable string
 }
 
-var blockedTemplate = htmltemplate.Must(htmltemplate.New("blocked").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var blockedTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("blocked").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8"><title>{{T "contentblock_pages.title" "Request log"}}</title><style>` + internalCSS + `
 table.log{border-collapse:collapse;width:100%;font-size:13px;table-layout:fixed}
 table.log th{text-align:left;color:#555;font-weight:normal;border-bottom:1px solid #ccc;padding:4px 6px}
@@ -123,6 +124,7 @@ p.msg{background:#e6f4ea;color:#137333;padding:6px 10px;border-radius:4px}
 {{else}}<tr><td colspan="4" class="note">{{T "contentblock_pages.none" "No requests."}}</td></tr>{{end}}
 </table>{{end}}
 </main></body></html>`))
+})
 
 // cbLogFixes are the rules a blocked log entry offers: only for the ad
 // engine's rules (not the threat lists' or the JavaScript tiers'), the
@@ -259,7 +261,8 @@ func cbActionLabel(a contentblock.Action) string {
 
 // The "My filters" section.
 
-var myFiltersTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
+var myFiltersTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
 {{define "s-myfilters"}}<form action="about:settings" method="get">{{.C.Hidden}}<input type="hidden" name="op" value="save">
 <p class="desc">{{.Intro}}</p>
 <textarea name="rules" rows="12" spellcheck="false" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px">{{.Text}}</textarea>
@@ -271,6 +274,7 @@ var myFiltersTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.C
 {{if .More}}<p class="desc">{{.More}}</p>{{end}}{{end}}
 <p class="desc">{{.Summary}}</p>{{end}}
 `))
+})
 
 type myFilterLine struct {
 	Line             int

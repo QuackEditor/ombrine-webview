@@ -22,7 +22,9 @@ const notifSettingsTmpl = `
 {{end}}{{end}}
 {{end}}`
 
-var notifSettingsT = htmltemplate.Must(htmltemplate.New("notifications").Funcs(i18n.Funcs()).Parse(notifSettingsTmpl))
+var notifSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("notifications").Funcs(i18n.Funcs()).Parse(notifSettingsTmpl))
+})
 
 type notifSiteRow struct {
 	ID, Origin, Value, Embargo string

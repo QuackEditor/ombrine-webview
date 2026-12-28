@@ -82,13 +82,14 @@ main.wp{max-width:640px;margin:0 auto;padding:18px 24px 36px}
 }
 `
 
-var webProfileTmpl = htmltemplate.Must(htmltemplate.New("webprofile").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var webProfileTmpl = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("webprofile").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8">` + internalViewportMeta + `<title>{{.Title}}</title><style>` + internalCSS + webProfileCSS + `</style></head><body>
 <header class="top"><h1>{{.Title}}</h1><nav aria-label="{{T "abouthelp.your_pages" "Your pages"}}">` +
-	`<a href="about:help">{{T "abouthelp.title" "Help"}}</a>` +
-	`<a href="about:history">{{T "internalpages.nav_history" "History"}}</a>` +
-	`<a href="about:bookmarks">{{T "internalpages.nav_bookmarks" "Bookmarks"}}</a>` +
-	`<a href="about:settings">{{T "common.settings" "Settings"}}</a></nav></header>
+		`<a href="about:help">{{T "abouthelp.title" "Help"}}</a>` +
+		`<a href="about:history">{{T "internalpages.nav_history" "History"}}</a>` +
+		`<a href="about:bookmarks">{{T "internalpages.nav_bookmarks" "Bookmarks"}}</a>` +
+		`<a href="about:settings">{{T "common.settings" "Settings"}}</a></nav></header>
 <main class="wp">
 {{if not .Available}}
 <div class="wp-card">
@@ -179,6 +180,7 @@ var webProfileTmpl = htmltemplate.Must(htmltemplate.New("webprofile").Funcs(i18n
 {{end}}
 {{end}}
 </main></body></html>`))
+})
 
 type webProfileData struct {
 	Title       string

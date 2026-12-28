@@ -43,7 +43,8 @@ type swPage struct {
 	NoMatch     htmltemplate.HTML
 }
 
-var serviceWorkersTemplate = htmltemplate.Must(htmltemplate.New("serviceworkers").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var serviceWorkersTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("serviceworkers").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8"><title>{{T "internalpages_serviceworkers.title" "Service workers"}}</title><style>` + internalCSS + `
 .sw{display:flex;gap:14px;align-items:baseline;padding:10px 0;border-bottom:1px solid #eee}
 .sw .bd{flex:1;min-width:0}
@@ -69,6 +70,7 @@ input.q{width:320px;max-width:60%}
 </main>
 {{if .Err}}<div id="toast" class="toast" role="status">{{.Err}}</div>{{else if .Msg}}<div id="toast" class="toast" role="status">{{.Msg}}</div>{{end}}
 </body></html>`))
+})
 
 func (p *Page) serviceWorkersPage(q url.Values, ic *ipCtx) string {
 	d := swPage{Q: clipUTF8(strings.TrimSpace(q.Get("q")), 256)}

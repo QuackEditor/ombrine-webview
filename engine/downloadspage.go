@@ -33,7 +33,8 @@ import (
 
 const maxDownloadRows = 500
 
-var downloadsTemplate = htmltemplate.Must(htmltemplate.New("downloads").Funcs(i18n.Funcs()).Funcs(htmltemplate.FuncMap{"pageKey": internalPageKey}).Parse(`<!DOCTYPE html>
+var downloadsTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("downloads").Funcs(i18n.Funcs()).Funcs(htmltemplate.FuncMap{"pageKey": internalPageKey}).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8">` + internalViewportMeta + `<title>{{.Title}}</title><style>` + internalCSS + `
 .dl{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px solid #eee}
 .dl .ic{flex:none;width:36px;min-height:44px;border:1px solid #bbb;border-radius:3px;background:#f4f6f8;font-size:10px;color:#555;text-align:center;line-height:4.4;overflow:hidden}
@@ -77,6 +78,7 @@ var downloadsTemplate = htmltemplate.Must(htmltemplate.New("downloads").Funcs(i1
 <form action="about:downloads" method="post"><input type="hidden" name="id" value="{{.ConfirmID}}"><div class="acts2"><button type="submit" name="do" value="dismiss" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</button><button type="submit" class="primary" name="do" value="openconfirmed" data-guard>{{T "downloadspage.open_anyway" "Open anyway"}}</button></div></form></div></div>{{end}}
 {{if .Msg}}<div id="toast" class="toast" role="status">{{.Msg}}</div>{{end}}
 </body></html>`))
+})
 
 type dlAct struct {
 	Label, Do string
@@ -453,11 +455,13 @@ func renderDownloads(d dlPage) string {
 // download manager exists, replacing the placeholder).
 var registerDownloadSettings sync.Once
 
-var downloadSettingsTemplate = htmltemplate.Must(htmltemplate.New("s-downloads").Funcs(i18n.Funcs()).Parse(`<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
+var downloadSettingsTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("s-downloads").Funcs(i18n.Funcs()).Parse(`<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
 <div class="opt"><span class="lab">{{T "downloadspage.set_location" "Location"}}<div class="desc">{{T "downloadspage.set_location_desc" "Folder for downloaded files. Empty: your Downloads folder ({dir})." "dir" .Default}}</div><input type="text" class="wide" name="dir" value="{{.Dir}}" placeholder="{{.Default}}"></span></div>
 <div class="opt"><span class="lab">{{T "downloadspage.set_ask" "Ask where to save each file before downloading"}}</span><input type="checkbox" name="ask"{{if .Ask}} checked{{end}}></div>
 </form>
 <p class="note"><a href="about:downloads">{{T "downloadspage.set_show" "Show downloads"}}</a> (Ctrl+J)</p>`))
+})
 
 func downloadSettingsSection() SettingsSection {
 	return SettingsSection{ID: "downloads", Title: "Downloads", TitleMsg: i18n.M("settings.section.downloads", "Downloads"), Order: 500,

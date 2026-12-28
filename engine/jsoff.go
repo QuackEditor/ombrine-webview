@@ -226,11 +226,13 @@ func (p *Page) JavaScriptNeeded() bool {
 
 // --- about:settings ---
 
-var jsoffSettingsTmpl = htmltemplate.Must(htmltemplate.New("s-jsoff").Funcs(i18n.Funcs()).Parse(
-	`<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
+var jsoffSettingsTmpl = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("s-jsoff").Funcs(i18n.Funcs()).Parse(
+		`<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
 <div class="opt"><span class="lab">{{T "settings.jsoff.lazy" "Show lazy-loaded images"}}<div class="desc">{{T "settings.jsoff.lazy_desc" "Many pages load their images with a script. With scripts blocked, use the image addresses those scripts would have used (HTTP and HTTPS only; content blocking still applies)."}}</div></span><input type="checkbox" name="lazy"{{if .P.LazyImages}} checked{{end}}></div>
 <div class="opt"><span class="lab">{{T "settings.jsoff.shell" "Offer to allow JavaScript on empty pages"}}<div class="desc">{{T "settings.jsoff.shell_desc" "When a page shows almost nothing without its scripts, a bar under the toolbar offers to allow them."}}</div></span><input type="checkbox" name="shell"{{if .P.EmptyShell}} checked{{end}}></div>
 </form>`))
+})
 
 func init() {
 	RegisterSettingsSection(SettingsSection{ID: "jsoff", Title: "Pages with JavaScript blocked", TitleMsg: i18n.M("settings.section.jsoff", "Pages with JavaScript blocked"), Group: "Privacy and security", Order: 210,

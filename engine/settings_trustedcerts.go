@@ -34,7 +34,9 @@ const trustedCertsTmpl = `
 </form>
 {{end}}`
 
-var trustedCertsT = htmltemplate.Must(htmltemplate.New("tcerts").Funcs(i18n.Funcs()).Parse(trustedCertsTmpl))
+var trustedCertsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("tcerts").Funcs(i18n.Funcs()).Parse(trustedCertsTmpl))
+})
 
 type certRow struct {
 	ID, Name, Issuer, Until, FP string

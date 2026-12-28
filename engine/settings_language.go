@@ -19,13 +19,15 @@ import (
 // restart. Web pages, Accept-Language and navigator.languages are not
 // affected.
 
-var langSettingsT = htmltemplate.Must(htmltemplate.New("lang").Funcs(i18n.Funcs()).Parse(`
+var langSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("lang").Funcs(i18n.Funcs()).Parse(`
 {{define "s-language"}}<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
 <div class="opt"><span class="lab">{{T "settings.lang.label" "Language of Ombrine"}}<div class="desc">{{T "settings.lang.desc" "Menus, settings and messages. Web pages keep their own language."}}</div></span><select name="uilang" aria-label="{{T "settings.lang.label" "Language of Ombrine"}}">
 <option value="auto"{{if eq .Setting "auto"}} selected{{end}}>{{T "settings.lang.auto" "Automatic ({lang})" "lang" .AutoName}}</option>
 {{range .Langs}}<option value="{{.V}}" lang="{{.V}}"{{if .Sel}} selected{{end}}>{{.L}}</option>
 {{end}}</select></div>
 </form>{{end}}`))
+})
 
 type langOpt struct {
 	V, L string

@@ -18,7 +18,8 @@ import (
 // the filter list subscriptions with their status (rules, last update,
 // next update, errors) and "Update now".
 
-var cbSettingsTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
+var cbSettingsTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
 {{define "s-contentblock"}}<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
 <div class="opt" data-keywords="ads adblock trackers tracking"><span class="lab">{{T "settings.content_blocking.on" "Block ads and trackers"}}<div class="desc">{{T "settings.content_blocking.on_desc" "Requests to ad and tracking servers are not made and ad placeholders are hidden. Turn it off for one site with the shield button in the toolbar or in Site settings."}}</div></span><input type="checkbox" name="on"{{if .P.ContentBlocking}} checked{{end}}></div>
 <div class="opt" data-keywords="metered cellular mobile data filter lists"><span class="lab">{{T "settings.privacy.metered" "Refresh lists on metered connections"}}<div class="desc">{{T "settings.privacy.metered_desc" "Missing lists and lists you refresh with Update now still download."}}</div></span><input type="checkbox" name="metered"{{if .P.RefreshMetered}} checked{{end}}></div>
@@ -31,6 +32,7 @@ var cbSettingsTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.
 <p class="desc">{{.Summary}}</p></form>
 <form action="about:settings" method="get">{{.C.Hidden}}<input type="hidden" name="op" value="update"><div class="btns"><button type="submit"{{if .Busy}} disabled{{end}}>{{if .Busy}}{{T "settings.content_blocking.updating" "Updating…"}}{{else}}{{T "settings.content_blocking.update_now" "Update now"}}{{end}}</button> <span class="desc">{{.LastUpdate}}</span></div></form>{{end}}
 `))
+})
 
 type cbListView struct {
 	ID, Name, Detail, Status, Err string

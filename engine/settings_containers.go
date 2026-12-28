@@ -50,7 +50,9 @@ const containerSettingsTmpl = `
 <button type="submit">{{T "common.add" "Add"}}</button></form>
 {{end}}{{end}}`
 
-var containerSettingsT = htmltemplate.Must(htmltemplate.New("containers").Funcs(i18n.Funcs()).Parse(containerSettingsTmpl))
+var containerSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("containers").Funcs(i18n.Funcs()).Parse(containerSettingsTmpl))
+})
 
 type ctrRow struct {
 	ID, Name string

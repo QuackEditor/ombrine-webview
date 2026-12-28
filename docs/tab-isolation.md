@@ -274,14 +274,17 @@ styled page with a script starts in 0.3 to 0.7 s and has painted after
 0.5 to 0.8 s; it then has about 100 MB resident, 75 MB proportional
 (PSS) and 58 MB private dirty. Where it goes (heap profile of the same
 page in one process, `TestPageCostInProcess` in tabproc/tab): about
-7 MB of tables every process builds at start-up (internal-page
-templates, codec and content-blocker tables, regular expressions),
+3 MB of tables every process builds at start-up (codec and
+content-blocker tables, regular expressions; the internal-page
+templates, 4 MB more, are now parsed on first use),
 about 19 MB of pixel buffers (paint target, compositor copy, tile
 bands; the 8 MB of frame slots are shared), the page itself a few MB,
 and Go's heap headroom on top. A hidden tab that the browser trims
-(`host.Tab.SetVisible(false)` then `Trim`) drops to about 36 MB
-private, 51 MB PSS, and repaints when shown. Next: build the start-up
-tables on first use; fewer full-size copies of the viewport.
+(`host.Tab.SetVisible(false)` then `Trim`) drops to about 31 MB
+private, 45 MB PSS (shown: about 56 MB private), and repaints when
+shown. Next: fewer full-size copies of the viewport (the engine keeps
+its paint target, the compositor's last presented frame and tile
+bands; the tab then copies frames into the shared slots).
 
 ## When it ships
 

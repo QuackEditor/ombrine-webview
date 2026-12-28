@@ -33,6 +33,16 @@ func TestPageCostInProcess(t *testing.T) {
 		return m
 	}
 	before := stats()
+	if f := os.Getenv("TAB_INIT_PROFILE"); f != "" {
+		// What package initialisation left (run with
+		// GODEBUG=memprofilerate=1 for exact numbers).
+		out, err := os.Create(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pprof.Lookup("heap").WriteTo(out, 0)
+		out.Close()
+	}
 	title := make(chan string, 16)
 	p := engine.NewPage(engine.Config{Width: 1280, Height: 800, DPR: 1, Loader: netload.NewLoader(), ScriptingEnabled: true,
 		OnTitle: func(s string) { title <- s }, OnConsole: func(string, string) {},

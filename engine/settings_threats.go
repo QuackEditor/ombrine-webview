@@ -18,7 +18,8 @@ import (
 // Prefs.BlockLists next to the ad lists (contentblock.WithThreatLists
 // keeps the two apart).
 
-var threatSettingsTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
+var threatSettingsTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
 {{define "s-threats"}}<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}<input type="hidden" name="op" value="lists">
 <p class="desc">{{T "settings.threat_protection.desc" "Shows a warning before you open a site that one of these public lists reports for phishing, scams or malware, and blocks downloads from it. The lists are downloaded from their publishers and checked on this device: the addresses you visit are never sent to anyone. Nothing is downloaded until you turn a list on. The lists apply even where ads are not blocked."}}</p>
 <div class="lists" role="group" aria-label="{{T "settings.threat_protection.lists" "Phishing and malware lists"}}">
@@ -28,6 +29,7 @@ var threatSettingsTemplates = htmltemplate.Must(htmltemplate.Must(settingsTempla
 {{if .Offer}}<form action="about:settings" method="get">{{.C.Hidden}}<input type="hidden" name="op" value="recommended"><div class="btns"><button type="submit">{{T "settings.threat_protection.turn_on" "Turn on the recommended lists"}}</button></div></form>{{end}}
 <p class="desc">{{T "settings.threat_protection.lookalike" "The site information popup (the icon left of the address) also warns when an internationalized address imitates a popular site with lookalike letters. That check needs no list."}}</p>{{end}}
 `))
+})
 
 type threatListView struct {
 	ID, Name, Kind, License, Detail, Status, Err string

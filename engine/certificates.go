@@ -40,7 +40,8 @@ type certPage struct {
 	Confirm, Failed, Site, Observed, Detail bool
 }
 
-var certTemplate = htmltemplate.Must(htmltemplate.New("cert").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var certTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("cert").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}"><head><meta charset="utf-8">` + internalViewportMeta + `<title>{{T "cert.title" "Certificates"}}</title><style>` + internalCSS + `
 main{margin:auto;overflow-wrap:anywhere}dd,.note,.roots{overflow-wrap:anywhere}h1{font-size:22px}
 form{margin:0}button,#query{padding:7px;max-width:100%;box-sizing:border-box}
@@ -70,6 +71,7 @@ dl{border-top:1px solid #bbb;padding-top:10px}
 <form action="about:certificates" method="post"><button name="do" value="cancel" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</button> <button name="do" value="off" data-guard>{{T "cert.off" "Turn all off"}}</button></form></div></div>{{end}}
 {{if .Failed}}<div id="toast" class="toast" role="alert">{{T "cert.failed" "Could not save certificate settings."}}</div>{{end}}
 {{end}}</main></body></html>`))
+})
 
 func (p *Page) certificatesPage(q url.Values, ic *ipCtx) string {
 	d := certPage{Q: clipUTF8(strings.TrimSpace(q.Get("q")), 256), Site: q.Get("site") == "1", Observed: runtime.GOOS == "ios"}

@@ -10,7 +10,8 @@ import (
 	"browser/profile"
 )
 
-var ctSettings = htmltemplate.Must(htmltemplate.New("ct").Funcs(i18n.Funcs()).Parse(`
+var ctSettings = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("ct").Funcs(i18n.Funcs()).Parse(`
 <form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}<input type="hidden" name="op" value="mode">
 <div class="opt"><span class="lab">{{T "ct.title" "Certificate Transparency"}}<div class="desc">{{T "ct.desc" "Check public certificates against a log list you choose. Checks pause after ten weeks without a fresh list."}}</div></span><input type="checkbox" name="ct"{{if or .S.List .CForm .S.Busy}} checked{{end}}></div></form>
 {{if .S.Failed}}<p class="warn">{{T "ct.error" "Could not load or verify the list. Check the URLs, key and connection."}}</p>{{end}}
@@ -44,6 +45,7 @@ var ctSettings = htmltemplate.Must(htmltemplate.New("ct").Funcs(i18n.Funcs()).Pa
 <button type="submit" name="op" value="refresh">{{T "ct.refresh" "Refresh"}}</button>
 <button type="submit" name="op" value="edit">{{T "common.edit" "Edit"}}</button></form>
 {{end}}`))
+})
 
 func ctAgeDate(s profile.CTStatus) time.Time {
 	if s.Published.IsZero() {

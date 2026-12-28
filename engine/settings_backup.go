@@ -98,7 +98,8 @@ type backupRow struct {
 	On, Disabled     bool
 }
 
-var backupTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
+var backupTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clone()).Funcs(i18n.Funcs()).Parse(`
 {{define "s-backup"}}<form action="about:settings" method="get">{{.C.Hidden}}<input type="hidden" name="op" value="export">
 <p class="desc">{{T "settings.backup.intro" "Save bookmarks, passwords, settings and more in one file encrypted with a passphrase, to move them to another computer or keep a copy. Nothing is uploaded. Without the passphrase the file cannot be read, and it cannot be recovered."}}</p>
 {{range .Export}}<div class="opt"><span class="lab">{{.Label}}{{if .Desc}}<div class="desc">{{.Desc}}</div>{{end}}</span><input type="checkbox" name="{{.Key}}"{{if .On}} checked{{end}}{{if .Disabled}} disabled{{end}}></div>
@@ -118,6 +119,7 @@ var backupTemplates = htmltemplate.Must(htmltemplate.Must(settingsTemplates.Clon
 <div class="btns"><input type="submit" value="{{T "settings.backup.open" "Open backup…"}}"></div></form>
 <p class="desc">{{.OtherImports}}</p>{{end}}{{end}}
 `))
+})
 
 type backupPendingView struct {
 	Token, Name, Created string

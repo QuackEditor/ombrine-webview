@@ -324,7 +324,8 @@ form.copy .hint{font-size:13px;color:#5f6368}
 }
 `
 
-var versionTemplates = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Parse(`
+var versionTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Parse(`
 {{define "version"}}{{template "head" .}}</header>
 <style>` + versionCSS + brandCSS + `</style>
 <main>
@@ -341,3 +342,4 @@ var versionTemplates = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clo
 <p>{{T "aboutversion.license" "{brand} is open source software under the Apache License 2.0." "brand" "` + brand.Name + `"}} <a href="about:credits">{{T "aboutversion.credits_link" "Open source credits"}}</a></p>
 </main></body></html>{{end}}
 `))
+})

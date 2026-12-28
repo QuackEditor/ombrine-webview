@@ -258,7 +258,8 @@ nav.toc a,.intro a{color:#1a73e8}
 }
 `
 
-var creditsTemplate = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Parse(`
+var creditsTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Parse(`
 {{define "credits"}}{{template "head" .}}</header>
 <style>` + creditsCSS + `</style>
 <main>
@@ -267,3 +268,4 @@ var creditsTemplate = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clon
 <div class="credits">{{.Body}}</div>
 </main></body></html>{{end}}
 `))
+})

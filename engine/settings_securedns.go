@@ -35,7 +35,9 @@ const secureDNSTmpl = `
 </form>{{end}}
 {{end}}`
 
-var secureDNST = htmltemplate.Must(htmltemplate.New("sdns").Funcs(i18n.Funcs()).Parse(secureDNSTmpl))
+var secureDNST = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("sdns").Funcs(i18n.Funcs()).Parse(secureDNSTmpl))
+})
 
 func renderSecureDNSSettings(c *SettingsContext) htmltemplate.HTML {
 	if c.Prefs == nil {

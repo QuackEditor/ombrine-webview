@@ -15,7 +15,8 @@ import (
 // remembered clipboard-read decisions (clipboard_perm.go) per site, each
 // changeable or reset to "ask", like camera and microphone.
 
-var clipSettingsT = htmltemplate.Must(htmltemplate.New("clip").Funcs(i18n.Funcs()).Parse(`
+var clipSettingsT = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("clip").Funcs(i18n.Funcs()).Parse(`
 {{define "s-clipboard"}}<p class="desc">{{T "settings.clipboard.desc" "Sites can always copy to the clipboard. Reading it (navigator.clipboard.read) asks first; your answers are listed here."}}</p>
 {{if not .Sites}}<p class="note">{{T "settings.clipboard.none" "No site has a saved clipboard permission."}}</p>{{else}}
 {{range .Sites}}<form action="about:settings" method="get" data-apply="change" class="opt" id="clip-{{.ID}}">{{$.C.Hidden}}<input type="hidden" name="op" value="site"><input type="hidden" name="origin" value="{{.Origin}}">
@@ -23,6 +24,7 @@ var clipSettingsT = htmltemplate.Must(htmltemplate.New("clip").Funcs(i18n.Funcs(
 <label>{{T "settings.clipboard.read" "Read the clipboard"}} <select name="read"><option value=""{{if eq .Read ""}} selected{{end}}>{{T "common.ask" "Ask"}}</option><option value="allow"{{if eq .Read "allow"}} selected{{end}}>{{T "common.allow" "Allow"}}</option><option value="block"{{if eq .Read "block"}} selected{{end}}>{{T "common.block" "Block"}}</option></select></label>
 <button name="do2" value="reset" type="submit" aria-label="{{T "settings.clipboard.reset_label" "Reset the clipboard permission of {site}" "site" .Origin}}">{{T "common.reset" "Reset"}}</button></form>
 {{end}}{{end}}{{end}}`))
+})
 
 // ClipboardSiteSetting is one site's remembered clipboard-read state.
 type ClipboardSiteSetting struct {

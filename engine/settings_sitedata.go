@@ -26,7 +26,8 @@ const (
 	maxSiteDataPageRows = 1000
 )
 
-var siteDataPageTmpl = htmltemplate.Must(htmltemplate.New("sitedata").Funcs(i18n.Funcs()).Parse(`
+var siteDataPageTmpl = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("sitedata").Funcs(i18n.Funcs()).Parse(`
 <form action="about:settings" method="get" role="search" class="sdtools" id="sd-search"><input type="hidden" name="page" value="sitedata">
 <label for="sd-q">{{T "settings.site_data.search" "Search sites"}}</label><input type="search" id="sd-q" name="q" value="{{.Q}}" maxlength="256" placeholder="example.com" autocomplete="off">
 <label for="sd-sort">{{T "settings.site_data.sort" "Sort by"}}</label><select id="sd-sort" name="sort"><option value="name"{{if ne .Sort "size"}} selected{{end}}>{{T "settings.site_data.sort_name" "Site name"}}</option><option value="size"{{if eq .Sort "size"}} selected{{end}}>{{T "settings.site_data.sort_size" "Size (largest first)"}}</option></select>
@@ -39,6 +40,7 @@ var siteDataPageTmpl = htmltemplate.Must(htmltemplate.New("sitedata").Funcs(i18n
 {{if .More}}<p class="more" id="sd-more">{{T "settings.site_data.more" "{n, plural, one {# more site not shown.} other {# more sites not shown.}}" "n" .More}} {{if .MoreLink}}<a href="{{.MoreLink}}">{{T "settings.site_data.show_more" "Show more"}}</a>{{else}}{{T "settings.site_data.refine" "Search to find a site."}}{{end}}</p>{{end}}
 <form action="about:settings" method="get" id="sd-clearall">{{.C.Hidden}}<div class="opt"><span class="lab">{{T "settings.site_data.delete_all_label" "Delete all cookies and site data"}}</span><button type="submit" class="danger" name="op" value="dataclearall" data-guard>{{T "settings.site_data.delete_all" "Delete all"}}</button></div></form>{{end}}
 `))
+})
 
 type siteDataPageRow struct {
 	N                int

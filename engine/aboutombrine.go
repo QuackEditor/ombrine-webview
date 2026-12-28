@@ -118,7 +118,8 @@ main.egg-wrap{max-width:600px;margin:28px auto 48px;padding:0 20px}
 }
 `
 
-var ombrineTemplates = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Parse(`
+var ombrineTemplates = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.Must(internalTemplates.Clone()).Parse(`
 {{define "ombrine"}}{{template "head" .}}</header>
 <style>` + ombrineCSS + deepRunCSS + `</style>
 <main class="egg-wrap">
@@ -131,3 +132,4 @@ var ombrineTemplates = htmltemplate.Must(htmltemplate.Must(internalTemplates.Clo
 {{.GameSection}}
 </main></body></html>{{end}}
 `))
+})

@@ -2345,7 +2345,8 @@ section.el h2{font-size:13px;margin:16px 0 6px;color:#202124}
 }
 `
 
-var inspectTemplate = htmltemplate.Must(htmltemplate.New("inspect").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
+var inspectTemplate = lazyTemplate(func() *htmltemplate.Template {
+	return htmltemplate.Must(htmltemplate.New("inspect").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}" spellcheck="false"><head><meta charset="utf-8"><title>{{.Title}}</title><style>` + internalCSS + inspectCSS + inspectValueCSS + inspectAccessCSS + inspectDBCSS + inspectEngineCSS + `</style></head><body>
 <header class="ih"><div class="tt"><h1>{{T "inspectpage.tools" "Developer tools"}}</h1>{{if .URL}}<span class="u">{{if .PageTitle}}{{.PageTitle}} · {{end}}{{.URL}}{{if .Loading}} {{T "inspectpage.loading" "(loading)"}}{{end}}</span>{{end}}</div>
 {{if and .HasTab (not .Problem)}}<form class="tabs" action="about:inspect" method="post" aria-label="{{T "inspectpage.views" "Views"}}"><input type="hidden" name="op" value="view">
@@ -2485,3 +2486,4 @@ var inspectTemplate = htmltemplate.Must(htmltemplate.New("inspect").Funcs(i18n.F
 </main>
 {{if .Msg}}<div id="toast" class="toast" role="status">{{.Msg}}</div>{{end}}
 </body></html>`))
+})
