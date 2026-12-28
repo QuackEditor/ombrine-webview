@@ -47,3 +47,33 @@ func TestOpaqueDownloadInitiator(t *testing.T) {
 		t.Fatal("no download")
 	}
 }
+
+// A download or new tab from a document the browser cannot place (an
+// about:blank or srcdoc frame) acts as an opaque document, not as the
+// top-level one; the top document after a fragment change is still it.
+func TestUnplacedInitiatorOpaque(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("top"))
+	}))
+	defer srv.Close()
+	n := broker.NewNet(nil, netload.NewLoader())
+	u, _ := url.Parse(srv.URL + "/page")
+	_, body, err := n.Do(context.Background(), broker.NetRequest{URL: u.String(), NavToken: n.IssueNavToken(u), Mode: "navigate", Credentials: "include", Dest: netload.DestDocument})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		body.Close()
+	}
+	tab := &Tab{net: n}
+	for claimed, opaque := range map[string]bool{
+		"about:blank": true, "about:srcdoc": true, "https://elsewhere.example/": true,
+		srv.URL + "/page": false, srv.URL + "/page#x": false, srv.URL + "/pushed": false, "": false,
+	} {
+		d, ok := tab.doc(claimed)
+		if !ok || (d.Origin == "") != opaque {
+			t.Errorf("%q: origin %q (opaque wanted: %v)", claimed, d.Origin, opaque)
+		}
+	}
+}

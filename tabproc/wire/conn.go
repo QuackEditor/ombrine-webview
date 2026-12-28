@@ -16,6 +16,7 @@ type transport struct {
 	rw     io.ReadWriteCloser
 	packet *net.UnixConn
 	mu     sync.Mutex
+	buf    []byte // Recv's (one reader)
 }
 
 func NewPacketConn(c *net.UnixConn) Conn      { return &transport{rw: c, packet: c} }
@@ -49,9 +50,11 @@ func (t *transport) Send(m Msg) error {
 	return nil
 }
 func (t *transport) Recv() (Msg, error) {
-	b := make([]byte, MaxMsg+1)
 	if t.packet != nil {
-		n, _, _, _, e := t.packet.ReadMsgUnix(b, nil)
+		if t.buf == nil {
+			t.buf = make([]byte, MaxMsg+1)
+		}
+		n, _, _, _, e := t.packet.ReadMsgUnix(t.buf, nil)
 		if e != nil {
 			return Msg{}, e
 		}
@@ -59,7 +62,7 @@ func (t *transport) Recv() (Msg, error) {
 			t.Close()
 			return Msg{}, ErrProtocol
 		}
-		m, e := Decode(b[:n])
+		m, e := Decode(append([]byte(nil), t.buf[:n]...))
 		if e != nil {
 			t.Close()
 		}
@@ -74,11 +77,12 @@ func (t *transport) Recv() (Msg, error) {
 		t.Close()
 		return Msg{}, ErrProtocol
 	}
-	_, e := io.ReadFull(t.rw, b[:n])
+	b := make([]byte, n) // as large as this message only
+	_, e := io.ReadFull(t.rw, b)
 	if e != nil {
 		return Msg{}, e
 	}
-	m, e := Decode(b[:n])
+	m, e := Decode(b)
 	if e != nil {
 		t.Close()
 	}
@@ -94,8 +98,9 @@ type MsgConn interface {
 }
 
 type msgTransport struct {
-	c  MsgConn
-	mu sync.Mutex
+	c   MsgConn
+	mu  sync.Mutex
+	buf []byte // Recv's (one reader)
 }
 
 // NewMsgConn carries one wire message per MsgConn message.
@@ -114,12 +119,15 @@ func (t *msgTransport) Send(m Msg) error {
 }
 
 func (t *msgTransport) Recv() (Msg, error) {
-	b := make([]byte, MaxMsg)
-	n, e := t.c.ReadMsg(b)
+	if t.buf == nil {
+		t.buf = make([]byte, MaxMsg)
+	}
+	n, e := t.c.ReadMsg(t.buf)
 	if e != nil {
 		return Msg{}, e
 	}
-	m, e := Decode(b[:n])
+	// The message keeps a copy as large as itself, not the buffer.
+	m, e := Decode(append([]byte(nil), t.buf[:n]...))
 	if e != nil {
 		t.c.Close()
 	}

@@ -97,6 +97,8 @@ type Tab struct {
 	reason    ExitReason
 	errMu     sync.Mutex
 	exit      Exit          // set before exitDone closes
+	resizeMu  sync.Mutex    // Resize
+	fetches   chan struct{} // fetches running: at most maxFetches
 	exitDone  chan struct{} // closed once the exit is known and OnExit returned
 
 	act activation // pageui.go
@@ -128,7 +130,7 @@ func Start(o Options) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}, exitDone: make(chan struct{})}
+	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
 	// HTTP authentication is answered in the browser: the challenge, the
 	// prompt and the credentials stay here (netload decides which
 	// requests may ask; the broker ends a prompt with its document).
@@ -333,6 +335,10 @@ func (t *Tab) Resize(ctx context.Context, w, h int) error {
 	if err != nil {
 		return err
 	}
+	// One at a time: the tab numbers layouts by the resizes it receives,
+	// in order.
+	t.resizeMu.Lock()
+	defer t.resizeMu.Unlock()
 	t.frameMu.Lock()
 	epoch := t.epoch + 1
 	t.frameMu.Unlock()
@@ -463,6 +469,10 @@ func (t *Tab) frame(epoch uint32, a frames.Announce) {
 }
 
 // fetch performs a tab's request and streams the head and body back.
+// maxFetches bounds a tab's network fetches running at once (a page
+// may ask for more: they wait).
+const maxFetches = 64
+
 func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -475,6 +485,15 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		case <-ctx.Done():
 		}
 	}()
+	// Bounded per tab (the stream limit counts streams a tab keeps, not
+	// fetches; each holds a connection): later ones wait their turn.
+	select {
+	case t.fetches <- struct{}{}:
+		defer func() { <-t.fetches }()
+	case <-ctx.Done():
+		s.Close(ctx.Err())
+		return
+	}
 	resp, body, err := t.net.Do(ctx, q)
 	if body != nil {
 		defer body.Close()

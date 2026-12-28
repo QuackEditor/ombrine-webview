@@ -219,7 +219,10 @@ cannot reach other tabs, other profiles or documents it does not host.
   `allow-same-origin` (comma-separated policies included) gets an
   opaque origin. Only the newest navigation token the browser issued
   is valid. A fetch must be a stream call within the stream limit:
-  a notification ends the tab.
+  a notification ends the tab. At most 64 of a tab's fetches run at
+  once; more wait. A download or new tab from a document the browser
+  cannot place (an `about:blank` or `srcdoc` frame) goes with an opaque
+  origin, never the top-level document's.
 - WebSocket, WebTransport, DNS prefetch, preconnect and WebRTC network
   traffic go through the broker the same way.
 

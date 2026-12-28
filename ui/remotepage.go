@@ -61,6 +61,18 @@ type remotePage struct {
 	navGen     uint64
 	closing    chan struct{} // closed by Close (closedCh)
 	auth       remoteAuth    // remotepage_auth.go
+
+	// Each start numbers its tab process: an exit is the current
+	// process's only if its number is tabGen (an exit before the
+	// process was installed waits in early).
+	tabGen, startGen uint64
+	early            *earlyExit
+	resizing         bool // a goroutine is sending the latest size
+}
+
+type earlyExit struct {
+	gen uint64
+	e   host.Exit
 }
 
 // newRemotePage starts a page in a tab process. If the process cannot
@@ -100,13 +112,17 @@ func (p *remotePage) failed(err error) {
 }
 
 func (p *remotePage) start() error {
+	p.mu.Lock()
+	p.startGen++
+	gen := p.startGen
+	p.mu.Unlock()
 	t, err := host.Start(host.Options{W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader,
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)
 			}
 		},
-		OnState: p.onState, OnFind: p.onFind, OnExit: p.onExit,
+		OnState: p.onState, OnFind: p.onFind, OnExit: func(e host.Exit) { p.onExit(gen, e) },
 		OnDialog: p.onDialog, OnOpenTab: p.onOpenTab, OnDownload: p.onDownload, // remotepage_ui.go
 		OnAuth:   p.onAuth, // remotepage_auth.go
 		OnCommit: p.onCommit,
@@ -115,9 +131,25 @@ func (p *remotePage) start() error {
 		return err
 	}
 	p.mu.Lock()
-	p.tab, p.crashed, p.st = t, nil, proto.State{}
+	if p.closed {
+		// Closed while the process started: nothing will use it.
+		p.mu.Unlock()
+		t.Close()
+		return nil
+	}
+	p.tab, p.crashed, p.st, p.tabGen = t, nil, proto.State{}, gen
 	visible := p.visible
+	early := p.early
+	if early != nil && early.gen == gen {
+		p.early = nil
+	} else {
+		early = nil
+	}
 	p.mu.Unlock()
+	if early != nil {
+		p.onExit(gen, early.e) // it ended before it was installed
+		return nil
+	}
 	if !visible {
 		t.SetVisible(false)
 	}
@@ -238,7 +270,7 @@ func (p *remotePage) navStarted(t *host.Tab) {
 	p.mu.Unlock()
 	time.AfterFunc(navRevert, func() {
 		p.mu.Lock()
-		revert := p.navPending && p.navGen == gen && p.tab == t && t.URL() == p.navFrom
+		revert := !p.closed && p.navPending && p.navGen == gen && p.tab == t && t.URL() == p.navFrom
 		if revert {
 			p.navPending = false
 		}
@@ -259,8 +291,17 @@ func (p *remotePage) onFind(f proto.FindResult) {
 // onExit: the tab process ended (not through Close). The page keeps its
 // last frame, dimmed, with the engine's crash message as its title;
 // Reload starts a new tab process on the last committed URL.
-func (p *remotePage) onExit(e host.Exit) {
-	t := p.current()
+func (p *remotePage) onExit(gen uint64, e host.Exit) {
+	p.mu.Lock()
+	if gen != p.tabGen || p.closed {
+		if gen > p.tabGen {
+			p.early = &earlyExit{gen, e}
+		}
+		p.mu.Unlock()
+		return // an earlier process's, or not installed yet
+	}
+	t := p.tab
+	p.mu.Unlock()
 	var dim *image.RGBA
 	if t != nil {
 		t.ReadFrame(func(img *image.RGBA, _ image.Rectangle) {
@@ -275,6 +316,10 @@ func (p *remotePage) onExit(e host.Exit) {
 		dim.Pix[i-3], dim.Pix[i-2], dim.Pix[i-1] = dim.Pix[i-3]/3+120, dim.Pix[i-2]/3+120, dim.Pix[i-1]/3+120
 	}
 	p.mu.Lock()
+	if gen != p.tabGen || p.closed {
+		p.mu.Unlock()
+		return // restarted or closed meanwhile
+	}
 	p.crashed, p.crashURL = dim, e.URL
 	p.mu.Unlock()
 	c := p.cfg
@@ -407,17 +452,36 @@ func (p *remotePage) SendInput(ev platform.Event) {
 		return
 	}
 	if r, ok := ev.(platform.ResizeEvent); ok {
+		// One resize at a time, to the latest size: a window being
+		// dragged sends many.
 		p.mu.Lock()
 		p.w, p.h = r.W, r.H
+		busy := p.resizing
+		p.resizing = true
 		p.mu.Unlock()
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			t.Resize(ctx, r.W, r.H)
-		}()
+		if !busy {
+			go p.resize(t)
+		}
 		return
 	}
 	t.SendInput(ev)
+}
+
+func (p *remotePage) resize(t *host.Tab) {
+	w, h := 0, 0
+	for {
+		p.mu.Lock()
+		if p.closed || p.tab != t || p.w == w && p.h == h {
+			p.resizing = false
+			p.mu.Unlock()
+			return
+		}
+		w, h = p.w, p.h
+		p.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		t.Resize(ctx, w, h)
+		cancel()
+	}
 }
 
 func (p *remotePage) SetVisible(visible bool) {

@@ -74,12 +74,22 @@ func (t *Tab) lastActivation() time.Time {
 // doc returns the document of this tab whose URL is claimed, else the
 // top-level document; ok is false before the first commit.
 func (t *Tab) doc(claimed string) (broker.Doc, bool) {
-	if claimed != "" {
-		if d, ok := t.net.Docs.Find(func(d broker.Doc) bool { return d.URL.String() == claimed }); ok {
-			return d, true
-		}
+	top, ok := t.net.Docs.Top()
+	if claimed == "" || !ok {
+		return top, ok
 	}
-	return t.net.Docs.Top()
+	if d, ok := t.net.Docs.Find(func(d broker.Doc) bool { return d.URL.String() == claimed }); ok {
+		return d, true
+	}
+	// The top document's URL after a fragment or history.pushState
+	// change: still that document, if of its origin.
+	if u, err := url.Parse(claimed); err == nil && (u.Scheme == "http" || u.Scheme == "https") && top.Origin != "" && origin.FromURL(u).String() == top.Origin {
+		return top, true
+	}
+	// Anything else (about:blank or srcdoc of some frame, a claim the
+	// browser cannot place) acts as an opaque document, never as the
+	// top-level one.
+	return broker.Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}}, true
 }
 
 // Opener is a document of a tab, from the browser's records: the

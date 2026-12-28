@@ -7,7 +7,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"browser/engine"
+	"browser/netload"
 	"browser/platform"
 	"browser/platform/helper"
 	"browser/platform/sandbox"
@@ -116,5 +119,38 @@ func TestRemoteTab(t *testing.T) {
 	h.waitFor("the page after a reload", func(b *Browser) bool { return first.title == "One" })
 	if rp.current().Pid() == pid {
 		t.Fatal("reload did not start a new tab process")
+	}
+}
+
+// Closing a page while Reload starts a new tab process for it (after a
+// crash) leaves no process running.
+func TestRemoteCloseDuringRestart(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	for _, delay := range []time.Duration{0, 5 * time.Millisecond, 20 * time.Millisecond} {
+		p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := p.current()
+		old.Kill()
+		deadline := time.Now().Add(10 * time.Second)
+		for !p.isCrashed() && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		done := make(chan struct{})
+		go func() { p.Reload(); close(done) }()
+		time.Sleep(delay)
+		p.Close()
+		<-done
+		if t2 := p.current(); t2 != nil && t2 != old {
+			select {
+			case <-t2.Done():
+			case <-time.After(5 * time.Second):
+				t2.Close()
+				t.Fatalf("delay %v: a tab process outlived its closed page", delay)
+			}
+		}
 	}
 }

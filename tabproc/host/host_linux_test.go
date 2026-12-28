@@ -4,6 +4,7 @@ package host
 
 import (
 	"browser/tabproc/wire"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -553,5 +554,37 @@ addEventListener('keydown', () => { %s; document.title = 'done'; });
 				t.Fatalf("after discard: %d documents, want only top", n)
 			}
 		})
+	}
+}
+
+// Resizes from many goroutines (a window being dragged) keep the tab
+// alive: layouts reach it in the order the browser numbers them.
+func TestConcurrentResize(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<body style='background:teal'>resize"))
+	}))
+	defer srv.Close()
+	tab, err := Start(Options{W: 200, H: 150, Loader: netload.NewLoader()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/")
+	var wg sync.WaitGroup
+	for i := range 24 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			tab.Resize(ctx, 200+i*7, 150+i*5)
+		}()
+	}
+	wg.Wait()
+	time.Sleep(500 * time.Millisecond)
+	if e := tab.Exit(); e.Reason != ExitRunning {
+		t.Fatalf("tab ended: %+v (%v)", e, tab.Err())
 	}
 }

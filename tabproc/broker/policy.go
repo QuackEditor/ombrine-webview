@@ -468,8 +468,11 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 		// encoding): read what the decision needs before releasing the
 		// stream. The bytes read stay the response's prefix.
 		pre := append([]byte(nil), resp.Body...)
-		for len(pre) < sniffLen {
+		for empty := 0; len(pre) < sniffLen && empty < 16; {
 			b, err := s.Next()
+			if len(b) == 0 && err == nil {
+				empty++ // a stream that makes no progress ends the sniff
+			}
 			pre = append(pre, b...)
 			if err == io.EOF {
 				break
