@@ -124,6 +124,8 @@ var (
 	cgBitmapContextGetData           func(ctx uintptr) unsafe.Pointer
 	cgContextRelease                 func(ctx uintptr)
 	cgSessionCopyCurrentDictionary   func() uintptr
+	// pointer lock (pointerlock_darwin.go); boolean_t argument
+	cgAssociateMouseAndCursor func(connected uint32) int32
 
 	// Global constants (addresses resolved with Dlsym, then dereferenced).
 	nsPasteboardTypeString uintptr // NSString *
@@ -262,6 +264,7 @@ func doLoad() (err error) {
 	bind(&cgBitmapContextGetData, cg, "CGBitmapContextGetData")
 	bind(&cgContextRelease, cg, "CGContextRelease")
 	bind(&cgSessionCopyCurrentDictionary, cg, "CGSessionCopyCurrentDictionary")
+	bind(&cgAssociateMouseAndCursor, cg, "CGAssociateMouseAndMouseCursorPosition")
 	if firstErr != nil {
 		return firstErr
 	}

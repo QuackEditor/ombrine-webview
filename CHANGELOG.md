@@ -12,8 +12,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pointer Lock, for games and 3D viewers that steer with the mouse.
   After a click, a site can hide the pointer and read its movement. A
   notice names the site, and Esc always brings the pointer back, as do
-  switching tabs or windows. On Linux (X11 and Wayland compositors
-  with pointer constraints) and Windows for now; macOS follows.
+  switching tabs or windows. On Linux (X11, and Wayland compositors
+  with pointer constraints), Windows and macOS.
 
 ### Fixed
 

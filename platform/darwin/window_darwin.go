@@ -47,6 +47,7 @@ type Window struct {
 	fsTransition bool // a full-screen animation is running
 	fsWant       int  // -1: none; 0/1: state requested during a transition
 	deadKeys     map[uint16]bool
+	plock        pointerLock // pointerlock_darwin.go
 
 	dialogs dialogSet // open file dialogs (filedialog_darwin.go)
 }
@@ -309,14 +310,14 @@ func (w *Window) SetCursor(c ptypes.Cursor) {
 // (main thread).
 func (w *Window) applyCursor() {
 	nsc := class("NSCursor")
-	if !w.mouseInside || w.view == 0 {
+	if (!w.mouseInside && !w.plock.on) || w.view == 0 {
 		if w.cursorHidden {
 			msg(nsc, "unhide")
 			w.cursorHidden = false
 		}
 		return
 	}
-	if w.cursor == ptypes.CursorNone {
+	if w.cursor == ptypes.CursorNone || w.plock.on { // hidden while locked
 		if !w.cursorHidden {
 			msg(nsc, "hide")
 			w.cursorHidden = true
@@ -357,6 +358,7 @@ func (w *Window) Close() error {
 		delete(app.windows, w.view)
 		delete(app.windows, w.delegate)
 		app.mu.Unlock()
+		w.unlockPointer() // the mouse would stay frozen for the whole app
 		if w.cursorHidden {
 			msg(class("NSCursor"), "unhide")
 			w.cursorHidden = false

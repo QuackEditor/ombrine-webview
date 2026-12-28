@@ -150,7 +150,11 @@ func mouseHandler(name string, kind ptypes.MouseKind) func(self, cmd, ev uintptr
 }
 
 func (w *Window) mouse(ev uintptr, kind ptypes.MouseKind) {
+	if kind == ptypes.MouseMove && w.lockedMove(ev) { // pointerlock_darwin.go
+		return
+	}
 	x, y := w.location(ev)
+	w.plock.px, w.plock.py = x, y
 	me := ptypes.MouseEvent{X: x, Y: y, Mods: ModsFromFlags(eventFlags(ev)), Kind: kind}
 	switch kind {
 	case ptypes.MouseDown, ptypes.MouseUp:
@@ -541,6 +545,7 @@ func delegateFocus(focused bool) func(self, cmd, note uintptr) {
 		if w := windowFor(self); w != nil {
 			if !focused {
 				w.commitComposition()
+				w.unlockPointer() // pointerlock_darwin.go: the browser sees the FocusEvent
 			}
 			w.q.push(ptypes.FocusEvent{Focused: focused})
 		}
