@@ -98,6 +98,12 @@ document.body.addEventListener('mousemove', e => { if (document.pointerLockEleme
 	h.win.Inject(platform.FocusEvent{Focused: true})
 	lock()
 
+	// the window system ends the lock (a Wayland compositor)
+	h.win.Inject(platform.PointerUnlockEvent{})
+	h.waitTitle("unlocked")
+	waitUntil(t, "ungrab on PointerUnlockEvent", func() bool { return !lw.isLocked() })
+	lock()
+
 	// a tab switch
 	h.key("t", "t", accelMod())
 	waitUntil(t, "ungrab on tab switch", func() bool { return !lw.isLocked() })

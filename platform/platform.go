@@ -64,6 +64,10 @@ type (
 	ColorScheme = ptypes.ColorScheme
 )
 
+// PointerUnlockEvent: a pointer lock ended by the window system
+// (PointerLocker).
+type PointerUnlockEvent = ptypes.PointerUnlockEvent
+
 const (
 	ModShift    = ptypes.ModShift
 	ModCtrl     = ptypes.ModCtrl

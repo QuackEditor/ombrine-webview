@@ -93,6 +93,9 @@ func (in *input) applyCursorLocked() {
 		return
 	}
 	cur := in.cursor
+	if in.plLocked != nil {
+		cur = ptypes.CursorNone // pointerlock.go
+	}
 	serial := in.enterSerial
 	if cur == ptypes.CursorNone {
 		c.request(in.pointer, opPointerSetCursor, func(m *msg) { m.u32(serial).u32(0).i32(0).i32(0) })

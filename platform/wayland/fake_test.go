@@ -68,6 +68,11 @@ var requestSigs = map[string][]reqSig{
 	"zwp_primary_selection_source_v1": {{"offer", "s", ""}, {"destroy", "", ""}},
 	"zxdg_exporter_v2":                {{"destroy", "", ""}, {"export_toplevel", "no", "zxdg_exported_v2"}},
 	"zxdg_exported_v2":                {{"destroy", "", ""}},
+	"zwp_pointer_constraints_v1": {{"destroy", "", ""}, {"lock_pointer", "noo?ou", "zwp_locked_pointer_v1"},
+		{"confine_pointer", "noo?ou", "zwp_confined_pointer_v1"}},
+	"zwp_locked_pointer_v1":           {{"destroy", "", ""}, {"set_cursor_position_hint", "ff", ""}, {"set_region", "?o", ""}},
+	"zwp_relative_pointer_manager_v1": {{"destroy", "", ""}, {"get_relative_pointer", "no", "zwp_relative_pointer_v1"}},
+	"zwp_relative_pointer_v1":         {{"destroy", "", ""}},
 }
 
 // destructor requests (the server answers with delete_id).

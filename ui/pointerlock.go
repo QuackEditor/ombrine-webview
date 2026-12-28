@@ -16,9 +16,10 @@ import (
 // pointer (platform.PointerLocker); then the pointer is hidden and
 // grabbed, all mouse and wheel input goes to that page, and a bubble
 // names the site and says how to get the cursor back. Escape always
-// ends the lock and never reaches the page; so do focus loss, a tab
-// switch, closing the tab and a swap of the tab's page (a remote tab
-// handing over to an in-process internal page, or back).
+// ends the lock and never reaches the page; so do focus loss, the window
+// system ending it (PointerUnlockEvent), a tab switch, closing the tab
+// and a swap of the tab's page (a remote tab handing over to an
+// in-process internal page, or back).
 
 type pointerLockState struct {
 	t    *tab // tab holding the lock (nil: none)
@@ -131,6 +132,9 @@ func (b *Browser) pointerLockEvent(ev platform.Event) bool {
 		if !e.Focused {
 			b.releasePointerLock(true)
 		}
+	case platform.PointerUnlockEvent: // the compositor ended the lock
+		b.releasePointerLock(true)
+		return true
 	case platform.MouseEvent:
 		e.X -= b.pageX()
 		e.Y -= b.ch

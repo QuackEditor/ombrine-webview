@@ -65,6 +65,8 @@ type input struct {
 	cursorBufs  map[cursorKey]*shmBuffer
 	cursorHot   map[cursorKey]image.Point // hotspot of each cursorBufs entry (surface coordinates)
 	axis        axisFrame
+	plLocked    *object // zwp_locked_pointer_v1 while locked (pointerlock.go)
+	plRelative  *object // its zwp_relative_pointer_v1
 
 	// Keyboard state.
 	km                                *xkb.Keymap
@@ -145,6 +147,9 @@ func (in *input) handleSeat(op uint16, args []arg) {
 // releasePointer destroys the pointer objects. Called with mu held.
 func (in *input) releasePointer() {
 	c := in.w.c
+	if in.unlockPointerLocked() { // pointerlock.go: the seat lost its pointer
+		in.w.evq.push(ptypes.PointerUnlockEvent{})
+	}
 	if in.cursorShape != nil {
 		c.destroy(in.cursorShape, opCursorShapeDestroy)
 		in.cursorShape = nil

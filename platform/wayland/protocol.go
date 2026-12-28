@@ -317,6 +317,40 @@ var (
 			{name: "get_tablet_tool_v2", sig: "no"},
 		},
 	}
+	// pointer-constraints-unstable-v1, relative-pointer-unstable-v1
+	// (pointerlock.go)
+	ifPointerConstraints = &iface{
+		name: "zwp_pointer_constraints_v1",
+		requests: []msgSig{
+			{name: "destroy", sig: ""},
+			{name: "lock_pointer", sig: "noo?ou"},
+			{name: "confine_pointer", sig: "noo?ou"},
+		},
+	}
+	ifLockedPointer = &iface{
+		name: "zwp_locked_pointer_v1",
+		events: []msgSig{
+			{name: "locked", sig: ""},
+			{name: "unlocked", sig: ""},
+		},
+		requests: []msgSig{
+			{name: "destroy", sig: ""},
+			{name: "set_cursor_position_hint", sig: "ff"},
+			{name: "set_region", sig: "?o"},
+		},
+	}
+	ifRelativePointerMgr = &iface{
+		name: "zwp_relative_pointer_manager_v1",
+		requests: []msgSig{
+			{name: "destroy", sig: ""},
+			{name: "get_relative_pointer", sig: "no"},
+		},
+	}
+	ifRelativePointer = &iface{
+		name:     "zwp_relative_pointer_v1",
+		events:   []msgSig{{name: "relative_motion", sig: "uuffff"}},
+		requests: []msgSig{{name: "destroy", sig: ""}},
+	}
 	ifCursorShapeDevice = &iface{
 		name: "wp_cursor_shape_device_v1",
 		requests: []msgSig{

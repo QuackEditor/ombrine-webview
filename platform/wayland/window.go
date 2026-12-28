@@ -42,6 +42,8 @@ type Window struct {
 	primaryMgr     *object
 	iconMgr        *object // xdg_toplevel_icon_manager_v1 (icon.go)
 	exporter       *object // zxdg_exporter_v2 (foreign.go)
+	constraints    *object // zwp_pointer_constraints_v1 (pointerlock.go)
+	relMgr         *object // zwp_relative_pointer_manager_v1 (pointerlock.go)
 
 	surface    *object
 	xdgSurface *object
@@ -365,6 +367,14 @@ func (w *Window) bindGlobals() error {
 		case "wp_fractional_scale_manager_v1":
 			if w.fracMgr == nil {
 				w.fracMgr, err = w.bind(name, ifFractionalScaleMgr, 1, nil)
+			}
+		case "zwp_pointer_constraints_v1":
+			if w.constraints == nil {
+				w.constraints, err = w.bind(name, ifPointerConstraints, 1, nil)
+			}
+		case "zwp_relative_pointer_manager_v1":
+			if w.relMgr == nil {
+				w.relMgr, err = w.bind(name, ifRelativePointerMgr, 1, nil)
 			}
 		case "wp_cursor_shape_manager_v1":
 			if w.cursorShapeMgr == nil {

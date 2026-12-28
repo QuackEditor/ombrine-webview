@@ -208,6 +208,12 @@ type ExposeEvent struct{ Rect image.Rectangle }
 // FocusEvent reports keyboard focus changes.
 type FocusEvent struct{ Focused bool }
 
+// PointerUnlockEvent reports that the window lost its pointer lock
+// (PointerLocker) without LockPointer(false): the compositor ended it.
+type PointerUnlockEvent struct{}
+
+func (PointerUnlockEvent) isEvent() {}
+
 func (KeyEvent) isEvent()    {}
 func (MouseEvent) isEvent()  {}
 func (WheelEvent) isEvent()  {}
@@ -359,9 +365,9 @@ type Fullscreener interface {
 // PointerLocker is optionally implemented by windows that can lock the
 // pointer for the Pointer Lock API. LockPointer(true) confines and hides
 // the pointer and reports relative motion in MouseEvent.DX/DY of
-// MouseMove events (X and Y then stay put) until LockPointer(false). The
-// window ends a lock itself only by losing focus (a FocusEvent follows).
-// An error means the pointer stays free.
+// MouseMove events (X and Y then stay put) until LockPointer(false). A
+// lock the window loses by itself is reported with a FocusEvent or a
+// PointerUnlockEvent. An error means the pointer stays free.
 type PointerLocker interface {
 	LockPointer(on bool) error
 }
