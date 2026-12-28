@@ -62,6 +62,10 @@ alignment, negative scroll overflow, table flex items, automatic min-size and as
 transfer, baselines, visibility: collapse, percentage height definiteness, and flex
 shorthand parsing).
 
+The css/css-text row was re-measured on 2026-12-28 after inline word-break and
+line-break (#22), spacing and tab-size interpolation, emphasis marks with
+letter-spacing, capitalize of letter numbers and match-parent on the root.
+
 The subtest % counts subtests of testharness tests; a test without subtests counts as
 one unit. The reftest % counts whole reftests. Rows overlap: css/*/parsing includes the
 parsing directories of the css rows below it, and "dom (all)" includes the dom rows above it.
@@ -107,7 +111,7 @@ parsing directories of the css rows below it, and "dom (all)" includes the dom r
 | css/css-grid | 2723 | 0 | 780 | 0 | 6 | 16052 | 13576 | 84.6% | 1943 | 896 | 46.1% |
 | css/css-backgrounds | 674 | 0 | 65 | 0 | 0 | 3434 | 2325 | 67.7% | 609 | 377 | 61.9% |
 | css/css-box | 96 | 0 | 53 | 0 | 0 | 982 | 573 | 58.4% | 43 | 0 | 0.0% |
-| css/css-text | 2081 | 0 | 379 | 10 | 0 | 4875 | 3411 | 70.0% | 1692 | 729 | 43.1% |
+| css/css-text | 2081 | 0 | 379 | 10 | 0 | 4875 | 3897 | 79.9% | 1692 | 1014 | 59.9% |
 | css/css-values | 556 | 4 | 300 | 0 | 1 | 10543 | 6313 | 59.9% | 251 | 161 | 64.1% |
 | css/css-transitions | 155 | 0 | 142 | 1 | 12 | 3458 | 3169 | 91.6% | 21 | 20 | 95.2% |
 | css/css-animations | 225 | 0 | 197 | 15 | 13 | 1457 | 958 | 65.8% | 85 | 69 | 81.2% |

@@ -130,6 +130,9 @@
   "/css/css-text/hanging-punctuation/hanging-punctuation-force-end-001.xht": {
    "status": "FAIL"
   },
+  "/css/css-text/hanging-punctuation/hanging-punctuation-inline-001.html": {
+   "status": "FAIL"
+  },
   "/css/css-text/hanging-punctuation/hanging-punctuation-inline-bound-001.html": {
    "status": "FAIL"
   },
@@ -143,9 +146,6 @@
    "status": "FAIL"
   },
   "/css/css-text/hanging-punctuation/hanging-scrollable-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/hyphens/hyphenate-character-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/hyphens/hyphenate-character-002.html": {
@@ -211,12 +211,6 @@
    "status": "FAIL"
   },
   "/css/css-text/hyphens/hyphens-none-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/hyphens/hyphens-none-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/hyphens/hyphens-none-015.html": {
    "status": "FAIL"
   },
   "/css/css-text/hyphens/hyphens-none-shy-on-2nd-line-001.html": {
@@ -291,24 +285,6 @@
   "/css/css-text/hyphens/shy-styling-001.html": {
    "status": "FAIL"
   },
-  "/css/css-text/i18n/css3-text-line-break-opclns-201.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/i18n/ja/css-text-line-break-ja-cpm-loose.html": {
-   "fail_others": true
-  },
-  "/css/css-text/i18n/ja/css-text-line-break-ja-hyphens-loose.html": {
-   "fail": [
-    "301C WAVE DASH may appear at line start if ja and loose",
-    "30A0 KATAKANA-HIRAGANA DOUBLE HYPHEN may appear at line start if ja and loose"
-   ]
-  },
-  "/css/css-text/i18n/ja/css-text-line-break-ja-hyphens-normal.html": {
-   "fail": [
-    "301C WAVE DASH may appear at line start if ja and normal",
-    "30A0 KATAKANA-HIRAGANA DOUBLE HYPHEN may appear at line start if ja and normal"
-   ]
-  },
   "/css/css-text/i18n/ja/css-text-line-break-ja-in-loose.html": {
    "fail": [
     "2024  ONE DOT LEADER may appear at line start if ja and loose",
@@ -318,18 +294,12 @@
     "FE19  PRESENTATION FORM FOR VERTICAL HORIZONTAL ELLIPSIS may appear at line start if ja and loose"
    ]
   },
-  "/css/css-text/i18n/ja/css-text-line-break-ja-iteration-loose.html": {
-   "fail": [
-    "3005  IDEOGRAPHIC ITERATION MARK may appear at line start if ja and loose",
-    "303B  VERTICAL IDEOGRAPHIC ITERATION MARK may appear at line start if ja and loose",
-    "309D  HIRAGANA ITERATION MARK may appear at line start if ja and loose",
-    "309E  HIRAGANA VOICED ITERATION MARK may appear at line start if ja and loose",
-    "30FD  KATAKANA ITERATION MARK may appear at line start if ja and loose",
-    "30FE  KATAKANA VOICED ITERATION MARK may appear at line start if ja and loose"
-   ]
-  },
   "/css/css-text/i18n/ja/css-text-line-break-ja-po-loose.html": {
-   "fail_others": true
+   "fail": [
+    "2035  REVERSED PRIME may appear at line start if ja and loose",
+    "2109  DEGREE FAHRENHEIT may appear at line start if ja and loose",
+    "FE6A  SMALL PERCENT SIGN may appear at line start if ja and loose"
+   ]
   },
   "/css/css-text/i18n/ja/css-text-line-break-ja-pr-normal.html": {
    "fail": [
@@ -364,16 +334,6 @@
     "FE19  PRESENTATION FORM FOR VERTICAL HORIZONTAL ELLIPSIS may appear at line start if de and loose"
    ]
   },
-  "/css/css-text/i18n/other-lang/css-text-line-break-de-iteration-loose.html": {
-   "fail": [
-    "3005  IDEOGRAPHIC ITERATION MARK may appear at line start if de and loose",
-    "303B  VERTICAL IDEOGRAPHIC ITERATION MARK may appear at line start if de and loose",
-    "309D  HIRAGANA ITERATION MARK may appear at line start if de and loose",
-    "309E  HIRAGANA VOICED ITERATION MARK may appear at line start if de and loose",
-    "30FD  KATAKANA ITERATION MARK may appear at line start if de and loose",
-    "30FE  KATAKANA VOICED ITERATION MARK may appear at line start if de and loose"
-   ]
-  },
   "/css/css-text/i18n/unknown-lang/css-text-line-break-in-loose.html": {
    "fail": [
     "2024  ONE DOT LEADER may appear at line start if loose",
@@ -381,31 +341,6 @@
     "2026  HORIZONTAL ELLIPSIS may appear at line start if loose",
     "22EF  MIDLINE HORIZONTAL ELLIPSIS may appear at line start if loose",
     "FE19  PRESENTATION FORM FOR VERTICAL HORIZONTAL ELLIPSIS may appear at line start if loose"
-   ]
-  },
-  "/css/css-text/i18n/unknown-lang/css-text-line-break-iteration-loose.html": {
-   "fail": [
-    "3005  IDEOGRAPHIC ITERATION MARK may appear at line start if lang unknown and loose",
-    "303B  VERTICAL IDEOGRAPHIC ITERATION MARK may appear at line start if lang unknown and loose",
-    "309D  HIRAGANA ITERATION MARK may appear at line start if lang unknown and loose",
-    "309E  HIRAGANA VOICED ITERATION MARK may appear at line start if lang unknown and loose",
-    "30FD  KATAKANA ITERATION MARK may appear at line start if lang unknown and loose",
-    "30FE  KATAKANA VOICED ITERATION MARK may appear at line start if lang unknown and loose"
-   ]
-  },
-  "/css/css-text/i18n/zh/css-text-line-break-zh-cpm-loose.html": {
-   "fail_others": true
-  },
-  "/css/css-text/i18n/zh/css-text-line-break-zh-hyphens-loose.html": {
-   "fail": [
-    "301C WAVE DASH may appear at line start if zh and loose",
-    "30A0 KATAKANA-HIRAGANA DOUBLE HYPHEN may appear at line start if zh and loose"
-   ]
-  },
-  "/css/css-text/i18n/zh/css-text-line-break-zh-hyphens-normal.html": {
-   "fail": [
-    "301C WAVE DASH may appear at line start if zh and normal",
-    "30A0 KATAKANA-HIRAGANA DOUBLE HYPHEN may appear at line start if zh and normal"
    ]
   },
   "/css/css-text/i18n/zh/css-text-line-break-zh-in-loose.html": {
@@ -417,18 +352,12 @@
     "FE19  PRESENTATION FORM FOR VERTICAL HORIZONTAL ELLIPSIS may appear at line start if zh and loose"
    ]
   },
-  "/css/css-text/i18n/zh/css-text-line-break-zh-iteration-loose.html": {
-   "fail": [
-    "3005  IDEOGRAPHIC ITERATION MARK may appear at line start if zh and loose",
-    "303B  VERTICAL IDEOGRAPHIC ITERATION MARK may appear at line start if zh and loose",
-    "309D  HIRAGANA ITERATION MARK may appear at line start if zh and loose",
-    "309E  HIRAGANA VOICED ITERATION MARK may appear at line start if zh and loose",
-    "30FD  KATAKANA ITERATION MARK may appear at line start if zh and loose",
-    "30FE  KATAKANA VOICED ITERATION MARK may appear at line start if zh and loose"
-   ]
-  },
   "/css/css-text/i18n/zh/css-text-line-break-zh-po-loose.html": {
-   "fail_others": true
+   "fail": [
+    "2035  REVERSED PRIME may appear at line start if zh and loose",
+    "2109  DEGREE FAHRENHEIT may appear at line start if zh and loose",
+    "FE6A  SMALL PERCENT SIGN may appear at line start if zh and loose"
+   ]
   },
   "/css/css-text/i18n/zh/css-text-line-break-zh-pr-normal.html": {
    "fail": [
@@ -456,6 +385,7 @@
   },
   "/css/css-text/inheritance.html": {
    "fail": [
+    "Property hanging-punctuation has initial value none",
     "Property hanging-punctuation inherits",
     "Property text-align-all has initial value start",
     "Property text-align-all inherits",
@@ -485,9 +415,6 @@
    "status": "FAIL"
   },
   "/css/css-text/letter-spacing/letter-spacing-212.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/letter-spacing/letter-spacing-bengali-yaphala-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/letter-spacing/letter-spacing-bidi-001.html": {
@@ -532,9 +459,6 @@
   "/css/css-text/letter-spacing/letter-spacing-ligatures-002.html": {
    "status": "FAIL"
   },
-  "/css/css-text/letter-spacing/letter-spacing-ligatures-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/letter-spacing/letter-spacing-ligatures-005.html": {
    "status": "FAIL"
   },
@@ -574,9 +498,6 @@
   "/css/css-text/letter-spacing/letter-spacing-trim-end-009.html": {
    "status": "FAIL"
   },
-  "/css/css-text/letter-spacing/letter-spacing-trim-start-001.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/letter-spacing/letter-spacing-trim-start-003.html": {
    "status": "FAIL"
   },
@@ -589,103 +510,10 @@
   "/css/css-text/line-break/line-break-anywhere-002.html": {
    "status": "FAIL"
   },
-  "/css/css-text/line-break/line-break-anywhere-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-and-white-space-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-and-white-space-005.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/line-break/line-break-anywhere-and-white-space-006.html": {
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-anywhere-and-white-space-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-and-white-space-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-and-white-space-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-012.html": {
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-013.html": {
@@ -694,19 +522,10 @@
   "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-014.html": {
    "status": "FAIL"
   },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-016.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/line-break/line-break-loose-hyphens-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-loose-hyphens-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-normal-hyphens-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-quotation-double-cjk-001.html": {
@@ -716,21 +535,6 @@
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-shaping-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-strict-hyphens-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-018.html": {
    "status": "FAIL"
   },
   "/css/css-text/line-breaking/line-breaking-019.html": {
@@ -766,79 +570,10 @@
   "/css/css-text/line-breaking/line-breaking-atomic-002.html": {
    "status": "FAIL"
   },
-  "/css/css-text/line-breaking/line-breaking-atomic-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-006.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/line-breaking/line-breaking-atomic-009.html": {
    "status": "FAIL"
   },
-  "/css/css-text/line-breaking/line-breaking-atomic-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-018.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-019.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-020.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-021.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-022.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-023.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-024.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-025.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-026.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-atomic-027.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/line-breaking/line-breaking-ic-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-breaking/line-breaking-ic-002.html": {
    "status": "FAIL"
   },
   "/css/css-text/line-breaking/line-breaking-ic-003.html": {
@@ -904,28 +639,7 @@
   "/css/css-text/line-breaking/segment-break-transformation-rules-017.html": {
    "status": "FAIL"
   },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-010.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/overflow-wrap/overflow-wrap-anywhere-inline-002.tentative.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-inline-003.tentative.html": {
    "status": "FAIL"
   },
   "/css/css-text/overflow-wrap/overflow-wrap-anywhere-inline-004.tentative.html": {
@@ -938,50 +652,10 @@
     ".test 9: does not break after a white space inside a white-space: nowrap inline box"
    ]
   },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-span-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-anywhere-span-002.html": {
-   "fail": [
-    "#container 1"
-   ]
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-010.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/overflow-wrap/overflow-wrap-break-word-nowrap-span-001.html": {
    "fail": [
     ".test 1: breaks between the inline boxes",
     ".test 2: breaks after each overflowing inline box"
-   ]
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-span-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/overflow-wrap/overflow-wrap-break-word-span-002.html": {
-   "fail": [
-    "#container 1"
    ]
   },
   "/css/css-text/overflow-wrap/overflow-wrap-min-content-size-003.html": {
@@ -1039,11 +713,6 @@
     "e.style['text-align-all'] = \"match-parent\" should set the property value",
     "e.style['text-align-all'] = \"right\" should set the property value",
     "e.style['text-align-all'] = \"start\" should set the property value"
-   ]
-  },
-  "/css/css-text/parsing/text-align-computed.html": {
-   "fail": [
-    "Property text-align value 'match-parent'"
    ]
   },
   "/css/css-text/parsing/text-align-valid.html": {
@@ -1262,9 +931,6 @@
   "/css/css-text/shaping/shaping_lig-001.html": {
    "status": "FAIL"
   },
-  "/css/css-text/tab-size/tab-min-rendered-width-1.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/tab-size/tab-size-block-ancestor.html": {
    "status": "FAIL"
   },
@@ -1274,25 +940,10 @@
   "/css/css-text/tab-size/tab-size-integer-002.html": {
    "status": "FAIL"
   },
-  "/css/css-text/tab-size/tab-size-integer-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/tab-size/tab-size-integer-004.html": {
    "status": "FAIL"
   },
-  "/css/css-text/tab-size/tab-size-length-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/tab-size/tab-size-length-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/tab-size/tab-size-percent-001.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/tab-size/tab-size-spacing-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/tab-size/tab-size-spacing-002.html": {
    "status": "FAIL"
   },
   "/css/css-text/tab-size/tab-size-spacing-003.html": {
@@ -1359,44 +1010,7 @@
     "content that cannot be justified should be centered when text-align-last is justify"
    ]
   },
-  "/css/css-text/text-align/text-align-last-interpolation.html": {
-   "fail": [
-    "CSS Transitions with transition-behavior:allow-discrete: property \u003ctext-align-last\u003e from [auto] to [start] at (-0.3) should be [auto]",
-    "CSS Transitions with transition-behavior:allow-discrete: property \u003ctext-align-last\u003e from [auto] to [start] at (0) should be [auto]",
-    "CSS Transitions with transition-behavior:allow-discrete: property \u003ctext-align-last\u003e from [auto] to [start] at (0.3) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [auto] to [start] at (-0.3) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [auto] to [start] at (0) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [auto] to [start] at (0.3) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [end] to [match-parent] at (-0.3) should be [end]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [end] to [match-parent] at (0) should be [end]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [end] to [match-parent] at (0.3) should be [end]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [justify] to [center] at (-0.3) should be [justify]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [justify] to [center] at (0) should be [justify]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [justify] to [center] at (0.3) should be [justify]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [left] to [right] at (-0.3) should be [left]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [left] to [right] at (0) should be [left]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-align-last\u003e from [left] to [right] at (0.3) should be [left]"
-   ]
-  },
   "/css/css-text/text-align/text-align-last-justify-br.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-align/text-align-match-parent-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-align/text-align-match-parent-01.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-align/text-align-match-parent-02.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-align/text-align-match-parent-03.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-align/text-align-match-parent-04.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-align/text-align-match-parent-05.html": {
    "status": "FAIL"
   },
   "/css/css-text/text-align/text-align-start-009.html": {
@@ -1495,6 +1109,9 @@
    "status": "FAIL"
   },
   "/css/css-text/text-encoding/shaping-join-003.html": {
+   "status": "FAIL"
+  },
+  "/css/css-text/text-encoding/shaping-no-join-002.html": {
    "status": "FAIL"
   },
   "/css/css-text/text-encoding/shaping-tatweel-002.html": {
@@ -1613,31 +1230,13 @@
   "/css/css-text/text-group-align/text-group-align-start.html": {
    "status": "FAIL"
   },
-  "/css/css-text/text-indent/below-float.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-indent/below-float2.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-indent/below-float3.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-indent/text-indent-abspos-hanging-001.html": {
+  "/css/css-text/text-indent/text-indent-caret-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/text-indent/text-indent-each-line-after-block-level-box.html": {
    "status": "FAIL"
   },
-  "/css/css-text/text-indent/text-indent-each-line-hanging.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-indent/text-indent-length-002.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/text-indent/text-indent-percentage-001.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-indent/text-indent-tab-positions-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/text-indent/text-indent-with-absolute-pos-child.html": {
@@ -1677,25 +1276,6 @@
   },
   "/css/css-text/text-justify/text-justify-inter-character-atomic-inline.html": {
    "status": "FAIL"
-  },
-  "/css/css-text/text-justify/text-justify-interpolation.html": {
-   "fail": [
-    "CSS Transitions with transition-behavior:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-word] at (-0.3) should be [auto]",
-    "CSS Transitions with transition-behavior:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-word] at (0) should be [auto]",
-    "CSS Transitions with transition-behavior:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-word] at (0.3) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-character] at (-0.3) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-character] at (0) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-character] at (0.3) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-word] at (-0.3) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-word] at (0) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [auto] to [inter-word] at (0.3) should be [auto]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [distribute] to [none] at (-0.3) should be [distribute]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [distribute] to [none] at (0) should be [distribute]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [distribute] to [none] at (0.3) should be [distribute]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [inter-word] to [distribute] at (-0.3) should be [inter-word]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [inter-word] to [distribute] at (0) should be [inter-word]",
-    "CSS Transitions with transition-property:all and transition-behavor:allow-discrete: property \u003ctext-justify\u003e from [inter-word] to [distribute] at (0.3) should be [inter-word]"
-   ]
   },
   "/css/css-text/text-justify/text-justify-none-001.html": {
    "status": "FAIL"
@@ -1943,9 +1523,6 @@
   "/css/css-text/text-spacing-trim/text-spacing-trim-trim-all-001.html?class=halt,vrl": {
    "status": "FAIL"
   },
-  "/css/css-text/text-stroke-width-subpixel.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/text-transform/math/text-transform-math-auto-001.html": {
    "status": "FAIL"
   },
@@ -2083,229 +1660,19 @@
   "/css/css-text/text-transform/text-transform-upperlower-108.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/break-spaces-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-051.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-052.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-char-018.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-before-first-ideographic-char-018.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-newline-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-newline-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-newline-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-newline-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-newline-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-newline-016.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/break-spaces-tab-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/break-spaces-tab-002.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/break-spaces-tab-006.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/break-spaces-with-ideographic-space-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-ideographic-space-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-ideographic-space-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-ideographic-space-004.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/break-spaces-with-ideographic-space-005.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/break-spaces-with-ideographic-space-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-ideographic-space-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-ideographic-space-009.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/break-spaces-with-ideographic-space-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-overflow-wrap-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/break-spaces-with-word-break-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/control-chars-001.html": {
@@ -2494,22 +1861,13 @@
   "/css/css-text/white-space/control-chars-09F.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/eol-spaces-bidi-001.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/eol-spaces-bidi-002.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/eol-spaces-bidi-003.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/eol-spaces-bidi-004.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/full-width-leading-spaces-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/hanging-whitespace-001.tentative.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/hanging-whitespace-002.tentative.html": {
@@ -2518,46 +1876,10 @@
   "/css/css-text/white-space/hanging-whitespace-003.tentative.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/hanging-whitespace-004.html": {
+  "/css/css-text/white-space/line-edge-white-space-collapse-001.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/hanging-whitespace-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/object-replacement-1.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/object-replacement-2.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-line-051.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-line-052.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-016.html": {
+  "/css/css-text/white-space/pre-float-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-017.html": {
@@ -2570,12 +1892,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-020.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-051.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-052.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-align-center-001.html": {
@@ -2615,48 +1931,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-align-start-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-float-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-009.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-leading-spaces-017.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-tab-002.html": {
@@ -2753,19 +2027,10 @@
   "/css/css-text/white-space/tab-bidi-001.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/tab-stop-threshold-002.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/tab-stop-threshold-003.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/tab-stop-threshold-004.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/tab-stop-threshold-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/tab-stop-threshold-006.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/tab-stop-threshold-007.html": {
@@ -2789,9 +2054,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/text-wrap-balance-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-005.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/text-wrap-balance-bidi-001.html": {
@@ -2824,9 +2086,6 @@
   "/css/css-text/white-space/text-wrap-balance-line-clamp-004.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/text-wrap-balance-line-clamp-005.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/text-wrap-balance-line-clamp-006.html": {
    "status": "FAIL"
   },
@@ -2845,6 +2104,12 @@
   "/css/css-text/white-space/text-wrap-balance-line-clamp-011.html": {
    "status": "FAIL"
   },
+  "/css/css-text/white-space/text-wrap-balance-line-clamp-012.html": {
+   "status": "FAIL"
+  },
+  "/css/css-text/white-space/text-wrap-balance-overflow-002.html": {
+   "status": "FAIL"
+  },
   "/css/css-text/white-space/text-wrap-balance-text-indent-001.html": {
    "status": "FAIL"
   },
@@ -2855,12 +2120,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/textarea-break-spaces-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/textarea-break-spaces-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/textarea-pre-wrap-011.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/textarea-pre-wrap-012.html": {
@@ -3010,11 +2269,10 @@
     "Trailing white space before a block level box collapses (sibling)"
    ]
   },
-  "/css/css-text/white-space/trailing-space-in-inline-box.html": {
+  "/css/css-text/white-space/trailing-space-position-001.html": {
    "fail": [
-    "Preserved trailing spaces in inline boxes should hang",
-    "Preserved trailing spaces in inline boxes should hang 1",
-    "Preserved trailing spaces in inline boxes should hang 2"
+    "CSS Test: Positions of trailing collapsible spaces 1",
+    "CSS Test: Positions of trailing collapsible spaces 3"
    ]
   },
   "/css/css-text/white-space/white-space-collapse-002.html": {
@@ -3030,16 +2288,13 @@
     "RLO 1"
    ]
   },
-  "/css/css-text/white-space/white-space-collapse-discard-001.xht": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/white-space-collapse-preserve-breaks-001.xht": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/white-space-intrinsic-size-002.html": {
+  "/css/css-text/white-space/white-space-intrinsic-size-004.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/white-space-intrinsic-size-004.html": {
+  "/css/css-text/white-space/white-space-intrinsic-size-005.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/white-space-intrinsic-size-013.html": {
@@ -3048,42 +2303,19 @@
   "/css/css-text/white-space/white-space-intrinsic-size-014.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/white-space-intrinsic-size-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-intrinsic-size-016.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/white-space-intrinsic-size-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-intrinsic-size-018.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-intrinsic-size-019.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-intrinsic-size-020.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/white-space-intrinsic-size-021.html": {
    "fail": [
     ".container \u003e div 107",
-    ".container \u003e div 108",
     ".container \u003e div 115",
-    ".container \u003e div 116",
-    ".container \u003e div 12",
     ".container \u003e div 147",
-    ".container \u003e div 148",
     ".container \u003e div 155",
-    ".container \u003e div 156",
     ".container \u003e div 177",
     ".container \u003e div 178",
     ".container \u003e div 181",
     ".container \u003e div 182",
-    ".container \u003e div 20",
-    ".container \u003e div 52",
-    ".container \u003e div 60",
     ".container \u003e div 81",
     ".container \u003e div 82",
     ".container \u003e div 83",
@@ -3091,28 +2323,10 @@
     ".container \u003e div 86"
    ]
   },
-  "/css/css-text/white-space/white-space-intrinsic-size-022.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-intrinsic-size-023.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/white-space-intrinsic-size-024.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/white-space-intrinsic-size-025.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-normal-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-034.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-051.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-052.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/white-space-pre-wrap-justify-002.html": {
@@ -3130,40 +2344,7 @@
   "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-002.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-015.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-021.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-022.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-023.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/white-space-trim-atomic-inline.html": {
@@ -3240,18 +2421,6 @@
   "/css/css-text/white-space/white-space-zero-fontsize-002.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/ws-break-spaces-applies-to-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/ws-break-spaces-applies-to-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/ws-break-spaces-applies-to-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/ws-break-spaces-applies-to-005.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/ws-break-spaces-applies-to-006.html": {
    "status": "FAIL"
   },
@@ -3268,9 +2437,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/ws-break-spaces-applies-to-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/ws-break-spaces-applies-to-015.html": {
    "status": "FAIL"
   },
   "/css/css-text/word-break/auto-phrase/word-break-auto-phrase-001.html": {
@@ -3306,12 +2472,6 @@
   "/css/css-text/word-break/break-boundary-2-chars-001.html": {
    "status": "FAIL"
   },
-  "/css/css-text/word-break/word-break-break-all-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/word-break/word-break-break-all-004.html": {
    "status": "FAIL"
   },
@@ -3324,61 +2484,7 @@
   "/css/css-text/word-break/word-break-break-all-008.html": {
    "status": "FAIL"
   },
-  "/css/css-text/word-break/word-break-break-all-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-018.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-019.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-020.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-021.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-022.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/word-break/word-break-break-all-023.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-024.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-025.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-026.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-027.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-028.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-029.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-030.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-032.html": {
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-break-all-inline-004.tentative.html": {
@@ -3394,18 +2500,6 @@
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-keep-all-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-keep-all-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-keep-all-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-keep-all-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-keep-all-008.html": {
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-keep-all-010.html": {
@@ -3433,9 +2527,6 @@
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-normal-bo-000.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-normal-hi-000.html": {
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-normal-km-000.html": {
@@ -3516,16 +2607,7 @@
   "/css/css-text/word-space-transform/word-space-transform-030.html": {
    "status": "FAIL"
   },
-  "/css/css-text/word-spacing/word-spacing-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-spacing/word-spacing-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/word-spacing/word-spacing-combining-mark-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-spacing/word-spacing-negative-value-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/wrap-inside/wrap-inside-avoid-block-child.html": {
