@@ -60,6 +60,7 @@ type remotePage struct {
 	navFrom    string
 	navGen     uint64
 	closing    chan struct{} // closed by Close (closedCh)
+	auth       remoteAuth    // remotepage_auth.go
 }
 
 // newRemotePage starts a page in a tab process. If the process cannot
@@ -107,6 +108,7 @@ func (p *remotePage) start() error {
 		},
 		OnState: p.onState, OnFind: p.onFind, OnExit: p.onExit,
 		OnDialog: p.onDialog, OnOpenTab: p.onOpenTab, OnDownload: p.onDownload, // remotepage_ui.go
+		OnAuth: p.onAuth, // remotepage_auth.go
 	})
 	if err != nil {
 		return err

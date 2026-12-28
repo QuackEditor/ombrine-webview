@@ -56,6 +56,10 @@ type Options struct {
 	// OnDownload starts a download the page asked for (the browser
 	// fetches it; its limiter decides with r.Activation).
 	OnDownload func(r Download)
+	// OnAuth asks the user for HTTP authentication credentials for a
+	// request of the tab (netload.AuthPrompter; it should rate-limit per
+	// tab). The credentials never reach the tab process.
+	OnAuth netload.AuthPrompter
 	// OnExit is called once when the tab process has ended, unless
 	// Close ended it: the browser shows a crash page and offers a
 	// reload (Exit.URL). Close waits for it, so it must not call Close.
@@ -435,9 +439,17 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		select {
 		case <-canceled:
 			cancel()
+		case <-t.proc.Done():
+			cancel()
 		case <-ctx.Done():
 		}
 	}()
+	if t.o.OnAuth != nil {
+		// HTTP authentication is answered here: the challenge, the
+		// prompt and the credentials stay in the browser (netload
+		// decides which requests may ask).
+		ctx = netload.WithAuthPrompter(ctx, t.o.OnAuth)
+	}
 	resp, body, err := t.net.Do(ctx, q)
 	if body != nil {
 		defer body.Close()

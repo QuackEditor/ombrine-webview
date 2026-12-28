@@ -58,9 +58,14 @@ recorded it (initiator, referrer), not the browser's own. A
 as with `noopener`. Downloads are fetched again by the browser, with
 the initiating document from its records and its last record of the
 user's activation for the download limiter; downloads of `blob:` URLs,
-and form posts with a body over 64 KiB, are not supported yet. Most
-other features (permissions, HTTP authentication, passwords,
-printing, the inspector) are not there yet. An iframe sandboxed by
+and form posts with a body over 64 KiB, are not supported yet. HTTP
+authentication (Basic, Digest) is answered in the browser: its loader
+meets the challenge and asks the user, with the engine's limits (one
+prompt at a time, at most eight a minute, none for 20 seconds from a
+server whose prompt was cancelled), so the credentials never reach the
+tab; saved logins are not filled in such prompts yet. Most other
+features (permissions, passwords, printing, the inspector) are not
+there yet. An iframe sandboxed by
 its `sandbox` attribute only is known to the browser by its URL's
 origin: a compromised tab can act as it, which is the limit accepted
 above (a tab can act as any frame it hosts). Not yet either:

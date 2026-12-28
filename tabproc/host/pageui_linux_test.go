@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -145,5 +146,45 @@ func TestPrintable(t *testing.T) {
 	got := string(printable([]byte("ok \x1b[2J\x9b\u009b\x07é\xff\n")))
 	if got != "ok ?[2J???é?\n" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// HTTP authentication is answered in the browser: the tab's page loads
+// after the browser's prompt, and the tab only gets the final response.
+func TestTabHTTPAuth(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, ok := r.BasicAuth(); !ok || u != "alice" || p != "secret" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`<title>denied</title>`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<title>welcome</title>`))
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	asked := make(chan netload.AuthPrompt, 4)
+	tab, err := Start(Options{W: 100, H: 100, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		OnAuth: func(_ context.Context, ap *netload.AuthPrompt) netload.AuthAnswer {
+			asked <- *ap
+			return netload.AuthAnswer{Username: "alice", Password: "secret", OK: true}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate(srv.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the page after the login", func(s proto.State, _ *image.RGBA) bool { return s.Title == "welcome" })
+	select {
+	case ap := <-asked:
+		if ap.Origin != srv.URL || ap.Realm != "test" {
+			t.Fatalf("prompt %+v", ap)
+		}
+	default:
+		t.Fatal("the browser was not asked")
 	}
 }
