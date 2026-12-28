@@ -530,7 +530,7 @@ func (w *Window) installDocument() {
 		return o.Value()
 	})
 	d.Handlers(globalHandlerNames...)
-	d.Handlers("readystatechange", "visibilitychange", "fullscreenchange", "fullscreenerror")
+	d.Handlers("readystatechange", "visibilitychange", "fullscreenchange", "fullscreenerror", "pointerlockchange", "pointerlockerror")
 	w.installStorageAccess(d) // storageaccess.go
 
 	w.DefineClass("HTMLDocument", "Document", nil, 0)

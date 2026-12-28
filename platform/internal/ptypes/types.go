@@ -153,6 +153,10 @@ type MouseEvent struct {
 	// Serial is the window-system event serial for pointer button events
 	// (Wayland wl_pointer.button; zero elsewhere and for synthetic events).
 	Serial uint32
+	// DX, DY are the relative motion of a MouseMove in device pixels while
+	// the window holds a pointer lock (PointerLocker); X and Y then stay
+	// where the pointer was locked. Zero otherwise.
+	DX, DY float64
 }
 
 // Wheel delta modes (DOM WheelEvent.deltaMode).

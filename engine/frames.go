@@ -43,6 +43,7 @@ type sandboxFlags struct {
 	topUser, popups, popupsEscape bool
 	modals                        bool // allow-modals (alert/confirm/prompt)
 	downloads                     bool // allow-downloads (downloads.go)
+	pointerLock                   bool // allow-pointer-lock (pointerlock.go)
 }
 
 func parseSandbox(el *dom.Node) sandboxFlags {
@@ -80,6 +81,8 @@ func parseSandboxTokens(v string) sandboxFlags {
 			f.modals = true
 		case "allow-downloads":
 			f.downloads = true
+		case "allow-pointer-lock":
+			f.pointerLock = true
 		}
 	}
 	return f
@@ -94,7 +97,7 @@ func (f sandboxFlags) tokens() string {
 	}{{f.scripts, "allow-scripts"}, {f.sameOrigin, "allow-same-origin"}, {f.forms, "allow-forms"},
 		{f.top, "allow-top-navigation"}, {f.topUser, "allow-top-navigation-by-user-activation"},
 		{f.popups, "allow-popups"}, {f.popupsEscape, "allow-popups-to-escape-sandbox"}, {f.modals, "allow-modals"},
-		{f.downloads, "allow-downloads"}} {
+		{f.downloads, "allow-downloads"}, {f.pointerLock, "allow-pointer-lock"}} {
 		if x.on {
 			t = append(t, x.tok)
 		}
@@ -121,6 +124,7 @@ func inheritSandbox(parent, own sandboxFlags) sandboxFlags {
 		popupsEscape: parent.popupsEscape && own.popupsEscape,
 		modals:       parent.modals && own.modals,
 		downloads:    parent.downloads && own.downloads,
+		pointerLock:  parent.pointerLock && own.pointerLock,
 	}
 }
 

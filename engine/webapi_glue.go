@@ -93,7 +93,8 @@ func newWebWindow(h *host) scriptWindow {
 		w.SetFrameParent(pw, ds.frameEl)
 	}
 	w.SetEffectiveOrigin(ds.org)
-	installFullscreenAPI(w, ds) // fullscreen.go (until webapi has host hooks)
+	installFullscreenAPI(w, ds)  // fullscreen.go (until webapi has host hooks)
+	installPointerLockAPI(w, ds) // pointerlock.go
 	return &webWindow{Window: w, h: h}
 }
 

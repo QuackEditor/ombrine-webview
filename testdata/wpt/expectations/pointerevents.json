@@ -17,6 +17,29 @@
     "Window interface: attribute onpointerrawupdate",
     "Window interface: window must inherit property \"onpointerrawupdate\" with the proper type"
    ]
+  },
+  "/pointerevents/pointerlock/pointerevent_pointerlock_after_pointercapture.html": {
+   "fail": [
+    "mouse no pointercapture while pointerlock"
+   ]
+  },
+  "/pointerevents/pointerlock/pointerevent_pointerlock_supercedes_capture.html": {
+   "fail": [
+    "mouse no pointercapture while pointerlock"
+   ]
+  },
+  "/pointerevents/pointerlock/pointerevent_pointermove_in_pointerlock.html": {
+   "status": "TIMEOUT"
+  },
+  "/pointerevents/pointerlock/pointerevent_pointermove_on_chorded_mouse_button_when_locked.html": {
+   "fail": [
+    "pointer locked pointermove events received for button state changes"
+   ]
+  },
+  "/pointerevents/pointerlock/pointerevent_pointerrawupdate_in_pointerlock.https.html": {
+   "fail": [
+    "pointerrawupdate event received"
+   ]
   }
  }
 }

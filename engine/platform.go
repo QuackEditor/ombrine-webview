@@ -45,6 +45,14 @@ type pagePlat struct {
 	fsPrev     func(n *dom.Node, cs *css.ComputedStyle) *css.ComputedStyle
 	fsEscapeUp bool // swallow the release of the Escape that left fullscreen
 
+	// pointer lock (pointerlock.go): the locked element and its document
+	// (clientX/Y stay at the document's last mouse position)
+	plEl         *dom.Node
+	plDoc        *docState
+	plRawX       float64 // last pointer position in device px (motion fallback)
+	plRawY       float64
+	plUnadjusted bool // the lock asked for unadjustedMovement
+
 	// favicon
 	favDoc  *docState
 	favVer  uint64
@@ -156,6 +164,7 @@ func (p *Page) afterRender() {
 			p.exitFullscreen(true)
 		}
 	}
+	p.checkPointerLock() // pointerlock.go
 	if im := &st.ime; im.active {
 		if d := im.ds; d == nil || d.unloaded || d.doc.Focused() != im.target || !im.target.IsConnected() {
 			p.finishComposition("")

@@ -272,6 +272,9 @@ func (r *Runner) newSession(id string, paint bool) *session {
 		OnConsole:              s.console,
 		OnDialog:               func(kind, msg, def string) (string, bool) { return def, true },
 		OnOpenTab:              func(string) {},
+		// as headless Chromium: the pointer lock is granted with nothing
+		// to grab; testdriver moves give the motion (engine/pointerlock.go)
+		OnPointerLock: func(bool, string) {},
 	}
 	if path := strings.TrimPrefix(id, "/"); strings.HasPrefix(path, "geolocation/") || strings.HasPrefix(path, "permissions/") {
 		s.installLocation(&cfg)

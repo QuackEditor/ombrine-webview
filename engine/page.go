@@ -218,6 +218,14 @@ type Config struct {
 	// bar, which may show a pending navigation's URL. nil: the Fullscreen
 	// API is disabled (document.fullscreenEnabled is false).
 	OnFullscreen func(on bool, origin string)
+	// OnPointerLock asks the UI to lock (true) or unlock (false) the
+	// pointer for the Pointer Lock API (element.requestPointerLock,
+	// document.exitPointerLock). The UI grabs and hides the pointer, sends
+	// relative motion in MouseEvent.DX/DY, shows how to leave (Escape) and
+	// reports a lock it ends or cannot take with Page.SetPointerLockState
+	// (false). origin is the serialized origin of the locking document.
+	// nil: requestPointerLock fails.
+	OnPointerLock func(on bool, origin string)
 	// OnAudible reports (from any goroutine) when the page starts or
 	// stops producing sound: media elements or Web Audio contexts writing
 	// non-silent samples, with a 2 s hold-off before "not audible", as
@@ -807,6 +815,9 @@ func (p *Page) SetVisible(visible bool) {
 			return
 		}
 		p.hidden = !visible
+		if !visible {
+			p.unlockPointer(true) // pointerlock.go: a hidden page keeps no lock
+		}
 		p.noteVisibility()              // hiddentrim.go
 		defer p.captureVisible(visible) // capture.go: queued prompts
 		for _, ds := range p.allDocs() {

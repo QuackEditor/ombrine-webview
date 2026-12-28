@@ -96,6 +96,10 @@ type inputState struct {
 	typeAhead    string
 	typeAheadSel *dom.Node
 	typeAheadAt  time.Time
+
+	// moveX, moveY: movementX/Y of the mouse event being dispatched (the
+	// motion since the previous one for a move, else 0; pointerlock.go)
+	moveX, moveY float64
 }
 
 // dragThreshold is how far (CSS px, per axis) the pointer may move with
@@ -158,6 +162,9 @@ func (p *Page) handleInput(ev platform.Event) {
 	}
 	switch e := ev.(type) {
 	case platform.MouseEvent:
+		if p.lockedMouse(e) { // pointerlock.go
+			break
+		}
 		ds.in.mods = e.Mods
 		ds.handleMouse(e)
 	case platform.WheelEvent:
@@ -166,6 +173,9 @@ func (p *Page) handleInput(ev platform.Event) {
 			// Ctrl+wheel zooms (the browser's business, wheelzoom.go):
 			// the page sees the event but nothing scrolls
 			ds.zoomWheel(e)
+			break
+		}
+		if p.lockedWheel(e) { // pointerlock.go
 			break
 		}
 		ds.handleWheel(e)
@@ -183,6 +193,9 @@ func (p *Page) handleInput(ev platform.Event) {
 	case platform.TouchEvent:
 		p.handleTouch(e) // touch.go
 	case platform.FocusEvent:
+		if !e.Focused {
+			p.pointerLockLost() // pointerlock.go: the window lost focus
+		}
 		for _, d := range p.allDocs() {
 			if !e.Focused {
 				d.in.scrollKey = ""
@@ -249,6 +262,7 @@ func (ds *docState) mouseDetail(button int, local geom.Point) *MouseDetail {
 	d := &MouseDetail{
 		ClientX: in.mx, ClientY: in.my, PageX: in.mx + ds.scrollX, PageY: in.my + ds.scrollY,
 		ScreenX: in.mx, ScreenY: in.my, OffsetX: local.X, OffsetY: local.Y,
+		MovementX: in.moveX, MovementY: in.moveY,
 		Button: button, Buttons: in.buttons, PointerType: "mouse", PointerID: 1, IsPrimary: true,
 	}
 	d.Ctrl, d.Shift, d.Alt, d.Meta = modsDetail(in.mods)
@@ -338,7 +352,12 @@ func (ds *docState) handleMouse(e platform.MouseEvent) {
 	p := ds.p
 	in := &ds.in
 	dpr := p.dpr
+	ox, oy, had := in.mx, in.my, in.haveMouse
 	in.mx, in.my = float64(e.X)/dpr, float64(e.Y)/dpr
+	in.moveX, in.moveY = 0, 0
+	if e.Kind == platform.MouseMove && had {
+		in.moveX, in.moveY = in.mx-ox, in.my-oy
+	}
 	in.buttons = e.Buttons
 	switch e.Kind {
 	case platform.MouseLeave:
