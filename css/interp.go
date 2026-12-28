@@ -536,6 +536,21 @@ func interpLonghandValue(d *propDef, p *animProp, a, b any, t float64, cx *inter
 	case "transform":
 		v, ok := interpTransformList(a.(TransformList), b.(TransformList), t)
 		return v, ok
+	case "tab-size":
+		// a number of spaces and a length are different types: discrete
+		if la, lb := a.(Length), b.(Length); (la.Unit == UnitNumber) != (lb.Unit == UnitNumber) {
+			return nil, false
+		}
+	case "letter-spacing", "word-spacing":
+		// normal is a zero length for interpolation (CSS Text 4 §7.1, §7.2)
+		la, lb := a.(Length), b.(Length)
+		if la.Unit == UnitNormal {
+			la = Length{Unit: UnitPx}
+		}
+		if lb.Unit == UnitNormal {
+			lb = Length{Unit: UnitPx}
+		}
+		a, b = la, lb
 	}
 	if isSizingProp(d.name) {
 		la, lb := a.(Length), b.(Length)
