@@ -73,10 +73,10 @@ func TestEmphasisCentersLetterSpacing(t *testing.T) {
 // A base letter and its combining mark form one cluster whose spacing
 // sits on one of its glyphs, which in right-to-left text may be the
 // leftmost; the mark centres on the base letter for positive and negative
-// spacing alike (found by review).
+// spacing alike, small or large (found by review).
 func TestEmphasisCentersSpacedClusters(t *testing.T) {
 	for _, s := range []string{"a\u0301", "x\u0301", "\u05e9\u05b0"} {
-		for _, ls := range []int{-30, 20} {
+		for _, ls := range []int{-30, 5, 20} {
 			p := layoutHTML(t, emphReset+fmt.Sprintf(`<div id=a style="text-emphasis:dot red;letter-spacing:%dpx">%s</div>`, ls, s), 800, 200)
 			for _, fr := range textFrags(p, "a") {
 				var xs []float64

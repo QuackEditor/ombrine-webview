@@ -137,7 +137,7 @@ func emphasisCenters(fr *frag, fn func(x float64)) {
 		for j < len(fr.glyphs) && spans[j][0] == s0 {
 			j++
 		}
-		x0, x1 := clusterInk(fr.glyphs[i:j], ls)
+		x0, x1 := clusterInk(fr.glyphs[i:j], ls, rtl)
 		i = j
 		if s0 < 0 || s1 > len(para) || s0 >= s1 {
 			continue
@@ -174,18 +174,18 @@ func emphasisCenters(fr *frag, fn func(x float64)) {
 
 // clusterInk returns the horizontal extent of the glyphs of one cluster
 // without its letter-spacing, which marks do not centre on (CSS Text
-// Decoration 4). The shapers add the spacing to one glyph's advance (the
-// cluster's logically last glyph, or its base glyph), and in a reordered
-// right-to-left cluster that glyph need not be the rightmost; so the
-// spacing comes off the glyph with the largest advance (the smallest for
-// negative spacing), and glyphs left without a positive advance, such as
-// combining marks, do not count.
-func clusterInk(gs text.PackedGlyphs, ls float64) (x0, x1 float64) {
-	recv := 0
-	for k := range gs {
-		if (ls > 0 && gs[k].Advance > gs[recv].Advance) || (ls < 0 && gs[k].Advance < gs[recv].Advance) {
-			recv = k
-		}
+// Decoration 4). The shaper (gfx/text finishGlyphs) adds the spacing to
+// the advance of the cluster's logically last glyph and then puts a
+// right-to-left line in visual order, so the spacing sits on the visually
+// last glyph of a left-to-right cluster and the visually first of a
+// right-to-left one. Glyphs left without a positive advance, such as
+// combining marks, do not count. (Faces that are not sfnt fonts go
+// through shapeSimple, which spaces base glyphs instead; there a spaced
+// cluster with marks can be off by the spacing.)
+func clusterInk(gs text.PackedGlyphs, ls float64, rtl bool) (x0, x1 float64) {
+	recv := len(gs) - 1
+	if rtl {
+		recv = 0
 	}
 	x0, x1 = math.Inf(1), math.Inf(-1)
 	for k := range gs {
