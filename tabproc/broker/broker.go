@@ -465,6 +465,12 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 			n.mu.Lock()
 			if gen != n.navGen {
 				e = ErrSuperseded
+			} else if _, ok := n.Docs.Get(r.Client); r.NavToken == 0 && !ok {
+				// Started by a document revoked since (a frame its
+				// parent navigated): it commits nothing. Frame
+				// revocation takes n.mu too, so this cannot change
+				// before the replacement.
+				e = ErrDenied
 			} else {
 				id, e = n.Docs.replaceAll(v)
 			}
@@ -473,9 +479,11 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 			// A frame of a revoked document has no parent any more.
 			id, e = n.Docs.add(v)
 			if e == nil && r.Replaces != 0 {
+				n.mu.Lock() // see the top-level commit above
 				if old, ok := n.Docs.Get(r.Replaces); ok && old.Parent == r.FrameParent && r.Replaces != id {
 					n.Docs.Remove(r.Replaces)
 				}
+				n.mu.Unlock()
 			}
 		}
 		if e != nil {

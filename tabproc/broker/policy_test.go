@@ -409,3 +409,46 @@ func TestFrameNavigationRevokes(t *testing.T) {
 		t.Fatal("a frame navigation revoked a document that was not its frame's")
 	}
 }
+
+// From a security review: a top-level navigation started by a frame
+// that is revoked while the response is on its way commits nothing.
+func TestRevokedFrameTopNavigation(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	e.serve(typed("text/html", "frame"))
+	_, f, err := e.fetch(NetRequest{URL: e.b.URL + "/frame", Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := DocID(f.Client)
+	arrived, release := make(chan struct{}), make(chan struct{})
+	e.serve(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/late-top" {
+			close(arrived)
+			<-release
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("new document"))
+	})
+	result := make(chan error, 1)
+	go func() {
+		_, s, err := e.n.Do(context.Background(), NetRequest{Client: old, URL: e.b.URL + "/late-top", Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
+		if s != nil {
+			s.Close()
+		}
+		result <- err
+	}()
+	<-arrived
+	_, _, err = e.fetch(NetRequest{URL: e.b.URL + "/replacement", Dest: netload.DestIframe, Mode: "navigate", FrameParent: e.doc, Replaces: old})
+	close(release)
+	navErr := <-result
+	if err != nil {
+		t.Fatal(err)
+	}
+	if navErr == nil {
+		top, _ := e.n.Docs.Top()
+		t.Fatalf("a revoked frame committed a top-level navigation: %s", top.URL)
+	}
+	if _, ok := e.n.Docs.Get(e.doc); !ok {
+		t.Fatal("the top document was replaced")
+	}
+}
