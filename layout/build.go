@@ -1095,7 +1095,7 @@ func transformText(s string, tt css.TextTransform) string {
 		start := true
 		for _, r := range s {
 			if isWordChar(r) {
-				if start && unicode.IsLetter(r) {
+				if start && (unicode.IsLetter(r) || unicode.IsNumber(r)) { // a letter: category L or N (CSS Text 3)
 					sb.WriteRune(unicode.ToTitle(r))
 				} else {
 					sb.WriteRune(r)

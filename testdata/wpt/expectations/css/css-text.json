@@ -1960,10 +1960,10 @@
   "/css/css-text/text-transform/math/text-transform-math-auto-003.html": {
    "fail_others": true
   },
-  "/css/css-text/text-transform/text-transform-capitalize-032.xht": {
+  "/css/css-text/text-transform/text-transform-capitalize-033.html": {
    "status": "FAIL"
   },
-  "/css/css-text/text-transform/text-transform-capitalize-033.html": {
+  "/css/css-text/text-transform/text-transform-capitalize-034.html": {
    "status": "FAIL"
   },
   "/css/css-text/text-transform/text-transform-capitalize-036.html": {
@@ -1976,15 +1976,6 @@
    "fail_others": true
   },
   "/css/css-text/text-transform/text-transform-fullwidth-001.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-fullwidth-002.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-fullwidth-004.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-fullwidth-005.xht": {
    "status": "FAIL"
   },
   "/css/css-text/text-transform/text-transform-fullwidth-006.html": {
@@ -2009,9 +2000,6 @@
    "status": "FAIL"
   },
   "/css/css-text/text-transform/text-transform-letter-spacing-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-lowercase-101.xht": {
    "status": "FAIL"
   },
   "/css/css-text/text-transform/text-transform-lowercase-102.xht": {
@@ -2051,9 +2039,6 @@
    "status": "FAIL"
   },
   "/css/css-text/text-transform/text-transform-tailoring-dynamic.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-uppercase-101.xht": {
    "status": "FAIL"
   },
   "/css/css-text/text-transform/text-transform-upperlower-032.html": {
