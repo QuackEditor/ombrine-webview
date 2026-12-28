@@ -86,18 +86,25 @@ func (p *remotePage) current() *host.Tab {
 	return p.tab
 }
 
-// shownURL is what the address bar may show for the URL the tab claims.
-func trustedURL(t *host.Tab, claimed string) string {
-	committed := t.URL()
-	if committed == "" {
+// trustedURL is what the address bar may show for the URL the tab
+// claims: the claim only within the origin of the document the browser
+// committed for it, else that document's URL; never with credentials
+// (an origin ignores them, and a long user part would push the real
+// host out of view).
+func trustedURL(t *host.Tab, claimed string) string { return shownTabURL(t.URL(), claimed) }
+
+func shownTabURL(committed, claimed string) string {
+	ku, err := url.Parse(committed)
+	if err != nil || committed == "" {
 		return ""
 	}
-	cu, err1 := url.Parse(claimed)
-	ku, err2 := url.Parse(committed)
-	if err1 != nil || err2 != nil || !origin.FromURL(cu).SameOrigin(origin.FromURL(ku)) || origin.FromURL(ku).IsOpaque() {
-		return committed
+	ku.User = nil
+	cu, err := url.Parse(claimed)
+	if err != nil || origin.FromURL(ku).IsOpaque() || !origin.FromURL(cu).SameOrigin(origin.FromURL(ku)) {
+		return ku.String()
 	}
-	return claimed
+	cu.User = nil
+	return cu.String()
 }
 
 func (p *remotePage) onState(st proto.State) {
