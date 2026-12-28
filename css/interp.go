@@ -509,6 +509,9 @@ func neutralValue(v any) (any, bool) {
 	case int:
 		return 0, true
 	case Length:
+		if x.Unit == UnitNumber {
+			return Length{Unit: UnitNumber}, true // tab-size spaces
+		}
 		return Length{Unit: UnitPx}, true
 	case Color:
 		return Transparent, true
@@ -537,20 +540,11 @@ func interpLonghandValue(d *propDef, p *animProp, a, b any, t float64, cx *inter
 		v, ok := interpTransformList(a.(TransformList), b.(TransformList), t)
 		return v, ok
 	case "tab-size":
-		// a number of spaces and a length are different types: discrete
-		if la, lb := a.(Length), b.(Length); (la.Unit == UnitNumber) != (lb.Unit == UnitNumber) {
+		if mixedTabSize(a, b) {
 			return nil, false
 		}
 	case "letter-spacing", "word-spacing":
-		// normal is a zero length for interpolation (CSS Text 4 §7.1, §7.2)
-		la, lb := a.(Length), b.(Length)
-		if la.Unit == UnitNormal {
-			la = Length{Unit: UnitPx}
-		}
-		if lb.Unit == UnitNormal {
-			lb = Length{Unit: UnitPx}
-		}
-		a, b = la, lb
+		a, b = spacingZero(a), spacingZero(b)
 	}
 	if isSizingProp(d.name) {
 		la, lb := a.(Length), b.(Length)
@@ -576,6 +570,21 @@ func interpLonghandValue(d *propDef, p *animProp, a, b any, t float64, cx *inter
 		}
 	}
 	return v, true
+}
+
+// mixedTabSize reports whether one tab-size is a number of spaces and the
+// other a length: different types, which animate discretely.
+func mixedTabSize(a, b any) bool {
+	return (a.(Length).Unit == UnitNumber) != (b.(Length).Unit == UnitNumber)
+}
+
+// spacingZero maps letter-spacing or word-spacing normal to a zero length,
+// its value for interpolation and composition (CSS Text 4).
+func spacingZero(v any) any {
+	if l := v.(Length); l.Unit == UnitNormal {
+		return Length{Unit: UnitPx}
+	}
+	return v
 }
 
 func lerp(a, b, t float64) float64 { return a + (b-a)*t }

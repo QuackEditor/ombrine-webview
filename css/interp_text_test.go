@@ -62,3 +62,26 @@ func TestInterpolateTabSizeMixed(t *testing.T) {
 		t.Errorf("numbers at 0.5: %+v, want 2.5", out.TabSize)
 	}
 }
+
+// Iteration accumulation of a numeric tab-size stays a number: 2 + 2 × 4
+// spaces is 10.
+func TestAccumulateTabSizeNumber(t *testing.T) {
+	a, b := interpStyles(t, "tab-size:2", "tab-size:4")
+	out := a.Clone()
+	AccumulateIteration("tab-size", a, b, out, 2)
+	if got := out.GetPropertyValue("tab-size"); got != "10" {
+		t.Errorf("got %s, want 10", got)
+	}
+}
+
+// Adding normal spacing adds zero.
+func TestCompositeSpacingNormal(t *testing.T) {
+	for _, name := range []string{"letter-spacing", "word-spacing"} {
+		a, b := interpStyles(t, name+":10px", name+":normal")
+		out := a.Clone()
+		CompositeProperty(name, a, b, out, CompositeAdd)
+		if got := out.GetPropertyValue(name); got != "10px" {
+			t.Errorf("%s: got %s, want 10px", name, got)
+		}
+	}
+}

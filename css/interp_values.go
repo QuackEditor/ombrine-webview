@@ -304,6 +304,12 @@ func compositeValue(d *propDef, p *animProp, under, val any, op CompositeOperati
 			return nil, false
 		}
 		return LineHeight{Kind: a.Kind, Value: math.Max(0, a.Value+b.Value)}, true
+	case "tab-size":
+		if mixedTabSize(under, val) {
+			return nil, false
+		}
+	case "letter-spacing", "word-spacing":
+		under, val = spacingZero(under), spacingZero(val)
 	}
 	if isSizingProp(d.name) {
 		la, lb := under.(Length), val.(Length)
