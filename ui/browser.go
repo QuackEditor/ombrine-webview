@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"net/url"
 	"os"
 	"runtime"
 	"slices"
@@ -28,6 +29,7 @@ import (
 	"browser/netload"
 	"browser/platform"
 	"browser/profile"
+	"browser/tabproc/host"
 )
 
 // Config configures the GUI browser.
@@ -636,13 +638,19 @@ func (b *Browser) newEnginePage(t *tab) *engine.Page { return b.newEnginePageWit
 func (b *Browser) newInternalPage(t *tab) *engine.Page {
 	var self *engine.Page
 	return b.newEnginePageWith(t, func(cfg *engine.Config) {
-		cfg.WebNavigation = func(u string) bool {
+		cfg.WebNavigation = func(u string, initiator *url.URL) bool {
 			t.postUser(func(w *Browser) {
 				if self == nil || t.page != Page(self) {
 					return
 				}
 				t.page = w.newTabPage(t)
 				self.Close()
+				if rp, ok := t.page.(*remotePage); ok && initiator != nil {
+					// A link of the internal page (search results come
+					// from the web): its authority, not the browser's.
+					rp.navigate(u, &openerRef{opener: host.OpenerFromURL(initiator.String())}, "")
+					return
+				}
 				t.page.Navigate(u)
 			})
 			return true

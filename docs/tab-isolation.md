@@ -60,8 +60,10 @@ of a page this tab already committed goes as the browser's navigation
 navigations of the page go with its document's authority. Internal
 pages (`about:` settings, downloads, passwords, the new tab page) never
 load in a tab process: the browser shows them in its own process, and
-that tab's next navigation to the web goes to a new tab process. A tab
-cannot cause either switch. While a tab shows a `data:`, `blob:` or
+that tab's next navigation to anything but an internal page or a file
+(the web, `data:`, `view-source:`) goes to a new tab process, a link of
+the internal page with that page's (opaque) authority. A tab cannot
+cause either switch. While a tab shows a `data:`, `blob:` or
 `about:blank` document it reports, the address bar shows `data:` or
 `about:blank` without a padlock until the browser records a new
 document.
@@ -77,7 +79,8 @@ of the input it sent, one tab per press), never as a sandboxed popup
 request goes with the opener document's authority as the browser
 recorded it (initiator, referrer), not the browser's own. A
 `window.open` opener does not cross processes: the new tab has none,
-as with `noopener`. Downloads are fetched again by the browser, with
+as with `noopener`. Downloads are fetched again by the browser, only as a link or form
+would send them (GET, or a form's POST with its Origin), with
 the initiating document from its records and its last record of the
 user's activation for the download limiter; downloads of `blob:` URLs,
 and form posts with a body over 64 KiB, are not supported yet. HTTP
@@ -220,9 +223,9 @@ cannot reach other tabs, other profiles or documents it does not host.
   covers service-worker responses. Opaque (no-cors) responses of other
   origins are sniffed unless their type is one pages embed (images,
   audio, video, fonts, CSS, scripts, Wasm): HTML, XML, JSON (arrays
-  too), PDF and archives are blocked. Known gap: non-initial ranges of
-  `application/octet-stream` responses stay readable, since video is
-  served so.
+  too), PDF and archives are blocked. Known gap: ranges of
+  `application/octet-stream` responses that do not start at the
+  beginning stay readable, since video is served so.
 - Navigations are started by the browser after a tab asks for one;
   the tab never commits a URL on its own. A navigation request is a GET
   or a form's POST (a form's `Content-Type`, the document's `Origin`),

@@ -77,3 +77,45 @@ func TestUnplacedInitiatorOpaque(t *testing.T) {
 		}
 	}
 }
+
+// A download from a tab is what a link or form sends: no JSON POST, no
+// PUT, no body on a GET (each would need a CORS preflight). From Sol's
+// and agy's reviews.
+func TestDownloadRequestShape(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("top"))
+	}))
+	defer srv.Close()
+	n := broker.NewNet(nil, netload.NewLoader())
+	u, _ := url.Parse(srv.URL + "/")
+	_, body, err := n.Do(context.Background(), broker.NetRequest{URL: u.String(), NavToken: n.IssueNavToken(u), Mode: "navigate", Credentials: "include", Dest: netload.DestDocument})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		body.Close()
+	}
+	var got []Download
+	tab := &Tab{net: n, o: Options{OnDownload: func(d Download) { got = append(got, d) }}}
+	send := func(d proto.Download) {
+		d.Initiator = u.String()
+		b := proto.EncodeDownload(d)
+		if _, err := proto.DecodeDownload(b); err != nil {
+			return // the protocol refuses it already (the tab would be killed)
+		}
+		tab.download(wire.Msg{Payload: b})
+	}
+	send(proto.Download{URL: "https://victim.example/api", Method: "POST", ContentType: "application/json", Body: []byte(`{}`)})
+	send(proto.Download{URL: "https://victim.example/api", Method: "PUT"})
+	send(proto.Download{URL: "https://victim.example/api", Body: []byte("x"), ContentType: "text/plain"})
+	send(proto.Download{URL: "https://user:pw@victim.example/f"})
+	if len(got) != 0 {
+		t.Fatalf("forwarded: %+v", got)
+	}
+	send(proto.Download{URL: "https://victim.example/f.zip"})
+	send(proto.Download{URL: "https://victim.example/form", Method: "POST", ContentType: "application/x-www-form-urlencoded", Body: []byte("a=1")})
+	if len(got) != 2 || got[1].Method != "POST" {
+		t.Fatalf("legitimate downloads: %+v", got)
+	}
+}

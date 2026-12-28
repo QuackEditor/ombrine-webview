@@ -551,6 +551,9 @@ func (j *job) fetch(ctx context.Context, offset int64) (*netload.Response, *netl
 	if r.ContentType != "" {
 		h.Set("Content-Type", r.ContentType)
 	}
+	if r.method() == "POST" && r.InitiatorOrigin != "" {
+		h.Set("Origin", r.InitiatorOrigin) // a form's POST says where from ("null": opaque)
+	}
 	j.m.mu.Lock()
 	if offset > 0 && j.resumable {
 		h.Set("Range", "bytes="+strconv.FormatInt(offset, 10)+"-")

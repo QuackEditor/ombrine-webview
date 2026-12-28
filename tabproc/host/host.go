@@ -306,7 +306,7 @@ func (t *Tab) Command(c proto.Command) error {
 		return err // what the tab would refuse
 	}
 	switch c.Op {
-	case proto.CmdBack, proto.CmdForward, proto.CmdReload:
+	case proto.CmdBack, proto.CmdForward, proto.CmdGoTo, proto.CmdReload:
 		t.net.GrantHistory()
 	}
 	return t.mux.Notify(proto.KCommand, b)

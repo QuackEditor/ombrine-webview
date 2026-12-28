@@ -26,7 +26,10 @@ func (p *remotePage) onDialog(d proto.Dialog, closed <-chan struct{}) proto.Dial
 	if !blocked {
 		p.dialogRecent = append(p.dialogRecent, now)
 	}
-	d.OfferSuppress = len(p.dialogRecent) > 1
+	if !blocked {
+		p.dialogCount++
+	}
+	d.OfferSuppress = p.dialogCount > 1 // the document's second dialog on
 	p.mu.Unlock()
 	if blocked || p.cfg.OnJSDialog == nil {
 		return proto.DialogResult{}

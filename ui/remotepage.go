@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,6 +47,7 @@ type remotePage struct {
 	internalNavigate func(string)
 
 	mu       sync.Mutex
+	addrMu   sync.Mutex // the UI's address and security updates, in order
 	tab      *host.Tab
 	st       proto.State
 	shownURL string
@@ -60,6 +62,7 @@ type remotePage struct {
 	localURL         string
 	dialogRecent     []time.Time
 	dialogSuppressed bool
+	dialogCount      int // since the last commit
 
 	// A navigation the browser asked for: the committed URL then, and
 	// a generation for its revert timer.
@@ -199,6 +202,21 @@ func shownTabURL(committed, claimed string) string {
 	return cu.String()
 }
 
+// internalURL: an about: page other than blank and srcdoc, in any
+// spelling (about:BLANK, about://blank).
+func internalURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "about") {
+		return false
+	}
+	name := u.Opaque
+	if name == "" {
+		name = u.Host
+	}
+	name = strings.ToLower(strings.TrimLeft(name, "/"))
+	return name != "blank" && name != "srcdoc"
+}
+
 // remoteLocalURL reduces local documents to an opaque address.
 func remoteLocalURL(raw string) string {
 	u, err := url.Parse(raw)
@@ -259,11 +277,9 @@ func (p *remotePage) onCommit() {
 	}
 	p.mu.Lock()
 	p.localURL = ""
-	p.dialogSuppressed = false
-	claimed := "" // the broker commit supersedes an earlier local claim
-	if p.navPending && t.URL() != p.navFrom {
-		p.navPending = false
-	}
+	p.dialogSuppressed, p.dialogCount = false, 0
+	claimed := ""        // the broker commit supersedes an earlier local claim
+	p.navPending = false // a document committed: nothing to revert
 	p.mu.Unlock()
 	p.showURL(t, claimed, true)
 }
@@ -272,10 +288,20 @@ func (p *remotePage) onCommit() {
 // claim, if it changed or force (to replace what the UI showed for a
 // navigation that did not commit).
 func (p *remotePage) showURL(t *host.Tab, claimed string, force bool) {
-	p.showAddress(t.URL(), claimed, force)
+	p.addrMu.Lock()
+	defer p.addrMu.Unlock()
+	p.showAddressLocked(t.URL(), claimed, force) // the committed URL read in turn
 }
 
 func (p *remotePage) showAddress(committed, claimed string, force bool) {
+	p.addrMu.Lock()
+	defer p.addrMu.Unlock()
+	p.showAddressLocked(committed, claimed, force)
+}
+
+// showAddressLocked: p.addrMu is held, so the address and security
+// state the UI gets are one pair, never interleaved with another's.
+func (p *remotePage) showAddressLocked(committed, claimed string, force bool) {
 	u := shownTabURL(committed, claimed)
 	p.mu.Lock()
 	if local := remoteLocalURL(claimed); local != "" {
@@ -416,8 +442,7 @@ func (p *remotePage) NavigateNewTab(r engine.NewTabRequest) {
 }
 
 func (p *remotePage) navigate(u string, from *openerRef, _ string) {
-	if parsed, err := url.Parse(u); from == nil && err == nil && parsed.Scheme == "about" &&
-		parsed.Opaque != "blank" && parsed.Opaque != "srcdoc" && p.internalNavigate != nil {
+	if from == nil && p.internalNavigate != nil && internalURL(u) {
 		p.internalNavigate(u)
 		return
 	}
@@ -450,10 +475,18 @@ func (p *remotePage) navTo(t *host.Tab, u string, from *openerRef) {
 // pendingURL pairs the address with the document still on screen, as
 // engine.notifyURL does for browser navigations.
 func (p *remotePage) pendingURL(t *host.Tab, raw string) {
-	p.pendingAddress(t.URL(), raw)
+	p.addrMu.Lock()
+	defer p.addrMu.Unlock()
+	p.pendingAddressLocked(t.URL(), raw)
 }
 
 func (p *remotePage) pendingAddress(fallback, raw string) {
+	p.addrMu.Lock()
+	defer p.addrMu.Unlock()
+	p.pendingAddressLocked(fallback, raw)
+}
+
+func (p *remotePage) pendingAddressLocked(fallback, raw string) {
 	u := stripURLUserinfo(raw)
 	p.mu.Lock()
 	committed := p.shownURL
@@ -473,10 +506,9 @@ func (p *remotePage) NavigateRestore(rawURL string, _, _ float64) { p.Navigate(r
 
 func (p *remotePage) command(c proto.Command) {
 	if t := p.current(); t != nil && !p.isCrashed() {
-		if c.Op == proto.CmdBack || c.Op == proto.CmdForward || c.Op == proto.CmdGoTo || c.Op == proto.CmdReload {
-			p.navStarted(t)
-			p.pendingURL(t, t.URL())
-		}
+		// No pending address for history steps and reloads: the browser
+		// does not know where they go (same-document steps commit
+		// nothing); the next commit or report updates it.
 		t.Command(c)
 	}
 }
@@ -516,8 +548,8 @@ func (p *remotePage) restart(u string, from *openerRef) {
 		p.failed(err)
 		return
 	}
-	if u != "" {
-		p.navTo(p.current(), u, from)
+	if t := p.current(); u != "" && t != nil {
+		p.navTo(t, u, from)
 	}
 }
 

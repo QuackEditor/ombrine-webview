@@ -231,3 +231,20 @@ func TestOpaqueArraysAndUnknownTypes(t *testing.T) {
 		t.Error("a script was sniffed")
 	}
 }
+
+// A range from the start of an octet-stream response is sniffed; Ogg
+// media ranges play. From agy's review.
+func TestOctetStreamInitialRange(t *testing.T) {
+	r := func(ct string) *netload.Response {
+		return &netload.Response{Status: http.StatusPartialContent, Header: http.Header{"Content-Type": {ct}}}
+	}
+	if !blockOpaque(r("application/octet-stream"), []byte(`{"secret": 1}`)) {
+		t.Error("initial octet-stream range of JSON readable")
+	}
+	if !needsSniff(r("application/octet-stream")) {
+		t.Error("octet-stream range not sniffed")
+	}
+	if blockOpaque(r("application/ogg"), []byte("OggS\x00")) {
+		t.Error("Ogg range blocked")
+	}
+}

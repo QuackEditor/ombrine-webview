@@ -236,3 +236,23 @@ func TestRemoteInternalBackToTabProcess(t *testing.T) {
 		return ok && b.cur().title == "web"
 	})
 }
+
+// A data: URL typed in a tab showing an internal page runs in a tab
+// process, not in the browser's. From agy's review.
+func TestRemoteInternalDataToTabProcess(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	h := newKbdHarness(t, "about:blank")
+	h.onUI(func(b *Browser) { b.openNewTab() })
+	h.waitFor("in-process new tab page", func(b *Browser) bool {
+		_, ok := b.cur().page.(*engine.Page)
+		return ok
+	})
+	h.onUI(func(b *Browser) { b.navigateInput(b.cur(), "data:text/html,<title>dat</title>") })
+	h.waitFor("data: page in a tab process", func(b *Browser) bool {
+		_, ok := b.cur().page.(*remotePage)
+		return ok && b.cur().title == "dat"
+	})
+}

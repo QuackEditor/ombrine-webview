@@ -695,3 +695,54 @@ func TestIssuedTokenSupersedesInflight(t *testing.T) {
 		t.Fatalf("old response err=%v; newer issued token err=%v", oldErr, newErr)
 	}
 }
+
+// A browser navigation whose token was checked just before a newer one
+// was issued still loses: the token carries its generation. From Sol's
+// and agy's reviews.
+func TestTokenCheckedBeforeSupersession(t *testing.T) {
+	e := newPolicyEnv(t, nil)
+	old, _ := url.Parse(e.a.URL + "/old")
+	newer, _ := url.Parse(e.a.URL + "/new")
+	r := NetRequest{URL: old.String(), Mode: "navigate", Dest: netload.DestDocument, Credentials: "include", NavToken: e.n.IssueNavToken(old)}
+	q, gen, err := e.n.build(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := e.n.IssueNavToken(newer)
+	_, s, err := e.n.do(context.Background(), r, q, gen)
+	if s != nil {
+		s.Close()
+	}
+	if !errors.Is(err, ErrSuperseded) {
+		t.Fatalf("older navigation: %v", err)
+	}
+	if _, err := e.n.Build(NetRequest{URL: newer.String(), Mode: "navigate", Dest: netload.DestDocument, Credentials: "include", NavToken: next}); err != nil {
+		t.Fatalf("newer token: %v", err)
+	}
+}
+
+// A navigation the engine would download (attachment however written,
+// a type it does not show) creates no document record.
+func TestNavigationDownloadNotCommitted(t *testing.T) {
+	for _, h := range []http.Header{
+		{"Content-Disposition": {"attachment; filename=bank statement.csv"}, "Content-Type": {"text/html"}},
+		{"Content-Type": {"application/zip"}},
+		{"Content-Type": {"text/csv"}},
+		{"Content-Type": {"application/octet-stream"}},
+	} {
+		e := newPolicyEnv(t, nil)
+		e.serve(func(w http.ResponseWriter, r *http.Request) {
+			for k, v := range h {
+				w.Header()[k] = v
+			}
+			w.Write([]byte("data"))
+		})
+		body, resp, err := e.fetch(NetRequest{URL: e.b.URL + "/statement", Client: e.doc, Dest: netload.DestDocument, Mode: "navigate"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Client != 0 || len(body) != 0 || e.n.Docs.Len() != 1 {
+			t.Fatalf("%v: committed (client %d, body %q)", h, resp.Client, body)
+		}
+	}
+}

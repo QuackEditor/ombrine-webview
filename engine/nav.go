@@ -341,8 +341,17 @@ func (p *Page) navigate(req navRequest) {
 		}
 		p.showError(raw, err)
 	}
-	if err == nil && u != nil && (u.Scheme == "http" || u.Scheme == "https") && p.cfg.WebNavigation != nil && p.cfg.WebNavigation(u.String()) {
-		return // taken over (Config.WebNavigation)
+	if err == nil && u != nil && p.cfg.WebNavigation != nil && !strings.EqualFold(u.Scheme, "about") && !strings.EqualFold(u.Scheme, "file") && !strings.EqualFold(u.Scheme, "javascript") {
+		var from *url.URL
+		if !req.browserInitiated() {
+			from = req.initiator
+			if from == nil {
+				from = &url.URL{Scheme: "about", Opaque: "blank"} // never the browser's own authority
+			}
+		}
+		if p.cfg.WebNavigation(u.String(), from) {
+			return // taken over (Config.WebNavigation)
+		}
 	}
 	if err != nil || u == nil {
 		fail(fmt.Errorf("invalid address %q", truncateUTF8(raw, 256)))

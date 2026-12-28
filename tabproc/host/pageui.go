@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	"unicode"
@@ -227,7 +228,27 @@ func (t *Tab) download(m wire.Msg) {
 		return
 	}
 	switch u.Scheme {
-	case "http", "https", "data":
+	case "http", "https":
+		if u.User != nil || u.Opaque != "" || u.Hostname() == "" {
+			return
+		}
+	case "data":
+	default:
+		return
+	}
+	// What a link or a form sends, as for navigations (broker): GET, or
+	// a form's POST; anything else would need a CORS preflight.
+	switch strings.ToUpper(d.Method) {
+	case "", "GET":
+		if len(d.Body) > 0 || d.ContentType != "" {
+			return
+		}
+		d.Method = ""
+	case "POST":
+		if !broker.FormContentType(d.ContentType) {
+			return
+		}
+		d.Method = "POST"
 	default:
 		return
 	}

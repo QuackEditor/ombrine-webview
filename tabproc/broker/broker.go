@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
-	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -235,6 +234,10 @@ func NewNet(d *Docs, l *netload.Loader) *Net {
 	return &Net{Docs: d, Loader: l, tokens: make(map[uint64]navGrant)}
 }
 
+// FormContentType reports whether ct is a Content-Type an HTML form
+// submits (what a page may POST to another origin without CORS).
+func FormContentType(ct string) bool { return formType(ct) }
+
 // formType: a Content-Type an HTML form submits.
 func formType(ct string) bool {
 	m, ok := netload.ParseMIMEType(ct)
@@ -255,10 +258,7 @@ func committing(resp *netload.Response) bool {
 	if resp.Status >= 300 && resp.Status < 400 || resp.Status == 204 || resp.Status == 205 {
 		return false
 	}
-	if d, _, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil && d == "attachment" {
-		return false
-	}
-	return true
+	return !isDownload(resp) // navdownload.go: as the engine decides
 }
 
 // cspSandboxed reports whether a response's CSP sandboxes its document
@@ -301,6 +301,7 @@ type navGrant struct {
 	url       string
 	from      *Doc
 	refPolicy string
+	gen       uint64 // the navigation generation it was issued in
 }
 
 func (n *Net) IssueNavToken(u *url.URL) uint64 { return n.issue(u, navGrant{}) }
@@ -384,7 +385,7 @@ func (n *Net) issue(u *url.URL, g navGrant) uint64 {
 	// is a top-level fetch already running (its commit would void this
 	// token).
 	clear(n.tokens)
-	n.nextNav()
+	g.gen = n.nextNav()
 	// Random, not sequential: the token alone lets a tab make a
 	// browser-class (no address rules) document fetch, so it must not be
 	// guessable from an earlier one. A wrong guess burns the token.
@@ -423,6 +424,19 @@ func token(s string) bool {
 	return true
 }
 func (n *Net) Build(r NetRequest) (netload.Request, error) {
+	q, _, err := n.build(r)
+	return q, err
+}
+
+// build is Build, and for a browser navigation the generation its token
+// was issued in (do refuses it once a newer one started).
+func (n *Net) build(r NetRequest) (netload.Request, uint64, error) {
+	var gen uint64
+	q, err := n.buildGen(r, &gen)
+	return q, gen, err
+}
+
+func (n *Net) buildGen(r NetRequest, gen *uint64) (netload.Request, error) {
 	q := netload.Request{}
 	deny := func() (netload.Request, error) { return netload.Request{}, ErrDenied }
 	if len(r.URL) > 16384 || len(r.Body) > 8<<20 || len(r.Method) > 32 || len(r.Header) > 128 || r.Dest < netload.DestEmpty || r.Dest > netload.DestObject || r.Redirect < netload.RedirectFollow || r.Redirect > netload.RedirectManual {
@@ -599,6 +613,7 @@ func (n *Net) Build(r NetRequest) (netload.Request, error) {
 		if !ok || g.url != r.URL {
 			return deny()
 		}
+		*gen = g.gen
 		if d := g.from; d != nil {
 			q.Initiator, q.Referrer, q.ReferrerPolicy = copyURL(d.URL), copyURL(d.URL), g.refPolicy
 			if d.Origin == "" {
@@ -610,15 +625,15 @@ func (n *Net) Build(r NetRequest) (netload.Request, error) {
 	return q, nil
 }
 func (n *Net) Do(ctx context.Context, r NetRequest) (*netload.Response, *netload.Stream, error) {
-	q, err := n.Build(r)
+	q, tokGen, err := n.build(r)
 	if err != nil {
 		return nil, nil, err
 	}
-	return n.do(ctx, r, q)
+	return n.do(ctx, r, q, tokGen)
 }
 
 // do fetches a request Build has made from r.
-func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload.Response, *netload.Stream, error) {
+func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, tokGen uint64) (*netload.Response, *netload.Stream, error) {
 	if n.Loader == nil || n.Loader.Remote != nil {
 		return nil, nil, ErrDenied
 	}
@@ -637,6 +652,10 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 				n.mu.Unlock()
 				return nil, nil, ErrDenied
 			}
+		} else if tokGen != n.navGen {
+			// The browser issued a newer token since this one.
+			n.mu.Unlock()
+			return nil, nil, ErrSuperseded
 		}
 		gen = n.nextNav()
 		n.mu.Unlock()

@@ -251,7 +251,7 @@ func embeddable(essence string) bool {
 		}
 	}
 	switch essence {
-	case "text/css", "application/wasm", "text/vtt", "application/font-woff", "application/vnd.ms-fontobject", "application/x-font-ttf", "application/x-font-otf":
+	case "text/css", "application/wasm", "text/vtt", "application/ogg", "application/font-woff", "application/vnd.ms-fontobject", "application/x-font-ttf", "application/x-font-otf":
 		return true
 	}
 	return secfetch.IsJavaScriptMIME(essence)
@@ -274,11 +274,11 @@ func blockOpaque(resp *netload.Response, prefix []byte) bool {
 	// A partial body may skip the start a sniffer needs (Range: bytes=1-
 	// hides a JSON or HTML prefix): never for a protected type. Media
 	// ranges keep working, also as application/octet-stream.
-	if resp.Status == http.StatusPartialContent {
-		// Except application/octet-stream: video is served so too. Its
-		// non-initial ranges stay readable (a known gap, narrower than
-		// leaving the type unsniffed).
-		return essence != "application/octet-stream"
+	if resp.Status == http.StatusPartialContent && essence != "application/octet-stream" {
+		// Except application/octet-stream (video is served so): its
+		// ranges are sniffed like whole bodies, which catches a range
+		// from the start; later ranges stay readable (a known gap).
+		return true
 	}
 	// nosniff: what is labelled HTML, XML, JSON or text/plain is never
 	// embedded. Other types are only sniffed (octet-stream media).
@@ -591,7 +591,7 @@ func needsSniff(resp *netload.Response) bool {
 		essence = m.Essence()
 	}
 	k := protectedType(essence)
-	if k == notProtected || neverEmbedded[essence] || resp.Status == http.StatusPartialContent || len(resp.Body) >= sniffLen {
+	if k == notProtected || neverEmbedded[essence] || resp.Status == http.StatusPartialContent && essence != "application/octet-stream" || len(resp.Body) >= sniffLen {
 		return false
 	}
 	return !resp.NoSniff || k == kindPlain && essence != "text/plain" && essence != ""
