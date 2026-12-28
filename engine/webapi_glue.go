@@ -43,8 +43,10 @@ func newWebWindow(h *host) scriptWindow {
 		// fetch/XHR sign-in prompts (httpauth.go); the document's
 		// content-blocking page, so that the blocker judges (and counts)
 		// the window's requests for this very page (contentblock.go)
-		// (and the document's User-Agent: uaidentity.go)
-		NetContext: netload.WithUserAgent(contentblock.WithPage(p.authContext(agentContext(p)), ds.cb.page), ua),
+		// (and the document's User-Agent: uaidentity.go), and the
+		// document's browser-side ID (a sandboxed tab's requests are
+		// judged against the document that makes them: tabproc/broker)
+		NetContext: netload.WithClient(netload.WithUserAgent(contentblock.WithPage(p.authContext(agentContext(p)), ds.cb.page), ua), ds.client),
 		// the first-party tier for webapi's own script fetches
 		// (module imports, importScripts, worklets: sitesettings.go)
 		ScriptURLAllowed: ds.scriptURLGate(),

@@ -531,6 +531,9 @@ func (ds *docState) commitFrame(el *dom.Node, nav *frameNav, sb sandboxFlags, re
 		}
 		ds.p.coiNext = coiNext // coi.go
 	}
+	if resp != nil {
+		ds.p.clientNext = resp.Client
+	}
 	child := ds.p.newDocIn(u, ds, el, sb, creator, err != nil)
 	child.responseClient(resp)
 	child.carryActivation(ds.frames[el]) // autoplay after a same-origin navigation (activation.go)

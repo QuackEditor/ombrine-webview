@@ -409,6 +409,10 @@ type Page struct {
 	// cspNext is the CSP list of the response being committed (Page.commit,
 	// commitFrame), read and cleared by newDocIn (csp.go)
 	cspNext *csp.List
+	// clientNext is the browser-side ID of the response being committed
+	// (netload.Response.Client; doc.go): the new document's, before its
+	// script window is made (whose requests carry it).
+	clientNext uint64
 	// coiNext is the COOP/COEP of the response being committed (coi.go),
 	// read and cleared by newDocIn
 	coiNext *coiCommit

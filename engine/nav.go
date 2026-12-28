@@ -691,6 +691,9 @@ func (p *Page) commit(nav *pendingNav, resp *netload.Response, err error) {
 		preview = previewType(resp)
 	}
 	textPrev := err == nil && !req.viewSource && bookType(resp) == "" && preview == "" && isTextPreview(finalURL, resp)
+	if resp != nil {
+		p.clientNext = resp.Client
+	}
 	ds := p.newDocument(finalURL, nil, nil, sb, req.source, err != nil || preview != "", textPrev)
 	ds.responseClient(resp)
 	if resp != nil && err == nil {

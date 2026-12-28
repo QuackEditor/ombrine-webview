@@ -331,6 +331,8 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	// header policies adds to the sandboxing flags
 	cspl := p.cspNext
 	p.cspNext = nil
+	clientNext := p.clientNext
+	p.clientNext = 0
 	coiNext := p.coiNext // coi.go
 	p.coiNext = nil
 	var inheritedEndpoints map[string]*url.URL
@@ -474,6 +476,9 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	}
 	if !ds.org.IsOpaque() && creator != nil && (aboutName(u) == "blank" || aboutName(u) == "srcdoc") {
 		ds.client = creator.client
+	}
+	if clientNext != 0 && !ds.org.IsOpaque() && aboutName(u) != "blank" && aboutName(u) != "srcdoc" {
+		ds.client = clientNext // as responseClient, which runs after
 	}
 	ds.ctx = netload.WithClient(ds.ctx, ds.client)
 	ds.addrSpace = docAddrSpace(p.loader, u, creator, internal || failed)
