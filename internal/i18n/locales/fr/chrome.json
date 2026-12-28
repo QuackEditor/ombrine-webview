@@ -344,6 +344,8 @@
   "a11y.addr_placeholder": {"en": "Search or enter address", "fr": "Rechercher ou saisir une adresse"},
   "features.fs_notice": {"en": "Press Esc to exit full screen", "fr": "Appuyez sur Échap pour quitter le plein écran"},
   "features.fs_notice_site": {"en": "{site} is now full screen. Press Esc to exit full screen", "fr": "{site} est maintenant en plein écran. Appuyez sur Échap pour quitter le plein écran"},
+  "pointerlock.notice": {"en": "Press Esc to show your cursor", "fr": "Appuyez sur Échap pour afficher votre curseur"},
+  "pointerlock.notice_site": {"en": "{site} has hidden your cursor. Press Esc to show your cursor", "fr": "{site} a masqué votre curseur. Appuyez sur Échap pour afficher votre curseur"},
   "hang.notice": {"en": "This page is not responding. Press Esc or the stop button to stop the script.", "fr": "Cette page ne répond pas. Appuyez sur Échap ou sur le bouton d’arrêt pour arrêter le script."},
   "memgovernor.stopped": {"en": "A background tab used too much memory and was stopped", "fr": "Un onglet en arrière-plan utilisait trop de mémoire et a été arrêté"},
   "phone_layout.forward": {"en": "Forward", "fr": "Page suivante"},

@@ -343,6 +343,8 @@
   "a11y.addr_placeholder": {"en": "Search or enter address", "de": "Suchen oder Adresse eingeben"},
   "features.fs_notice": {"en": "Press Esc to exit full screen", "de": "Esc drücken, um Vollbild zu beenden"},
   "features.fs_notice_site": {"en": "{site} is now full screen. Press Esc to exit full screen", "de": "{site} befindet sich jetzt im Vollbildmodus. Esc drücken zum Beenden"},
+  "pointerlock.notice": {"en": "Press Esc to show your cursor", "de": "Esc drücken, um den Mauszeiger anzuzeigen"},
+  "pointerlock.notice_site": {"en": "{site} has hidden your cursor. Press Esc to show your cursor", "de": "{site} hat den Mauszeiger ausgeblendet. Esc drücken, um ihn anzuzeigen"},
   "hang.notice": {"en": "This page is not responding. Press Esc or the stop button to stop the script.", "de": "Diese Seite reagiert nicht. Drücken Sie Esc oder die Stopp-Schaltfläche, um das Skript anzuhalten."},
   "memgovernor.stopped": {"en": "A background tab used too much memory and was stopped", "de": "Ein Hintergrund-Tab hat zu viel Arbeitsspeicher verbraucht und wurde beendet"},
   "phone_layout.forward": {"en": "Forward", "de": "Vorwärts"},

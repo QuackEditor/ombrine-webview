@@ -343,6 +343,8 @@
   "a11y.addr_placeholder": {"en": "Search or enter address", "ko": "검색 또는 주소 입력"},
   "features.fs_notice": {"en": "Press Esc to exit full screen", "ko": "전체 화면을 종료하려면 Esc 키를 누르세요"},
   "features.fs_notice_site": {"en": "{site} is now full screen. Press Esc to exit full screen", "ko": "{site}이(가) 전체 화면입니다. 종료하려면 Esc 키를 누르세요"},
+  "pointerlock.notice": {"en": "Press Esc to show your cursor", "ko": "커서를 표시하려면 Esc 키를 누르세요"},
+  "pointerlock.notice_site": {"en": "{site} has hidden your cursor. Press Esc to show your cursor", "ko": "{site}에서 커서를 숨겼습니다. 커서를 표시하려면 Esc 키를 누르세요"},
   "hang.notice": {"en": "This page is not responding. Press Esc or the stop button to stop the script.", "ko": "이 페이지가 응답하지 않습니다. 스크립트를 중지하려면 Esc 키나 중지 버튼을 누르세요."},
   "memgovernor.stopped": {"en": "A background tab used too much memory and was stopped", "ko": "백그라운드 탭이 메모리를 너무 많이 사용하여 중지되었습니다"},
   "phone_layout.forward": {"en": "Forward", "ko": "앞으로"},

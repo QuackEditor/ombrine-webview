@@ -343,6 +343,8 @@
   "a11y.addr_placeholder": {"en": "Search or enter address", "ru": "Введите запрос или адрес"},
   "features.fs_notice": {"en": "Press Esc to exit full screen", "ru": "Нажмите Esc, чтобы выйти из полноэкранного режима"},
   "features.fs_notice_site": {"en": "{site} is now full screen. Press Esc to exit full screen", "ru": "{site} в полноэкранном режиме. Нажмите Esc, чтобы выйти"},
+  "pointerlock.notice": {"en": "Press Esc to show your cursor", "ru": "Нажмите Esc, чтобы показать курсор"},
+  "pointerlock.notice_site": {"en": "{site} has hidden your cursor. Press Esc to show your cursor", "ru": "Сайт {site} скрыл курсор. Нажмите Esc, чтобы показать курсор"},
   "hang.notice": {"en": "This page is not responding. Press Esc or the stop button to stop the script.", "ru": "Эта страница не отвечает. Нажмите Esc или кнопку остановки, чтобы прервать скрипт."},
   "memgovernor.stopped": {"en": "A background tab used too much memory and was stopped", "ru": "Фоновая вкладка использовала слишком много памяти и была остановлена"},
   "phone_layout.forward": {"en": "Forward", "ru": "Вперёд"},

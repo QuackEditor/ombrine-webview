@@ -343,6 +343,8 @@
   "a11y.addr_placeholder": {"en": "Search or enter address", "zh-CN": "搜索或输入网址"},
   "features.fs_notice": {"en": "Press Esc to exit full screen", "zh-CN": "按 Esc 退出全屏"},
   "features.fs_notice_site": {"en": "{site} is now full screen. Press Esc to exit full screen", "zh-CN": "{site} 已进入全屏。按 Esc 退出全屏"},
+  "pointerlock.notice": {"en": "Press Esc to show your cursor", "zh-CN": "按 Esc 显示光标"},
+  "pointerlock.notice_site": {"en": "{site} has hidden your cursor. Press Esc to show your cursor", "zh-CN": "{site} 已隐藏光标。按 Esc 显示光标"},
   "hang.notice": {"en": "This page is not responding. Press Esc or the stop button to stop the script.", "zh-CN": "此页面无响应。请按 Esc 或点击停止按钮以终止脚本。"},
   "memgovernor.stopped": {"en": "A background tab used too much memory and was stopped", "zh-CN": "某个后台标签页占用过多内存，已被停止"},
   "phone_layout.forward": {"en": "Forward", "zh-CN": "前进"},

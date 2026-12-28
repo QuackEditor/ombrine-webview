@@ -88,6 +88,7 @@ type Page interface {
 	SetDisplayScale(scale float64)
 	SetForcedDark(on bool)
 	SetFullscreenState(on bool)
+	SetPointerLockState(on bool)
 	SetMediaPrefs(m engine.MediaPrefs)
 	SetPrefersDark(dark bool)
 	SetSmoothScroll(on bool)

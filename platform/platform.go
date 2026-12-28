@@ -48,6 +48,7 @@ type (
 	Scaler           = ptypes.Scaler
 	ScreenInfoer     = ptypes.ScreenInfoer
 	Fullscreener     = ptypes.Fullscreener
+	PointerLocker    = ptypes.PointerLocker
 	PrimarySelection = ptypes.PrimarySelection
 	Iconer           = ptypes.Iconer
 	Raiser           = ptypes.Raiser

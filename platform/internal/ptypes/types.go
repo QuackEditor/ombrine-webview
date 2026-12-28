@@ -356,6 +356,16 @@ type Fullscreener interface {
 	IsFullscreen() bool
 }
 
+// PointerLocker is optionally implemented by windows that can lock the
+// pointer for the Pointer Lock API. LockPointer(true) confines and hides
+// the pointer and reports relative motion in MouseEvent.DX/DY of
+// MouseMove events (X and Y then stay put) until LockPointer(false). The
+// window ends a lock itself only by losing focus (a FocusEvent follows).
+// An error means the pointer stays free.
+type PointerLocker interface {
+	LockPointer(on bool) error
+}
+
 // PrimarySelection is optionally implemented by windows that support the
 // PRIMARY selection (X11 PRIMARY, Wayland primary-selection-unstable-v1):
 // text selected with the mouse, pasted with a middle click. Write it when

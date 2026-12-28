@@ -230,6 +230,8 @@ type Browser struct {
 	fsNoticeText  string
 	fsNoticeHost  string // host of the page that requested fullscreen ("" for F11)
 
+	pl pointerLockState // pointerlock.go
+
 	zoomAcc float64 // Ctrl+wheel delta (chrome px) not yet turned into a zoom step (wheelzoom.go)
 
 	tch touchUI // touch screens: gestures, touch sequences (touch.go)
@@ -718,6 +720,7 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 			t.post(func(b *Browser) { t.title = s; b.dirtyCh = true })
 		},
 		OnFullscreen:     func(on bool, origin string) { t.post(func(b *Browser) { b.pageFullscreen(t, on, origin) }) },
+		OnPointerLock:    b.pointerLockHook(t),   // pointerlock.go
 		OnTextInputState: b.pageTextInputHook(t), // textinput_page.go: soft keyboards
 		OnCaretRect: func(r image.Rectangle, ok bool) {
 			t.post(func(b *Browser) {
@@ -1098,6 +1101,12 @@ func (b *Browser) overlayDirty() bool {
 }
 
 func (b *Browser) handle(ev platform.Event) {
+	// pointerlock.go: a lock ends at tab switches, closed tabs and
+	// swapped pages; locked input goes to the page
+	defer b.checkPointerLock()
+	if b.pointerLockEvent(ev) {
+		return
+	}
 	defer b.chromeIMESync(ev) // phone_chrome.go: soft keyboards for the chrome's text fields
 	defer b.saveIMESync(ev)   // phone_savefield.go: and for the file dialog's field
 	switch e := ev.(type) {
@@ -1968,6 +1977,9 @@ func (b *Browser) render() {
 	if r := b.paintFullscreenNotice(); !r.Empty() {
 		dirty = dirty.Union(r)
 	}
+	if r := b.paintPointerLockNotice(); !r.Empty() { // pointerlock.go
+		dirty = dirty.Union(r)
+	}
 	if b.dirtyCh && b.chromeShown() {
 		b.paintChrome()
 		dirty = dirty.Union(image.Rect(0, 0, w, b.ch+int(3*b.scale)+1))
@@ -2025,7 +2037,7 @@ func (b *Browser) tryDirectPagePresent(w, h int) bool {
 		return false
 	}
 	if b.overlayDirty() || b.pageX() != 0 || !b.assistDev().Empty() || !b.vtabsDev().Empty() ||
-		b.csdOn() || b.fullscreenNoticeShown() || b.popupOpen() || b.tabSwitcherOpen() ||
+		b.csdOn() || b.fullscreenNoticeShown() || b.pointerLockNoticeShown() || b.popupOpen() || b.tabSwitcherOpen() ||
 		b.tx.ovDirty || !b.tx.ovPrev.Empty() || !b.overlayRect().Empty() || b.ag.pill ||
 		b.epick.on || b.dl.open || b.dl.save != nil || !b.dl.shown.Empty() ||
 		b.fx.dirty || len(b.fx.shown) > 0 || len(b.overlayRects()) > 0 ||

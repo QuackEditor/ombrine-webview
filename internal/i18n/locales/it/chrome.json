@@ -343,6 +343,8 @@
   "a11y.addr_placeholder": {"en": "Search or enter address", "it": "Cerca o inserisci un indirizzo"},
   "features.fs_notice": {"en": "Press Esc to exit full screen", "it": "Premere Esc per uscire dallo schermo intero"},
   "features.fs_notice_site": {"en": "{site} is now full screen. Press Esc to exit full screen", "it": "{site} è ora a schermo intero. Premere Esc per uscire dallo schermo intero"},
+  "pointerlock.notice": {"en": "Press Esc to show your cursor", "it": "Premere Esc per mostrare il cursore"},
+  "pointerlock.notice_site": {"en": "{site} has hidden your cursor. Press Esc to show your cursor", "it": "{site} ha nascosto il cursore. Premere Esc per mostrare il cursore"},
   "hang.notice": {"en": "This page is not responding. Press Esc or the stop button to stop the script.", "it": "Questa pagina non risponde. Premere Esc o il pulsante Interrompi per fermare lo script."},
   "memgovernor.stopped": {"en": "A background tab used too much memory and was stopped", "it": "Una scheda in secondo piano utilizzava troppa memoria ed è stata interrotta"},
   "phone_layout.forward": {"en": "Forward", "it": "Avanti"},

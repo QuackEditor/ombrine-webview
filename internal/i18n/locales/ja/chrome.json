@@ -343,6 +343,8 @@
   "a11y.addr_placeholder": {"en": "Search or enter address", "ja": "検索またはアドレスを入力"},
   "features.fs_notice": {"en": "Press Esc to exit full screen", "ja": "全画面表示を終了するには Esc キーを押してください"},
   "features.fs_notice_site": {"en": "{site} is now full screen. Press Esc to exit full screen", "ja": "{site} が全画面表示になりました。終了するには Esc キーを押してください"},
+  "pointerlock.notice": {"en": "Press Esc to show your cursor", "ja": "Esc キーを押すとカーソルが表示されます"},
+  "pointerlock.notice_site": {"en": "{site} has hidden your cursor. Press Esc to show your cursor", "ja": "{site} がカーソルを非表示にしました。Esc キーを押すとカーソルが表示されます"},
   "hang.notice": {"en": "This page is not responding. Press Esc or the stop button to stop the script.", "ja": "このページは応答していません。スクリプトを停止するには Esc キーまたは中止ボタンを押してください。"},
   "memgovernor.stopped": {"en": "A background tab used too much memory and was stopped", "ja": "バックグラウンドのタブがメモリを使いすぎたため停止しました"},
   "phone_layout.forward": {"en": "Forward", "ja": "進む"},
