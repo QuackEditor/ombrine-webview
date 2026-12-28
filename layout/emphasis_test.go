@@ -47,6 +47,28 @@ func TestEmphasisCenters(t *testing.T) {
 	}
 }
 
+// letter-spacing follows each character inside its advance: marks centre
+// on the character alone (WPT css-text/letter-spacing/letter-spacing-211).
+func TestEmphasisCentersLetterSpacing(t *testing.T) {
+	p := layoutHTML(t, emphReset+`<div id=a style="text-emphasis:dot red;letter-spacing:20px">abc</div>`, 800, 200)
+	frs := textFrags(p, "a")
+	if len(frs) == 0 {
+		t.Fatal("no frags")
+	}
+	fr := frs[0]
+	var xs []float64
+	emphasisCenters(fr, func(x float64) { xs = append(xs, x) })
+	if len(xs) != 3 || len(fr.glyphs) < 3 {
+		t.Fatalf("%d marks, %d glyphs", len(xs), len(fr.glyphs))
+	}
+	for i := 0; i < 3; i++ {
+		g := fr.glyphs[i]
+		if want := g.X + (g.Advance-20)/2; math.Abs(xs[i]-want) > 0.01 {
+			t.Errorf("mark %d at %.2f, want %.2f (glyph %.2f+%.2f)", i, xs[i], want, g.X, g.Advance)
+		}
+	}
+}
+
 // emphRed paints p and returns the rows and the column runs holding
 // red mark pixels.
 func emphRed(p *page, w, h int) (minY, maxY int, runs int) {

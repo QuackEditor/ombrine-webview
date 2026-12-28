@@ -14,7 +14,7 @@ import (
 // out:
 //
 //   - one mark per typographic character unit (grapheme) that can take
-//     one (canTakeEmphasis), its ink centred on the unit's advance;
+//     one (canTakeEmphasis), its ink centred on the unit's advance less letter-spacing;
 //   - the mark is the first grapheme of TextEmphasisStyle.Mark() in the
 //     text's font at half its size, its em box (emBox) sitting on the
 //     text's em box (over: mark baseline = baseline - em ascent - mark
@@ -127,6 +127,12 @@ func emphasisCenters(fr *frag, fn func(x float64)) {
 	}
 	spans := glyphSpans(fr)
 	rtl := fr.level%2 == 1
+	// letter-spacing follows each cluster inside its advance; marks centre
+	// on the character alone (CSS Text Decoration 4, emphasis marks)
+	ls := 0.0
+	if fr.style != nil && !fr.style.LetterSpacing.IsNormal() {
+		ls = clampf(fr.style.LetterSpacing.ResolvePx(fontSizeOf(fr.style)))
+	}
 	for i := 0; i < len(fr.glyphs); {
 		s0, s1 := spans[i][0], spans[i][1]
 		x0, x1 := fr.glyphs[i].X, fr.glyphs[i].X+fr.glyphs[i].Advance
@@ -136,6 +142,7 @@ func emphasisCenters(fr *frag, fn func(x float64)) {
 			x0, x1 = math.Min(x0, g.X), math.Max(x1, g.X+g.Advance)
 		}
 		i = j
+		x1 -= ls
 		if s0 < 0 || s1 > len(para) || s0 >= s1 {
 			continue
 		}
