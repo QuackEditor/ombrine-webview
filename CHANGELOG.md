@@ -14,6 +14,18 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   wraps instead of running out of its box. Contributed by
   [@drewwells](https://github.com/drewwells) in
   [#22](https://github.com/ombrine/ombrine/pull/22).
+- Transitions and animations of `letter-spacing` and `word-spacing`
+  from `normal` now run instead of jumping to the end, and `tab-size`
+  switches between a number of spaces and a length halfway through
+  instead of blending them.
+- Emphasis marks (`text-emphasis`) sit over their character when the
+  text is letter-spaced, including letters with combining marks.
+- `text-transform: capitalize` capitalizes small Roman numerals (ⅰ
+  becomes Ⅰ) again.
+- A right-to-left page whose root element uses `text-align:
+  match-parent` aligns its text to the right.
+- Text cut short by `text-overflow: ellipsis` keeps each letter
+  together with its accents.
 
 ### Security
 
