@@ -38,8 +38,27 @@ type Doc struct {
 	Embedder coi.EmbedderPolicyValue
 }
 type Docs struct {
-	mu   sync.Mutex
-	docs map[DocID]Doc
+	mu      sync.Mutex
+	docs    map[DocID]Doc
+	changed chan struct{} // closed (and replaced) when a document is removed
+}
+
+// removedSignal returns a channel closed at the next removal (Watch).
+func (d *Docs) removedSignal() <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.changed == nil {
+		d.changed = make(chan struct{})
+	}
+	return d.changed
+}
+
+// signalRemoved wakes the watchers (d.mu held).
+func (d *Docs) signalRemoved() {
+	if d.changed != nil {
+		close(d.changed)
+		d.changed = nil
+	}
 }
 
 var ids atomic.Uint64
@@ -103,6 +122,7 @@ func (d *Docs) Remove(id DocID) {
 				removed[k] = true
 				delete(d.docs, k)
 				changed = true
+				d.signalRemoved()
 			}
 		}
 		if !changed {
@@ -119,6 +139,7 @@ func (d *Docs) replaceAll(v Doc) (DocID, error) {
 	}
 	d.mu.Lock()
 	clear(d.docs)
+	d.signalRemoved()
 	d.mu.Unlock()
 	return d.add(v)
 }
@@ -180,8 +201,14 @@ type Net struct {
 	tokens map[uint64]navGrant
 	// navGen numbers the top-level document fetches: only the newest
 	// one may commit a document (a superseded one that answers late
-	// gets no authority).
-	navGen uint64
+	// gets no authority). navChanged is closed (and replaced) when it
+	// moves.
+	navGen     uint64
+	navChanged chan struct{}
+	// Auth, if set, asks the user for HTTP authentication credentials
+	// for the tab's requests (auth.go: only while the request's document
+	// and navigation are current).
+	Auth netload.AuthPrompter
 }
 
 func NewNet(d *Docs, l *netload.Loader) *Net {
@@ -440,7 +467,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 		return nil, nil, ErrDenied
 	}
 	if r.Dest != netload.DestDocument && r.Dest != netload.DestIframe {
-		return n.doSubresource(ctx, r, q)
+		return n.doSubresource(n.withAuth(ctx, r, 0), r, q) // auth.go
 	}
 	var gen uint64
 	if r.Dest == netload.DestDocument {
@@ -457,8 +484,13 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 		}
 		n.navGen++
 		gen = n.navGen
+		if n.navChanged != nil {
+			close(n.navChanged)
+			n.navChanged = nil
+		}
 		n.mu.Unlock()
 	}
+	ctx = n.withAuth(ctx, r, gen) // auth.go
 	resp, s, err := n.Loader.FetchStream(ctx, q)
 	if err != nil || resp == nil {
 		return resp, s, err

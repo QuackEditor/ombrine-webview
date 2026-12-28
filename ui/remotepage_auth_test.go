@@ -2,7 +2,9 @@ package ui
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"browser/engine"
 	"browser/netload"
@@ -31,5 +33,43 @@ func TestRemoteAuthLimits(t *testing.T) {
 	}
 	if asked != remoteAuthPerMinute {
 		t.Fatalf("%d prompts in a minute", asked)
+	}
+}
+
+// A request waiting behind a prompt the user then cancels does not
+// prompt for that server right after.
+func TestRemoteAuthQueuedAfterCancel(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	p := &remotePage{cfg: engine.Config{OnAuthPrompt: func(engine.AuthRequest) engine.AuthResult {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return engine.AuthResult{}
+	}}}
+	ap := &netload.AuthPrompt{Origin: "https://example.test", Realm: "same"}
+	done1, done2 := make(chan struct{}), make(chan struct{})
+	go func() { defer close(done1); p.onAuth(context.Background(), ap) }()
+	<-entered
+	go func() { defer close(done2); p.onAuth(context.Background(), ap) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		p.auth.mu.Lock()
+		queued := len(p.auth.recent) == 2
+		p.auth.mu.Unlock()
+		if queued {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the second request did not queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	<-done1
+	<-done2
+	if calls.Load() != 1 {
+		t.Fatalf("%d prompts", calls.Load())
 	}
 }

@@ -126,6 +126,10 @@ func Start(o Options) (*Tab, error) {
 		return nil, err
 	}
 	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}, exitDone: make(chan struct{})}
+	// HTTP authentication is answered in the browser: the challenge, the
+	// prompt and the credentials stay here (netload decides which
+	// requests may ask; the broker ends a prompt with its document).
+	t.net.Auth = o.OnAuth
 	// One worker keeps the tab's messages in order; no handler blocks
 	// (fetches run on their own goroutines, bounded by MaxStreams).
 	t.mux = wire.NewMux(wire.NewMsgConn(proc.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})
@@ -444,12 +448,6 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		case <-ctx.Done():
 		}
 	}()
-	if t.o.OnAuth != nil {
-		// HTTP authentication is answered here: the challenge, the
-		// prompt and the credentials stay in the browser (netload
-		// decides which requests may ask).
-		ctx = netload.WithAuthPrompter(ctx, t.o.OnAuth)
-	}
 	resp, body, err := t.net.Do(ctx, q)
 	if body != nil {
 		defer body.Close()

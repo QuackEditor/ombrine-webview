@@ -67,6 +67,14 @@ func (p *remotePage) onAuth(ctx context.Context, ap *netload.AuthPrompt) netload
 		return netload.AuthAnswer{}
 	}
 	defer func() { <-a.slot }()
+	// Again after the wait: the user may have cancelled this server's
+	// prompt meanwhile, or the request gone.
+	a.mu.Lock()
+	until, quiet := a.quiet[key]
+	a.mu.Unlock()
+	if quiet && time.Now().Before(until) || ctx.Err() != nil {
+		return netload.AuthAnswer{}
+	}
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
