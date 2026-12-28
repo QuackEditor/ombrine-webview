@@ -7,6 +7,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Fixed
+
+- `word-break` and `line-break` on a link or other inline element now
+  apply to its text, so a long address or checksum set to `break-all`
+  wraps instead of running out of its box. Contributed by
+  [@drewwells](https://github.com/drewwells) in
+  [#22](https://github.com/ombrine/ombrine/pull/22).
+
 ### Security
 
 - A page could stop a scrolled text box from painting by giving it a tiny

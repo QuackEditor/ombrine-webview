@@ -954,37 +954,10 @@
   "/css/css-text/line-break/line-break-anywhere-overrides-uax-behavior-016.html": {
    "status": "FAIL"
   },
-  "/css/css-text/line-break/line-break-loose-013.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-loose-014.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-loose-015.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-loose-016a.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-loose-016b.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-loose-017a.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-loose-017b.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-loose-018.xht": {
-   "status": "FAIL"
-  },
   "/css/css-text/line-break/line-break-loose-hyphens-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-loose-hyphens-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-normal-013.xht": {
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-normal-hyphens-001.html": {
@@ -997,12 +970,6 @@
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-shaping-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-strict-011.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/line-break/line-break-strict-012.xht": {
    "status": "FAIL"
   },
   "/css/css-text/line-break/line-break-strict-hyphens-001.html": {
@@ -3688,25 +3655,7 @@
   "/css/css-text/word-break/word-break-break-all-032.html": {
    "status": "FAIL"
   },
-  "/css/css-text/word-break/word-break-break-all-062.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-inline-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-inline-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-inline-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/word-break/word-break-break-all-inline-004.tentative.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-inline-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-break-all-inline-006.html": {
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-break-all-inline-007.tentative.html": {
@@ -3736,7 +3685,7 @@
   "/css/css-text/word-break/word-break-keep-all-010.html": {
    "status": "FAIL"
   },
-  "/css/css-text/word-break/word-break-keep-all-063.html": {
+  "/css/css-text/word-break/word-break-keep-hangul-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-min-content-002.html": {
@@ -3856,6 +3805,9 @@
   "/css/css-text/wrap-inside/wrap-inside-avoid-block-child.html": {
    "status": "FAIL"
   },
+  "/css/css-text/wrap-inside/wrap-inside-avoid-break-all.html": {
+   "status": "FAIL"
+  },
   "/css/css-text/wrap-inside/wrap-inside-avoid-break-before-then-inside.html": {
    "status": "FAIL"
   },
@@ -3875,6 +3827,9 @@
    "status": "FAIL"
   },
   "/css/css-text/wrap-inside/wrap-inside-avoid-keeps-box-together.html": {
+   "status": "FAIL"
+  },
+  "/css/css-text/wrap-inside/wrap-inside-avoid-line-break-anywhere.html": {
    "status": "FAIL"
   },
   "/css/css-text/wrap-inside/wrap-inside-avoid-nested-auto.html": {
