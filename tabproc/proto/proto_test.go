@@ -103,7 +103,15 @@ func FuzzDecoders(f *testing.F) {
 	f.Add(EncodeCommand(Command{Op: CmdFind, Flags: FindNext, Str: "x"}))
 	f.Add(EncodeFind(FindResult{Query: "x", Active: 1, Total: 2}))
 	f.Add(EncodeState(State{Title: "t", CanBack: true, Cursor: 2}, 1))
+	f.Add(EncodeDialog(Dialog{Kind: "prompt", Message: "m", Default: "d", Origin: "https://a"}))
+	f.Add(EncodeDialogResult(DialogResult{OK: true, Value: "v"}))
+	f.Add(EncodeOpenTab(OpenTab{URL: "https://a/", Initiator: "https://b/"}))
+	f.Add(EncodeDownload(Download{URL: "https://a/f", Method: "POST", Body: []byte("x=1")}))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		DecodeDialog(b)
+		DecodeDialogResult(b)
+		DecodeOpenTab(b)
+		DecodeDownload(b)
 		DecodeCommand(b)
 		DecodeFind(b)
 		DecodeInit(b, shm)
@@ -143,5 +151,33 @@ func TestCommandAndFind(t *testing.T) {
 	}
 	if _, _, err := DecodeState(EncodeState(State{Cursor: 200}, 1)); err == nil {
 		t.Error("cursor out of range accepted")
+	}
+}
+
+func TestPageUIMessages(t *testing.T) {
+	d := Dialog{Kind: "confirm", Message: "m", Default: "", Origin: "https://a", Reload: true, OfferSuppress: true}
+	if got, err := DecodeDialog(EncodeDialog(d)); err != nil || got != d {
+		t.Errorf("%+v %v", got, err)
+	}
+	if _, err := DecodeDialog(EncodeDialog(Dialog{Kind: "file"})); err == nil {
+		t.Error("unknown dialog kind accepted")
+	}
+	r := DialogResult{OK: true, Suppress: true, Value: "v"}
+	if got, err := DecodeDialogResult(EncodeDialogResult(r)); err != nil || got != r {
+		t.Errorf("%+v %v", got, err)
+	}
+	o := OpenTab{URL: "https://a/", Initiator: "https://b/", ReferrerPolicy: "origin", Sandboxed: true, SandboxAllow: "allow-scripts"}
+	if got, err := DecodeOpenTab(EncodeOpenTab(o)); err != nil || got != o {
+		t.Errorf("%+v %v", got, err)
+	}
+	dl := Download{URL: "https://a/f", Method: "POST", Body: []byte("a=1"), ContentType: "application/x-www-form-urlencoded", Suggested: "f.txt", Frame: true}
+	got, err := DecodeDownload(EncodeDownload(dl))
+	if err != nil || got.URL != dl.URL || string(got.Body) != "a=1" || got.Suggested != "f.txt" || !got.Frame {
+		t.Errorf("%+v %v", got, err)
+	}
+	for _, bad := range []Download{{URL: ""}, {URL: "https://a/", Method: "PUT"}, {URL: "https://a/", Body: []byte("x")}} {
+		if _, err := DecodeDownload(EncodeDownload(bad)); err == nil {
+			t.Errorf("%+v accepted", bad)
+		}
 	}
 }

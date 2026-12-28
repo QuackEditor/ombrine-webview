@@ -105,6 +105,11 @@ type Config struct {
 	Space       func(dir string) (free int64, ok bool)
 	// Now replaces time.Now in tests.
 	Now func() time.Time
+	// Forward, if set, receives every download instead (Start and
+	// StartResponse; it then owns st and abort): in a sandboxed tab
+	// process, which hands its downloads to the browser
+	// (tabproc/tab). Nothing is saved, listed or limited here.
+	Forward func(req Request, resp *netload.Response, st *netload.Stream, abort func()) error
 }
 
 // Manager runs downloads and keeps their list. Its methods are safe for
@@ -425,6 +430,9 @@ func (m *Manager) StartResponse(req Request, resp *netload.Response, st *netload
 }
 
 func (m *Manager) start(req Request, resp *netload.Response, st *netload.Stream, abort func()) error {
+	if m.cfg.Forward != nil {
+		return m.cfg.Forward(req, resp, st, abort)
+	}
 	drop := func() {
 		if st != nil {
 			st.Close()

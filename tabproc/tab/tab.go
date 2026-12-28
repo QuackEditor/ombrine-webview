@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"sync"
 
+	"browser/download"
 	"browser/engine"
 	"browser/netload"
 	"browser/platform"
@@ -226,7 +227,10 @@ func (t *tab) start(in proto.Init) error {
 		OnFind: func(r engine.FindResult) {
 			t.mux.Notify(proto.KFind, proto.EncodeFind(proto.FindResult{Query: r.Query, Active: int32(min(r.Active, 1<<20)), Total: int32(min(r.Total, 1<<20)), Final: r.Final, Capped: r.Capped}))
 		},
-		OnConsole: func(string, string) {},
+		OnConsole:  func(string, string) {},
+		OnJSDialog: t.dialog,
+		OnNewTab:   t.openTab,
+		Downloads:  download.NewManager(download.Config{Forward: t.download}),
 	})
 	return nil
 }

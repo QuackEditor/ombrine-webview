@@ -1,0 +1,291 @@
+package host
+
+// What a tab's page asks of the browser's UI (proto/pageui.go). Each
+// request is a claim of the tab: it is checked here against what the
+// browser knows itself (its document records, the user input it sent)
+// before the UI sees it.
+
+import (
+	"bufio"
+	"io"
+	"net/url"
+	"os"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"browser/internal/origin"
+	"browser/platform"
+	"browser/tabproc/broker"
+	"browser/tabproc/proto"
+	"browser/tabproc/wire"
+)
+
+// activationWindow is how long a user's click or key press lets the
+// page open one tab (transient activation, as browsers do).
+const activationWindow = 5 * time.Second
+
+// activation is the user input the browser sent to the tab: the
+// browser's own record of user activation, which the tab cannot forge.
+type activation struct {
+	mu       sync.Mutex
+	last     time.Time // last click or key press sent to the tab
+	consumed bool      // a new tab used it
+	dialog   bool      // a dialog is shown (one at a time)
+}
+
+func isActivation(ev platform.Event) bool {
+	switch e := ev.(type) {
+	case platform.KeyEvent:
+		return e.Down && !e.Repeat
+	case platform.MouseEvent:
+		return e.Kind == platform.MouseDown
+	}
+	return false
+}
+
+func (t *Tab) noteInput(ev platform.Event) {
+	if isActivation(ev) {
+		t.act.mu.Lock()
+		t.act.last, t.act.consumed = time.Now(), false
+		t.act.mu.Unlock()
+	}
+}
+
+// consumeActivation reports whether the user activated the tab just
+// now, and uses that activation up.
+func (t *Tab) consumeActivation() bool {
+	t.act.mu.Lock()
+	defer t.act.mu.Unlock()
+	if t.act.consumed || t.act.last.IsZero() || time.Since(t.act.last) > activationWindow {
+		return false
+	}
+	t.act.consumed = true
+	return true
+}
+
+func (t *Tab) lastActivation() time.Time {
+	t.act.mu.Lock()
+	defer t.act.mu.Unlock()
+	return t.act.last
+}
+
+// doc returns the document of this tab whose URL is claimed, else the
+// top-level document; ok is false before the first commit.
+func (t *Tab) doc(claimed string) (broker.Doc, bool) {
+	if claimed != "" {
+		if d, ok := t.net.Docs.Find(func(d broker.Doc) bool { return d.URL.String() == claimed }); ok {
+			return d, true
+		}
+	}
+	return t.net.Docs.Top()
+}
+
+// Opener is a document of a tab, from the browser's records: the
+// authority a new tab it opens navigates with (Tab.NavigateFrom).
+type Opener struct{ doc broker.Doc }
+
+// OpenerFromURL is an opener known only by its URL: a page of the
+// browser process, whose engine set it (never a tab's claim). An
+// unparsable or empty URL is an opaque opener.
+func OpenerFromURL(s string) Opener {
+	u, err := url.Parse(s)
+	if err != nil || s == "" || u.Scheme == "" {
+		return Opener{broker.Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}}}
+	}
+	d := broker.Doc{URL: u}
+	if o := origin.FromURL(u); !o.IsOpaque() {
+		d.Origin = o.Serialize()
+	}
+	return Opener{d}
+}
+
+// URL is the opener document's URL.
+func (o Opener) URL() string {
+	if o.doc.URL == nil {
+		return ""
+	}
+	return o.doc.URL.String()
+}
+
+// OpenTab is a new tab the page asked for and the browser allowed.
+type OpenTab struct {
+	URL            string
+	From           Opener
+	ReferrerPolicy string
+	Sandboxed      bool
+	SandboxAllow   string
+}
+
+// Download is a download the page started, with the browser's record
+// of its initiator and of the user's last activation of the tab.
+type Download struct {
+	proto.Download
+	Initiator  *url.URL // a document of the tab (nil before the first commit)
+	TopLevel   *url.URL
+	Origin     string // the initiator's serialized origin ("null": opaque)
+	Activation time.Time
+}
+
+func (t *Tab) dialog(m wire.Msg, r wire.Responder) {
+	d, err := proto.DecodeDialog(m.Payload)
+	if err != nil {
+		t.fail(err)
+		return
+	}
+	t.act.mu.Lock()
+	busy := t.act.dialog
+	t.act.dialog = true
+	t.act.mu.Unlock()
+	if busy || t.o.OnDialog == nil {
+		if !busy {
+			t.endDialog()
+		}
+		r.Reply(proto.KDialog, proto.EncodeDialogResult(proto.DialogResult{})) // dismissed
+		return
+	}
+	// The origin the dialog names: the claimed one if a document of the
+	// tab has it, else the top-level document's.
+	top, ok := t.net.Docs.Top()
+	if _, has := t.net.Docs.Find(func(v broker.Doc) bool { return v.Origin != "" && v.Origin == d.Origin }); !has {
+		d.Origin = "null"
+		if ok && top.Origin != "" {
+			d.Origin = top.Origin
+		}
+	}
+	go func() {
+		defer t.endDialog()
+		res := t.o.OnDialog(d, r.Canceled())
+		r.Reply(proto.KDialog, proto.EncodeDialogResult(res))
+	}()
+}
+
+func (t *Tab) endDialog() {
+	t.act.mu.Lock()
+	t.act.dialog = false
+	t.act.mu.Unlock()
+}
+
+func (t *Tab) openTab(m wire.Msg) {
+	o, err := proto.DecodeOpenTab(m.Payload)
+	if err != nil {
+		t.fail(err)
+		return
+	}
+	u, err := url.Parse(o.URL)
+	if err != nil || t.o.OnOpenTab == nil {
+		return
+	}
+	// Only with a fresh user activation (one tab per click or key), to
+	// a web URL; the opener is a document the browser committed.
+	if u.Scheme != "http" && u.Scheme != "https" || u.User != nil || !t.consumeActivation() {
+		return
+	}
+	from, ok := t.doc(o.Initiator)
+	if !ok {
+		return
+	}
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	if !t.closed {
+		t.o.OnOpenTab(OpenTab{URL: u.String(), From: Opener{from}, ReferrerPolicy: o.ReferrerPolicy, Sandboxed: o.Sandboxed, SandboxAllow: o.SandboxAllow})
+	}
+}
+
+func (t *Tab) download(m wire.Msg) {
+	d, err := proto.DecodeDownload(m.Payload)
+	if err != nil {
+		t.fail(err)
+		return
+	}
+	u, err := url.Parse(d.URL)
+	if err != nil || t.o.OnDownload == nil {
+		return
+	}
+	switch u.Scheme {
+	case "http", "https", "data":
+	default:
+		return
+	}
+	from, ok := t.doc(d.Initiator)
+	if !ok {
+		return
+	}
+	dl := Download{Download: d, Initiator: from.URL, Activation: t.lastActivation(), Origin: from.Origin}
+	if from.Origin == "" {
+		dl.Origin = "null"
+	}
+	if top, ok := t.net.Docs.Top(); ok {
+		dl.TopLevel = top.URL
+	}
+	// The browser's download limiter decides with the activation.
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	if !t.closed {
+		t.o.OnDownload(dl)
+	}
+}
+
+// NavigateFrom navigates the tab's page as a navigation opener started:
+// a link it opened in this new tab. The request carries the opener's
+// URL as initiator and referrer, not the browser's own authority.
+func (t *Tab) NavigateFrom(u string, from Opener, refPolicy string) error {
+	pu, err := url.Parse(u)
+	if err != nil {
+		return err
+	}
+	tok := t.net.IssueNavTokenFrom(pu, from.doc, refPolicy)
+	if tok == 0 {
+		return broker.ErrDenied
+	}
+	return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: pu.String(), Token: tok}.Encode())
+}
+
+// stderrPipe gives a tab process a pipe for its stderr, never the
+// browser's own (a terminal a compromised tab could write control
+// sequences or ioctls to): its lines are copied to the browser's
+// stderr, made printable, at most maxStderr bytes per tab.
+func stderrPipe() (w *os.File, err error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	go func() {
+		defer r.Close()
+		const maxStderr = 1 << 20
+		br := bufio.NewReaderSize(io.LimitReader(r, maxStderr), 4096)
+		for {
+			line, err := br.ReadSlice('\n')
+			if len(line) > 0 {
+				os.Stderr.Write(append([]byte("tab: "), printable(line)...))
+			}
+			if err == bufio.ErrBufferFull {
+				continue
+			}
+			if err != nil {
+				io.Copy(io.Discard, r)
+				return
+			}
+		}
+	}()
+	return w, nil
+}
+
+func printable(b []byte) []byte {
+	nl := len(b) > 0 && b[len(b)-1] == '\n'
+	if nl {
+		b = b[:len(b)-1]
+	}
+	out := make([]byte, 0, len(b)+1)
+	for _, c := range string(b) { // invalid UTF-8 reads as U+FFFD
+		if c != '\t' && (unicode.IsControl(c) || c == utf8.RuneError) {
+			c = '?'
+		}
+		out = utf8.AppendRune(out, c)
+	}
+	if nl {
+		out = append(out, '\n')
+	}
+	return out
+}

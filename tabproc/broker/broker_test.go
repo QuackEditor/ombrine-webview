@@ -275,3 +275,31 @@ func TestRevokedPageNavigationAfterBuild(t *testing.T) {
 		t.Fatal("the newer document lost its authority:", err)
 	}
 }
+
+// A navigation token from another tab's document carries that document
+// as initiator and referrer; from an opaque one, an opaque initiator
+// and no referrer.
+func TestNavTokenFrom(t *testing.T) {
+	n := NewNet(nil, netload.NewLoader())
+	u, _ := url.Parse("https://b.example/page")
+	from, _ := url.Parse("https://a.example/opener")
+	tok := n.IssueNavTokenFrom(u, Doc{URL: from, Origin: "https://a.example"}, "no-referrer")
+	q, err := n.Build(NetRequest{URL: u.String(), NavToken: tok, Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
+	if err != nil || q.Initiator == nil || q.Initiator.String() != from.String() || q.Referrer.String() != from.String() || q.ReferrerPolicy != "no-referrer" {
+		t.Fatalf("%+v %v", q, err)
+	}
+	tok = n.IssueNavTokenFrom(u, Doc{URL: from}, "")
+	q, err = n.Build(NetRequest{URL: u.String(), NavToken: tok, Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
+	if err != nil || q.Initiator == nil || q.Initiator.String() != "about:blank" || !q.NoReferrer || q.Referrer != nil {
+		t.Fatalf("opaque opener: %+v %v", q, err)
+	}
+	if n.IssueNavTokenFrom(u, Doc{}, "") != 0 {
+		t.Fatal("token without an opener URL")
+	}
+	// The browser's own token: no initiator.
+	tok = n.IssueNavToken(u)
+	q, err = n.Build(NetRequest{URL: u.String(), NavToken: tok, Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
+	if err != nil || q.Initiator != nil {
+		t.Fatalf("%+v %v", q, err)
+	}
+}

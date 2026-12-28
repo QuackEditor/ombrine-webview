@@ -44,6 +44,18 @@ type Options struct {
 	OnState func(proto.State)
 	// OnFind receives find-in-page progress (as OnState).
 	OnFind func(proto.FindResult)
+	// OnDialog shows a page's dialog (alert, confirm, prompt,
+	// beforeunload) and returns the user's answer, or returns at once when
+	// closed closes. It runs on its own goroutine, one dialog at a time;
+	// d.Origin names a document of the tab (pageui.go).
+	OnDialog func(d proto.Dialog, closed <-chan struct{}) proto.DialogResult
+	// OnOpenTab opens a new tab the page asked for: only right after a
+	// user click or key press in the tab, one per activation. Start the
+	// new tab with Tab.NavigateFrom(r.URL, r.From, r.ReferrerPolicy).
+	OnOpenTab func(r OpenTab)
+	// OnDownload starts a download the page asked for (the browser
+	// fetches it; its limiter decides with r.Activation).
+	OnDownload func(r Download)
 	// OnExit is called once when the tab process has ended, unless
 	// Close ended it: the browser shows a crash page and offers a
 	// reload (Exit.URL). Close waits for it, so it must not call Close.
@@ -79,6 +91,8 @@ type Tab struct {
 	errMu     sync.Mutex
 	exit      Exit          // set before exitDone closes
 	exitDone  chan struct{} // closed once the exit is known and OnExit returned
+
+	act activation // pageui.go
 }
 
 type frameNote struct{ a frames.Announce }
@@ -94,7 +108,16 @@ func Start(o Options) (*Tab, error) {
 	if o.Shm == 0 {
 		o.Shm = tabproc.DefaultShm
 	}
-	proc, err := tabproc.Spawn(tabproc.SpawnOptions{ShmSize: o.Shm, Require: o.Require, Stderr: o.Stderr, Test: o.Test})
+	stderr := o.Stderr
+	if stderr == nil {
+		w, err := stderrPipe() // pageui.go: not the browser's terminal
+		if err != nil {
+			return nil, err
+		}
+		defer w.Close() // the tab has its copy
+		stderr = w
+	}
+	proc, err := tabproc.Spawn(tabproc.SpawnOptions{ShmSize: o.Shm, Require: o.Require, Stderr: stderr, Test: o.Test})
 	if err != nil {
 		return nil, err
 	}
@@ -282,6 +305,7 @@ func (t *Tab) SendInput(ev platform.Event) error {
 	if b == nil {
 		return nil
 	}
+	t.noteInput(ev) // pageui.go
 	return t.mux.Notify(proto.KInput, b)
 }
 
@@ -336,6 +360,12 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			t.o.OnFind(f)
 		}
 		t.stateMu.Unlock()
+	case proto.KDialog:
+		t.dialog(m, r)
+	case proto.KOpenTab:
+		t.openTab(m)
+	case proto.KDownload:
+		t.download(m)
 	case proto.KFetch:
 		q, err := proto.DecodeRequest(m.Payload)
 		if err != nil {

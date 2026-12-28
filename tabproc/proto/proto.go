@@ -30,10 +30,13 @@ const (
 	KState // notify: State
 	KFetch // stream call: broker.NetRequest; stream: response head, then body
 	// Parent to tab (added after the first kinds: values must not move).
-	KVisible // notify: one byte, 1 if the tab is shown
-	KTrim    // notify: one byte, 1 to also drop decoded images: release what can be rebuilt
-	KCommand // notify: Command (parent to tab)
-	KFind    // notify: FindResult (tab to parent)
+	KVisible  // notify: one byte, 1 if the tab is shown
+	KTrim     // notify: one byte, 1 to also drop decoded images: release what can be rebuilt
+	KCommand  // notify: Command (parent to tab)
+	KFind     // notify: FindResult (tab to parent)
+	KDialog   // call: Dialog (tab to parent); reply: DialogResult, once the user answered
+	KOpenTab  // notify: OpenTab (tab to parent)
+	KDownload // notify: Download (tab to parent)
 )
 
 // Command ops (KCommand).

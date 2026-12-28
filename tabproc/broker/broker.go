@@ -74,6 +74,18 @@ func (d *Docs) Top() (Doc, bool) {
 }
 
 // Len returns how many documents are recorded.
+// Find returns a document for which match is true (any, if several).
+func (d *Docs) Find(match func(Doc) bool) (Doc, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, v := range d.docs {
+		if match(v) {
+			return v, true
+		}
+	}
+	return Doc{}, false
+}
+
 func (d *Docs) Len() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -165,7 +177,7 @@ type Net struct {
 	Docs   *Docs
 	Loader *netload.Loader
 	mu     sync.Mutex
-	tokens map[uint64]string
+	tokens map[uint64]navGrant
 	// navGen numbers the top-level document fetches: only the newest
 	// one may commit a document (a superseded one that answers late
 	// gets no authority).
@@ -176,7 +188,7 @@ func NewNet(d *Docs, l *netload.Loader) *Net {
 	if d == nil {
 		d = NewDocs()
 	}
-	return &Net{Docs: d, Loader: l, tokens: make(map[uint64]string)}
+	return &Net{Docs: d, Loader: l, tokens: make(map[uint64]navGrant)}
 }
 
 // maxDocURL bounds the URL a document record keeps (as request URLs).
@@ -185,7 +197,31 @@ const maxDocURL = 16384
 func validURL(u *url.URL) bool {
 	return u != nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil && u.Opaque == ""
 }
-func (n *Net) IssueNavToken(u *url.URL) uint64 {
+
+// navGrant is what a navigation token allows: a top-level navigation
+// to url, as the browser's own, or (from set) as one started by that
+// document, which may be another tab's (a link it opened in a new tab).
+type navGrant struct {
+	url       string
+	from      *Doc
+	refPolicy string
+}
+
+func (n *Net) IssueNavToken(u *url.URL) uint64 { return n.issue(u, navGrant{}) }
+
+// IssueNavTokenFrom is IssueNavToken for a navigation the document from
+// started (from another tab's broker records): the request carries its
+// URL as initiator and referrer (with referrer policy refPolicy), as a
+// link it followed would.
+func (n *Net) IssueNavTokenFrom(u *url.URL, from Doc, refPolicy string) uint64 {
+	if from.URL == nil {
+		return 0
+	}
+	from.URL = copyURL(from.URL)
+	return n.issue(u, navGrant{from: &from, refPolicy: refPolicy})
+}
+
+func (n *Net) issue(u *url.URL, g navGrant) uint64 {
 	if !validURL(u) || len(u.String()) > 16384 {
 		return 0
 	}
@@ -202,7 +238,8 @@ func (n *Net) IssueNavToken(u *url.URL) uint64 {
 		rand.Read(b[:])
 		id := binary.LittleEndian.Uint64(b[:])
 		if _, dup := n.tokens[id]; id != 0 && !dup {
-			n.tokens[id] = u.String()
+			g.url = u.String()
+			n.tokens[id] = g
 			return id
 		}
 	}
@@ -371,13 +408,20 @@ func (n *Net) Build(r NetRequest) (netload.Request, error) {
 	q.Body = append([]byte(nil), r.Body...)
 	if r.Dest == netload.DestDocument && r.NavToken != 0 {
 		n.mu.Lock()
-		want, ok := n.tokens[r.NavToken]
+		g, ok := n.tokens[r.NavToken]
 		if ok {
 			delete(n.tokens, r.NavToken)
 		}
 		n.mu.Unlock()
-		if !ok || want != r.URL {
+		if !ok || g.url != r.URL {
 			return deny()
+		}
+		if d := g.from; d != nil {
+			q.Initiator, q.Referrer, q.ReferrerPolicy = copyURL(d.URL), copyURL(d.URL), g.refPolicy
+			if d.Origin == "" {
+				q.Initiator = &url.URL{Scheme: "about", Opaque: "blank"}
+				q.Referrer, q.NoReferrer = nil, true
+			}
 		}
 	}
 	return q, nil
