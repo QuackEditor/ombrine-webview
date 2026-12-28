@@ -81,6 +81,7 @@ type Window struct {
 	haveLast     bool
 	lastPt       image.Point
 	lastButtons  int
+	plock        pointerLock // pointerlock_windows.go
 	dec          utf16Decoder
 	keyVals      map[uint16]string
 	altGrLayout  bool
@@ -487,6 +488,7 @@ func (w *Window) handle(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		w.emit(ptypes.CloseEvent{})
 		return 0
 	case wmDestroy:
+		w.unlockPointer()    // pointerlock_windows.go: ClipCursor outlives the window
 		w.uiaDestroyed(hwnd) // uia_windows.go
 		w.dropDestroyed(hwnd)
 		procPostQuitMessage.Call(0)
@@ -512,7 +514,18 @@ func (w *Window) handle(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmSize:
 		w.onSize(wp, lp)
+		if w.plock.on {
+			w.clipToClient() // pointerlock_windows.go
+		}
 		return 0
+	case wmInput:
+		w.onRawInput(lp) // pointerlock_windows.go
+		return defWindowProc(hwnd, msg, wp, lp)
+	case wmMove:
+		if w.plock.on {
+			w.clipToClient() // pointerlock_windows.go
+		}
+		return defWindowProc(hwnd, msg, wp, lp)
 	case wmSetFocus:
 		w.focused = true
 		w.caretH = 0
@@ -520,6 +533,7 @@ func (w *Window) handle(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		w.emit(ptypes.FocusEvent{Focused: true})
 		return 0
 	case wmKillFocus:
+		w.unlockPointer() // pointerlock_windows.go
 		w.focused = false
 		w.altGrDown, w.fakeCtrlDown = false, false
 		procDestroyCaret.Call()
@@ -838,7 +852,7 @@ func (w *Window) SetCursor(c ptypes.Cursor) {
 func (w *Window) applyCursor() {
 	c := ptypes.Cursor(w.cursor.Load())
 	var h uintptr
-	if c != ptypes.CursorNone {
+	if c != ptypes.CursorNone && !w.plock.on { // hidden while locked (pointerlock_windows.go)
 		h, _, _ = procLoadCursorW.Call(0, cursorIDs[c])
 	}
 	procSetCursor.Call(h)

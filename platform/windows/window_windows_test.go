@@ -26,7 +26,6 @@ import (
 var (
 	procSendInput                = user32.NewProc("SendInput")
 	procGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
-	procSetCursorPos             = user32.NewProc("SetCursorPos")
 	procGetCursorInfo            = user32.NewProc("GetCursorInfo")
 	procBringWindowToTop         = user32.NewProc("BringWindowToTop")
 	procSetFocus                 = user32.NewProc("SetFocus")

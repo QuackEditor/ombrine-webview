@@ -13,7 +13,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   After a click, a site can hide the pointer and read its movement. A
   notice names the site, and Esc always brings the pointer back, as do
   switching tabs or windows. On Linux (X11 and Wayland compositors
-  with pointer constraints) for now; Windows and macOS follow.
+  with pointer constraints) and Windows for now; macOS follows.
 
 ### Fixed
 

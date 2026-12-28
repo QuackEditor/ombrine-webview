@@ -95,6 +95,9 @@ func (w *Window) onMouse(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 	ret := uintptr(0)
 	switch msg {
 	case wmMouseMove:
+		if w.plock.on {
+			return 0 // locked: raw input gives the motion (pointerlock_windows.go)
+		}
 		// Windows repeats WM_MOUSEMOVE without motion (e.g. after
 		// SetCursor or window changes); drop those.
 		if w.haveLast && pt == w.lastPt && buttons == w.lastButtons {
