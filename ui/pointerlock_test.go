@@ -155,3 +155,30 @@ func TestUIPointerLockUnlockNotDropped(t *testing.T) {
 		t.Fatal("the engine's unlock was lost: the window stays grabbed")
 	}
 }
+
+// TestUIPointerLockNotInBackground: a request made by a timer after the
+// window lost the focus (within the click's activation) is refused; the
+// window never locks the pointer.
+func TestUIPointerLockNotInBackground(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<title>pl</title><body style="margin:0;height:400px">
+<button id=b style="width:200px;height:40px" onclick="setTimeout(() => document.body.requestPointerLock().catch(() => {}), 300)">lock</button>
+<script>
+document.onpointerlockchange = () => { document.title = document.pointerLockElement ? 'locked' : 'unlocked'; };
+document.onpointerlockerror = () => { document.title = 'error'; };
+</script>`)
+	}))
+	defer srv.Close()
+	h, lw := startLockUI(t, srv.URL+"/")
+	h.waitTitle("pl")
+	h.clickAt(50, int(chromeH)+20)
+	h.win.Inject(platform.FocusEvent{Focused: false})
+	waitUntil(t, "the request refused", func() bool { _, ti, _ := h.shown(); return ti == "unlocked" || ti == "error" })
+	lw.mu.Lock()
+	calls := lw.calls
+	lw.mu.Unlock()
+	if calls != 0 || lw.isLocked() {
+		t.Errorf("the window was asked to lock the pointer in the background (%d calls)", calls)
+	}
+}

@@ -25,7 +25,8 @@ type pointerLockState struct {
 	t    *tab // tab holding the lock (nil: none)
 	page Page // its page when locked: a swapped page ends the lock
 
-	escUp bool // swallow the Escape that ended a lock until its release
+	escUp     bool // swallow the Escape that ended a lock until its release
+	unfocused bool // the window does not have the focus (FocusEvent)
 
 	noticeUntil time.Time
 	noticeText  string
@@ -52,7 +53,9 @@ func (b *Browser) pagePointerLock(t *tab, on bool, origin string) {
 		return
 	}
 	lk, ok := b.win.(platform.PointerLocker)
-	if b.cur() != t || t.page == nil || !ok || b.winHidden || t.dialog != nil || t.print != nil || pl.t != nil && pl.t != t {
+	// (a request can come late, from a timer within the activation's
+	// lifetime: never while another application has the focus)
+	if b.cur() != t || t.page == nil || !ok || b.winHidden || pl.unfocused || t.dialog != nil || t.print != nil || pl.t != nil && pl.t != t {
 		t.page.SetPointerLockState(false)
 		return
 	}
@@ -106,6 +109,9 @@ func (b *Browser) checkPointerLock() {
 // true if it handled ev.
 func (b *Browser) pointerLockEvent(ev platform.Event) bool {
 	pl := &b.pl
+	if f, ok := ev.(platform.FocusEvent); ok {
+		pl.unfocused = !f.Focused
+	}
 	if pl.escUp {
 		if k, ok := ev.(platform.KeyEvent); ok && k.Key == "Escape" {
 			pl.escUp = k.Down // auto-repeats too, until the release

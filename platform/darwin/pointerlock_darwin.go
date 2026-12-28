@@ -21,6 +21,10 @@ type pointerLock struct {
 	x, y   int // where the pointer was locked
 }
 
+// isKeyWindow reports whether w has the focus (a variable for tests: a
+// test binary started over ssh cannot become the active app).
+var isKeyWindow = func(w *Window) bool { return msgBool(w.nswin, "isKeyWindow") }
+
 // LockPointer implements ptypes.PointerLocker.
 func (w *Window) LockPointer(on bool) error {
 	var err error
@@ -42,6 +46,9 @@ func (w *Window) lockPointer() error {
 	}
 	if cgAssociateMouseAndCursor == nil || w.view == 0 {
 		return errors.New("darwin: pointer lock unavailable")
+	}
+	if !isKeyWindow(w) {
+		return errors.New("darwin: pointer lock without the focus")
 	}
 	if cgAssociateMouseAndCursor(0) != 0 {
 		return errors.New("darwin: CGAssociateMouseAndMouseCursorPosition failed")

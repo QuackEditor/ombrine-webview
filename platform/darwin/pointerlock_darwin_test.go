@@ -41,6 +41,19 @@ func TestGUIPointerLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, win, "move", func(e ptypes.Event) bool { m, ok := e.(ptypes.MouseEvent); return ok && m.Kind == ptypes.MouseMove })
+	// never from the background: not the key window, no lock
+	key := false
+	mainSync(func() { key = msgBool(win.nswin, "isKeyWindow") })
+	if !key {
+		if err := win.LockPointer(true); err == nil {
+			t.Fatal("locked without being the key window")
+		}
+		// a test binary started over ssh cannot become the active app:
+		// the rest runs as if the window had the focus
+		old := isKeyWindow
+		isKeyWindow = func(*Window) bool { return true }
+		t.Cleanup(func() { isKeyWindow = old })
+	}
 	if err := win.LockPointer(true); err != nil {
 		t.Fatal(err)
 	}

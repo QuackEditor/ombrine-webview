@@ -58,6 +58,9 @@ func (w *Window) LockPointer(on bool) error {
 			w.unlockPointer()
 		}
 	}); e != nil {
+		// the call timed out but its function may still run: an unlock
+		// queued behind it leaves the window unlocked either way
+		w.do(w.unlockPointer)
 		return e
 	}
 	return err
@@ -66,6 +69,9 @@ func (w *Window) LockPointer(on bool) error {
 func (w *Window) lockPointer() error {
 	if w.plock.on {
 		return nil
+	}
+	if !w.focused {
+		return errors.New("windows: pointer lock without the focus")
 	}
 	rid := rawInputDevice{UsagePage: hidUsagePage, Usage: hidUsageMous, Target: w.hwnd}
 	if r, _, err := procRegisterRawInputDevices.Call(uintptr(unsafe.Pointer(&rid)), 1, unsafe.Sizeof(rid)); r == 0 {

@@ -50,6 +50,15 @@ func (w *Window) LockPointer(on bool) error {
 	if already {
 		return nil
 	}
+	// never from the background: the focus is ours (or follows the
+	// pointer, without a window manager)
+	if rep, err := w.c.roundTrip(newReq(opGetInputFocus, 0, 0)); err != nil {
+		return err
+	} else if len(rep) < 12 {
+		return errors.New("x11: short GetInputFocus reply")
+	} else if f := le.Uint32(rep[8:]); f != w.id && f != 1 /* PointerRoot */ {
+		return errors.New("x11: pointer lock without the focus")
+	}
 	cur, err := w.cursorID(ptypes.CursorNone)
 	if err != nil {
 		return err
