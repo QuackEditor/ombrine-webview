@@ -350,3 +350,48 @@ func TestNavTokenSuperseded(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// After the user's back (GrantHistory), one top-level GET of a page the
+// tab was on goes as the browser's navigation; without the grant, or to
+// a page it never visited, the current document is the initiator.
+func TestHistoryStep(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("page"))
+	}))
+	defer srv.Close()
+	n := NewNet(NewDocs(), netload.NewLoader())
+	nav := func(raw string) DocID {
+		u, _ := url.Parse(raw)
+		resp, s, err := n.Do(context.Background(), NetRequest{URL: raw, NavToken: n.IssueNavToken(u), Mode: "navigate", Credentials: "include", Dest: netload.DestDocument})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s != nil {
+			s.Close()
+		}
+		return DocID(resp.Client)
+	}
+	nav(srv.URL + "/a")
+	cur := nav(srv.URL + "/b")
+	build := func(raw string) netload.Request {
+		q, err := n.Build(NetRequest{URL: raw, Client: cur, Mode: "navigate", Credentials: "include", Dest: netload.DestDocument})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	if q := build(srv.URL + "/a"); q.Initiator == nil {
+		t.Fatal("a page's navigation went as the browser's")
+	}
+	n.GrantHistory()
+	if q := build(srv.URL + "/never"); q.Initiator == nil {
+		t.Fatal("history grant used for a page never visited")
+	}
+	if q := build(srv.URL + "/a#top"); q.Initiator != nil || q.Referrer != nil {
+		t.Fatalf("history step: initiator %v", q.Initiator)
+	}
+	if q := build(srv.URL + "/a"); q.Initiator == nil {
+		t.Fatal("one grant, two history steps")
+	}
+}

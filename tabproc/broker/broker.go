@@ -9,9 +9,11 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"browser/internal/coi"
 	"browser/internal/origin"
@@ -205,6 +207,11 @@ type Net struct {
 	Loader *netload.Loader
 	mu     sync.Mutex
 	tokens map[uint64]navGrant
+	// The top-level URLs this tab committed (without fragments, newest
+	// last), and until when the user's last back, forward or reload
+	// lets one of them be fetched as the browser's navigation.
+	visited   []string
+	histUntil time.Time
 	// navGen numbers the top-level document fetches: only the newest
 	// one may commit a document (a superseded one that answers late
 	// gets no authority). navChanged is closed (and replaced) when it
@@ -297,6 +304,51 @@ type navGrant struct {
 }
 
 func (n *Net) IssueNavToken(u *url.URL) uint64 { return n.issue(u, navGrant{}) }
+
+// maxVisited bounds Net.visited.
+const maxVisited = 64
+
+// GrantHistory: the user pressed back, forward or reload. For a short
+// while, one top-level GET of a URL this tab already committed goes as
+// the browser's navigation (no initiator: SameSite=Strict cookies are
+// sent, as for any history step), not with the current document's
+// authority. A tab can use it only for a page it was on.
+func (n *Net) GrantHistory() {
+	n.mu.Lock()
+	n.histUntil = time.Now().Add(15 * time.Second)
+	n.mu.Unlock()
+}
+
+// visit records a committed top-level URL; n.mu is held.
+func (n *Net) visit(u *url.URL) {
+	if u == nil {
+		return
+	}
+	s := withoutFragment(u)
+	n.visited = slices.DeleteFunc(n.visited, func(v string) bool { return v == s })
+	n.visited = append(n.visited, s)
+	if len(n.visited) > maxVisited {
+		n.visited = slices.Delete(n.visited, 0, len(n.visited)-maxVisited)
+	}
+}
+
+// historyStep reports (and uses up) the user's grant for a history step
+// to u.
+func (n *Net) historyStep(u *url.URL) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if time.Now().After(n.histUntil) || !slices.Contains(n.visited, withoutFragment(u)) {
+		return false
+	}
+	n.histUntil = time.Time{}
+	return true
+}
+
+func withoutFragment(u *url.URL) string {
+	c := *u
+	c.Fragment, c.RawFragment = "", ""
+	return c.String()
+}
 
 // IssueNavTokenFrom is IssueNavToken for a navigation the document from
 // started (from another tab's broker records): the request carries its
@@ -413,6 +465,9 @@ func (n *Net) Build(r NetRequest) (netload.Request, error) {
 		if d.Origin == "" {
 			q.Initiator = &url.URL{Scheme: "about", Opaque: "blank"}
 			q.NoReferrer = true
+		}
+		if (r.Method == "" || strings.EqualFold(r.Method, "GET")) && len(r.Body) == 0 && n.historyStep(u) {
+			q.Initiator, q.Referrer, q.NoReferrer = nil, nil, true // the user's history step
 		}
 	} else if r.Dest == netload.DestDocument {
 		if r.Client != 0 || r.FrameParent != 0 {
@@ -636,6 +691,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request) (*netload
 			} else {
 				id, e = n.Docs.replaceAll(v)
 				clear(n.tokens) // a new page: no earlier navigation is pending
+				n.visit(resp.URL)
 			}
 			n.mu.Unlock()
 			if e == nil && n.OnCommit != nil {

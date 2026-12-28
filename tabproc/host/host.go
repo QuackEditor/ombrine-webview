@@ -297,6 +297,10 @@ func (t *Tab) Command(c proto.Command) error {
 	if _, err := proto.DecodeCommand(b); err != nil {
 		return err // what the tab would refuse
 	}
+	switch c.Op {
+	case proto.CmdBack, proto.CmdForward, proto.CmdReload:
+		t.net.GrantHistory()
+	}
 	return t.mux.Notify(proto.KCommand, b)
 }
 

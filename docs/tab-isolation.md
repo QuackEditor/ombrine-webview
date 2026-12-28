@@ -54,10 +54,12 @@ stays in the address bar only while it may still commit: if no new
 document commits within 15 seconds, or the tab says it stopped loading,
 the address bar shows the committed URL again. The browser updates the
 address bar when it commits a document, even if the tab reports
-nothing. Known gaps: back, forward and reload go out with the current
-document as initiator (so `SameSite=Strict` cookies of another site are
-not sent on a history step), and internal `about:` pages still load in
-the tab process with the previous site in the address bar.
+nothing. After the user's back, forward or reload, one top-level GET
+of a page this tab already committed goes as the browser's navigation
+(its `SameSite=Strict` cookies are sent), within 15 seconds; other
+navigations of the page go with its document's authority. Known gap:
+internal `about:` pages still load in the tab process with the
+previous site in the address bar.
 
 JavaScript dialogs, new tabs and downloads go through the browser. A
 dialog names the origin of one of the tab's documents (else the

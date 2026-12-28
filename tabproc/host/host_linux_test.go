@@ -588,3 +588,58 @@ func TestConcurrentResize(t *testing.T) {
 		t.Fatalf("tab ended: %+v (%v)", e, tab.Err())
 	}
 }
+
+// Back to a site sends its SameSite=Strict cookies, as a history step
+// of the browser (not a navigation from the page being left).
+func TestBackSendsSameSiteStrict(t *testing.T) {
+	skipUnavailable(t)
+	var mu sync.Mutex
+	var cookies []string
+	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		cookies = append(cookies, r.URL.Path+" "+r.Header.Get("Cookie"))
+		mu.Unlock()
+		if r.URL.Path == "/" {
+			http.SetCookie(w, &http.Cookie{Name: "sid", Value: "secret", Path: "/", SameSite: http.SameSiteStrictMode})
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><title>A</title>`))
+	}))
+	defer a.Close()
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><title>B</title>`))
+	}))
+	defer b.Close()
+	aURL := a.URL
+	bURL := strings.Replace(b.URL, "127.0.0.1", "localhost", 1)
+	w := newWatcher()
+	tab, err := Start(Options{W: 200, H: 100, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate(aURL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "A", func(s proto.State, _ *image.RGBA) bool { return s.Title == "A" })
+	if err := tab.Navigate(bURL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "B", func(s proto.State, _ *image.RGBA) bool { return s.Title == "B" })
+	if err := tab.Command(proto.Command{Op: proto.CmdBack}); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "back to A", func(s proto.State, _ *image.RGBA) bool { return s.Title == "A" && tab.URL() == aURL+"/" })
+	mu.Lock()
+	defer mu.Unlock()
+	var back string
+	for _, c := range cookies {
+		if strings.HasPrefix(c, "/ ") {
+			back = c
+		}
+	}
+	if !strings.Contains(back, "sid=secret") {
+		t.Fatalf("back to A did not send SameSite=Strict cookie; requests: %q", cookies)
+	}
+}
