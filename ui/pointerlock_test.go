@@ -107,3 +107,45 @@ document.body.addEventListener('mousemove', e => { if (document.pointerLockEleme
 		}
 	})
 }
+
+// TestUIPointerLockEscapeRepeat: holding Escape to leave the lock sends
+// none of its auto-repeats or its release to the page.
+func TestUIPointerLockEscapeRepeat(t *testing.T) {
+	w := &lockWin{Window: headless.New(800, 600), locked: true}
+	tb := &tab{}
+	b := &Browser{win: w, tabs: []*tab{tb}, active: 0}
+	b.pl.t = tb
+	for i, k := range []platform.KeyEvent{{Key: "Escape", Down: true}, {Key: "Escape", Down: true, Repeat: true},
+		{Key: "Escape", Down: true, Repeat: true}, {Key: "Escape"}} {
+		if !b.pointerLockEvent(k) {
+			t.Fatalf("Escape event %d reached the page", i)
+		}
+	}
+	if w.isLocked() {
+		t.Error("window still grabbed after Escape")
+	}
+	if b.pointerLockEvent(platform.KeyEvent{Key: "Escape", Down: true}) {
+		t.Error("the next Escape was swallowed")
+	}
+}
+
+// TestUIPointerLockUnlockNotDropped: an unlock from the engine reaches the
+// UI even when page updates have filled its queue.
+func TestUIPointerLockUnlockNotDropped(t *testing.T) {
+	w := &lockWin{Window: headless.New(800, 600), locked: true}
+	tb := &tab{}
+	b := &Browser{win: w, tabs: []*tab{tb}, active: 0, ui: make(chan func(), 16), wake: make(chan struct{}, 1)}
+	tb.x.host.Store(b)
+	b.pl.t = tb
+	for i := 0; i < cap(b.ui); i++ {
+		b.ui <- func() {}
+	}
+	b.pointerLockHook(tb)(false, "https://example.test")
+	for len(b.ui) > 0 {
+		(<-b.ui)()
+	}
+	b.runUserQ()
+	if w.isLocked() || b.pl.t != nil {
+		t.Fatal("the engine's unlock was lost: the window stays grabbed")
+	}
+}

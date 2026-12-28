@@ -24,16 +24,19 @@ type pointerLockState struct {
 	t    *tab // tab holding the lock (nil: none)
 	page Page // its page when locked: a swapped page ends the lock
 
-	escUp bool // swallow the release of the Escape that ended a lock
+	escUp bool // swallow the Escape that ended a lock until its release
 
 	noticeUntil time.Time
 	noticeText  string
 }
 
-// pointerLockHook is the tab's engine.Config.OnPointerLock.
+// pointerLockHook is the tab's engine.Config.OnPointerLock. Its calls
+// are never dropped (postUser): a lost unlock would leave the window
+// grabbed, a lost lock the page locked. A lock needs a user gesture and
+// an unlock follows a lock, so a page cannot flood the queue.
 func (b *Browser) pointerLockHook(t *tab) func(on bool, origin string) {
 	return func(on bool, origin string) {
-		t.post(func(b *Browser) { b.pagePointerLock(t, on, origin) })
+		t.postUser(func(b *Browser) { b.pagePointerLock(t, on, origin) })
 	}
 }
 
@@ -103,8 +106,8 @@ func (b *Browser) checkPointerLock() {
 func (b *Browser) pointerLockEvent(ev platform.Event) bool {
 	pl := &b.pl
 	if pl.escUp {
-		if k, ok := ev.(platform.KeyEvent); ok && k.Key == "Escape" && !k.Down {
-			pl.escUp = false
+		if k, ok := ev.(platform.KeyEvent); ok && k.Key == "Escape" {
+			pl.escUp = k.Down // auto-repeats too, until the release
 			return true
 		}
 	}
