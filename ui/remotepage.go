@@ -99,8 +99,12 @@ func shownTabURL(committed, claimed string) string {
 		return ""
 	}
 	ku.User = nil
+	// Only a plain URL of the committed document's scheme and host: not
+	// a URL with one inside (blob:https://...), whose origin is the
+	// inner URL's.
 	cu, err := url.Parse(claimed)
-	if err != nil || origin.FromURL(ku).IsOpaque() || !origin.FromURL(cu).SameOrigin(origin.FromURL(ku)) {
+	if err != nil || cu.Opaque != "" || cu.Scheme != ku.Scheme || ku.Opaque != "" ||
+		origin.FromURL(ku).IsOpaque() || !origin.FromURL(cu).SameOrigin(origin.FromURL(ku)) {
 		return ku.String()
 	}
 	cu.User = nil

@@ -20,6 +20,9 @@ func TestShownTabURL(t *testing.T) {
 		{"https://a.example/x", "data:text/html,x", "https://a.example/x"},
 		{"https://a.example/x", "about:blank", "https://a.example/x"},
 		{"data:text/html,x", "data:text/html,y", "data:text/html,x"},
+		{"https://evil.example/", "blob:https://bank.example" + strings.Repeat("a", 5000) + "@evil.example/id", "https://evil.example/"},
+		{"https://a.example/", "blob:https://a.example/id", "https://a.example/"},
+		{"https://a.example/", "HTTPS://A.EXAMPLE/p", "https://A.EXAMPLE/p"},
 	} {
 		if got := shownTabURL(c.committed, c.claimed); got != c.want {
 			t.Errorf("%q, %q: %q, want %q", c.committed, c.claimed[:min(len(c.claimed), 40)], got, c.want)
