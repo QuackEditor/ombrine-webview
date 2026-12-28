@@ -103,7 +103,7 @@ func (h *DevHandle) Snapshot(ctx context.Context) DevSnapshot {
 			for i, t := range w.tabs {
 				tabs = append(tabs, DevTab{ID: h.tabID(t), Window: wi, Index: i, Active: i == w.active,
 					Discarded: t.x.disc != nil, Loading: t.loading, URL: t.url, Title: t.title,
-					LastActive: t.x.lastActive, Page: t.page, PageOrigin: o})
+					LastActive: t.x.lastActive, Page: enginePage(t.page), PageOrigin: o})
 			}
 		}) != nil {
 			s.Wins = append(s.Wins, nil)

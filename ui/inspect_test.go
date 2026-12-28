@@ -48,7 +48,7 @@ func TestUIInspectConsole(t *testing.T) {
 			t.Error("dock did not resize the page")
 		}
 	})
-	page.page.Eval(`console.warn('logged in dock')`)
+	enginePage(page.page).Eval(`console.warn('logged in dock')`)
 	waitUntil(t, "message shown in dock", func() bool {
 		var found bool
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -105,7 +105,7 @@ func TestUIInspectConsole(t *testing.T) {
 		return s
 	}
 	waitUntil(t, "console of P", func() bool { return strings.Contains(body(), "P ·") && strings.Contains(body(), "logged in dock") })
-	page.page.Eval(`console.warn('logged after opening')`)
+	enginePage(page.page).Eval(`console.warn('logged after opening')`)
 	waitUntil(t, "message shown", func() bool { return strings.Contains(body(), "logged after opening") })
 	if dir := os.Getenv("UI_SHOT_DIR"); dir != "" {
 		time.Sleep(500 * time.Millisecond)

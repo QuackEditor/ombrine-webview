@@ -85,7 +85,7 @@ func (h *assistHost) NewTab(ctx context.Context, u string) (agent.Tab, error) {
 		aa.mu.Lock()
 		at := aa.tabForLocked(t)
 		at.owned = true
-		at.page = t.page
+		at.page = enginePage(t.page)
 		aa.attachLocked(at)
 		aa.mu.Unlock()
 		if u != "" && u != "about:blank" {

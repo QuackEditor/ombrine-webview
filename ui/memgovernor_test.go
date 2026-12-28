@@ -89,6 +89,6 @@ func TestMemGovernorStopsHeaviestBackgroundTab(t *testing.T) {
 		})
 	}
 	// the active tab still runs script
-	h.on(func() { active.page.Eval("document.title='still alive'") })
+	h.on(func() { enginePage(active.page).Eval("document.title='still alive'") })
 	h.waitFor("active tab alive", func() bool { return tabTitle(active) == "still alive" })
 }

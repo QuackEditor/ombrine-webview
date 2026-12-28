@@ -29,7 +29,7 @@ func TestDiscardFidelity(t *testing.T) {
 			var x *tab
 			h.on(func() { x = h.b.cur() })
 			if script {
-				x.page.Eval("history.replaceState({step:3},'');document.title='Saved'")
+				enginePage(x.page).Eval("history.replaceState({step:3},'');document.title='Saved'")
 				h.waitFor("history", func() bool { return tabTitle(x) == "Saved" })
 			}
 			doc(t, x, func(d *engine.Doc) {

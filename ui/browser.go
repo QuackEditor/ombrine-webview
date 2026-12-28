@@ -121,7 +121,7 @@ type tab struct {
 	visit     siteVisit   // guarded by app.visits.mu
 	preview   image.Point // active responsive preview dimensions (device pixels)
 	dock      *inspectDock
-	page      *engine.Page
+	page      Page
 	mu        sync.Mutex
 	snap      *image.RGBA // small snapshot of the page made when hidden (tab switcher; framemem.go)
 	shownAt   time.Time   // when switchTab showed the tab (framemem.go holdPage)
@@ -396,7 +396,11 @@ func run(cfg Config, started func(*Browser)) error {
 	pages := make([]*engine.Page, 0, len(b.tabs))
 	for _, t := range b.tabs {
 		if t.page != nil && t.x.disc == nil {
-			pages = append(pages, t.page)
+			if ep := enginePage(t.page); ep != nil {
+				pages = append(pages, ep)
+			} else {
+				b.closePage(t.page, nil) // closeAllPages waits for it
+			}
 		}
 	}
 	b.closeAllPages(pages)
@@ -432,7 +436,7 @@ const pageCloseWait = 3 * time.Second
 
 // closePage shuts a page down without blocking the UI goroutine; Run
 // waits for every page closed this way (closeAllPages).
-func (b *Browser) closePage(p *engine.Page, leaving *tab) {
+func (b *Browser) closePage(p Page, leaving *tab) {
 	if p == nil || p == b.tx.placeholder {
 		if leaving != nil {
 			b.app.visits.close(leaving)

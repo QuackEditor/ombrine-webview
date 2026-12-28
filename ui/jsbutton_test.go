@@ -322,7 +322,7 @@ func TestThemeButton(t *testing.T) {
 		var pages []*engine.Page
 		onUI(t, b, func() {
 			for _, tb := range b.tabs {
-				pages = append(pages, tb.page)
+				pages = append(pages, enginePage(tb.page))
 			}
 		})
 		var out []bool

@@ -35,7 +35,7 @@ func TestCaretBrowsingAndMediaPrefs(t *testing.T) {
 	// the active tab's page, read on the ui goroutine
 	page := func() *engine.Page {
 		ch := make(chan *engine.Page, 1)
-		b.postUser(func() { ch <- b.cur().page })
+		b.postUser(func() { ch <- enginePage(b.cur().page) })
 		return <-ch
 	}
 	inPage := func(fn func(d *engine.Doc)) {

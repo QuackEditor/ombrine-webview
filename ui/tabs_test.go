@@ -480,7 +480,7 @@ func TestTabsMemorySaver(t *testing.T) {
 		byID(d, "c").SetChecked(true)
 		byID(d, "s").SetSelectedIndex(2)
 	})
-	form.page.Eval("window.scrollTo(0, 1500)")
+	enginePage(form.page).Eval("window.scrollTo(0, 1500)")
 	waitUntil(t, "scrolled", func() bool {
 		y := 0.0
 		doc(t, form, func(d *engine.Doc) { _, y = d.Scroll() })
@@ -656,7 +656,7 @@ func TestTabsWindows(t *testing.T) {
 	h.openTabs(srv, 1, 2)
 	var moved *tab
 	h.on(func() { moved = h.b.tabs[1] })
-	moved.page.Eval("window.kept = 42")
+	enginePage(moved.page).Eval("window.kept = 42")
 	h.on(func() { h.b.moveTabToNewWindow(moved) })
 	var nb *Browser
 	waitUntil(t, "second window", func() bool {
@@ -672,7 +672,7 @@ func TestTabsWindows(t *testing.T) {
 		t.Errorf("first window after move: %q", got)
 	}
 	// the page kept its state and its callbacks reach the new window
-	moved.page.Eval("document.title = 'moved ' + window.kept")
+	enginePage(moved.page).Eval("document.title = 'moved ' + window.kept")
 	waitUntil(t, "title in new window", func() bool {
 		s := ""
 		tabsOnUI(t, nb, func() { s = tabTitle(nb.cur()) })

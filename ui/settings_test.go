@@ -176,7 +176,7 @@ func TestSmoothScrollLiveSetting(t *testing.T) {
 		var pages []*engine.Page
 		h.call(func() {
 			for _, tb := range h.b.tabs {
-				pages = append(pages, tb.page)
+				pages = append(pages, enginePage(tb.page))
 			}
 		})
 		if len(pages) == 0 {

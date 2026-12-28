@@ -38,7 +38,7 @@ const maxClipboardPNG = 48 << 20
 // copyImageToClipboard copies the decoded image of context menu id of
 // page to the clipboard as PNG. The bitmap is copied on the page
 // goroutine and encoded on a goroutine of its own.
-func copyImageToClipboard(page *engine.Page, id uint64, ic imageClipboard) {
+func copyImageToClipboard(page Page, id uint64, ic imageClipboard) {
 	page.ContextImage(id, func(img *image.RGBA) {
 		if img == nil {
 			return

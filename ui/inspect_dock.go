@@ -88,7 +88,7 @@ func (b *Browser) dockBody() image.Rectangle {
 func (b *Browser) openInspectDock(t *tab, id, ref string, generation uint64) {
 	if d := t.dock; d != nil {
 		b.focusInspectDock(dockAXDocument)
-		d.page.SelectInspectedElement(id, t.page, generation, ref)
+		d.page.SelectInspectedElement(id, enginePage(t.page), generation, ref)
 		return
 	}
 	u := inspectURL(id, ref)

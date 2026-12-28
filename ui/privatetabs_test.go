@@ -433,7 +433,7 @@ func TestPrivateTabHiddenFromAgentAndInspect(t *testing.T) {
 		pt = h.b.newPrivateTab("")
 		pt.url = privURL
 		pt.title = "Agent Hidden"
-		ptPage = pt.page
+		ptPage = enginePage(pt.page)
 	})
 
 	// MCP/AI agent host must never list or target in-window private tabs.
@@ -927,7 +927,7 @@ func TestPrivateTabAssistantIsolationAndNoChatPersistence(t *testing.T) {
 		pt = h.b.newPrivateTab("")
 		pt.url = privURL
 		pt.title = "Secret Private Doc"
-		ptPage = pt.page
+		ptPage = enginePage(pt.page)
 
 		// Switch back to regular tab 0 and create the assistant host.
 		h.b.switchTab(0)
@@ -1163,7 +1163,7 @@ func TestPrivateTabTranslateNoAutoAndNoDiskNever(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
 		pt.xl.run = &xlRun{
-			doc: 1, page: pt.page, lang: "fr", from: "French", to: "English",
+			doc: 1, page: enginePage(pt.page), lang: "fr", from: "French", to: "English",
 			cancel: cancel, exited: make(chan struct{}), wake: make(chan struct{}, 1),
 		}
 		_ = ctx

@@ -261,7 +261,7 @@ func (b *Browser) showInspectorAt(t *tab, ref string, dock bool, generation uint
 			if err == nil && current.Opaque == "inspect" && current.Query().Get("tab") == id && insp.page != nil {
 				if ref != "" {
 					b.blurAddress()
-					insp.page.SelectInspectedElement(id, t.page, generation, ref)
+					insp.page.SelectInspectedElement(id, enginePage(t.page), generation, ref)
 				}
 				return
 			}
@@ -315,7 +315,7 @@ func (b *Browser) showInspectorAt(t *tab, ref string, dock bool, generation uint
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			src.MoveInspectorTo(ctx, dst, target, id, generation)
-		}(oldDock.page, nt.page, t.page)
+		}(oldDock.page, enginePage(nt.page), enginePage(t.page))
 	}
 }
 
@@ -374,9 +374,11 @@ func (b *Browser) attachInspector(t *tab) (*inspTab, string, *tab) {
 	insp := e.inspector
 	id := e.id
 	inspReg.mu.Unlock()
-	if attach && e.rec.AttachedPage() != t.page {
+	if ep := enginePage(t.page); attach && e.rec.AttachedPage() != ep {
 		e.rec.Detach()
-		e.rec.Attach(t.page)
+		if ep != nil {
+			e.rec.Attach(ep)
+		}
 	}
 	return e, id, insp
 }

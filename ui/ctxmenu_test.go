@@ -637,7 +637,7 @@ func TestOpenDataImageTab(t *testing.T) {
 		}
 		for _, tab := range b.tabs {
 			if tab != orig {
-				page = tab.page
+				page = enginePage(tab.page)
 			}
 		}
 	})

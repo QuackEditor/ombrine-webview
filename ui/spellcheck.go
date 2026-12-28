@@ -429,7 +429,7 @@ func shortLabel(s string, n int) string {
 
 // editMenuEntries binds commands to the page that opened the menu.
 // A dock and its inspected page have separate editing state.
-func editMenuEntries(page *engine.Page, m engine.ContextMenu) []menuEntry {
+func editMenuEntries(page Page, m engine.ContextMenu) []menuEntry {
 	cmd := func(c, arg string) func() { return func() { page.ContextCommand(m.ID, c, arg) } }
 	if !m.Editable {
 		if m.Selection == "" {

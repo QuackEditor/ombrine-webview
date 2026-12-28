@@ -63,7 +63,7 @@ func TestAXDiscardRestore(t *testing.T) {
 	h.waitFor("second tab", func() bool { return h.b.cur() != x && loads.Load() == 2 && !h.b.cur().loading })
 	var old weak.Pointer[engine.Page]
 	h.on(func() {
-		old = weak.Make(x.page)
+		old = weak.Make(enginePage(x.page))
 		h.b.discardTab(x)
 	})
 	h.waitFor("discard", func() bool { return !x.x.checking && x.x.disc != nil })

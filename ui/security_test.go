@@ -195,11 +195,11 @@ func TestUIAddressBarInvariant(t *testing.T) {
 		func() { h.call(func() { h.b.userAction(tb).Forward() }) },
 		func() { h.call(func() { h.b.userAction(tb).Reload() }) },
 		func() { h.call(func() { h.b.userAction(tb).Stop() }) },
-		func() { tb.page.Eval(`location.href = '/p' + Math.floor(Math.random()*5)`) },
-		func() { tb.page.Eval(`history.back()`) },
-		func() { tb.page.Eval(`history.pushState(null, '', '/push' + Math.floor(Math.random()*5))`) },
-		func() { tb.page.Eval(`location.hash = 'h' + Math.floor(Math.random()*5)`) },
-		func() { tb.page.Eval(`location.reload()`) },
+		func() { enginePage(tb.page).Eval(`location.href = '/p' + Math.floor(Math.random()*5)`) },
+		func() { enginePage(tb.page).Eval(`history.back()`) },
+		func() { enginePage(tb.page).Eval(`history.pushState(null, '', '/push' + Math.floor(Math.random()*5))`) },
+		func() { enginePage(tb.page).Eval(`location.hash = 'h' + Math.floor(Math.random()*5)`) },
+		func() { enginePage(tb.page).Eval(`location.reload()`) },
 	}
 	for i := 0; i < 40; i++ {
 		for j := 0; j < 1+r.Intn(3); j++ {
@@ -211,7 +211,7 @@ func TestUIAddressBarInvariant(t *testing.T) {
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) && !ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			tb.page.WaitIdle(ctx)
+			enginePage(tb.page).WaitIdle(ctx)
 			cancel()
 			time.Sleep(30 * time.Millisecond)
 			c = h.committed(tb)

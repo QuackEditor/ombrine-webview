@@ -121,7 +121,7 @@ func TestPhoneScrollNoDuplicateIndicatorPresent(t *testing.T) {
 	var pg *engine.Page
 	var origin image.Point
 	callUI(func() {
-		pg = b.cur().page
+		pg = enginePage(b.cur().page)
 		origin = b.pageOrigin()
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -224,7 +224,7 @@ func TestTouchDragImmediateConsentWhenBusy(t *testing.T) {
 	var pg *engine.Page
 	var origin image.Point
 	callUI(func() {
-		pg = b.cur().page
+		pg = enginePage(b.cur().page)
 		origin = b.pageOrigin()
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

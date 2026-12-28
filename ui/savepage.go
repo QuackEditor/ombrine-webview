@@ -67,7 +67,12 @@ type savePageBackend interface {
 	PrintToPDF(ctx context.Context, s engine.PrintSettings) ([]byte, engine.PrintInfo, error)
 }
 
-var savePageBackendFor = func(t *tab) savePageBackend { return t.page }
+var savePageBackendFor = func(t *tab) savePageBackend {
+	if ep := enginePage(t.page); ep != nil {
+		return ep
+	}
+	return noPrint{} // print.go
+}
 
 // shellMarkFromWeb applies OS Mark-of-the-Web metadata (tests replace it).
 var shellMarkFromWeb = shell.MarkFromWeb

@@ -123,7 +123,7 @@ func (b *Browser) setAddrOptimistic(t *tab, s string) {
 // bar, Back/Forward/Reload/Stop): a JavaScript dialog of the tab is
 // dismissed first (its script is terminated), since it blocks the page's
 // event loop.
-func (b *Browser) userAction(t *tab) *engine.Page {
+func (b *Browser) userAction(t *tab) Page {
 	b.answerDialog(t, engine.DialogResult{Abort: true})
 	b.closePrint(t) // a navigation the user starts closes the print preview (print.go)
 	return t.page

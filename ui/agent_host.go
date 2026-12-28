@@ -68,13 +68,13 @@ func (h *uiHost) tabInfo(w *Browser, t *tab, active bool) agent.Tab {
 	aa := h.aa
 	aa.mu.Lock()
 	at := aa.tabForLocked(t)
-	if at.page != t.page {
-		at.page = t.page
+	if ep := enginePage(t.page); at.page != ep {
+		at.page = ep
 	}
 	aa.attachLocked(at)
 	owned := at.owned
 	aa.mu.Unlock()
-	return agent.Tab{ID: at.id, Page: t.page, Rec: at.rec, Title: t.title, URL: t.url, Active: active, AgentOwned: owned}
+	return agent.Tab{ID: at.id, Page: enginePage(t.page), Rec: at.rec, Title: t.title, URL: t.url, Active: active, AgentOwned: owned}
 }
 
 // Tabs lists the tabs of every regular window (display order, the last
@@ -117,7 +117,7 @@ func (h *uiHost) NewTab(ctx context.Context, u string) (agent.Tab, error) {
 		aa.mu.Lock()
 		at := aa.tabForLocked(t)
 		at.owned = true
-		at.page = t.page
+		at.page = enginePage(t.page)
 		aa.attachLocked(at)
 		if at.att != nil {
 			at.rec.SetDriven(true)

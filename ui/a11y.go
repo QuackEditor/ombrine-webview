@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"browser/a11y"
-	"browser/engine"
 	"browser/internal/brand"
 	"browser/internal/geom"
 	"browser/internal/i18n"
@@ -62,7 +61,7 @@ type chromeAX struct {
 	tabIDs map[*tab]a11y.NodeID
 	// bound is the page each tab tree was given: a tab's page changes
 	// when it is discarded or restored, and the new page needs the tree
-	bound    map[*tab]*engine.Page
+	bound    map[*tab]Page
 	nextID   a11y.NodeID
 	dock     *inspectDock
 	dockTree *a11y.Mirror
@@ -86,7 +85,7 @@ type chromeAX struct {
 // connecting to the accessibility bus must not delay start-up).
 func (b *Browser) initAccessibility() {
 	ax := &chromeAX{
-		hub: a11y.NewHub(), trees: map[*tab]*a11y.Mirror{}, tabIDs: map[*tab]a11y.NodeID{}, bound: map[*tab]*engine.Page{},
+		hub: a11y.NewHub(), trees: map[*tab]*a11y.Mirror{}, tabIDs: map[*tab]a11y.NodeID{}, bound: map[*tab]Page{},
 		nextID: tabIDBase, names: map[a11y.NodeID]string{},
 	}
 	ax.root = ax.hub.NewTree()

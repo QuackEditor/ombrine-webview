@@ -317,7 +317,7 @@ func (b *Browser) xlStart(t *tab, auto bool, after *xlRun, prep func()) {
 	if st.src != "" {
 		lang = st.src
 	}
-	r := &xlRun{doc: st.info.Doc, page: t.page, lang: lang, from: assistant.LanguageName(lang),
+	r := &xlRun{doc: st.info.Doc, page: enginePage(t.page), lang: lang, from: assistant.LanguageName(lang),
 		to: b.assistTranslateLang(), auto: auto, provider: pc.DisplayName(), host: providerHost(s, pc.ID),
 		started: time.Now(), cancel: cancel, exited: make(chan struct{}), wake: make(chan struct{}, 1)}
 	r.busy = true

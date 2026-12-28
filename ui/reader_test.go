@@ -78,7 +78,7 @@ func TestReaderButton(t *testing.T) {
 		var px, py int
 		var pg *engine.Page
 		var ch int
-		h.onUI(func(b *Browser) { pg, ch = b.cur().page, b.ch })
+		h.onUI(func(b *Browser) { pg, ch = enginePage(b.cur().page), b.ch })
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		pg.Do(ctx, func(d *engine.Doc) {
 			d.Document().Walk(func(n *dom.Node) bool {

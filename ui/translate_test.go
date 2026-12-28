@@ -114,7 +114,7 @@ func xlElemText(t *testing.T, h *tabsHarness, id string) string {
 	t.Helper()
 	var s string
 	var page *engine.Page
-	h.on(func() { page = h.b.cur().page })
+	h.on(func() { page = enginePage(h.b.cur().page) })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	page.Do(ctx, func(d *engine.Doc) {
@@ -191,7 +191,7 @@ func TestTranslatePageEndToEnd(t *testing.T) {
 	// the model's <b> is text, not an element
 	var bold int
 	var page *engine.Page
-	h.on(func() { page = h.b.cur().page })
+	h.on(func() { page = enginePage(h.b.cur().page) })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	page.Do(ctx, func(d *engine.Doc) { bold = len(d.Document().GetElementsByTagName("b")) })
 	cancel()

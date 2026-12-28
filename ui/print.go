@@ -92,7 +92,30 @@ type printBackend interface {
 }
 
 // printBackendFor returns the print backend of a tab (tests replace it).
-var printBackendFor = func(t *tab) printBackend { return t.page }
+var printBackendFor = func(t *tab) printBackend {
+	if ep := enginePage(t.page); ep != nil {
+		return ep
+	}
+	return noPrint{}
+}
+
+// noPrint is the print and save backend of a page that is not in this
+// process (not supported there yet).
+type noPrint struct{}
+
+var errNoPrint = errors.New("ui: printing and saving are not available for this page")
+
+func (noPrint) BeginPrint() {}
+func (noPrint) EndPrint()   {}
+func (noPrint) PrintPreview(context.Context, engine.PrintSettings, float64, int) ([]*image.RGBA, engine.PrintInfo, error) {
+	return nil, engine.PrintInfo{}, errNoPrint
+}
+func (noPrint) PrintToPDF(context.Context, engine.PrintSettings) ([]byte, engine.PrintInfo, error) {
+	return nil, engine.PrintInfo{}, errNoPrint
+}
+func (noPrint) SavePage(context.Context, engine.SaveOptions) (*engine.SavedPage, error) {
+	return nil, errNoPrint
+}
 
 // printSaved, if set (downloads list), is told about every PDF or saved
 // page written for tab t.

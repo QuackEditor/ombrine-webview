@@ -75,7 +75,7 @@ func (h *uiHarness) pkDialog0() *pkDlg {
 
 func (h *uiHarness) eval(js string) {
 	_, _, tb := h.shown()
-	tb.page.Eval(js)
+	enginePage(tb.page).Eval(js)
 }
 
 // TestPasskeyDialogCreateAndSignIn: a create prompt that ignores an early

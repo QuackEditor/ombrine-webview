@@ -690,7 +690,7 @@ func TestMobileScrollProfile(t *testing.T) {
 			var origin image.Point
 			callUI(func() {
 				isPhone = b.phoneLayout()
-				pg = b.cur().page
+				pg = enginePage(b.cur().page)
 				origin = b.pageOrigin()
 			})
 			if !isPhone {

@@ -34,7 +34,7 @@ func TestUIInspectResponsive(t *testing.T) {
 	waitUntil(t, "simulated touch", func() bool { _, _, touch := target.page.ResponsivePreview(); return touch })
 	// A listener installed at load and an IDL handler installed in the
 	// preview should receive the same simulated tap, in registration order.
-	target.page.Eval(`window.ontouchstart=()=>document.title="Tapped "+window.tappedWidth; document.title="Touch ready"`)
+	enginePage(target.page).Eval(`window.ontouchstart=()=>document.title="Tapped "+window.tappedWidth; document.title="Touch ready"`)
 	h.waitTitle("Touch ready")
 	h.clickAt(25, top+30)
 	h.waitTitle("Tapped 390")
