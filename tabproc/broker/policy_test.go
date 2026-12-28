@@ -307,8 +307,8 @@ func TestUnsafeHeaderNames(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	if got := unsafeHeaderNames(http.Header{"Accept": {strings.Repeat("a", 120)}, "Accept-Language": {strings.Repeat("b", 120)},
-		"Content-Language": {strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120)}}); len(got) != 3 {
-		t.Fatalf("over 1024 bytes of safelisted values: %q", got)
+		"Content-Language": {strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120), strings.Repeat("c", 120)}}); strings.Join(got, ",") != "content-language" {
+		t.Fatalf("combined Content-Language exceeds 128 bytes: %q", got)
 	}
 }
 
@@ -317,10 +317,25 @@ func FuzzBlockOpaque(f *testing.F) {
 		f.Add("text/html", s)
 		f.Add("application/json", s)
 		f.Add("text/plain", s)
+		f.Add("", s)
+		f.Add("application/xml", s)
+		f.Add("application/xhtml+xml", s)
+		f.Add("application/json, application/json", s)
 	}
+	f.Add("text/plain", "%PDF-1.7")
+	f.Add("", "PK\x03\x04secret")
+	f.Add("", "\x1f\x8b\x08secret")
+	f.Add("application/xml", "<!-- c --><root/>")
+	f.Add("application/xhtml+xml", "<!DOCTYPE html><html/>")
 	f.Fuzz(func(t *testing.T, ct, body string) {
 		resp := &netload.Response{Status: 200, Header: http.Header{"Content-Type": {ct}}}
-		blockOpaque(resp, []byte(body))
+		for _, status := range []int{200, 206} {
+			for _, nosniff := range []bool{false, true} {
+				resp.Status, resp.NoSniff = status, nosniff
+				blockOpaque(resp, []byte(body))
+				needsSniff(resp)
+			}
+		}
 	})
 }
 

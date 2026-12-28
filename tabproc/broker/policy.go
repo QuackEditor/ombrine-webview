@@ -18,8 +18,8 @@ package broker
 //     it has no use for (HTML, JSON, XML, PDF, archives, CSV...) does
 //     not, as in Chromium's CORB/ORB. What gets through is still readable
 //     by a compromised tab: the residual risk Chromium has too.
-//   - Navigations (documents, frames) are not filtered here: a tab may
-//     host any frame (docs/tab-isolation.md).
+//   - Navigations are subject to frame policy and, for frames, the
+//     parent document's COEP through the CORP navigation check.
 
 import (
 	"bytes"
@@ -28,6 +28,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"browser/internal/coi"
@@ -100,9 +101,30 @@ func corsSafelisted(name, value string) bool {
 				}
 			}
 		}
+		start, err := strconv.ParseUint(first, 10, 64)
+		if err != nil {
+			return false
+		}
+		if last != "" {
+			end, err := strconv.ParseUint(last, 10, 64)
+			if err != nil || start > end {
+				return false
+			}
+		}
 		return true
 	}
 	return false
+}
+
+// combinedHeaders groups field names case-insensitively before applying
+// Fetch's header value length and syntax checks.
+func combinedHeaders(h http.Header) http.Header {
+	out := make(http.Header, len(h))
+	for k, vs := range h {
+		name := strings.ToLower(k)
+		out[name] = append(out[name], vs...)
+	}
+	return out
 }
 
 // unsafeHeaderNames is Fetch's "CORS-unsafe request-header names": the
@@ -110,13 +132,12 @@ func corsSafelisted(name, value string) bool {
 func unsafeHeaderNames(h http.Header) []string {
 	var unsafe, safe []string
 	size := 0
-	for k, vs := range h {
+	for k, vs := range combinedHeaders(h) {
 		name := strings.ToLower(k)
-		for _, v := range vs {
-			if !corsSafelisted(name, v) {
-				unsafe = append(unsafe, name)
-				break
-			}
+		v := strings.Join(vs, ", ")
+		if !corsSafelisted(name, v) {
+			unsafe = append(unsafe, name)
+		} else {
 			size += len(v)
 			safe = append(safe, name)
 		}
@@ -146,22 +167,24 @@ func dedupSorted(s []string) []string {
 // noCORSAllowed: what a page may send to another origin without CORS
 // (Fetch: a no-cors request's method is CORS-safelisted and its headers
 // are no-CORS-safelisted; Range as media elements send it).
-func noCORSAllowed(method string, h http.Header) bool {
+func noCORSAllowed(method string, h http.Header, dest netload.Destination) bool {
 	switch method {
 	case "GET", "HEAD", "POST":
 	default:
 		return false
 	}
-	for k, vs := range h {
-		switch strings.ToLower(k) {
-		case "accept", "accept-language", "content-language", "content-type", "range":
-		default:
+	size := 0
+	for k, vs := range combinedHeaders(h) {
+		if k == "range" && (dest != netload.DestMedia || method != "GET" && method != "HEAD") {
 			return false
 		}
-		for _, v := range vs {
-			if !corsSafelisted(k, v) {
-				return false
-			}
+		v := strings.Join(vs, ", ")
+		if !corsSafelisted(k, v) {
+			return false
+		}
+		size += len(v)
+		if size > 1024 {
+			return false
 		}
 	}
 	return true
@@ -211,7 +234,7 @@ func protectedType(essence string) protectedKind {
 		return kindXML
 	case essence == "application/json" || essence == "text/json" || essence == "text/x-json" || strings.HasSuffix(essence, "+json"):
 		return kindJSON
-	case essence == "text/plain":
+	case essence == "text/plain" || essence == "":
 		return kindPlain
 	}
 	return notProtected
@@ -220,9 +243,8 @@ func protectedType(essence string) protectedKind {
 // blockOpaque reports whether a cross-origin no-cors response must not
 // reach the tab. prefix is the start of its body.
 func blockOpaque(resp *netload.Response, prefix []byte) bool {
-	ct := resp.Header.Get("Content-Type")
 	essence := ""
-	if m, ok := netload.ParseMIMEType(ct); ok {
+	if m, ok := netload.ExtractMIMEType(resp.Header.Values("Content-Type")); ok {
 		essence = m.Essence()
 	}
 	if neverEmbedded[essence] {
@@ -232,8 +254,13 @@ func blockOpaque(resp *netload.Response, prefix []byte) bool {
 	if kind == notProtected {
 		return false
 	}
-	nosniff := strings.EqualFold(strings.TrimSpace(resp.Header.Get("X-Content-Type-Options")), "nosniff")
-	if nosniff && kind != kindPlain || resp.Status == 206 && kind != kindPlain {
+	// A partial body may skip the start a sniffer needs (Range: bytes=1-
+	// hides a JSON or HTML prefix): never for a protected type. Media
+	// ranges keep working, also as application/octet-stream.
+	if resp.Status == http.StatusPartialContent {
+		return true
+	}
+	if resp.NoSniff {
 		return true
 	}
 	p := prefix
@@ -243,15 +270,9 @@ func blockOpaque(resp *netload.Response, prefix []byte) bool {
 	if parserBreaker(p) {
 		return true
 	}
-	switch kind {
-	case kindHTML:
-		return sniffHTML(p)
-	case kindXML:
-		return sniffXML(p)
-	case kindJSON:
-		return sniffJSON(p)
-	}
-	return sniffHTML(p) || sniffXML(p) || sniffJSON(p)
+	// Sniff known non-embeddable binary formats too, without rejecting
+	// binary image, font or media bodies whose Content-Type is missing.
+	return sniffHTML(p) || sniffXML(p) || sniffJSON(p) || neverEmbedded[netload.SniffMIMEValues(nil, false, skipSpace(p))]
 }
 
 func skipSpace(p []byte) []byte {
@@ -366,7 +387,7 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 	}
 	same := origin.SameOriginURL(o, q.URL)
 	if !same {
-		if !noCORSAllowed(q.Method, q.Header) {
+		if !noCORSAllowed(q.Method, q.Header, q.Dest) {
 			return nil, nil, ErrDenied
 		}
 		if d.Embedder == coi.EmbedderCredentialless {
@@ -380,12 +401,16 @@ func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request
 	pageHeader := q.Header.Clone() // before the browser's own headers below
 	prevCheck := q.CheckRedirect
 	q.CheckRedirect = func(h *netload.RedirectHop) error {
+		if !coi.CheckCORP(coi.CORPCheck{Origin: o, Embedder: coi.EmbedderPolicy{Value: d.Embedder},
+			URL: h.From, Header: h.Header, CredentialsIncluded: q.Credentials == netload.CredentialsInclude}).Allowed {
+			return ErrBlocked
+		}
 		if !origin.SameOriginURL(o, h.URL) {
 			m := strings.ToUpper(h.Method)
 			if m == "" {
 				m = q.Method
 			}
-			if !noCORSAllowed(m, pageHeader) {
+			if !noCORSAllowed(m, pageHeader, q.Dest) {
 				return ErrDenied
 			}
 			if d.Embedder == coi.EmbedderCredentialless && q.Credentials != netload.CredentialsOmit {
@@ -527,13 +552,14 @@ const sniffLen = 1024
 // needsSniff: blockOpaque would look at the body of resp.
 func needsSniff(resp *netload.Response) bool {
 	essence := ""
-	if m, ok := netload.ParseMIMEType(resp.Header.Get("Content-Type")); ok {
+	if m, ok := netload.ExtractMIMEType(resp.Header.Values("Content-Type")); ok {
 		essence = m.Essence()
 	}
-	return !neverEmbedded[essence] && protectedType(essence) != notProtected && len(resp.Body) < sniffLen
+	return !resp.NoSniff && resp.Status != http.StatusPartialContent && !neverEmbedded[essence] && protectedType(essence) != notProtected && len(resp.Body) < sniffLen
 }
 
-// frameAllowed applies X-Frame-Options and CSP frame-ancestors to a
+// frameAllowed applies CORP under the parent's COEP, and
+// X-Frame-Options and CSP frame-ancestors to a
 // frame response, against the origins of the documents that would
 // contain it (parent first). Unknown ancestors refuse.
 func (n *Net) frameAllowed(resp *netload.Response, parent DocID) bool {
@@ -546,6 +572,11 @@ func (n *Net) frameAllowed(resp *netload.Response, parent DocID) bool {
 		o := origin.NewOpaque()
 		if d.Origin != "" {
 			o = origin.FromURL(d.URL)
+		}
+		if i == 0 && !coi.CheckCORP(coi.CORPCheck{Origin: o,
+			Embedder: coi.EmbedderPolicy{Value: d.Embedder}, URL: resp.URL, Header: resp.Header,
+			ForNavigation: true, CredentialsIncluded: true}).Allowed {
+			return false
 		}
 		ancestors = append(ancestors, o)
 		id = d.Parent
