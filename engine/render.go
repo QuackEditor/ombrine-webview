@@ -607,6 +607,7 @@ func (p *Page) renderStep() {
 	p.frameDmgOK = false // (set by the partial paths below)
 	p.paintSeq++
 	ds.beginInspectPaint()
+	p.paintScrollY = ds.scrollY
 	if sx, sy, ok := p.snapScroll(ds, tree); ok {
 		// a fractional root scroll offset is painted at the nearest
 		// whole device pixel (as Chromium snaps the scroll translation),

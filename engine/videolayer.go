@@ -242,7 +242,7 @@ func (c *compCommit) shiftedVideoLayers(y float64) []VideoLayer {
 	if len(c.vlayers) == 0 {
 		return nil
 	}
-	dy := -int(math.Round((y - c.sy) * c.dpr))
+	dy := -int(math.Round((y - c.paintY) * c.dpr))
 	vp := image.Rect(0, 0, c.w, c.h)
 	out := make([]VideoLayer, len(c.vlayers))
 	for i, cv := range c.vlayers {
