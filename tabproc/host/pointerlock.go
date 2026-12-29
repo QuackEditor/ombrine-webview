@@ -206,6 +206,18 @@ func (t *Tab) SetFullscreenState(on bool) {
 	t.notifyFullscreen(on)
 }
 
+// WithdrawPendingGrants: the user pressed Escape while the UI had no
+// lock (lock) or no fullscreen (full) of this page: a grant on its way
+// to the UI is ended as by the browser (the input before is used up).
+func (t *Tab) WithdrawPendingGrants(lock, full bool) {
+	if on, _, _ := t.pl.state(); lock && on {
+		t.SetPointerLockState(false)
+	}
+	if on, _, _ := t.fs.state(); full && on {
+		t.SetFullscreenState(false)
+	}
+}
+
 // PointerLockWanted and FullscreenWanted report whether the page's
 // lock or fullscreen for origin still stands: the UI acts on a grant it
 // queued only if so (the browser may have ended it meanwhile).

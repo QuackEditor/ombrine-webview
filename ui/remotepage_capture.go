@@ -243,6 +243,12 @@ func (p *remotePage) FullscreenWanted(origin string) bool {
 	return t != nil && t.FullscreenWanted(origin)
 }
 
+func (p *remotePage) WithdrawPendingGrants(lock, full bool) {
+	if t := p.current(); t != nil {
+		t.WithdrawPendingGrants(lock, full)
+	}
+}
+
 // SetPointerLockState: the browser ended the page's pointer lock.
 func (p *remotePage) SetPointerLockState(on bool) {
 	if t := p.current(); t != nil {
