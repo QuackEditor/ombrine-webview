@@ -118,6 +118,14 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 		h.mu.Lock()
 		u := h.url
 		h.mu.Unlock()
+		// On every input, asks for the lock (/inlock) or fullscreen
+		// (/infs), ignoring the engine's rules.
+		if strings.HasSuffix(u, "/inlock") {
+			h.mux.Notify(proto.KPointerLock, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
+		}
+		if strings.HasSuffix(u, "/infs") {
+			h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
+		}
 		if strings.HasSuffix(u, "/popup") {
 			h.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: u + "2", Initiator: u, Sandboxed: true, SandboxAllow: "allow-scripts"}))
 		}
@@ -397,8 +405,10 @@ func (h *hostile) loop() {
 				time.Sleep(500 * time.Millisecond)
 				h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: "https://bank.example"}.Encode())
 			}()
+		case strings.HasSuffix(u, "/inlock"), strings.HasSuffix(u, "/infs"):
+			h.report("in ready")
 		case strings.HasSuffix(u, "/relock"):
-			// Locks and goes fullscreen after the test's click.
+			// Locks after the test's click.
 			h.report("relock ready")
 			go func() {
 				time.Sleep(500 * time.Millisecond)
@@ -1010,5 +1020,90 @@ func TestRelockAfterEscape(t *testing.T) {
 	defer mu.Unlock()
 	if len(calls) != 1 {
 		t.Fatalf("locks %q", calls)
+	}
+}
+
+func startInputLocks(t *testing.T, path string) (*host.Tab, func() []string) {
+	t.Helper()
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var calls []string
+	var tab *host.Tab
+	rec := func(on bool, origin string) {
+		mu.Lock()
+		calls = append(calls, fmt.Sprint(on))
+		mu.Unlock()
+	}
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState:       func(s proto.State) { titles <- s.Title },
+		OnPointerLock: rec, OnFullscreen: rec,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tab.Close)
+	tab.Navigate(srv.URL + path)
+	select {
+	case got := <-titles:
+		if got != "in ready" {
+			t.Fatalf("%q", got)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	return tab, func() []string {
+		time.Sleep(300 * time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), calls...)
+	}
+}
+
+func key(tab *host.Tab, k string) {
+	tab.SendInput(platform.KeyEvent{Key: k, Down: true})
+	tab.SendInput(platform.KeyEvent{Key: k})
+}
+
+// Escape and bare modifiers are no gesture: after Escape ended a lock,
+// a second Escape or a modifier does not let the tab lock again; a
+// letter does.
+func TestLockKeysAreNoGesture(t *testing.T) {
+	tab, calls := startInputLocks(t, "/inlock")
+	key(tab, "a")
+	if got := calls(); len(got) != 1 {
+		t.Fatalf("calls %q", got)
+	}
+	tab.SetPointerLockState(false) // Escape
+	for _, k := range []string{"Escape", "Shift", "Control", "Alt", "Meta"} {
+		key(tab, k)
+	}
+	if got := calls(); len(got) != 1 {
+		t.Fatalf("a modifier or Escape relocked: %q", got)
+	}
+	key(tab, "b")
+	if got := calls(); len(got) != 2 {
+		t.Fatalf("calls %q", got)
+	}
+}
+
+// After the user left fullscreen, a click does not let the tab enter it
+// again at once (the engine's re-entry delay, enforced by the browser).
+func TestFullscreenReentryDelay(t *testing.T) {
+	tab, calls := startInputLocks(t, "/infs")
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	if got := calls(); len(got) != 1 {
+		t.Fatalf("calls %q", got)
+	}
+	tab.SetFullscreenState(false) // Escape
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	if got := calls(); len(got) != 1 {
+		t.Fatalf("re-entered at once: %q", got)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	if got := calls(); len(got) != 2 {
+		t.Fatalf("calls %q", got)
 	}
 }

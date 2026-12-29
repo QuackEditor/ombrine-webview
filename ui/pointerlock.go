@@ -32,6 +32,14 @@ type pointerLockState struct {
 	noticeText  string
 }
 
+// queuedGrants is a page whose lock or fullscreen grant, queued for the
+// UI, may have been withdrawn by the time it runs (a tab process: the
+// browser ended it on Escape meanwhile, or the process changed).
+type queuedGrants interface {
+	PointerLockWanted(origin string) bool
+	FullscreenWanted(origin string) bool
+}
+
 // pointerLockHook is the tab's engine.Config.OnPointerLock. Its calls
 // are never dropped (postUser): a lost unlock would leave the window
 // grabbed, a lost lock the page locked. A lock needs a user gesture and
@@ -51,6 +59,9 @@ func (b *Browser) pagePointerLock(t *tab, on bool, origin string) {
 			b.releasePointerLock(false)
 		}
 		return
+	}
+	if q, ok := t.page.(queuedGrants); ok && !q.PointerLockWanted(origin) {
+		return // withdrawn before it got here (Escape ran first)
 	}
 	lk, ok := b.win.(platform.PointerLocker)
 	// (a request can come late, from a timer within the activation's

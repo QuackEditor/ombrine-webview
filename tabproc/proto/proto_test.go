@@ -2,6 +2,7 @@ package proto
 
 import (
 	"image"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -45,6 +46,7 @@ func TestRoundTrips(t *testing.T) {
 	}
 	for _, ev := range []platform.Event{
 		platform.MouseEvent{X: 10, Y: 20, Button: 2, Buttons: 2, Mods: 1, Kind: platform.MouseDown},
+		platform.MouseEvent{X: 1, Y: 2, Kind: platform.MouseMove, DX: -3.5, DY: 7}, // a locked move
 		platform.WheelEvent{X: 1, Y: 2, DX: 0.5, DY: -3, DeltaMode: platform.DeltaLine, Precise: true, Phase: platform.WheelPhaseChanged},
 		platform.KeyEvent{Key: "é", Code: "KeyE", Text: "é", Down: true},
 	} {
@@ -121,7 +123,9 @@ func FuzzDecoders(f *testing.F) {
 	f.Add(EncodeDialogResult(DialogResult{OK: true, Value: "v"}))
 	f.Add(EncodeOpenTab(OpenTab{URL: "https://a/", Initiator: "https://b/"}))
 	f.Add(EncodeDownload(Download{URL: "https://a/f", Method: "POST", Body: []byte("x=1")}))
+	f.Add(PointerLock{On: true, Origin: "https://a"}.Encode())
 	f.Fuzz(func(t *testing.T, b []byte) {
+		DecodePointerLock(b)
 		DecodeFrameGone(b)
 		DecodeProcName(b)
 		DecodeClipChunk(b)
@@ -185,6 +189,21 @@ func TestCommandAndFind(t *testing.T) {
 	}
 	if _, _, err := DecodeState(EncodeState(State{Cursor: 200}, 1)); err == nil {
 		t.Error("cursor out of range accepted")
+	}
+}
+
+func TestPointerLockMessage(t *testing.T) {
+	p := PointerLock{On: true, Origin: "https://a.example"}
+	if got, err := DecodePointerLock(p.Encode()); err != nil || got != p {
+		t.Errorf("%+v %v", got, err)
+	}
+	if _, err := DecodePointerLock(append(p.Encode(), 0)); err == nil {
+		t.Error("trailing bytes accepted")
+	}
+	for _, d := range []float64{math.NaN(), math.Inf(1), 2e6} {
+		if _, err := DecodeInput(EncodeInput(platform.MouseEvent{Kind: platform.MouseMove, DX: d})); err == nil {
+			t.Errorf("DX %v accepted", d)
+		}
 	}
 }
 

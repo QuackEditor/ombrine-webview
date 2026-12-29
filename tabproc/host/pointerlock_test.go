@@ -42,3 +42,27 @@ func TestLockGrantEndOrder(t *testing.T) {
 		t.Fatalf("order %v, refused %d", order, refused)
 	}
 }
+
+// A UI that refuses synchronously, from inside the callback, does not
+// deadlock the tab; Wanted then says the grant is withdrawn.
+func TestLockSyncRefusal(t *testing.T) {
+	tab := &Tab{}
+	tab.act.last = time.Now()
+	done := make(chan struct{})
+	go func() {
+		tab.grant(&tab.pl, proto.PointerLock{On: true, Origin: "https://a.example"}, func(on bool, o string) {
+			if on {
+				tab.endedByBrowser(&tab.pl) // as SetPointerLockState(false)
+			}
+		}, func() bool { return true }, func() {})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("deadlock")
+	}
+	if tab.PointerLockWanted("https://a.example") {
+		t.Fatal("still wanted")
+	}
+}

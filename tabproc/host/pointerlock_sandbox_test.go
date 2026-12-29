@@ -70,7 +70,6 @@ if (location.hash == "#nogesture") b.requestPointerLock()
 	}
 	mu.Unlock()
 
-	tab.Navigate(srv.URL + "/#nogesture")
 	tab.Navigate(srv.URL + "/2#nogesture")
 	title("refused", "lock error")
 	click(tab, 80, 50)

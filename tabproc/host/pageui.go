@@ -40,9 +40,20 @@ type activation struct {
 func isActivation(ev platform.Event) bool {
 	switch e := ev.(type) {
 	case platform.KeyEvent:
-		return e.Down && !e.Repeat
+		// As the engine (activation.go): Escape (leaving fullscreen or
+		// a lock) and bare modifiers (a shortcut's start) are no gesture.
+		return e.Down && !e.Repeat && e.Key != "Escape" && !isModifierKey(e.Key)
 	case platform.MouseEvent:
 		return e.Kind == platform.MouseDown
+	}
+	return false
+}
+
+// isModifierKey: as engine/platform.go.
+func isModifierKey(k string) bool {
+	switch k {
+	case "Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "NumLock", "Super", "Hyper", "Fn", "Process", "Dead", "Compose":
+		return true
 	}
 	return false
 }

@@ -88,6 +88,9 @@ func (b *Browser) pageFullscreen(t *tab, on bool, origin string) {
 		}
 		return
 	}
+	if q, ok := t.page.(queuedGrants); ok && on && !q.FullscreenWanted(origin) {
+		return // withdrawn before it got here (Escape ran first)
+	}
 	if on {
 		b.fsNoticeHost = noticeHost(origin)
 	}

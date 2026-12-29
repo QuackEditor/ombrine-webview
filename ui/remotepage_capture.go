@@ -231,6 +231,18 @@ func (p *remotePage) SetFullscreenState(on bool) {
 	}
 }
 
+// PointerLockWanted, FullscreenWanted: a queued grant still stands
+// (pointerlock.go queuedGrants); the current tab process's.
+func (p *remotePage) PointerLockWanted(origin string) bool {
+	t := p.current()
+	return t != nil && t.PointerLockWanted(origin)
+}
+
+func (p *remotePage) FullscreenWanted(origin string) bool {
+	t := p.current()
+	return t != nil && t.FullscreenWanted(origin)
+}
+
 // SetPointerLockState: the browser ended the page's pointer lock.
 func (p *remotePage) SetPointerLockState(on bool) {
 	if t := p.current(); t != nil {

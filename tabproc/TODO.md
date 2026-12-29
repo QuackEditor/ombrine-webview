@@ -23,6 +23,10 @@
   sent by a refresh in the moment after it may be applied before it,
   leaving the tab's view of the decisions stale until the next change
   (the browser still decides). A sequence number would order them.
+- Pointer Lock and fullscreen refuse opaque documents (a data: page, a
+  sandboxed iframe with allow-pointer-lock): the broker records them
+  with no origin, where the engine reports "null". Allow them once the
+  broker records opaque frames (see above), naming no site.
 - Input coalescing, if added in tabproc, must sum MouseEvent.DX/DY
   (locked pointer moves).
 - Windows: frames.release is a no-op (Linux frees hidden tabs' frame

@@ -724,7 +724,9 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 			s = clipRunes(s, maxTitleDisplay)
 			t.post(func(b *Browser) { t.title = s; b.dirtyCh = true })
 		},
-		OnFullscreen:     func(on bool, origin string) { t.post(func(b *Browser) { b.pageFullscreen(t, on, origin) }) },
+		// Never dropped (postUser), as the pointer lock: a lost exit
+		// would leave the window fullscreen. A request needs a gesture.
+		OnFullscreen:     func(on bool, origin string) { t.postUser(func(b *Browser) { b.pageFullscreen(t, on, origin) }) },
 		OnPointerLock:    b.pointerLockHook(t),   // pointerlock.go
 		OnTextInputState: b.pageTextInputHook(t), // textinput_page.go: soft keyboards
 		OnCaretRect: func(r image.Rectangle, ok bool) {
