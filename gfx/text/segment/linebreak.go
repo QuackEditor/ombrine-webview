@@ -70,6 +70,7 @@ const (
 	WordBreakNormal   WordBreak = iota
 	WordBreakBreakAll           // word-break: break-all
 	WordBreakKeepAll            // word-break: keep-all
+	WordBreakKeepHangul         // word-break: keep-hangul (keep-all for Korean only)
 )
 
 // LineBreakOptions tailor LineBreaks to the CSS line-break / word-break properties.
@@ -203,6 +204,11 @@ func LineBreaks(s string, opts LineBreakOptions) []Break {
 		case WordBreakKeepAll:
 			switch c {
 			case lbID, lbH2, lbH3, lbJL, lbJV, lbJT:
+				c = lbAL
+			}
+		case WordBreakKeepHangul:
+			switch c {
+			case lbH2, lbH3, lbJL, lbJV, lbJT:
 				c = lbAL
 			}
 		}

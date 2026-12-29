@@ -859,14 +859,8 @@
   "/css/css-text/parsing/white-space-trim-valid.html": {
    "fail_others": true
   },
-  "/css/css-text/parsing/word-break-computed.html": {
-   "fail": [
-    "Property word-break value 'keep-hangul'"
-   ]
-  },
   "/css/css-text/parsing/word-break-valid.html": {
    "fail": [
-    "e.style['word-break'] = \"keep-hangul\" should set the property value",
     "e.style['word-break'] = \"manual\" should set the property value"
    ]
   },
@@ -2503,9 +2497,6 @@
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-keep-all-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/word-break/word-break-keep-hangul-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/word-break/word-break-min-content-002.html": {

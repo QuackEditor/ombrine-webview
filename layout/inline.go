@@ -207,6 +207,8 @@ func lineBreakOptions(cs *css.ComputedStyle, lang string) text.LineBreakOptions 
 		opts.WordBreak = text.WordBreakBreakAll
 	case css.WordBreakKeepAll:
 		opts.WordBreak = text.WordBreakKeepAll
+	case css.WordBreakKeepHangul:
+		opts.WordBreak = text.WordBreakKeepHangul
 	}
 	switch cs.LineBreak {
 	case css.LineBreakAnywhere:

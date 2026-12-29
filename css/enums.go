@@ -279,9 +279,10 @@ const (
 	WordBreakKeepAll
 	WordBreakBreakWord
 	WordBreakAutoPhrase
+	WordBreakKeepHangul
 )
 
-var wordBreakNames = []string{"normal", "break-all", "keep-all", "break-word", "auto-phrase"}
+var wordBreakNames = []string{"normal", "break-all", "keep-all", "break-word", "auto-phrase", "keep-hangul"}
 
 func (v WordBreak) String() string {
 	if int(v) < len(wordBreakNames) {

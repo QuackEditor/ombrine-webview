@@ -14,12 +14,13 @@ type (
 )
 
 const (
-	WordBreakNormal   = segment.WordBreakNormal
-	WordBreakBreakAll = segment.WordBreakBreakAll
-	WordBreakKeepAll  = segment.WordBreakKeepAll
-	LTR               = segment.LTR
-	RTL               = segment.RTL
-	AutoDirection     = segment.Auto
+	WordBreakNormal     = segment.WordBreakNormal
+	WordBreakBreakAll   = segment.WordBreakBreakAll
+	WordBreakKeepAll    = segment.WordBreakKeepAll
+	WordBreakKeepHangul = segment.WordBreakKeepHangul
+	LTR                 = segment.LTR
+	RTL                 = segment.RTL
+	AutoDirection       = segment.Auto
 )
 
 // BreakOpportunities returns byte offsets where a line may break (before

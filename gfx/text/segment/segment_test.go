@@ -44,6 +44,8 @@ func TestLineBreaks(t *testing.T) {
 		{"small-kana-normal", "ちょっと", LineBreakOptions{}, []string{"ち", "ょ", "っ", "と"}},
 		{"korean", "한국어 문장입니다", LineBreakOptions{}, []string{"한", "국", "어 ", "문", "장", "입", "니", "다"}},
 		{"korean-keepall", "한국어 문장입니다", LineBreakOptions{WordBreak: WordBreakKeepAll}, []string{"한국어 ", "문장입니다"}},
+		{"korean-keephangul", "한국어 문장입니다", LineBreakOptions{WordBreak: WordBreakKeepHangul}, []string{"한국어 ", "문장입니다"}},
+		{"cjk-keephangul", "한국 字字", LineBreakOptions{WordBreak: WordBreakKeepHangul}, []string{"한국 ", "字", "字"}},
 		{"breakall", "abc def", LineBreakOptions{WordBreak: WordBreakBreakAll}, []string{"a", "b", "c ", "d", "e", "f"}},
 		{"anywhere", "ab, c", LineBreakOptions{Anywhere: true}, []string{"a", "b", ",", " ", "c"}},
 		{"mandatory", "a\r\nb\nc", LineBreakOptions{}, []string{"a\r\n", "b\n", "c"}},
@@ -245,7 +247,7 @@ func FuzzSegment(f *testing.F) {
 				}
 			}
 		}
-		for _, o := range []LineBreakOptions{{}, {Strict: true}, {Anywhere: true}, {WordBreak: WordBreakBreakAll}, {WordBreak: WordBreakKeepAll}} {
+		for _, o := range []LineBreakOptions{{}, {Strict: true}, {Anywhere: true}, {WordBreak: WordBreakBreakAll}, {WordBreak: WordBreakKeepAll}, {WordBreak: WordBreakKeepHangul}} {
 			var pos []int
 			for _, b := range LineBreaks(s, o) {
 				pos = append(pos, b.Pos)
