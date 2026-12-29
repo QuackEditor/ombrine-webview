@@ -154,6 +154,10 @@ func pathArea(p *gfx.Path) float64 {
 // isDefaultIgnorable reports characters that render nothing and take no
 // space (soft hyphen, zero-width spaces/joiners, bidi controls, variation
 // selectors, BOM).
+// IsDefaultIgnorable reports whether r is a default-ignorable code point,
+// which the shapers drop (no glyph).
+func IsDefaultIgnorable(r rune) bool { return isDefaultIgnorable(r) }
+
 func isDefaultIgnorable(r rune) bool {
 	switch {
 	case r == 0xAD, r == 0x34F, r == 0x61C, r == 0x180E, r == 0xFEFF:

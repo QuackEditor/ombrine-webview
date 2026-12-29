@@ -109,12 +109,13 @@ func (lb *lineBreaker) trimHang(parts []part, excess float64, keepPreserved bool
 		if !hang {
 			break
 		}
-		for p.to > p.from && excess > eps {
+		for p.to > p.from && (!preserved || excess > eps) {
+			// (collapsible white space at the end goes whatever the
+			// budget, and is not charged to it)
 			c := para[p.to-1]
 			if !preserved && strings.HasSuffix(para[p.from:p.to], ogham) {
 				// CSS Text 3 §4.1.2: a collapsible ogham space mark at
 				// the end of the line goes with the spaces
-				excess -= it.textWidth(p.to-len(ogham), p.to)
 				p.to -= len(ogham)
 				trimmed = true
 				continue
@@ -122,7 +123,9 @@ func (lb *lineBreaker) trimHang(parts []part, excess float64, keepPreserved bool
 			if c != ' ' && c != '\n' && !(preserved && c == '\t') || preserved && keepPreserved && c != '\n' {
 				break
 			}
-			excess -= it.textWidth(p.to-1, p.to)
+			if preserved {
+				excess -= lb.spanWidth(p, it, p.to-1, p.to)
+			}
 			p.to--
 			trimmed = true
 		}
@@ -131,6 +134,18 @@ func (lb *lineBreaker) trimHang(parts []part, excess float64, keepPreserved bool
 		}
 	}
 	return trimmed
+}
+
+// spanWidth returns the width of para[a:b] of text part p, with the tab
+// stops measure resolved for it.
+func (lb *lineBreaker) spanWidth(p *part, it *inlineItem, a, b int) float64 {
+	w := it.textWidth(a, b)
+	for _, t := range p.tabs {
+		if t.pos >= a && t.pos < b {
+			w += t.w - it.textWidth(t.pos, t.pos+1)
+		}
+	}
+	return w
 }
 
 // measure sets the advance of every part of a line that starts x from the
@@ -211,7 +226,10 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 	// drawn, but not counted when aligning the line
 	// (only when the overflow needs it before a forced break in
 	// pre-wrap)
-	hangW, conditional := 0.0, false
+	// conditional: the logically last hanging text is preserved white
+	// space before a forced break or the end of the block; the
+	// whole run then hangs only as far as it overflows
+	hangW, conditional, br, decided := 0.0, false, false, false
 	// the hanging text: from byte hq of part hp to the end of the line
 	hp, hq := -1, 0
 	var hangPartW []float64 // the hanging width in each part
@@ -219,7 +237,7 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 		p := &parts[k]
 		it := &items[p.it]
 		if it.kind == itBR {
-			conditional = true
+			br = true
 		}
 		if it.kind == itClose || it.kind == itFloat || it.kind == itAbs || it.kind == itBR || it.kind == itOpen {
 			continue
@@ -227,20 +245,25 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 		if it.kind != itText || !hangsSpaces(it) {
 			break
 		}
+		preserved := it.ws == css.WhiteSpaceCollapsePreserve
 		q := trailingHangable(para, p.from, p.to)
+		if preserved {
+			// preserved tabs hang too
+			for q > p.from && (para[q-1] == '\t' || para[q-1] == ' ') {
+				q = trailingHangable(para, p.from, q-1)
+			}
+		}
 		if q < p.to {
-			w := it.textWidth(q, p.to)
+			if !decided {
+				conditional, decided = preserved && (lastLine || br), true
+			}
+			w := lb.spanWidth(p, it, q, p.to)
 			hangW += w
 			hp, hq = k, q
 			if hangPartW == nil {
 				hangPartW = make([]float64, len(parts))
 			}
 			hangPartW[k] = w
-		}
-		if it.ws == css.WhiteSpaceCollapsePreserve {
-			conditional = conditional || lastLine
-		} else {
-			conditional = false
 		}
 		if q > p.from {
 			break

@@ -924,10 +924,14 @@ func (it *inlineItem) splitLigatures(s string) {
 		if k+1 < len(g) {
 			end = int(g[k+1].Cluster)
 		}
-		// a newline has no glyph and falls into the cluster before it, but
-		// takes no share of that glyph's advance
-		for end > c+1 && end <= len(s) && s[end-1] == '\n' {
-			end--
+		// a newline or default-ignorable has no glyph and falls into the
+		// cluster before it, but takes no share of that glyph's advance
+		for end > c+1 && end <= len(s) && c >= 0 {
+			r, n := utf8.DecodeLastRuneInString(s[c:end])
+			if r != '\n' && !text.IsDefaultIgnorable(r) || end-n <= c {
+				break
+			}
+			end -= n
 		}
 		if c < 0 || end > len(s) || end-c < 2 || g[k].Advance == 0 {
 			continue
@@ -1728,7 +1732,8 @@ func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trai
 				sp := 0.0
 				k := to
 				hang := hangsSpaces(it)
-				for hang && k > off && (para[k-1] == ' ' || para[k-1] == '\n') {
+				for hang && k > off && (para[k-1] == ' ' || para[k-1] == '\n' || para[k-1] == '\t' && it.ws == css.WhiteSpaceCollapsePreserve) {
+					// (preserved tabs hang like spaces, as in Blink)
 					k--
 				}
 				if hang {

@@ -951,13 +951,7 @@
   "/css/css-text/text-align/text-align-end-010.html": {
    "status": "FAIL"
   },
-  "/css/css-text/text-align/text-align-end-015.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/text-align/text-align-end-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-align/text-align-end-017.html": {
    "status": "FAIL"
   },
   "/css/css-text/text-align/text-align-justify-005.html": {
@@ -1627,12 +1621,6 @@
   "/css/css-text/white-space/eol-spaces-bidi-003.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/hanging-whitespace-002.tentative.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/hanging-whitespace-003.tentative.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/line-edge-white-space-collapse-001.html": {
    "status": "FAIL"
   },
@@ -1660,13 +1648,7 @@
   "/css/css-text/white-space/pre-wrap-align-start-003.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/pre-wrap-tab-002.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/pre-wrap-tab-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-tab-005.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-tab-006.html": {
