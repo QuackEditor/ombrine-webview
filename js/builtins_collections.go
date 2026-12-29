@@ -570,12 +570,17 @@ func (m *orderedMap) clear() {
 		return
 	}
 	clear(m.entries)
-	if cap(m.entries) > 64 {
+	// Keep small tables for repeated clear/refill cycles. Preserve the
+	// original entry limit on the first clear and bound total retained
+	// storage on subsequent clears, including oversized bucket arrays.
+	retained := int64(cap(m.entries))*sizeMapEntry + int64(cap(m.buckets))*4
+	if (m.clearGen == 0 && cap(m.entries) > 64) || retained > 16<<10 {
+		m.buckets = nil
 		m.entries = nil
 	} else {
 		m.entries = m.entries[:0]
+		clear(m.buckets)
 	}
-	m.buckets = nil
 	m.size = 0
 	m.used = 0
 	m.clearGen++
