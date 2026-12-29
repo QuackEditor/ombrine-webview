@@ -12,7 +12,7 @@ import (
 // shows its own (proto/menu.go).
 
 func (t *tab) contextMenu(m engine.ContextMenu) {
-	w := proto.ContextMenu{Keyboard: m.Keyboard, AnchorX: m.Anchor.X, AnchorY: m.Anchor.Y, ID: m.ID,
+	w := proto.ContextMenu{Keyboard: m.Keyboard, AnchorX: clampCoord(m.Anchor.X), AnchorY: clampCoord(m.Anchor.Y), ID: m.ID,
 		PageURL: m.PageURL, FrameURL: m.FrameURL, LinkURL: m.LinkURL, ImageURL: m.ImageURL,
 		LinkText: m.LinkText, Selection: m.Selection, ImageLoaded: m.ImageLoaded, Editable: m.Editable,
 		CanCut: m.CanCut, CanCopy: m.CanCopy, CanPaste: m.CanPaste, CanDelete: m.CanDelete,
@@ -25,27 +25,23 @@ func (t *tab) contextMenu(m engine.ContextMenu) {
 }
 
 func (t *tab) touchSelection(s engine.TouchSelection) {
-	t.mux.Notify(proto.KTouchSelection, proto.TouchSelection{Active: s.Active, Start: s.Start, End: s.End,
+	t.mux.Notify(proto.KTouchSelection, proto.TouchSelection{Active: s.Active, Start: clampRect(s.Start), End: clampRect(s.End),
 		Editable: s.Editable, Password: s.Password, Collapsed: s.Collapsed, CanPaste: s.CanPaste, Text: s.Text}.Encode())
+}
+
+// clampCoord, clampRect: within what the browser accepts (the engine
+// clamps selection ends there already; a keyboard menu's anchor on a
+// tall page may be farther).
+func clampCoord(v int) int { return min(max(v, -proto.MaxMenuCoord), proto.MaxMenuCoord) }
+
+func clampRect(r image.Rectangle) image.Rectangle {
+	return image.Rect(clampCoord(r.Min.X), clampCoord(r.Min.Y), clampCoord(r.Max.X), clampCoord(r.Max.Y))
 }
 
 func (t *tab) currentPage() *engine.Page {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.page
-}
-
-// longPress answers KLongPress with what the press did; the page answers
-// on its own loop, so the mux goroutine does not wait.
-func (t *tab) longPress(b []byte, r wire.Responder) {
-	x, y, mods, err := proto.DecodeLongPress(b)
-	p := t.currentPage()
-	if err != nil || p == nil {
-		r.Reply(proto.KLongPress, []byte{byte(engine.TouchPressNone)})
-		return
-	}
-	ch := p.TouchLongPress(x, y, mods)
-	go func() { r.Reply(proto.KLongPress, []byte{byte(<-ch)}) }()
 }
 
 // contextImage streams the menu's image (Copy image): its ImageHead,
@@ -72,6 +68,7 @@ func sendImage(r wire.Responder, img *image.RGBA) {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
 	const chunk = 64 << 10
 	row := w * 4
+	// a new buffer each round: Write queues the bytes without copying
 	buf := append(make([]byte, 0, chunk+row), proto.ImageHead{W: w, H: h}.Encode()...)
 	for y := range h {
 		o := y * img.Stride
@@ -79,15 +76,15 @@ func sendImage(r wire.Responder, img *image.RGBA) {
 		if len(buf) < chunk && y < h-1 {
 			continue
 		}
-		for len(buf) > 0 {
-			n := min(len(buf), chunk)
-			if _, err := s.Write(buf[:n]); err != nil {
+		for off := 0; off < len(buf); {
+			n := min(len(buf)-off, chunk)
+			if _, err := s.Write(buf[off : off+n]); err != nil {
 				s.Close(err)
 				return
 			}
-			buf = buf[n:]
+			off += n
 		}
-		buf = buf[:0]
+		buf = make([]byte, 0, chunk+row)
 	}
 	s.Close(nil)
 }

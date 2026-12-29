@@ -122,7 +122,7 @@ type Options struct {
 	// OnContextMenu shows the page's context menu (menu.go): only after
 	// the user asked for one, with the page and frame addresses checked
 	// against the browser's own records.
-	OnContextMenu func(proto.ContextMenu)
+	OnContextMenu func(proto.ContextMenu, Opener)
 	// OnTouchSelection reports the touch selection's extent, after a
 	// long press.
 	OnTouchSelection func(proto.TouchSelection)
@@ -252,8 +252,10 @@ func Start(o Options) (*Tab, error) {
 		case <-proc.Done():
 			t.failAs(ExitCrashed, errors.New("host: tab process exited"))
 		}
-		t.dropTouches()   // touch.go: no answer will come
-		t.closeAudioOut() // audio.go
+		t.dropTouches()     // touch.go: no answer will come
+		t.closeAudioOut()   // audio.go
+		t.dropLongPresses() // menu.go
+		t.endMenus()
 		<-proc.Done()
 		t.closeNotifications() // perm.go
 		e := Exit{Code: -1}
@@ -605,6 +607,13 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			return
 		}
 		t.touchSelection(s) // menu.go
+	case proto.KLongPressAck:
+		a, err := proto.DecodeLongPressAck(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad long press answer: %w", err))
+			return
+		}
+		t.longPressDone(a.Seq, a.Result) // menu.go
 	case proto.KTouchAck:
 		a, err := proto.DecodeTouchAck(m.Payload)
 		if err != nil {

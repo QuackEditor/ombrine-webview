@@ -39,6 +39,12 @@ func (t *tab) touch(p *engine.Page, in proto.TouchInput) {
 		p.TouchSelectionCommand(in.Cmd)
 	case proto.TSelClear:
 		p.TouchSelectionClear(in.Begin)
+	case proto.LongPress:
+		ch := p.TouchLongPress(in.X, in.Y, in.Mods)
+		seq := in.Seq
+		go func() { // exactly one answer (engine.TouchLongPress)
+			t.mux.Notify(proto.KLongPressAck, proto.LongPressAck{Seq: seq, Result: uint8(<-ch)}.Encode())
+		}()
 	case proto.TouchHold:
 		t.mu.Lock()
 		var release func()

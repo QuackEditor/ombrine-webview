@@ -45,7 +45,7 @@ func TestTabContextMenu(t *testing.T) {
 	sels := make(chan proto.TouchSelection, 64)
 	w := newWatcher()
 	tab, err := Start(Options{W: 320, H: 200, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
-		OnContextMenu: func(m proto.ContextMenu) { menus <- m }, OnTouchSelection: func(s proto.TouchSelection) { sels <- s }})
+		OnContextMenu: func(m proto.ContextMenu, _ Opener) { menus <- m }, OnTouchSelection: func(s proto.TouchSelection) { sels <- s }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,5 +129,48 @@ func TestTabContextMenu(t *testing.T) {
 	}
 	if m := menu("the long press"); m.LinkURL != srv.URL+"/next" {
 		t.Errorf("long press menu %+v", m)
+	}
+}
+
+// On a tall page the touch selection's end lies far below the viewport
+// (and the browser's old ±32768 bound): the tab keeps running and the
+// browser gets the selection.
+func TestTabTallSelection(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><body style="margin:0;font:20px sans-serif"><p style="margin:0">Wonderful words</p>
+<div style="height:60000px"></div><p>the end</p><script>document.title = "ready"</script>`))
+	}))
+	defer srv.Close()
+	sels := make(chan proto.TouchSelection, 64)
+	w := newWatcher()
+	tab, err := Start(Options{W: 320, H: 200, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		OnTouchSelection: func(s proto.TouchSelection) { sels <- s }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate(srv.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	if r := <-tab.LongPress(20, 10, 0); r != 2 {
+		t.Fatalf("long press: %d", r)
+	}
+	tab.TouchSelectionCommand("selectall")
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case s := <-sels:
+			if s.Active && s.End.Max.Y > 40000 {
+				if e := tab.Exit(); e.Reason != ExitRunning {
+					t.Fatalf("exit %+v", e)
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatalf("no tall selection (exit %+v)", tab.Exit())
+		}
 	}
 }

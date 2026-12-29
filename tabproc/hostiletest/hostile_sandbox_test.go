@@ -1168,7 +1168,7 @@ func TestContextMenuGates(t *testing.T) {
 	sels := 0
 	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
 		OnState: func(s proto.State) { titles <- s.Title },
-		OnContextMenu: func(m proto.ContextMenu) {
+		OnContextMenu: func(m proto.ContextMenu, _ host.Opener) {
 			mu.Lock()
 			menus = append(menus, m)
 			mu.Unlock()
@@ -1273,5 +1273,42 @@ func TestAudioOutputGates(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Errorf("stream %d still open after the tab ended", i)
 		}
+	}
+}
+
+// The menu of a sandboxed document (CSP sandbox) carries an opaque
+// opener: the UI must not give its links the document's site.
+func TestContextMenuOpaqueOpener(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Security-Policy", "sandbox")
+		w.Write([]byte("<title>x</title>"))
+	}))
+	defer srv.Close()
+	titles := make(chan string, 8)
+	openers := make(chan host.Opener, 4)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState:       func(s proto.State) { titles <- s.Title },
+		OnContextMenu: func(_ proto.ContextMenu, o host.Opener) { openers <- o },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/menu")
+	select {
+	case <-titles:
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseUp, Button: platform.ButtonRight})
+	select {
+	case o := <-openers:
+		if !o.Opaque() || o.URL() != srv.URL+"/menu" {
+			t.Errorf("opener %q opaque %v", o.URL(), o.Opaque())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no menu")
 	}
 }

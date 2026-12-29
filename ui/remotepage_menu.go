@@ -6,17 +6,58 @@ package ui
 
 import (
 	"image"
+	"sync/atomic"
 
 	"browser/engine"
 	"browser/platform"
+	"browser/tabproc/host"
 	"browser/tabproc/proto"
 )
 
-func (p *remotePage) contextMenu(w proto.ContextMenu) {
-	if p.cfg.OnContextMenu == nil || p.isCrashed() {
+// remoteMenu is a context menu shown for a tab process: the tab's own ID
+// for it, and the browser's record of its document.
+type remoteMenu struct {
+	tab    *host.Tab
+	id     uint64
+	opener host.Opener
+}
+
+// remoteMenuIDs numbers the menus of every page in a tab process: a menu of
+// an ended process never reaches its successor's menu of the same tab
+// ID.
+var remoteMenuIDs atomic.Uint64
+
+// maxMenus bounds the menus a page remembers (one is shown at a time).
+const maxMenus = 8
+
+// live reports whether gen is the running tab process.
+func (p *remotePage) live(gen uint64) (*host.Tab, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tab, gen == p.tabGen && !p.closed && p.crashed == nil
+}
+
+func (p *remotePage) contextMenu(gen uint64, w proto.ContextMenu, o host.Opener) {
+	t, ok := p.live(gen)
+	if p.cfg.OnContextMenu == nil || !ok || t == nil {
 		return
 	}
-	m := engine.ContextMenu{Keyboard: w.Keyboard, Anchor: image.Pt(w.AnchorX, w.AnchorY), ID: w.ID,
+	id := remoteMenuIDs.Add(1)
+	p.mu.Lock()
+	if p.menus == nil {
+		p.menus = map[uint64]remoteMenu{}
+	}
+	for k := range p.menus {
+		if len(p.menus) < maxMenus {
+			break
+		}
+		if k <= id-maxMenus {
+			delete(p.menus, k)
+		}
+	}
+	p.menus[id] = remoteMenu{tab: t, id: w.ID, opener: o}
+	p.mu.Unlock()
+	m := engine.ContextMenu{Keyboard: w.Keyboard, Anchor: image.Pt(w.AnchorX, w.AnchorY), ID: id,
 		PageURL: w.PageURL, FrameURL: w.FrameURL, LinkURL: w.LinkURL, LinkText: w.LinkText,
 		ImageURL: w.ImageURL, ImageLoaded: w.ImageLoaded, Selection: w.Selection, Editable: w.Editable,
 		CanCut: w.CanCut, CanCopy: w.CanCopy, CanPaste: w.CanPaste, CanDelete: w.CanDelete,
@@ -28,16 +69,65 @@ func (p *remotePage) contextMenu(w proto.ContextMenu) {
 	p.cfg.OnContextMenu(m)
 }
 
-func (p *remotePage) touchSelection(s proto.TouchSelection) {
-	if p.cfg.OnTouchSelection != nil {
-		p.cfg.OnTouchSelection(engine.TouchSelection{Active: s.Active, Start: s.Start, End: s.End, Editable: s.Editable,
-			Password: s.Password, Collapsed: s.Collapsed, CanPaste: s.CanPaste, Text: s.Text})
+// menu returns the menu id of the running tab process.
+func (p *remotePage) menu(id uint64) (remoteMenu, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	m, ok := p.menus[id]
+	return m, ok && m.tab == p.tab && p.crashed == nil && !p.closed
+}
+
+// menuOpener returns the browser's record of the document of t's menu
+// m when t's page is in a tab process (nil otherwise: an engine page of
+// this process set m.FrameURL itself).
+func menuOpener(t *tab, m engine.ContextMenu) *openerRef {
+	if p, ok := t.page.(*remotePage); ok {
+		if rm, ok := p.menu(m.ID); ok {
+			return &openerRef{opener: rm.opener}
+		}
+		// an ended process's menu: its URL gives no authority
+		return &openerRef{opener: host.OpenerFromURL("")}
+	}
+	return nil
+}
+
+// menuTabRequest is the new tab for u chosen in t's menu m, with the
+// opener's authority.
+func menuTabRequest(t *tab, m engine.ContextMenu, u string) engine.NewTabRequest {
+	r := engine.NewTabRequest{URL: u, Initiator: m.FrameURL}
+	if o := menuOpener(t, m); o != nil {
+		r.Opener = o
+	}
+	return r
+}
+
+func (p *remotePage) touchSelection(gen uint64, s proto.TouchSelection) {
+	if _, ok := p.live(gen); !ok || p.cfg.OnTouchSelection == nil {
+		return
+	}
+	p.mu.Lock()
+	p.selShown = s.Active
+	p.mu.Unlock()
+	p.cfg.OnTouchSelection(engine.TouchSelection{Active: s.Active, Start: s.Start, End: s.End, Editable: s.Editable,
+		Password: s.Password, Collapsed: s.Collapsed, CanPaste: s.CanPaste, Text: s.Text})
+}
+
+// endMenus forgets the menus and hides the touch selection: the tab
+// process ended, restarted or the page closed.
+func (p *remotePage) endMenus() {
+	p.mu.Lock()
+	p.menus = nil
+	shown := p.selShown
+	p.selShown = false
+	p.mu.Unlock()
+	if shown && p.cfg.OnTouchSelection != nil {
+		p.cfg.OnTouchSelection(engine.TouchSelection{})
 	}
 }
 
 func (p *remotePage) ContextCommand(id uint64, cmd, arg string) {
-	if t := p.current(); t != nil && !p.isCrashed() {
-		t.ContextCommand(id, cmd, arg)
+	if m, ok := p.menu(id); ok {
+		m.tab.ContextCommand(m.id, cmd, arg)
 	}
 }
 
@@ -47,13 +137,13 @@ func (p *remotePage) ContextImage(id uint64, fn func(*image.RGBA)) {
 	if fn == nil {
 		return
 	}
-	t := p.current()
+	m, ok := p.menu(id)
 	go func() {
-		if t == nil || p.isCrashed() {
+		if !ok {
 			fn(nil)
 			return
 		}
-		img, err := t.ContextImage(id)
+		img, err := m.tab.ContextImage(m.id)
 		if err != nil {
 			img = nil
 		}

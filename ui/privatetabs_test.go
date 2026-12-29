@@ -580,7 +580,7 @@ func TestPrivateTabDownloadsUIAndSaveAttribution(t *testing.T) {
 		return ok
 	})
 	h.call(func() {
-		h.b.saveURL(srv.URL+"/file.bin", engine.ContextMenu{PageURL: srv.URL + "/"})
+		h.b.saveURL(srv.URL+"/file.bin", engine.ContextMenu{PageURL: srv.URL + "/"}, nil)
 	})
 
 	// SaveAs download in a private tab must open the save dialog (AskSave wired).

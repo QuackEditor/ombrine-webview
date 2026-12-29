@@ -139,6 +139,7 @@ func (t *Tab) permCommitted() {
 	// click in the new document (pointerlock.go).
 	t.endPointerLock(false)
 	t.endFullscreen(false)
+	t.endMenus() // menu.go
 	if t.o.OnNotifyClose != nil {
 		for _, n := range live {
 			t.o.OnNotifyClose(n.id)

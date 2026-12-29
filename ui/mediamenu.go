@@ -40,12 +40,12 @@ func (b *Browser) mediaMenuEntries(t *tab, m engine.ContextMenu, es []menuEntry)
 		es = append(es, menuEntry{sep: true},
 			menuEntry{label: open, disabled: len(b.tabs) >= maxTabs || !web, act: func() {
 				cur := b.active
-				b.openTabFromTab(t, engine.NewTabRequest{URL: u, Initiator: m.FrameURL}) // jstier.go, containers.go
+				b.openTabFromTab(t, menuTabRequest(t, m, u)) // jstier.go, containers.go
 				if cur >= 0 && cur < len(b.tabs) {
 					b.switchTab(cur) // background tab, as for images
 				}
 			}},
-			menuEntry{label: save, disabled: b.dl.m == nil || !downloadableURL(u), act: func() { b.saveURL(u, m) }},
+			menuEntry{label: save, disabled: b.dl.m == nil || !downloadableURL(u), act: func() { b.saveURL(u, m, menuOpener(t, m)) }},
 			menuEntry{label: copyAddr, disabled: b.clip == nil, act: func() { _ = b.clip.WriteClipboard(u) }},
 		)
 	}

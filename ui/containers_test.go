@@ -89,7 +89,7 @@ func TestContainerTabs(t *testing.T) {
 			}
 			return strings.Join(s, "|")
 		}
-		le := h.b.linkContainerEntry(wt, srv.URL+"/x", srv.URL)
+		le := h.b.linkContainerEntry(wt, srv.URL+"/x", engine.NewTabRequest{Initiator: srv.URL})
 		if len(le) != 1 || le[0].sub == nil || !strings.HasPrefix(labels(le[0].sub()), "No container||Personal|Shopping|Banking") {
 			t.Errorf("link menu: %v", le)
 		}
@@ -151,7 +151,7 @@ func TestContainerTabs(t *testing.T) {
 func TestContainersNotInPrivate(t *testing.T) {
 	h := startTabs(t, Config{Profile: profile.OpenPrivate(profile.DefaultPrefs(), nil), Private: true}, false)
 	h.on(func() {
-		if h.b.containers() != nil || h.b.newTabContainerEntry() != nil || h.b.linkContainerEntry(h.b.cur(), "https://x.example/", "") != nil {
+		if h.b.containers() != nil || h.b.newTabContainerEntry() != nil || h.b.linkContainerEntry(h.b.cur(), "https://x.example/", engine.NewTabRequest{}) != nil {
 			t.Error("containers offered in a private window")
 		}
 		if nt := h.b.newTabIn("", "work"); nt != nil && nt.ctr.id != "" {

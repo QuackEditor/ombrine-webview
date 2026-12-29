@@ -16,15 +16,18 @@ import (
 
 // Bounds of the menu fields (the engine's own limits, or near).
 const (
-	MaxMenuCmd       = 32
-	MaxMenuArg       = 4 << 10 // engine.ContextCommand's
-	maxMenuText      = 4 << 10 // selection, touch selection text
-	maxLinkText      = 1 << 10
-	maxSpellWord     = 256
-	maxSpellLang     = 64
-	maxSuggestions   = 5
-	MaxImagePixels   = 32 << 20 // engine maxCopyImagePixels
-	maxMenuAnchorPos = 1 << 15
+	MaxMenuCmd     = 32
+	MaxMenuArg     = 4 << 10 // engine.ContextCommand's
+	maxMenuText    = 4 << 10 // selection, touch selection text
+	maxLinkText    = 1 << 10
+	maxSpellWord   = 256
+	maxSpellLang   = 64
+	maxSuggestions = 5
+	MaxImagePixels = 32 << 20 // engine maxCopyImagePixels
+	// MaxMenuCoord bounds the keyboard menu's anchor and the touch
+	// selection's ends: the engine clamps the ends there (they may lie
+	// far outside the viewport on a tall page); the tab clamps both.
+	MaxMenuCoord = 10_000_000
 )
 
 // ContextMenu is engine.ContextMenu on the wire.
@@ -92,7 +95,7 @@ func DecodeContextMenu(b []byte) (ContextMenu, error) {
 	for range n {
 		m.Suggestions = append(m.Suggestions, r.Str(maxSpellWord))
 	}
-	if r.Done() != nil || m.ID == 0 || ax < -maxMenuAnchorPos || ax > maxMenuAnchorPos || ay < -maxMenuAnchorPos || ay > maxMenuAnchorPos {
+	if r.Done() != nil || m.ID == 0 || ax < -MaxMenuCoord || ax > MaxMenuCoord || ay < -MaxMenuCoord || ay > MaxMenuCoord {
 		return ContextMenu{}, ErrBad
 	}
 	m.AnchorX, m.AnchorY = int(ax), int(ay)
@@ -133,9 +136,8 @@ func DecodeTouchSelection(b []byte) (TouchSelection, error) {
 		var v [4]int64
 		for i := range v {
 			v[i] = r.I64()
-			// the end may be outside the viewport, not beyond the frame
-			// sizes the browser accepts
-			ok = ok && v[i] >= -maxMenuAnchorPos && v[i] <= maxMenuAnchorPos
+			// the ends may lie far outside the viewport (MaxMenuCoord)
+			ok = ok && v[i] >= -MaxMenuCoord && v[i] <= MaxMenuCoord
 		}
 		return image.Rect(int(v[0]), int(v[1]), int(v[2]), int(v[3]))
 	}
@@ -150,22 +152,38 @@ func DecodeTouchSelection(b []byte) (TouchSelection, error) {
 	return s, nil
 }
 
-// EncodeLongPress is KLongPress's payload.
-func EncodeLongPress(x, y int, mods platform.Mods) []byte {
+// EncodeLongPress is a long press (LongPress input), numbered: the tab
+// answers with a LongPressAck.
+func EncodeLongPress(seq uint64, x, y int, mods platform.Mods) []byte {
 	var w wire.Writer
+	w.U8(inLongPress)
+	w.U64(seq)
 	w.I64(int64(x))
 	w.I64(int64(y))
 	w.U32(uint32(mods))
 	return w.Out()
 }
 
-func DecodeLongPress(b []byte) (x, y int, mods platform.Mods, err error) {
+// LongPressAck is what a long press did (engine.TouchPress).
+type LongPressAck struct {
+	Seq    uint64
+	Result uint8
+}
+
+func (a LongPressAck) Encode() []byte {
+	var w wire.Writer
+	w.U64(a.Seq)
+	w.U8(a.Result)
+	return w.Out()
+}
+
+func DecodeLongPressAck(b []byte) (LongPressAck, error) {
 	r := wire.NewReader(b)
-	vx, vy, m := r.I64(), r.I64(), r.U32()
-	if r.Done() != nil || vx < -maxTouchCoord/2 || vx > maxTouchCoord || vy < -maxTouchCoord/2 || vy > maxTouchCoord {
-		return 0, 0, 0, ErrBad
+	a := LongPressAck{Seq: r.U64(), Result: r.U8()}
+	if r.Done() != nil || a.Result > MaxTouchPress {
+		return LongPressAck{}, ErrBad
 	}
-	return int(vx), int(vy), platform.Mods(m), nil
+	return a, nil
 }
 
 // MaxTouchPress bounds KLongPress's answer (engine.TouchPressEditable).
@@ -231,7 +249,8 @@ func (h ImageHead) Encode() []byte {
 func DecodeImageHead(b []byte) (ImageHead, error) {
 	r := wire.NewReader(b)
 	h := ImageHead{W: int(r.U32()), H: int(r.U32())}
-	if r.Done() != nil || h.W < 0 || h.H < 0 || (h.W == 0) != (h.H == 0) || int64(h.W)*int64(h.H) > MaxImagePixels {
+	// each side first: two 32-bit sides overflow an int64 product
+	if r.Done() != nil || h.W > MaxImagePixels || h.H > MaxImagePixels || (h.W == 0) != (h.H == 0) || int64(h.W)*int64(h.H) > MaxImagePixels {
 		return ImageHead{}, ErrBad
 	}
 	return h, nil

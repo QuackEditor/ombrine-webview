@@ -54,6 +54,7 @@ const (
 	TSelMove    = inTSelMove
 	TSelCmd     = inTSelCmd
 	TSelClear   = inTSelClear
+	LongPress   = inLongPress
 )
 
 // maxTouchCoord bounds touch coordinates (as DecodeInput's).
@@ -153,7 +154,7 @@ func EncodeDoubleTap(x, y float64) []byte {
 // IsTouchInput reports whether a KInput payload is touch input
 // (DecodeTouchInput) rather than an event for DecodeInput.
 func IsTouchInput(b []byte) bool {
-	return len(b) > 0 && b[0] >= inTouch && b[0] <= inTSelClear
+	return len(b) > 0 && b[0] >= inTouch && b[0] <= inLongPress
 }
 
 func finiteIn(v, lim float64) bool { return !math.IsNaN(v) && v >= -lim && v <= lim }
@@ -227,6 +228,13 @@ func DecodeTouchInput(b []byte) (TouchInput, error) {
 		ok = in.Cmd != ""
 	case inTSelClear:
 		in.Begin = r.Bool()
+	case inLongPress:
+		in.Seq = r.U64()
+		var okx, oky bool
+		in.X, okx = coord()
+		in.Y, oky = coord()
+		in.Mods = platform.Mods(r.U32())
+		ok = okx && oky
 	default:
 		return TouchInput{}, ErrBad
 	}

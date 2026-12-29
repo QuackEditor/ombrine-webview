@@ -101,8 +101,12 @@ type remotePage struct {
 	// process's only if its number is tabGen (an exit before the
 	// process was installed waits in early).
 	tabGen, startGen uint64
-	early            *earlyExit
-	resizing         bool // a goroutine is sending the latest size
+	// menus: the context menus shown, by the UI's IDs (remotepage_menu.go);
+	// selShown: a touch selection of the page is shown.
+	menus    map[uint64]remoteMenu
+	selShown bool
+	early    *earlyExit
+	resizing bool // a goroutine is sending the latest size
 }
 
 type earlyExit struct {
@@ -163,7 +167,8 @@ func (p *remotePage) start() error {
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
 		OnPointerLock: p.cfg.OnPointerLock, OnFullscreen: p.cfg.OnFullscreen,
-		OnContextMenu: p.contextMenu, OnTouchSelection: p.touchSelection, // remotepage_menu.go
+		OnContextMenu:    func(m proto.ContextMenu, o host.Opener) { p.contextMenu(gen, m, o) }, // remotepage_menu.go
+		OnTouchSelection: func(s proto.TouchSelection) { p.touchSelection(gen, s) },
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)
@@ -454,6 +459,7 @@ func (p *remotePage) onExit(gen uint64, e host.Exit) {
 	}
 	p.crashed, p.crashURL = dim, e.URL
 	p.mu.Unlock()
+	p.endMenus() // remotepage_menu.go
 	c := p.cfg
 	if c.OnLoading != nil {
 		c.OnLoading(false)
@@ -490,6 +496,7 @@ func (p *remotePage) Close() {
 	if t != nil {
 		t.Close()
 	}
+	p.endMenus()
 }
 
 func (p *remotePage) Navigate(u string) { p.navigate(u, nil, "") }
@@ -614,6 +621,7 @@ func (p *remotePage) restart(u string, from *openerRef) {
 	if old != nil {
 		go old.Close()
 	}
+	p.endMenus()
 	if err := p.start(); err != nil {
 		p.failed(err)
 		return
@@ -746,8 +754,8 @@ func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
 var _ Page = (*remotePage)(nil)
 
 // Touch input (tabproc/host touch.go): raw touch events with the page's
-// answers, taps, pans, flings, pinch and double-tap zoom. Long press and
-// the touch selection are not forwarded yet.
+// answers, taps, pans, flings, pinch and double-tap zoom; long press and
+// the touch selection are in remotepage_menu.go.
 
 func (p *remotePage) SendTouch(ev platform.TouchEvent, panning bool) <-chan engine.TouchAck {
 	out := make(chan engine.TouchAck, 1)

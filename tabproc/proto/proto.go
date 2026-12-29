@@ -65,7 +65,7 @@ const (
 	KTouchAck              // notify (tab to parent): TouchAck, the page's answer to a touch event sent by EncodeTouch
 	KContextMenu           // notify (tab to parent): ContextMenu; the page's context menu opens (menu.go)
 	KTouchSelection        // notify (tab to parent): TouchSelection; the touch selection's extent changed
-	KLongPress             // call (parent to tab): LongPress; reply: one byte, engine.TouchPress
+	KLongPressAck          // notify (tab to parent): LongPressAck, what a long press sent as input (EncodeLongPress) did
 	KContextImage          // stream call (parent to tab): a context menu ID; stream: ImageHead (8 bytes), then the RGBA rows
 	KAudioOutOpen          // call (tab to parent): AudioOutOpen; reply: AudioOutReady (audio.go)
 	KAudioOutData          // notify (tab to parent): AudioOutData, samples for a stream
@@ -451,6 +451,7 @@ const (
 	inTSelMove    // a touch selection handle moves
 	inTSelCmd     // a command on the touch selection
 	inTSelClear   // the touch selection ends
+	inLongPress   // a long press, numbered: the tab answers with KLongPressAck
 )
 
 const maxKeyText = 256

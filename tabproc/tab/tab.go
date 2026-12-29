@@ -204,8 +204,6 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		}
 	case proto.KAudioOutState:
 		t.audioState(m.Payload) // audio.go
-	case proto.KLongPress:
-		t.longPress(m.Payload, r) // menu.go
 	case proto.KContextImage:
 		t.contextImage(m.Payload, r) // menu.go
 	case proto.KTrim:

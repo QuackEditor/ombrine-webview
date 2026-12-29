@@ -37,6 +37,7 @@ type clipState struct {
 	mu        sync.Mutex
 	paste     time.Time // last paste shortcut sent to the tab
 	pasteLeft int       // reads that paste still allows
+	copyCmd   time.Time // last Copy or Cut chosen in the browser's menu
 	gen       uint64    // counts top-level documents and hidings: a read admitted before answers nothing after
 	write     strings.Builder
 	writeBad  bool          // the text being received is too long: dropped
@@ -96,6 +97,14 @@ func (t *Tab) noteClipInput(ev platform.Event) {
 	if !isModifier(e.Key) {
 		t.clip.pasteLeft = 0
 	}
+}
+
+// noteCopyCommand: the user chose Copy or Cut in the browser's menu or
+// toolbar; the copy that follows may be written as after a click.
+func (t *Tab) noteCopyCommand() {
+	t.clip.mu.Lock()
+	t.clip.copyCmd = time.Now()
+	t.clip.mu.Unlock()
 }
 
 // notePasteCommand: the user chose Paste in the browser's context menu
@@ -215,6 +224,9 @@ func (t *Tab) clipWrite(text string, final bool) {
 	t.clip.write.Reset()
 	t.clip.writeBad = false
 	last := t.lastActivation()
+	if c := t.clip.copyCmd; c.After(last) {
+		last = c // a Copy or Cut chosen in the browser's menu
+	}
 	if bad || last.IsZero() || time.Since(last) > activationWindow {
 		return
 	}

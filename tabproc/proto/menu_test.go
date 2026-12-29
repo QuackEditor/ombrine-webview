@@ -19,15 +19,15 @@ func TestMenuRoundTrip(t *testing.T) {
 	if got, err := DecodeContextMenu(long.Encode()); err != nil || len(got.Selection) != maxMenuText || len(got.Suggestions) != maxSuggestions {
 		t.Fatalf("clipped menu: %d %d %v", len(got.Selection), len(got.Suggestions), err)
 	}
-	s := TouchSelection{Active: true, Start: image.Rect(1, 2, 3, 40), End: image.Rect(-5, 6, 7, 80), Editable: true, CanPaste: true, Text: "w"}
+	s := TouchSelection{Active: true, Start: image.Rect(1, 2, 3, 40), End: image.Rect(-5, 6, 7, 9_000_000), Editable: true, CanPaste: true, Text: "w"}
 	if got, err := DecodeTouchSelection(s.Encode()); err != nil || got != s {
 		t.Fatalf("selection: %+v %v", got, err)
 	}
 	if got, err := DecodeTouchSelection(TouchSelection{Password: true, Text: "secret"}.Encode()); err != nil || got.Text != "" {
 		t.Fatalf("password selection text kept: %+v %v", got, err)
 	}
-	if x, y, mods, err := DecodeLongPress(EncodeLongPress(3, 4, 2)); err != nil || x != 3 || y != 4 || mods != 2 {
-		t.Fatalf("long press: %d %d %d %v", x, y, mods, err)
+	if a, err := DecodeLongPressAck(LongPressAck{Seq: 4, Result: 2}.Encode()); err != nil || a != (LongPressAck{4, 2}) {
+		t.Fatalf("long press answer: %+v %v", a, err)
 	}
 	if h, err := DecodeImageHead(ImageHead{W: 3, H: 2}.Encode()); err != nil || h != (ImageHead{3, 2}) {
 		t.Fatalf("image head: %+v %v", h, err)
@@ -40,6 +40,7 @@ func TestMenuRoundTrip(t *testing.T) {
 		{EncodeTSelMove(1, 10, 20, true), TouchInput{Op: TSelMove, Handle: 1, X: 10, Y: 20, Begin: true}},
 		{EncodeTSelCmd("copy"), TouchInput{Op: TSelCmd, Cmd: "copy"}},
 		{EncodeTSelClear(true), TouchInput{Op: TSelClear, Begin: true}},
+		{EncodeLongPress(6, 3, 4, 2), TouchInput{Op: LongPress, Seq: 6, X: 3, Y: 4, Mods: 2}},
 	} {
 		if !IsTouchInput(c.b) {
 			t.Errorf("%+v: not routed as touch input", c.want)
@@ -64,17 +65,20 @@ func TestMenuRoundTrip(t *testing.T) {
 
 func TestMenuDecodeRejects(t *testing.T) {
 	bad := map[string][]byte{
-		"menu no id":   ContextMenu{}.Encode(),
-		"menu anchor":  ContextMenu{ID: 1, AnchorX: 1 << 20}.Encode(),
-		"menu short":   ContextMenu{ID: 1}.Encode()[:10],
-		"menu extra":   append(ContextMenu{ID: 1}.Encode(), 0),
-		"sel far":      TouchSelection{Start: image.Rect(0, 0, 1<<20, 1)}.Encode(),
-		"sel extra":    append(TouchSelection{}.Encode(), 1),
-		"press far":    EncodeLongPress(1<<20, 0, 0),
-		"head huge":    ImageHead{W: 1 << 16, H: 1 << 16}.Encode(),
-		"head half":    ImageHead{W: 3}.Encode(),
-		"move far":     EncodeTSelMove(0, 1<<20, 0, false),
-		"menu id zero": EncodeMenuID(0),
+		"menu no id":    ContextMenu{}.Encode(),
+		"menu anchor":   ContextMenu{ID: 1, AnchorX: MaxMenuCoord + 1}.Encode(),
+		"menu short":    ContextMenu{ID: 1}.Encode()[:10],
+		"menu extra":    append(ContextMenu{ID: 1}.Encode(), 0),
+		"sel far":       TouchSelection{Start: image.Rect(0, 0, MaxMenuCoord+1, 1)}.Encode(),
+		"sel extra":     append(TouchSelection{}.Encode(), 1),
+		"press far":     EncodeLongPress(1, 1<<20, 0, 0),
+		"press answer":  LongPressAck{Result: MaxTouchPress + 1}.Encode(),
+		"head overflow": {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		"head wraps":    ImageHead{W: 0xC0000000, H: 0xC0000000}.Encode(),
+		"head huge":     ImageHead{W: 1 << 16, H: 1 << 16}.Encode(),
+		"head half":     ImageHead{W: 3}.Encode(),
+		"move far":      EncodeTSelMove(0, 1<<20, 0, false),
+		"menu id zero":  EncodeMenuID(0),
 	}
 	many := ContextMenu{ID: 1}.Encode()
 	many[len(many)-1] = maxSuggestions + 1 // the suggestion count
@@ -88,8 +92,8 @@ func TestMenuDecodeRejects(t *testing.T) {
 			_, err = DecodeContextMenu(b)
 		case strings.HasPrefix(name, "sel"):
 			_, err = DecodeTouchSelection(b)
-		case strings.HasPrefix(name, "press"):
-			_, _, _, err = DecodeLongPress(b)
+		case name == "press answer":
+			_, err = DecodeLongPressAck(b)
 		case strings.HasPrefix(name, "head"):
 			_, err = DecodeImageHead(b)
 		default:

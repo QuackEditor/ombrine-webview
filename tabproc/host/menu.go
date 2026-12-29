@@ -28,13 +28,18 @@ const (
 	longPressWait = 5 * time.Second
 	// imageWait bounds receiving a copied image.
 	imageWait = 30 * time.Second
+	// maxLongPresses bounds long presses awaiting the tab's answer.
+	maxLongPresses = 16
 )
 
 type menuState struct {
 	mu        sync.Mutex
 	asked     time.Time // last right click, menu key or long press sent
 	used      bool      // a menu opened since
-	longPress bool      // a long press was sent (touch selections follow one)
+	longPress bool      // a long press was sent to this document (touch selections follow one)
+	selActive bool      // the UI shows a touch selection of the tab
+	seq       uint64    // long presses sent
+	pending   map[uint64]chan uint8
 }
 
 // noteMenuInput records the input that opens a context menu in the
@@ -46,7 +51,11 @@ func (t *Tab) noteMenuInput(ev platform.Event) {
 	case platform.MouseEvent:
 		ask = e.Button == platform.ButtonRight && (e.Kind == platform.MouseDown || e.Kind == platform.MouseUp)
 	case platform.KeyEvent:
-		ask = e.Down && !e.Repeat && (e.Key == "ContextMenu" || e.Key == "F10")
+		// the engine's shortcut (engine/controls.go): Shift, no other
+		// accelerator
+		m := e.Mods
+		ask = e.Down && !e.Repeat && (e.Key == "ContextMenu" || e.Key == "F10") &&
+			m&platform.ModShift != 0 && m&(platform.ModCtrl|platform.ModMeta|platform.ModAlt) == 0
 	}
 	if ask {
 		t.menuAsked(false)
@@ -60,7 +69,8 @@ func (t *Tab) menuAsked(longPress bool) {
 	t.menu.mu.Unlock()
 }
 
-// contextMenu checks the tab's report and passes it to the UI.
+// contextMenu checks the tab's report and passes it to the UI, with the
+// browser's record of the document the menu is for.
 func (t *Tab) contextMenu(m proto.ContextMenu) {
 	t.menu.mu.Lock()
 	ok := !t.menu.used && !t.menu.asked.IsZero() && time.Since(t.menu.asked) <= menuWindow
@@ -79,47 +89,120 @@ func (t *Tab) contextMenu(m proto.ContextMenu) {
 	// the documents the browser knows this tab hosts (it is the new
 	// tab's initiator for "Open link in new tab"), else the page's.
 	m.PageURL = top.URL.String()
-	if _, found := t.net.Docs.Find(func(d broker.Doc) bool { return d.URL != nil && d.URL.String() == m.FrameURL }); !found {
-		m.FrameURL = m.PageURL
+	doc, found := t.net.Docs.Find(func(d broker.Doc) bool { return d.URL != nil && d.URL.String() == m.FrameURL })
+	if !found {
+		doc, m.FrameURL = top, m.PageURL
 	}
-	t.o.OnContextMenu(m)
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	if !t.closed {
+		// The opener keeps an opaque (sandboxed) document opaque: the UI
+		// must not rebuild one from the URL.
+		t.o.OnContextMenu(m, Opener{doc})
+	}
 }
 
 func (t *Tab) touchSelection(s proto.TouchSelection) {
 	t.menu.mu.Lock()
 	ok := t.menu.longPress
+	if ok {
+		t.menu.selActive = s.Active
+	}
 	t.menu.mu.Unlock()
-	if ok && t.o.OnTouchSelection != nil {
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	if ok && !t.closed && t.o.OnTouchSelection != nil {
 		t.o.OnTouchSelection(s)
 	}
 }
 
-// LongPress sends a long press at x, y (page-area device pixels); the
-// channel (buffered) receives what it did (engine.TouchPress values;
-// 0 if the tab did not answer in time).
+// endMenus: the document changed or the tab ended. No menu request or
+// long press carries over; a touch selection the UI shows ends (the tab
+// may never say so).
+func (t *Tab) endMenus() {
+	t.menu.mu.Lock()
+	t.menu.used, t.menu.longPress = true, false
+	active := t.menu.selActive
+	t.menu.selActive = false
+	t.menu.mu.Unlock()
+	if !active {
+		return
+	}
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	if !t.closed && t.o.OnTouchSelection != nil {
+		t.o.OnTouchSelection(proto.TouchSelection{})
+	}
+}
+
+// LongPress sends a long press at x, y (page-area device pixels), in
+// order with the other input; the channel (buffered) receives what it
+// did (engine.TouchPress values; 0 if the tab did not answer in time or
+// ended).
 func (t *Tab) LongPress(x, y int, mods platform.Mods) <-chan uint8 {
 	ch := make(chan uint8, 1)
 	t.menuAsked(true)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), longPressWait)
-		defer cancel()
-		v, err := t.mux.Call(ctx, proto.KLongPress, proto.EncodeLongPress(x, y, mods))
-		if err != nil || len(v.Payload) != 1 || v.Payload[0] > proto.MaxTouchPress {
-			ch <- 0
-			return
-		}
-		ch <- v.Payload[0]
-	}()
+	t.menu.mu.Lock()
+	t.menu.seq++
+	seq := t.menu.seq
+	if t.menu.pending == nil {
+		t.menu.pending = map[uint64]chan uint8{}
+	}
+	if len(t.menu.pending) >= maxLongPresses {
+		t.menu.mu.Unlock()
+		ch <- 0
+		return ch
+	}
+	t.menu.pending[seq] = ch
+	t.menu.mu.Unlock()
+	if t.mux.Notify(proto.KInput, proto.EncodeLongPress(seq, x, y, mods)) != nil {
+		t.longPressDone(seq, 0)
+		return ch
+	}
+	time.AfterFunc(longPressWait, func() { t.longPressDone(seq, 0) })
 	return ch
+}
+
+// longPressDone answers long press seq once (later answers are ignored).
+func (t *Tab) longPressDone(seq uint64, v uint8) {
+	t.menu.mu.Lock()
+	ch := t.menu.pending[seq]
+	delete(t.menu.pending, seq)
+	t.menu.mu.Unlock()
+	if ch != nil {
+		ch <- v
+	}
+}
+
+// dropLongPresses answers every pending long press: the tab ended.
+func (t *Tab) dropLongPresses() {
+	t.menu.mu.Lock()
+	var seqs []uint64
+	for s := range t.menu.pending {
+		seqs = append(seqs, s)
+	}
+	t.menu.mu.Unlock()
+	for _, s := range seqs {
+		t.longPressDone(s, 0)
+	}
 }
 
 // ContextCommand sends the user's choice in the context menu id.
 func (t *Tab) ContextCommand(id uint64, cmd, arg string) {
 	if b := proto.EncodeContextCmd(id, cmd, arg); b != nil {
-		if cmd == "paste" {
-			t.notePasteCommand() // clipboard.go
-		}
+		t.noteMenuCommand(cmd)
 		t.mux.Notify(proto.KInput, b)
+	}
+}
+
+// noteMenuCommand: Paste allows a clipboard read, Copy and Cut a write,
+// as their shortcuts would (clipboard.go).
+func (t *Tab) noteMenuCommand(cmd string) {
+	switch cmd {
+	case "paste":
+		t.notePasteCommand()
+	case "copy", "cut":
+		t.noteCopyCommand()
 	}
 }
 
@@ -133,9 +216,7 @@ func (t *Tab) TouchSelectionMove(handle, x, y int, begin bool) {
 
 func (t *Tab) TouchSelectionCommand(cmd string) {
 	if b := proto.EncodeTSelCmd(cmd); b != nil {
-		if cmd == "paste" {
-			t.notePasteCommand()
-		}
+		t.noteMenuCommand(cmd)
 		t.mux.Notify(proto.KInput, b)
 	}
 }
