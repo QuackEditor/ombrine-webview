@@ -74,6 +74,8 @@ const (
 	KOpaqueClient          // call (tab to parent): OpaqueClient; reply: the opaque document's ID (u64)
 	KSearch                // stream call (tab to parent): SearchReq; stream: SearchHead, then the body (search.go)
 	KSearchLocal           // notification (parent to tab): u64, the local record of a search page a history step returned to (search.go)
+	KMediaSession          // notification (tab to parent): MediaSession, for the OS media controls (mediasession.go)
+	KMediaAction           // notification (parent to tab): MediaAction, from the OS media controls (mediasession.go)
 )
 
 // Command ops (KCommand).

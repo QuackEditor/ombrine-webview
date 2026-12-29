@@ -179,6 +179,15 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		if err == nil && p != nil {
 			p.SetVisible(v)
 		}
+	case proto.KMediaAction:
+		if a, err := proto.DecodeMediaAction(m.Payload); err == nil {
+			t.mu.Lock()
+			p := t.page
+			t.mu.Unlock()
+			if p != nil {
+				p.MediaAction(proto.MediaActions[a.Action], a.Seek)
+			}
+		}
 	case proto.KSearchLocal:
 		t.searchLocal(m.Payload) // search.go (a bad one changes nothing)
 	case proto.KCommand:
@@ -322,9 +331,13 @@ func (t *tab) start(in proto.Init) error {
 		OnFrameGone:  func(id uint64) { t.mux.Notify(proto.KFrameGone, proto.EncodeFrameGone(id)) },
 		OpaqueClient: t.opaqueClient,
 		SearchFetch:  t.searchFetch, // search.go
-		OnTitle:      func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
-		OnURL:        func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
-		OnLoading:    func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnMediaSession: func(s engine.MediaSession) { // the OS media controls
+			t.mux.Notify(proto.KMediaSession, proto.MediaSession{Title: s.Title, Artist: s.Artist, Album: s.Album, State: s.State,
+				Actions: s.Actions, Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition}.Encode())
+		},
+		OnTitle:   func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
+		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
+		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
 		OnHistory: func(back, fwd bool) {
 			t.setState(func(st *proto.State) { st.CanBack, st.CanForward = back, fwd })
 		},

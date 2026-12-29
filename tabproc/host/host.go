@@ -120,6 +120,9 @@ type Options struct {
 	// tab's page, as engine.Config.OnFullscreen;
 	// Tab.SetFullscreenState answers.
 	OnFullscreen func(on bool, origin string)
+	// OnMediaSession reports the tab's media session for the OS media
+	// controls (mediasession.go; any goroutine, at most every 100 ms).
+	OnMediaSession func(MediaSession)
 	// OpenAudio opens an output stream for the tab's sound (default:
 	// platform.OpenAudioOrSilent).
 	OpenAudio func(platform.AudioConfig) (platform.AudioStream, error)
@@ -189,6 +192,7 @@ type Tab struct {
 	touch   touchState    // touch.go
 	menu    menuState     // menu.go
 	search  searchState   // search.go
+	media   mediaState    // mediasession.go
 	audio   audioOutState // audio.go
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
@@ -650,6 +654,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		var w wire.Writer
 		w.U64(uint64(id))
 		r.Reply(proto.KOpaqueClient, w.Out())
+	case proto.KMediaSession:
+		if err := t.mediaSessionMsg(m); err != nil { // mediasession.go
+			t.fail(fmt.Errorf("host: bad media session: %w", err))
+		}
 	case proto.KSearch:
 		if err := t.searchMsg(m, r); err != nil { // search.go
 			t.fail(fmt.Errorf("host: bad search: %w", err))
