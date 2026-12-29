@@ -55,19 +55,25 @@ func isOtherSpaceSeparator(r rune) bool {
 	return r != ' ' && r != 0xA0 && unicode.Is(unicode.Zs, r)
 }
 
-// visuallyFirst reports whether part k comes first on the line in
-// visual order, but for zero-width parts (inline box edges, out-of-flow
-// placeholders, breaks).
-func visuallyFirst(order []int, parts []part, items []inlineItem, k int) bool {
+// hangLeft returns the hanging width at the visual start of the line:
+// that of the right-to-left parts holding hanging text (hp onwards)
+// that come first in visual order, skipping zero-width parts.
+func hangLeft(order []int, parts []part, items []inlineItem, hp int, hangPartW []float64) float64 {
+	w := 0.0
 	for _, j := range order {
-		if j == k {
-			return true
+		it := &items[parts[j].it]
+		if it.kind != itText && it.kind != itAtomic || it.kind == itText && parts[j].to <= parts[j].from {
+			continue
 		}
-		if items[parts[j].it].kind == itText || items[parts[j].it].kind == itAtomic {
-			return false
+		if it.kind != itText || j < hp || it.level%2 == 0 || hangPartW[j] == 0 {
+			break
+		}
+		w += hangPartW[j]
+		if q := parts[j]; j == hp && hangPartW[j] < it.textWidth(q.from, q.to) {
+			break // text before the hanging part of it
 		}
 	}
-	return false
+	return w
 }
 
 // trailingHangable returns where the run of spaces and other space
@@ -126,7 +132,8 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 	hangW, conditional := 0.0, false
 	// the hanging text: from byte hq of part hp to the end of the line;
 	// hpLast is its logically last part
-	hp, hq, hpLast := -1, 0, -1
+	hp, hq := -1, 0
+	var hangPartW []float64 // the hanging width in each part
 	for k := len(parts) - 1; k >= 0; k-- {
 		p := &parts[k]
 		it := &items[p.it]
@@ -140,12 +147,14 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 			break
 		}
 		q := trailingHangable(para, p.from, p.to)
-		hangW += it.textWidth(q, p.to)
 		if q < p.to {
+			w := it.textWidth(q, p.to)
+			hangW += w
 			hp, hq = k, q
-			if hpLast < 0 {
-				hpLast = k
+			if hangPartW == nil {
+				hangPartW = make([]float64, len(parts))
 			}
+			hangPartW[k] = w
 		}
 		if it.ws == css.WhiteSpaceCollapsePreserve {
 			conditional = conditional || lastLine
@@ -251,6 +260,9 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 	}
 	if conditional && hangW > 0 {
 		hangW = math.Max(0, math.Min(hangW, total-avail))
+		if hangW == 0 {
+			hp = -1 // nothing hangs: justification widens them too
+		}
 	}
 	free := avail - (total - hangW)
 	offset := 0.0
@@ -290,10 +302,10 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 			offset = 0
 		}
 	}
-	if hangW > 0 && hpLast >= 0 && items[parts[hpLast].it].level%2 == 1 && visuallyFirst(order, parts, items, hpLast) {
-		// right-to-left text ends on the left: the hanging spaces
-		// stick out there
-		offset -= hangW
+	if hangW > 0 && hp >= 0 {
+		// right-to-left text ends on the left: the hanging spaces of the
+		// right-to-left parts at the visual start stick out there
+		offset -= math.Min(hangW, hangLeft(order, parts, items, hp, hangPartW))
 	}
 	startX := lb.cx + left + offset
 	if !rtl {
@@ -583,7 +595,14 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 				applyTabs(g, it, p.tabs)
 			}
 			if justify > 0 {
-				g = justifyGlyphs(g, para[it.start:], justify)
+				// hanging spaces are not widened
+				lim := len(para) - it.start
+				if hp >= 0 && k > hp {
+					lim = 0
+				} else if k == hp {
+					lim = hq - it.start
+				}
+				g = justifyGlyphs(g, para[it.start:], justify, lim)
 			}
 			fr := &frag{kind: fragText, box: it.box, x: p.x, w: p.w, y: base - f.ascent, h: f.ascent + f.descent,
 				baseline: base, glyphs: g, gfonts: it.gfonts, font: f, style: it.style, decos: it.decos, level: it.level,
@@ -876,11 +895,11 @@ func (lb *lineBreaker) sliceGlyphs(k, from, to int, rtl, own bool) text.PackedGl
 
 // justifyGlyphs widens space glyphs by extra. s is the item text (clusters
 // index into it).
-func justifyGlyphs(g text.PackedGlyphs, s string, extra float64) text.PackedGlyphs {
+func justifyGlyphs(g text.PackedGlyphs, s string, extra float64, limit int) text.PackedGlyphs {
 	x := 0.0
 	for i := range g {
 		c := int(g[i].Cluster)
-		if c >= 0 && c < len(s) && s[c] == ' ' {
+		if c >= 0 && c < len(s) && c < limit && s[c] == ' ' {
 			g[i].Advance += extra
 		}
 		g[i].X = x

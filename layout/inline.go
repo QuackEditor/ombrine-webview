@@ -1539,7 +1539,7 @@ func (lb *lineBreaker) run() {
 			}
 			lb.l.t.tick()
 			np, mand := d.nextBreak(off)
-			segParts, ni, noff, segW, segTrail, segContent, segFloats := lb.segment(i, off, np)
+			segParts, ni, noff, segW, segTrail, segContent, segFloats, segOnlyHang := lb.segment(i, off, np)
 			if len(segParts) == 0 && ni == i && noff == off {
 				// no progress: force consumption of one item
 				segParts = []part{{it: i, from: items[i].start, to: items[i].end}}
@@ -1563,7 +1563,7 @@ func (lb *lineBreaker) run() {
 			}
 			// a segment of nothing but hanging spaces and space separators
 			// (U+3000 after a space) hangs with the spaces before it
-			allHang := segContent && segTrail > 0 && segW-segTrail <= eps
+			allHang := segContent && segOnlyHang && segTrail > 0
 			fits := lw+segW-segTrail <= avail+eps || allHang && lw-trail <= avail+eps
 			if hasContent && !fits {
 				break
@@ -1587,6 +1587,7 @@ func (lb *lineBreaker) run() {
 				if cut != nil {
 					segParts, ni, noff, segW, segTrail = cut.parts, cut.ni, cut.noff, cut.w, 0
 					mand = false
+					allHang = false
 				}
 			}
 			parts = append(parts, segParts...)
@@ -1694,9 +1695,12 @@ func (lb *lineBreaker) segHasEdgeOrBR(ps []part) bool {
 }
 
 // segment collects the items from (i, off) up to break opportunity np.
-func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trail float64, content bool, floats []int) {
+func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trail float64, content bool, floats []int, onlyHang bool) {
 	items := lb.d.items
 	para := lb.d.para
+	// onlyHang: nothing but hanging spaces and space separators (and
+	// zero-width parts)
+	onlyHang = true
 	for i < len(items) {
 		it := &items[i]
 		switch it.kind {
@@ -1724,7 +1728,13 @@ func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trai
 				}
 				if hang {
 					// (other space separators hang too, but are content)
-					sp = it.textWidth(trailingHangable(para, off, k), to)
+					kh := trailingHangable(para, off, k)
+					sp = it.textWidth(kh, to)
+					if kh > off {
+						onlyHang = false
+					}
+				} else {
+					onlyHang = false
 				}
 				if k > off && (it.ws == css.WhiteSpaceCollapseBreakSpaces || !onlyIgnorable(para[off:k])) {
 					content = true
@@ -1747,6 +1757,9 @@ func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trai
 			}
 			ps = append(ps, part{it: i, from: it.start, to: it.start})
 			w += it.edge
+			if it.edge != 0 {
+				onlyHang = false
+			}
 			i++
 		case itClose:
 			if it.start > np {
@@ -1754,6 +1767,9 @@ func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trai
 			}
 			ps = append(ps, part{it: i, from: it.start, to: it.start})
 			w += it.edge
+			if it.edge != 0 {
+				onlyHang = false
+			}
 			i++
 		case itAtomic:
 			if it.start >= np {
@@ -1763,6 +1779,7 @@ func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trai
 			w += it.w
 			content = true
 			trail = 0
+			onlyHang = false
 			off = it.end
 			i++
 		case itBR:
@@ -1787,7 +1804,7 @@ func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trai
 		}
 	}
 done:
-	return ps, i, off, w, trail, content, floats
+	return ps, i, off, w, trail, content, floats, onlyHang
 }
 
 func onlyIgnorable(s string) bool {

@@ -67,10 +67,10 @@ const (
 type WordBreak int
 
 const (
-	WordBreakNormal   WordBreak = iota
-	WordBreakBreakAll           // word-break: break-all
-	WordBreakKeepAll            // word-break: keep-all
-	WordBreakKeepHangul         // word-break: keep-hangul (keep-all for Korean only)
+	WordBreakNormal     WordBreak = iota
+	WordBreakBreakAll             // word-break: break-all
+	WordBreakKeepAll              // word-break: keep-all
+	WordBreakKeepHangul           // word-break: keep-hangul (keep-all for Korean only)
 )
 
 // LineBreakOptions tailor LineBreaks to the CSS line-break / word-break properties.
