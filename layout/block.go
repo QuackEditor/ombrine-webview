@@ -317,11 +317,13 @@ func (l *lctx) layoutFlowChildren(b *Box, f *bfc, bx, by, cbH float64, topCollap
 		c.lastCBW = cw
 		if c.abspos {
 			sx, sy := cx, cy+y
-			// an inline-level box before any in-flow content would have
-			// started the first line: text-indent moves it
+			// an inline-level box would have started a line: the first
+			// one, or with each-line one after a block-level box, which
+			// text-indent moves (hanging inverts that)
 			ind := 0.0
-			if !seenInFlow && c.Style.OriginalDisplayInline() && !b.Style.TextIndent.Hanging {
-				ind, _ = fc.Length(b.Style.TextIndent.Length, cw)
+			ti := b.Style.TextIndent
+			if c.Style.OriginalDisplayInline() && (!seenInFlow || ti.EachLine) != ti.Hanging {
+				ind, _ = fc.Length(ti.Length, cw)
 			}
 			if b.Style.Direction == css.DirectionRtl {
 				sx = cx + cw - ind // inline-start edge

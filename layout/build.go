@@ -1141,32 +1141,42 @@ func transformText(s string, tt css.TextTransform, n *dom.Node) string {
 // the content language (Turkish and Azeri dotted i, Lithuanian,
 // Greek accents, Dutch IJ), as CSS Text 3 §2.1 asks.
 func changeCase(s string, upper bool, n *dom.Node) string {
-	ascii := true
+	ascii, hasI := true, false
 	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
+		if c := s[i]; c >= utf8.RuneSelf {
 			ascii = false
 			break
+		} else if c == 'i' || c == 'I' {
+			hasI = true
 		}
 	}
-	tag := language.Und
+	if ascii && !hasI {
+		// no language maps other ASCII letters differently
+		if upper {
+			return strings.ToUpper(s)
+		}
+		return strings.ToLower(s)
+	}
+	lang := ""
 	if n != nil {
-		if l := n.Lang(); l != "" {
-			if t, err := language.Parse(l); err == nil {
-				tag = t
-			}
+		lang = primaryLang(n.Lang())
+	}
+	turkic := lang == "tr" || lang == "az"
+	if ascii && !turkic {
+		if upper {
+			return strings.ToUpper(s)
+		}
+		return strings.ToLower(s)
+	}
+	// only the primary language subtag tailors case mappings (tr, az,
+	// lt, el, nl): never parse the whole attribute, which a page can
+	// make arbitrarily long
+	tag := language.Und
+	if lang != "" {
+		if t, err := language.Parse(lang); err == nil {
+			tag = t
 		}
 	}
-	if ascii {
-		// only Turkish and Azeri map ASCII letters differently (i, I)
-		if b, _ := tag.Base(); b.String() != "tr" && b.String() != "az" {
-			if upper {
-				return strings.ToUpper(s)
-			}
-			return strings.ToLower(s)
-		}
-	}
-	b, _ := tag.Base()
-	turkic := b.String() == "tr" || b.String() == "az"
 	if upper {
 		// Greek letters with a iota subscript keep it (ᾀ to ᾈ, not ἈΙ),
 		// as browsers and the WPT references do
@@ -1192,6 +1202,47 @@ func changeCase(s string, upper bool, n *dom.Node) string {
 		s = strings.ReplaceAll(s, "\u0130", "I")
 	}
 	return cases.Lower(tag).String(s)
+}
+
+// primaryLang returns the primary language subtag of a BCP 47 tag in
+// lower case ("tr" for "tr-TR"), or "" when it is not 2 to 8 letters or
+// when an explicit script other than the language's own follows it
+// ("tr-Cyrl": the Turkish case rules are for Latin). It reads at most
+// the first 14 bytes, however long the attribute is.
+func primaryLang(tag string) string {
+	if len(tag) > 14 {
+		tag = tag[:14] // 8 letters, a separator, a script, a separator
+	}
+	sub := func(s string) (string, string) {
+		end := strings.IndexAny(s, "-_")
+		if end < 0 {
+			return s, ""
+		}
+		return s[:end], s[end+1:]
+	}
+	letters := func(s string) bool {
+		for i := 0; i < len(s); i++ {
+			if c := s[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+				return false
+			}
+		}
+		return true
+	}
+	p, rest := sub(tag)
+	if len(p) < 2 || len(p) > 8 || !letters(p) {
+		return ""
+	}
+	p = strings.ToLower(p)
+	if sc, _ := sub(rest); len(sc) == 4 && letters(sc) {
+		own := "latn"
+		if p == "el" {
+			own = "grek"
+		}
+		if strings.ToLower(sc) != own {
+			return ""
+		}
+	}
+	return p
 }
 
 func isWordChar(r rune) bool {

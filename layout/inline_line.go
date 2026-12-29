@@ -55,6 +55,21 @@ func isOtherSpaceSeparator(r rune) bool {
 	return r != ' ' && r != 0xA0 && unicode.Is(unicode.Zs, r)
 }
 
+// visuallyFirst reports whether part k comes first on the line in
+// visual order, but for zero-width parts (inline box edges, out-of-flow
+// placeholders, breaks).
+func visuallyFirst(order []int, parts []part, items []inlineItem, k int) bool {
+	for _, j := range order {
+		if j == k {
+			return true
+		}
+		if items[parts[j].it].kind == itText || items[parts[j].it].kind == itAtomic {
+			return false
+		}
+	}
+	return false
+}
+
 // trailingHangable returns where the run of spaces and other space
 // separators ending para[from:to] starts.
 func trailingHangable(para string, from, to int) int {
@@ -109,6 +124,9 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 	// (only when the overflow needs it before a forced break in
 	// pre-wrap)
 	hangW, conditional := 0.0, false
+	// the hanging text: from byte hq of part hp to the end of the line;
+	// hpLast is its logically last part
+	hp, hq, hpLast := -1, 0, -1
 	for k := len(parts) - 1; k >= 0; k-- {
 		p := &parts[k]
 		it := &items[p.it]
@@ -123,6 +141,12 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 		}
 		q := trailingHangable(para, p.from, p.to)
 		hangW += it.textWidth(q, p.to)
+		if q < p.to {
+			hp, hq = k, q
+			if hpLast < 0 {
+				hpLast = k
+			}
+		}
 		if it.ws == css.WhiteSpaceCollapsePreserve {
 			conditional = conditional || lastLine
 		} else {
@@ -212,6 +236,19 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 			}
 		}
 	}
+	// justifiable counts the spaces of part k that justification
+	// widens: not the hanging ones
+	justifiable := func(k int) int {
+		p := parts[k]
+		if items[p.it].kind != itText || hp >= 0 && k > hp {
+			return 0
+		}
+		to := p.to
+		if k == hp {
+			to = hq
+		}
+		return strings.Count(para[p.from:to], " ")
+	}
 	if conditional && hangW > 0 {
 		hangW = math.Max(0, math.Min(hangW, total-avail))
 	}
@@ -236,14 +273,7 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 		if free > 0 {
 			n := 0
 			for _, k := range order {
-				p := parts[k]
-				if items[p.it].kind == itText {
-					for q := p.from; q < p.to; q++ {
-						if para[q] == ' ' {
-							n++
-						}
-					}
-				}
+				n += justifiable(k)
 			}
 			if n > 0 {
 				justify = free / float64(n)
@@ -260,8 +290,9 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 			offset = 0
 		}
 	}
-	if rtl {
-		// the hanging spaces end the line on its left
+	if hangW > 0 && hpLast >= 0 && items[parts[hpLast].it].level%2 == 1 && visuallyFirst(order, parts, items, hpLast) {
+		// right-to-left text ends on the left: the hanging spaces
+		// stick out there
 		offset -= hangW
 	}
 	startX := lb.cx + left + offset
@@ -275,14 +306,8 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 	for _, k := range order {
 		p := &parts[k]
 		p.x = x
-		if justify > 0 && items[p.it].kind == itText {
-			n := 0
-			for q := p.from; q < p.to; q++ {
-				if para[q] == ' ' {
-					n++
-				}
-			}
-			p.w += justify * float64(n)
+		if justify > 0 {
+			p.w += justify * float64(justifiable(k))
 		}
 		x += p.w
 	}
@@ -599,7 +624,7 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 		lb.l.clampLine(lb.root, ln, hasContent)
 	}
 	// ellipsis
-	if cs.TextOverflow == css.TextOverflowEllipsis && cs.OverflowX != css.OverflowVisible && lineW > avail+eps {
+	if cs.TextOverflow == css.TextOverflowEllipsis && cs.OverflowX != css.OverflowVisible && lineW-hangW > avail+eps {
 		if rtl {
 			// the end edge is on the left: content overflows there
 			lb.l.ellipsizeLineRTL(lb.root, ln, lb.cx+left)
@@ -895,6 +920,20 @@ func bidiOrder(parts []part, items []inlineItem, rtl bool) []int {
 			seenL = true
 		}
 	}
+	// inline boxes open at each part (on this line): a placeholder inside
+	// one keeps the box's level, or reordering would split the box
+	openDepth := make([]int, n)
+	for k, depth := 0, 0; k < n; k++ {
+		openDepth[k] = depth
+		switch items[parts[k].it].kind {
+		case itOpen:
+			depth++
+		case itClose:
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
 	maxL, minOdd := uint8(0), uint8(255)
 	for k := range parts {
 		order[k] = k
@@ -906,7 +945,7 @@ func bidiOrder(parts []part, items []inlineItem, rtl bool) []int {
 			if it.kind == itClose && hasPrev[k] {
 				lv = prevLv[k]
 			}
-			if it.kind == itAbs && (!hasPrev[k] || prevLv[k]%2 != lv%2) {
+			if it.kind == itAbs && openDepth[k] == 0 && (!hasPrev[k] || prevLv[k]%2 != lv%2) {
 				// a static position placeholder is a neutral (UAX #9
 				// N1, N2): the paragraph's direction at the line start or
 				// between runs of opposite directions

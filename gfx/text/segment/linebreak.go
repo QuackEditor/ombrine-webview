@@ -207,9 +207,11 @@ func LineBreaks(s string, opts LineBreakOptions) []Break {
 				c = lbAL
 			}
 		case WordBreakKeepHangul:
-			switch c {
-			case lbH2, lbH3, lbJL, lbJV, lbJT:
+			switch {
+			case c == lbH2, c == lbH3, c == lbJL, c == lbJV, c == lbJT:
 				c = lbAL
+			case c == lbID && (r >= 0x3131 && r <= 0x318E || r >= 0xFFA0 && r <= 0xFFDC):
+				c = lbAL // Hangul Compatibility Jamo and halfwidth jamo
 			}
 		}
 		raw[i] = c

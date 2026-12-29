@@ -1561,7 +1561,10 @@ func (lb *lineBreaker) run() {
 					avail = right - left - ind
 				}
 			}
-			fits := lw+segW-segTrail <= avail+eps
+			// a segment of nothing but hanging spaces and space separators
+			// (U+3000 after a space) hangs with the spaces before it
+			allHang := segContent && segTrail > 0 && segW-segTrail <= eps
+			fits := lw+segW-segTrail <= avail+eps || allHang && lw-trail <= avail+eps
 			if hasContent && !fits {
 				break
 			}
@@ -1590,7 +1593,11 @@ func (lb *lineBreaker) run() {
 			lw0 := lw - trail // line width before this segment
 			if segContent {
 				lw += segW
-				trail = segTrail
+				if allHang {
+					trail += segTrail
+				} else {
+					trail = segTrail
+				}
 				hasContent = true
 			} else {
 				lw += segW

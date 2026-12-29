@@ -104,6 +104,9 @@ func orientGlyphs(gs Glyphs, s string, mode Orientation, center float64) {
 			continue
 		}
 		r, _ := utf8.DecodeRuneInString(s[g.Cluster:])
+		if r < 0x20 || r >= 0x7F && r < 0xA0 {
+			r, _ = visibleControl(r) // drawn as its stand-in (itemize)
+		}
 		if mode == VerticalMixed {
 			switch verticalOrientation(r) {
 			case voR:

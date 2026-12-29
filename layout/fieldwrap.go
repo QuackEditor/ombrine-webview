@@ -37,6 +37,8 @@ func FieldWrapOf(cs *css.ComputedStyle) FieldWrap {
 		fw.WordBreak = text.WordBreakBreakAll
 	case css.WordBreakKeepAll:
 		fw.WordBreak = text.WordBreakKeepAll
+	case css.WordBreakKeepHangul:
+		fw.WordBreak = text.WordBreakKeepHangul
 	}
 	return fw
 }
