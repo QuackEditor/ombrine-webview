@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebGLGPUPolicy is an optional Host interface: WebGLUseGPU() true lets

@@ -591,9 +591,7 @@ func (w *Window) Close() {
 	w.rtcClose()       // RTCPeerConnections, without events (rtc_install.go)
 	w.webglClose()     // WebGL contexts and their memory (webgl.go)
 	w.offscreenClose() // placeholder links, canvas budget share (offscreen_xfer.go)
-	if w.wasm != nil && w.wasm.store != nil {
-		w.wasm.store.Release()
-	}
+	w.closeWasm()
 	w.closeScriptlets()
 	w.rt.Interrupt("window closed")
 	if w.rmBudgetHook != nil {

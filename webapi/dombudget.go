@@ -91,9 +91,6 @@ func (w *Window) MemoryUsageEstimate() int64 {
 		return 0
 	}
 	n := w.rt.MemoryUsage()
-	if w.wasm != nil && w.wasm.store != nil {
-		// The runtime already includes non-shared linear storage.
-		n += max(0, w.wasm.store.MemoryUsed()-w.rt.ExternalMemory())
-	}
+	n += w.wasmMemory()
 	return n
 }

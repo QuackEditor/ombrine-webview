@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebAssembly reference values at the JS boundary (JS API ToWebAssemblyValue

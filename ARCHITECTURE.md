@@ -1948,12 +1948,12 @@ own strings (TestAndroidStrings checks them).
 ## Quack extension renderer
 
 The `quack` Go build tag selects the embedded engine used by Quack's
-extension helper. It excludes media playback, codecs, capture, Web Audio,
+extension helper. It excludes WebGL, WebAssembly, media playback, codecs, capture, Web Audio,
 WebRTC and their browser settings. The hooks in `engine/quack.go` and
 `webapi/quack.go` keep shared DOM and input paths independent of these
 packages. The build also skips optional device and permission APIs.
 Build the standalone browser without the tag.
 
 After merging upstream, run `go build -tags quack ./engine` and check that
-`go list -tags quack -deps ./engine` contains no browser/media or browser/rtc
+`go list -tags quack -deps ./engine` contains no browser/webgl, browser/wasm, browser/media or browser/rtc
 packages. Quack tests the exposed JavaScript APIs in its renderer process.
