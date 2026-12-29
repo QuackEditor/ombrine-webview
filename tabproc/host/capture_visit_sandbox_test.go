@@ -258,6 +258,8 @@ b.onclick = () => {
   n++
   const o = n == 1 ? {video: true, audio: true} : {video: true, selfBrowserSurface: "exclude", monitorTypeSurfaces: "exclude"}
   navigator.mediaDevices.getDisplayMedia(o).then(s => {
+    const k = n
+    s.getVideoTracks()[0].onended = () => document.title = k + " ended"
     document.title = n + " v=" + s.getVideoTracks().length + " a=" + s.getAudioTracks().length
   }, e => document.title = n + " error " + e.name)
 }`, func(p CapturePrompt) CaptureChoice {
@@ -268,9 +270,21 @@ b.onclick = () => {
 	if got := rig.waitTitle(t, "this tab", not("t")); got != "1 v=1 a=1" {
 		t.Fatalf("%q", got)
 	}
+	// The indicators show it; their Stop ends it.
+	deadline := time.Now().Add(10 * time.Second)
+	for l := rig.lastLive(); !l.Screen || l.Surface != "browser"; l = rig.lastLive() {
+		if time.Now().After(deadline) {
+			t.Fatalf("indicators %+v", l)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	rig.tab.StopCapture(false, true)
+	if got := rig.waitTitle(t, "stopped", not("1 v=1 a=1")); got != "1 ended" {
+		t.Fatalf("%q", got)
+	}
 	time.Sleep(50 * time.Millisecond) // a new activation
 	click(rig.tab, 80, 50)
-	if got := rig.waitTitle(t, "excluded", func(s string) bool { return s != "1 v=1 a=1" }); got != "2 error NotAllowedError" {
+	if got := rig.waitTitle(t, "excluded", func(s string) bool { return s != "1 ended" }); got != "2 error NotAllowedError" {
 		t.Fatalf("%q", got)
 	}
 	rig.mu.Lock()

@@ -616,6 +616,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.fullscreenMsg(m)
 	case proto.KCaptureBlocked:
 		t.captureBlocked(m)
+	case proto.KCaptureSelf:
+		t.captureSelf(m)
 	case proto.KCaptureWatch:
 		if m.ID != 0 || len(m.Payload) != 0 {
 			t.fail(errors.New("host: bad device watch"))

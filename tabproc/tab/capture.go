@@ -32,6 +32,7 @@ type remoteCapture struct {
 	next     int
 	watching bool    // the browser was told to watch
 	blocked  [2]byte // the last blocked state reported
+	self     bool    // the last self capture reported
 }
 
 func streamErr(err error) error {
@@ -401,11 +402,21 @@ func (t *tab) captureState(s engine.CaptureState) {
 	if s.MicrophoneBlocked {
 		b[1] = 1
 	}
+	self := s.Screen && s.Surface == "browser"
 	t.capture.mu.Lock()
 	changed := b != t.capture.blocked
 	t.capture.blocked = b
+	selfChanged := self != t.capture.self
+	t.capture.self = self
 	t.capture.mu.Unlock()
 	if changed && b != [2]byte{} {
 		t.mux.Notify(proto.KCaptureBlocked, b[:])
+	}
+	if selfChanged {
+		v := byte(0)
+		if self {
+			v = 1
+		}
+		t.mux.Notify(proto.KCaptureSelf, []byte{v}) // the page captures this tab
 	}
 }

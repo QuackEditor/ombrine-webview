@@ -229,6 +229,13 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.notifyEvent(e)
 	case proto.KCaptureDevicesChanged:
 		t.capture.devicesChanged()
+	case proto.KStopSelfCapture:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if p != nil {
+			p.StopDisplayCapture() // ends the page's capture of this tab
+		}
 	case proto.KFullscreenState:
 		t.mu.Lock()
 		p := t.page

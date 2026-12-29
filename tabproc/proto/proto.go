@@ -59,6 +59,8 @@ const (
 	KFullscreen            // notify (tab to parent): PointerLock (On, Origin); the page enters or leaves fullscreen
 	KFullscreenState       // notify (parent to tab): one byte, 1 = fullscreen; the window's state for the page
 	KCaptureBlocked        // notify (tab to parent): two bytes (camera, microphone), 1 = the page's request was refused by a stored block
+	KCaptureSelf           // notify (tab to parent): one byte, 1 = the page captures this tab ("this tab" in the prompt)
+	KStopSelfCapture       // notify (parent to tab): empty; Stop in the indicators: end the page's capture of this tab
 	KLocation              // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
 )
 

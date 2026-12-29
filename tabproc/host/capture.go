@@ -112,7 +112,10 @@ type captState struct {
 	// blocked: a request of blockedDoc was refused by a block.
 	blockedDoc             broker.DocID
 	blockedCam, blockedMic bool
-	streams                chan struct{} // stream slots of capture sessions
+	// selfDoc captures this tab (its own rendering: the tab reports it,
+	// for the indicators).
+	selfDoc broker.DocID
+	streams chan struct{} // stream slots of capture sessions
 }
 
 func newHandle() string {
@@ -570,6 +573,9 @@ func (t *Tab) captureChanged(origin string) {
 	if top, ok := t.topSite(); ok && t.capt.blockedDoc == top.ID {
 		l.CameraBlocked, l.MicrophoneBlocked = t.capt.blockedCam, t.capt.blockedMic
 	}
+	if top, ok := t.topSite(); ok && t.capt.selfDoc == top.ID && !l.Screen {
+		l.Screen, l.Surface = true, "browser"
+	}
 	if l.Camera || l.Microphone || l.Screen || l.CameraBlocked || l.MicrophoneBlocked {
 		l.Origin = origin
 	}
@@ -598,11 +604,19 @@ func (t *Tab) StopCapture(media, display bool) {
 	if media {
 		t.capt.mediaEpoch++
 	}
+	self := display && t.capt.selfDoc != 0
 	if display {
 		t.capt.displayEpoch++
 		t.capt.grant.display = nil
+		t.capt.selfDoc = 0
 	}
 	t.capt.mu.Unlock()
+	if self {
+		t.mux.Notify(proto.KStopSelfCapture, nil)
+		if top, ok := t.topSite(); ok {
+			t.captureChanged(top.Origin)
+		}
+	}
 	t.perm.mu.Lock()
 	t.permChangedLocked() // sessions check again
 	t.perm.mu.Unlock()
@@ -625,6 +639,7 @@ func (t *Tab) captureCommitted() {
 	t.capt.displayEpoch++
 	t.capt.seenDoc, t.capt.seenCam, t.capt.seenMic = top.ID, cam, mic
 	t.capt.blockedDoc, t.capt.blockedCam, t.capt.blockedMic = 0, false, false
+	t.capt.selfDoc = 0
 	var closing []*session
 	for s := range t.capt.sessions {
 		closing = append(closing, s)
@@ -674,6 +689,27 @@ func (t *Tab) noteBlockedLocked(doc broker.DocID, cam, mic bool) {
 	}
 	t.capt.blockedCam = t.capt.blockedCam || cam
 	t.capt.blockedMic = t.capt.blockedMic || mic
+}
+
+// captureSelf handles a KCaptureSelf: the page captures this tab (or
+// stopped). Only for the indicators: a tab claiming it does shows more.
+func (t *Tab) captureSelf(m wire.Msg) {
+	if m.ID != 0 || len(m.Payload) != 1 || m.Payload[0] > 1 {
+		t.fail(errors.New("host: bad self capture report"))
+		return
+	}
+	top, ok := t.topSite()
+	if !ok {
+		return
+	}
+	t.capt.mu.Lock()
+	if m.Payload[0] == 1 {
+		t.capt.selfDoc = top.ID
+	} else {
+		t.capt.selfDoc = 0
+	}
+	t.capt.mu.Unlock()
+	t.captureChanged(top.Origin)
 }
 
 // captureBlocked handles a KCaptureBlocked: the tab's engine refused a
