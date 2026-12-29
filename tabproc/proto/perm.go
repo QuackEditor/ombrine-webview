@@ -198,22 +198,26 @@ func DecodeLocationStart(b []byte) (LocationStart, error) {
 	return l, nil
 }
 
-// LocationFix is one record of a KLocation stream: a position, or an
-// error (Code 1 denied, 2 unavailable) that ends the stream. Optional
-// measurements are NaN when unknown.
+// LocationFix is one record of a KLocation stream, a position;
+// optional measurements are NaN when unknown. The stream ends with the
+// error LocationDenied or LocationUnavailable.
 type LocationFix struct {
-	Code                                       uint8
 	Latitude, Longitude, Accuracy              float64
 	Altitude, AltitudeAccuracy, Heading, Speed float64
 	Timestamp                                  int64
 }
 
+// KLocation stream errors.
+const (
+	LocationDenied      = "location denied"
+	LocationUnavailable = "location unavailable"
+)
+
 // LocationFixSize is the size of an encoded LocationFix.
-const LocationFixSize = 1 + 8*8
+const LocationFixSize = 8 * 8
 
 func (f LocationFix) Encode() []byte {
 	var w wire.Writer
-	w.U8(f.Code)
 	for _, v := range []float64{f.Latitude, f.Longitude, f.Accuracy, f.Altitude, f.AltitudeAccuracy, f.Heading, f.Speed} {
 		w.F64(v)
 	}
@@ -226,9 +230,9 @@ func DecodeLocationFix(b []byte) (LocationFix, error) {
 		return LocationFix{}, ErrBad
 	}
 	r := wire.NewReader(b)
-	f := LocationFix{Code: r.U8(), Latitude: r.F64(), Longitude: r.F64(), Accuracy: r.F64(), Altitude: r.F64(),
+	f := LocationFix{Latitude: r.F64(), Longitude: r.F64(), Accuracy: r.F64(), Altitude: r.F64(),
 		AltitudeAccuracy: r.F64(), Heading: r.F64(), Speed: r.F64(), Timestamp: int64(r.U64())}
-	if r.Done() != nil || f.Code > 2 {
+	if r.Done() != nil {
 		return LocationFix{}, ErrBad
 	}
 	return f, nil

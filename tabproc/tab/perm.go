@@ -60,7 +60,8 @@ func (t *tab) permRequest(r engine.PermissionRequest, decide func(engine.Permiss
 // perms is the tab's copy of the committed site's decisions.
 type perms struct {
 	mu     sync.Mutex
-	origin string // the seeded origin
+	origin string          // the seeded origin
+	state  proto.PermState // its decisions, as seeded
 	notify map[uint64]func(engine.NotificationEvent)
 }
 
@@ -79,12 +80,29 @@ func toggle(d uint8) profile.Toggle {
 func (t *tab) permState(s proto.PermState) {
 	t.perm.mu.Lock()
 	defer t.perm.mu.Unlock()
+	if s.Origin != "" && s.Origin == t.perm.origin {
+		// The same site again (its decisions changed): set only what
+		// changed, so a page's grants and watches are kept otherwise
+		// (setting a default revokes).
+		old := t.perm.state
+		t.perm.state = s
+		if s.Notifications != old.Notifications {
+			engine.SetNotificationPermission(nil, s.Origin, toggle(s.Notifications))
+		}
+		if s.ClipboardRead != old.ClipboardRead {
+			engine.SetClipboardReadDecision(nil, s.Origin, toggle(s.ClipboardRead))
+		}
+		if s.Location != old.Location {
+			engine.SetLocationPermission(nil, s.Origin, toggle(s.Location), true)
+		}
+		return
+	}
 	engine.ClearNotificationPermissions(nil, "")
 	if t.perm.origin != "" {
 		engine.SetClipboardReadDecision(nil, t.perm.origin, profile.ToggleDefault)
 		engine.SetLocationPermission(nil, t.perm.origin, profile.ToggleDefault, false)
 	}
-	t.perm.origin = s.Origin
+	t.perm.origin, t.perm.state = s.Origin, s
 	if s.Origin == "" {
 		return
 	}

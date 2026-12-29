@@ -43,7 +43,14 @@ func decisionOf(t profile.Toggle) uint8 {
 // permissionsChanged: the user changed stored decisions; the tab gets
 // its site's again.
 func (p *remotePage) permissionsChanged(ps *profile.PrefStore) {
-	if p.cfg.Profile == nil || ps != p.prefs() && ps != p.cfg.Profile.Prefs() {
+	prof := p.cfg.Profile
+	if prof == nil {
+		return
+	}
+	// A linked private window follows its regular profile's location
+	// block (engine.LocationBlocked).
+	reg := prof.RegularProfile()
+	if ps != p.prefs() && ps != prof.Prefs() && (reg == nil || ps != reg.Prefs()) {
 		return
 	}
 	if t := p.current(); t != nil {

@@ -47,7 +47,7 @@ const (
 	KNotify      // notify: Notification (tab to parent): show it
 	KNotifyClose // notify: notification ID (tab to parent)
 	KNotifyEvent // notify: NotifyEvent (parent to tab)
-	KLocation    // stream call: LocationStart (tab to parent); stream: LocationFix records until canceled
+	KLocation    // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
 )
 
 // Command ops (KCommand).

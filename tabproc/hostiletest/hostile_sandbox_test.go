@@ -163,21 +163,29 @@ func (h *hostile) ask(origin string) string { return h.askKind(proto.PermNotific
 func (h *hostile) position() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	coded := func(err error) string {
+		switch {
+		case err == nil:
+			return "error"
+		case err.Error() == proto.LocationDenied:
+			return "code 1"
+		case err.Error() == proto.LocationUnavailable:
+			return "code 2"
+		}
+		return "error"
+	}
 	_, body, err := h.mux.CallStream(ctx, proto.KLocation, proto.LocationStart{}.Encode())
 	if err != nil || body == nil {
-		return "error"
+		return coded(err)
 	}
 	defer body.Close()
 	b := make([]byte, proto.LocationFixSize)
 	if _, err := io.ReadFull(body, b); err != nil {
-		return "error"
+		return coded(err)
 	}
 	f, err := proto.DecodeLocationFix(b)
-	switch {
-	case err != nil:
+	if err != nil {
 		return "error"
-	case f.Code != 0:
-		return fmt.Sprintf("code %d", f.Code)
 	}
 	return fmt.Sprintf("lat %.2f", f.Latitude)
 }
@@ -279,6 +287,30 @@ func (h *hostile) loop() {
 				before := h.position()
 				a := h.askKind(proto.PermLocation, originOf(u))
 				h.report("loc " + before + "," + a + "," + h.position())
+			}()
+		case strings.HasSuffix(u, "/locwatch"):
+			// Reads one position, then waits for the next, ignoring
+			// the browser's KPermState.
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_, body, err := h.mux.CallStream(ctx, proto.KLocation, proto.LocationStart{}.Encode())
+				if err != nil || body == nil {
+					h.report("watch refused")
+					return
+				}
+				b := make([]byte, proto.LocationFixSize)
+				if _, err := io.ReadFull(body, b); err != nil {
+					h.report("watch no fix")
+					return
+				}
+				h.report("watch first")
+				_, err = io.ReadFull(body, b)
+				if err != nil && err.Error() == proto.LocationDenied {
+					h.report("watch denied")
+					return
+				}
+				h.report(fmt.Sprintf("watch then %v", err))
 			}()
 		case strings.HasSuffix(u, "/locnoask"):
 			go func() { h.report("loc " + h.position()) }()
@@ -500,6 +532,7 @@ func TestPermissionGates(t *testing.T) {
 	var mu sync.Mutex
 	var asked []string
 	var notified []string
+	locDecision := uint8(proto.DecisionAsk)
 	titles := make(chan string, 8)
 	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
 		OnState: func(s proto.State) { titles <- s.Title },
@@ -514,9 +547,13 @@ func TestPermissionGates(t *testing.T) {
 			notified = append(notified, n.Origin+" "+n.Title)
 			mu.Unlock()
 		},
-		OnNotifyClose:    func(uint64) {},
-		Location:         fixedLocation{},
-		LocationDecision: func(string) (uint8, bool) { return proto.DecisionAsk, false },
+		OnNotifyClose: func(uint64) {},
+		Location:      fixedLocation{},
+		LocationDecision: func(string) (uint8, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			return locDecision, false
+		},
 		Coarsen: func(_ string, f location.Fix) (location.Fix, bool) {
 			f.Latitude = 1
 			return f, true
@@ -558,6 +595,21 @@ func TestPermissionGates(t *testing.T) {
 	tab.Navigate(srv.URL + "/locnoask")
 	if got := next(); got != "loc code 1" {
 		t.Fatalf("a location grant kept for the next document: %q", got)
+	}
+	// A block in Settings ends a stream at once, whatever the tab does.
+	mu.Lock()
+	locDecision = proto.DecisionAllow
+	mu.Unlock()
+	tab.Navigate(srv.URL + "/locwatch")
+	if got := next(); got != "watch first" {
+		t.Fatalf("watch: %q", got)
+	}
+	mu.Lock()
+	locDecision = proto.DecisionBlock
+	mu.Unlock()
+	tab.RefreshPermissions()
+	if got := next(); got != "watch denied" {
+		t.Fatalf("after a block: %q", got)
 	}
 	// An input older than the activation window allows no prompt.
 	tab.SendInput(platform.MouseEvent{X: 1, Y: 1, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})

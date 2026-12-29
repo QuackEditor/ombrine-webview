@@ -439,9 +439,17 @@ func LocationPermission(ps *profile.PrefStore, topOrigin string) (v profile.Togg
 }
 
 // LocationBlocked reports the profile's "block every site" location
-// setting.
+// setting, or that of the regular profile a private one is linked to
+// (Settings in a private window change that one).
 func LocationBlocked(prof *profile.Profile) bool {
-	return prof != nil && string(prof.Prefs().Extra(locationBlockKey)) == "true"
+	if prof == nil {
+		return false
+	}
+	if string(prof.Prefs().Extra(locationBlockKey)) == "true" {
+		return true
+	}
+	reg := prof.RegularProfile()
+	return reg != nil && reg != prof && string(reg.Prefs().Extra(locationBlockKey)) == "true"
 }
 
 // ApproximateLocation coarsens f for an approximate grant of topOrigin

@@ -42,8 +42,9 @@ type permState struct {
 	commit   time.Time     // the last commit: older input allows no prompt
 	closed   bool          // the tab ended: nothing more is shown
 	cancel   chan struct{} // closed when the top-level document changes
-	locGrant locGrant      // location allowed for this document only
-	locAsked uint64        // gen+1 of a document refused location: its next prompt needs the user's input
+	locGrant locGrant      // location allowed for one document only
+	locAsked broker.DocID  // a document that refused location: its next prompt needs the user's input
+	changed  chan struct{} // closed when decisions or the document change (location.go)
 	streams  chan struct{} // position streams (location.go)
 	live     map[uint64]liveNotify
 	tokens   float64
@@ -53,7 +54,7 @@ type permState struct {
 type locGrant struct {
 	ok      bool
 	precise bool
-	gen     uint64
+	doc     broker.DocID // the committed top-level document granted
 }
 
 type liveNotify struct {
@@ -89,6 +90,16 @@ func (t *Tab) currentSite() (broker.Doc, uint64, bool) {
 func (t *Tab) RefreshPermissions() {
 	t.stateMu.Lock()
 	defer t.stateMu.Unlock()
+	if top, ok := t.topSite(); ok && t.o.LocationDecision != nil {
+		if d, _ := t.o.LocationDecision(top.Origin); d == proto.DecisionBlock {
+			t.perm.mu.Lock()
+			t.perm.locGrant = locGrant{} // a block ends a grant for the document
+			t.perm.mu.Unlock()
+		}
+	}
+	t.perm.mu.Lock()
+	t.permChangedLocked()
+	t.perm.mu.Unlock()
 	t.sendPermState()
 }
 
@@ -112,6 +123,7 @@ func (t *Tab) permCommitted() {
 	t.perm.gen++
 	t.perm.commit = time.Now()
 	t.perm.locGrant = locGrant{}
+	t.permChangedLocked()
 	if t.perm.cancel != nil {
 		close(t.perm.cancel)
 		t.perm.cancel = nil
@@ -148,7 +160,7 @@ func (t *Tab) permRequest(m wire.Msg, r wire.Responder) {
 	last := t.lastActivation()
 	fresh := !last.IsZero() && time.Since(last) <= activationWindow
 	t.perm.mu.Lock()
-	needInput := q.Kind != proto.PermLocation || t.perm.locAsked == t.perm.gen+1
+	needInput := q.Kind != proto.PermLocation || t.perm.locAsked == top.ID
 	if t.perm.busy || t.perm.closed || t.perm.gen != gen0 || needInput && (!fresh || !last.After(t.perm.used) || !last.After(t.perm.commit)) {
 		t.perm.mu.Unlock()
 		refuse()
@@ -184,20 +196,28 @@ func (t *Tab) permRequest(m wire.Msg, r wire.Responder) {
 			close(cancel)
 		}()
 		res := t.o.OnPermission(q, cancel)
+		canceled := false
 		select {
-		case <-gone:
-			res = proto.PermResult{Dismissed: true} // the document went away
+		case <-cancel:
+			// The document went away, or the tab withdrew the prompt
+			// (hidden: it asks again when shown).
+			res, canceled = proto.PermResult{Dismissed: true}, true
 		default:
 		}
 		if q.Kind == proto.PermLocation {
+			now, ok := t.topSite()
 			t.perm.mu.Lock()
-			if t.perm.gen == gen {
-				if res.Allow && !res.Remember {
-					t.perm.locGrant = locGrant{ok: true, precise: res.Precise, gen: gen}
+			if t.perm.gen == gen && ok && now.ID == top.ID {
+				switch {
+				case res.Allow && !res.Remember:
+					t.perm.locGrant = locGrant{ok: true, precise: res.Precise, doc: top.ID}
+				case !res.Allow:
+					t.perm.locGrant = locGrant{}
+					if !canceled {
+						t.perm.locAsked = top.ID
+					}
 				}
-				if !res.Allow {
-					t.perm.locAsked = gen + 1
-				}
+				t.permChangedLocked()
 			}
 			t.perm.mu.Unlock()
 			// The browser coarsens what it sends; the tab learns stored

@@ -49,10 +49,12 @@ func TestTabLocation(t *testing.T) {
 	skipUnavailable(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// Started a little after load: the stored decision reaches the
+		// tab on commit, maybe after an inline script (tabproc/TODO.md).
 		w.Write([]byte(`<!doctype html><title>t</title><script>
 let n = 0
-navigator.geolocation.watchPosition(p => document.title = "pos " + (++n) + " " + p.coords.latitude.toFixed(2),
-  e => document.title = "error " + e.code)
+setTimeout(() => navigator.geolocation.watchPosition(p => document.title = "pos " + (++n) + " " + p.coords.latitude.toFixed(2),
+  e => document.title = "error " + e.code), 200)
 </script>`))
 	}))
 	defer srv.Close()
@@ -117,9 +119,72 @@ navigator.geolocation.watchPosition(p => document.title = "pos " + (++n) + " " +
 	if asked != 1 {
 		t.Fatalf("%d prompts, want 1", asked)
 	}
-	// Blocked in Settings: the next position ends the watch.
+	mu.Unlock()
+	// Another decision changed (the tab's are sent again): the watch
+	// goes on.
+	tab.RefreshPermissions()
+	time.Sleep(200 * time.Millisecond)
+	loc.poke()
+	w.until(t, "the watch kept", func(s proto.State, _ *image.RGBA) bool { return s.Title == "pos 2 48.85" })
+	// Blocked in Settings: the watch ends at once.
+	mu.Lock()
 	decision = proto.DecisionBlock
 	mu.Unlock()
-	loc.poke()
+	tab.RefreshPermissions()
 	w.until(t, "the watch ended", func(s proto.State, _ *image.RGBA) bool { return s.Title == "error 1" })
+}
+
+// A location prompt withdrawn because the tab was hidden is asked again
+// when it is shown, without input.
+func TestTabLocationHidden(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><title>t</title><script>
+navigator.geolocation.getCurrentPosition(p => document.title = "pos " + p.coords.latitude.toFixed(2), e => document.title = "error " + e.code)
+</script>`))
+	}))
+	defer srv.Close()
+	asked := make(chan (<-chan struct{}), 4)
+	answer := make(chan proto.PermResult, 4)
+	w := newWatcher()
+	tab, err := Start(Options{W: 64, H: 64, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		OnPermission: func(q proto.PermRequest, cancel <-chan struct{}) proto.PermResult {
+			asked <- cancel
+			select {
+			case r := <-answer:
+				return r
+			case <-cancel:
+				return proto.PermResult{Dismissed: true}
+			}
+		},
+		Location:         &fakeLocation{},
+		LocationDecision: func(string) (uint8, bool) { return proto.DecisionAsk, false },
+		Coarsen:          func(_ string, f location.Fix) (location.Fix, bool) { return f, true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/")
+	var cancel <-chan struct{}
+	select {
+	case cancel = <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no prompt")
+	}
+	tab.SetVisible(false)
+	select {
+	case <-cancel:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the prompt was not withdrawn when hidden")
+	}
+	tab.SetVisible(true)
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("not asked again when shown")
+	}
+	answer <- proto.PermResult{Allow: true, Precise: true}
+	w.until(t, "a position", func(s proto.State, _ *image.RGBA) bool { return s.Title == "pos 48.85" })
 }

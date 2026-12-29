@@ -2,59 +2,86 @@ package host
 
 // Positions for a tab's page (docs/tab-isolation.md, "Permissions in
 // tab processes"): the browser reads the system's location provider and
-// sends positions only while the committed top-level origin is allowed
-// (stored in the profile, or granted for this document), coarsened here
-// for an approximate grant, never by the tab.
+// sends positions only while the committed top-level document is
+// allowed (its origin stored in the profile, or a grant for that very
+// document), coarsened here for an approximate grant, never by the tab.
 
 import (
+	"errors"
 	"math"
+	"time"
 
 	"browser/platform/location"
+	"browser/tabproc/broker"
 	"browser/tabproc/proto"
 	"browser/tabproc/wire"
 )
 
-// maxLocationStreams bounds a tab's position streams (the engine shares
-// one per document).
-const maxLocationStreams = 4
+const (
+	// maxLocationStreams bounds a tab's position streams (the engine
+	// shares one per document).
+	maxLocationStreams = 4
+	// locationWriteTimeout: a tab that stops reading its positions for
+	// this long is ended (it would hold the system's provider).
+	locationWriteTimeout = 5 * time.Second
+)
 
-// locationAllowed reports whether the committed site may get positions
-// now, and how precise.
-func (t *Tab) locationAllowed(origin string, gen uint64) (precise, ok bool) {
-	t.perm.mu.Lock()
-	g := t.perm.locGrant
-	t.perm.mu.Unlock()
+// Stream errors (tab/location.go maps them to the API's codes).
+var (
+	errLocationDenied      = errors.New(proto.LocationDenied)
+	errLocationUnavailable = errors.New(proto.LocationUnavailable)
+)
+
+// locationAllowed reports whether document doc (the committed top-level
+// one, of origin) may get positions now, and how precise.
+func (t *Tab) locationAllowed(doc broker.DocID, origin string) (precise, ok bool) {
 	if t.o.LocationDecision == nil {
 		return false, false
+	}
+	if top, ok := t.topSite(); !ok || top.ID != doc || top.Origin != origin {
+		return false, false // not the committed document any more
 	}
 	switch d, precise := t.o.LocationDecision(origin); d {
 	case proto.DecisionAllow:
 		return precise, true
 	case proto.DecisionAsk:
-		if g.ok && g.gen == gen {
+		t.perm.mu.Lock()
+		g := t.perm.locGrant
+		t.perm.mu.Unlock()
+		if g.ok && g.doc == doc {
 			return g.precise, true // granted for this document
 		}
 	}
 	return false, false
 }
 
-func (t *Tab) permGen() (uint64, <-chan struct{}) {
+// permChanges returns a channel closed when stored decisions or the
+// committed document change.
+func (t *Tab) permChanges() <-chan struct{} {
 	t.perm.mu.Lock()
 	defer t.perm.mu.Unlock()
-	if t.perm.cancel == nil {
-		t.perm.cancel = make(chan struct{})
+	if t.perm.changed == nil {
+		t.perm.changed = make(chan struct{})
 	}
-	return t.perm.gen, t.perm.cancel
+	return t.perm.changed
 }
 
-func locFix(f location.Fix, code int) proto.LocationFix {
+// permChangedLocked wakes permChanges waiters (perm.mu held).
+func (t *Tab) permChangedLocked() {
+	if t.perm.changed != nil {
+		close(t.perm.changed)
+		t.perm.changed = nil
+	}
+}
+
+func locFix(f location.Fix) proto.LocationFix {
 	opt := func(v *float64) float64 {
 		if v == nil {
 			return math.NaN()
 		}
 		return *v
 	}
-	return proto.LocationFix{Code: uint8(code), Latitude: f.Latitude, Longitude: f.Longitude, Accuracy: f.Accuracy,
+	return proto.LocationFix{Latitude: f.Latitude, Longitude: f.Longitude, Accuracy: f.Accuracy,
 		Altitude: opt(f.Altitude), AltitudeAccuracy: opt(f.AltitudeAccuracy), Heading: opt(f.Heading), Speed: opt(f.Speed), Timestamp: f.Timestamp}
 }
 
@@ -63,105 +90,157 @@ type report struct {
 	code int
 }
 
-// location answers a KLocation with a stream of positions.
+// location answers a KLocation with a stream of positions. Refusals are
+// errors (they need no stream credit from the tab), and never block the
+// connection's worker.
 func (t *Tab) location(m wire.Msg, r wire.Responder) {
 	q, err := proto.DecodeLocationStart(m.Payload)
-	if err != nil || m.ID == 0 {
+	if err == nil && m.ID == 0 {
+		err = errors.New("host: location without a call")
+	}
+	if err != nil {
 		t.fail(err)
 		return
 	}
-	s := r.Stream()
-	if wire.StreamErr(s) != nil {
-		r.Error("too many requests at once")
-		return
-	}
-	end := func(code int) {
-		s.Write(locFix(location.Fix{}, code).Encode())
-		s.Close(nil)
-	}
-	top, gen0, ok := t.currentSite()
-	gen, gone := t.permGen()
-	if !ok || gen != gen0 || t.o.Location == nil {
-		end(1)
-		return
-	}
-	precise, ok := t.locationAllowed(top.Origin, gen)
+	top, ok := t.topSite()
 	if !ok {
-		end(1)
+		r.Error(proto.LocationDenied)
+		return
+	}
+	precise, ok := t.locationAllowed(top.ID, top.Origin)
+	if !ok {
+		r.Error(proto.LocationDenied)
+		return
+	}
+	if t.o.Location == nil {
+		r.Error(proto.LocationUnavailable)
 		return
 	}
 	select {
 	case t.perm.streams <- struct{}{}:
 	default:
-		end(2)
+		r.Error(proto.LocationUnavailable)
 		return
 	}
-	go func() {
-		defer func() { <-t.perm.streams }()
-		latest := make(chan report, 1)
-		stop := t.o.Location.StartLocation(precise, precise && q.High, func(f location.Fix, code int) {
-			// Never blocks the provider: only the latest report waits.
-			for {
-				select {
-				case latest <- report{f, code}:
-					return
-				default:
-				}
-				select {
-				case <-latest:
-				default:
-				}
-			}
-		})
-		if stop == nil {
-			end(2)
-			return
-		}
-		defer stop()
+	s := r.Stream()
+	if wire.StreamErr(s) != nil {
+		<-t.perm.streams
+		r.Error(proto.LocationUnavailable)
+		return
+	}
+	go t.locationStream(s, r, top, precise, q.High)
+}
+
+func (t *Tab) locationStream(s wire.StreamWriter, r wire.Responder, top broker.Doc, precise, high bool) {
+	defer func() { <-t.perm.streams }()
+	latest := make(chan report, 1)
+	stop := t.o.Location.StartLocation(precise, precise && high, func(f location.Fix, code int) {
+		// Never blocks the provider: only the latest report waits.
 		for {
-			var rep report
 			select {
-			case rep = <-latest:
-			case <-r.Canceled():
-				s.Close(nil)
+			case latest <- report{f, code}:
 				return
-			case <-gone: // another top-level document
-				end(1)
+			default:
+			}
+			select {
+			case <-latest:
+			default:
+			}
+		}
+	})
+	if stop == nil {
+		s.Close(errLocationUnavailable)
+		return
+	}
+	stopped := false
+	halt := func() {
+		if !stopped {
+			stopped = true
+			stop()
+		}
+	}
+	defer halt()
+	// One write at a time, on its own goroutine: a tab withholding
+	// credit cannot hold this loop, and is ended if it stays stuck.
+	var writing chan error
+	var deadline <-chan time.Time
+	finish := func(err error) {
+		halt() // the provider stops at once, whatever the tab does
+		if writing != nil {
+			select {
+			case <-writing:
+			case <-time.After(locationWriteTimeout):
+				t.fail(errors.New("host: tab stopped reading positions"))
 				return
 			case <-t.proc.Done():
 				return
 			}
-			// Revoked meanwhile (Settings, a blocked site)?
-			if p, ok := t.locationAllowed(top.Origin, gen); !ok || p != precise {
-				end(1)
+		}
+		s.Close(err)
+	}
+	for {
+		changes := t.permChanges()
+		var rep report
+		select {
+		case rep = <-latest:
+		case err := <-writing:
+			writing, deadline = nil, nil
+			if err != nil {
+				s.Close(nil)
 				return
 			}
-			if rep.code != 0 || !rep.f.Valid() {
-				code := 2 // unavailable
-				if rep.code == 1 {
-					code = 1 // denied by the system
-				}
-				end(code)
+			continue
+		case <-deadline:
+			halt()
+			t.fail(errors.New("host: tab stopped reading positions"))
+			return
+		case <-changes:
+			// A new document or a decision changed in Settings: stop
+			// at once if no longer allowed as before.
+			if p, ok := t.locationAllowed(top.ID, top.Origin); !ok || p != precise {
+				finish(errLocationDenied)
 				return
 			}
-			if t.hidden.Load() {
-				continue // a hidden tab gets no positions
+			continue
+		case <-r.Canceled():
+			finish(nil)
+			return
+		case <-t.proc.Done():
+			return
+		}
+		if p, ok := t.locationAllowed(top.ID, top.Origin); !ok || p != precise {
+			finish(errLocationDenied)
+			return
+		}
+		if rep.code != 0 || !rep.f.Valid() {
+			if rep.code == 1 {
+				finish(errLocationDenied) // denied by the system
+			} else {
+				finish(errLocationUnavailable)
 			}
-			f := rep.f
-			if !precise {
-				if t.o.Coarsen == nil {
-					end(2)
-					return
-				}
-				if f, ok = t.o.Coarsen(top.Origin, f); !ok {
-					end(2)
-					return
-				}
+			return
+		}
+		if t.hidden.Load() || writing != nil {
+			continue // a hidden tab gets no positions; a stuck one no more
+		}
+		f := rep.f
+		if !precise {
+			var ok bool
+			if t.o.Coarsen == nil {
+				finish(errLocationUnavailable)
+				return
 			}
-			if _, err := s.Write(locFix(f, 0).Encode()); err != nil {
-				s.Close(err)
+			if f, ok = t.o.Coarsen(top.Origin, f); !ok {
+				finish(errLocationUnavailable)
 				return
 			}
 		}
-	}()
+		b := locFix(f).Encode()
+		w := make(chan error, 1)
+		writing, deadline = w, time.After(locationWriteTimeout)
+		go func() {
+			_, err := s.Write(b)
+			w <- err
+		}()
+	}
 }

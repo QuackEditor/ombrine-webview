@@ -304,7 +304,10 @@ remembering location.
   same grid), and sends fixes only while the origin is allowed: stored
   in the profile, or for that document only. The tab's engine treats
   every grant as precise and never sees the precise position of an
-  approximate one. A hidden tab gets no positions.
+  approximate one. A hidden tab gets no positions. A grant is for one
+  document (the broker's record), and a block in Settings or a new
+  document stops the system's provider at once; a tab that stops
+  reading its positions is ended.
 - **Camera, microphone, screen.** Captured by the browser and streamed
   to the tab after the browser's prompt; the indicators and Stop are the
   browser's.
