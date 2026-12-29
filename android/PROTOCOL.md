@@ -84,7 +84,7 @@ Every message is a 12-byte header of three big-endian `uint32`:
 | type | name | payload |
 |---|---|---|
 | 1 | HELLO | version u32, sdk u32, token str |
-| 2 | CONFIG | w i32, h i32 (surface, device px), dpi×1000 i32, fontScale×1000 i32, dark u32, screenW i32, screenH i32, insets l t r b i32 ×4, ime i32, orientation i32 |
+| 2 | CONFIG | w i32, h i32 (surface, device px), dpi×1000 i32, fontScale×1000 i32, dark u32, screenW i32, screenH i32, insets l t r b i32 ×4, ime i32, orientation i32, refresh×1000 i32 (optional; omitted by older shells) |
 | 3 | TOUCH | action u32, actionIndex u32, timeMs u32, seq u32, meta u32, n u32 (1..10), then n × {id i32, x f32, y f32, pressure f32, touchMajor f32, toolType u32} |
 | 4 | KEY | down u32, keycode u32, scancode u32, unicode u32, meta u32, repeat u32, seq u32 |
 | 5 | COMMIT | newCursorPosition i32, text str (`commitText`) |
@@ -111,7 +111,8 @@ Validation on the Go side (`messages.go`):
 
 - CONFIG: sizes are 1..16384 and w×h ≤ 64 Mpx (invalid messages are
   dropped). An out-of-range dpi becomes 160 and an out-of-range font
-  scale becomes 1.
+  scale becomes 1. The optional refresh rate is ignored unless it is
+  30..240 Hz; a missing field leaves fling pacing at 60 Hz.
 - TOUCH: 1..10 pointers, and the action index must point at one of
   them. Coordinates are clamped and NaN becomes 0.
 - KEY: invalid code points become 0.

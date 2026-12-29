@@ -110,8 +110,14 @@ func TestParseConfig(t *testing.T) {
 	p := new(enc).i32(1080).i32(2200).i32(420000).i32(1000).u32(1).i32(1080).i32(2400).
 		i32(0).i32(100).i32(0).i32(100).i32(0).i32(1).b
 	c, ok := parseConfig(p)
-	if !ok || c.w != 1080 || c.dpi != 420 || !c.dark || c.insets[1] != 100 {
+	if !ok || c.w != 1080 || c.dpi != 420 || !c.dark || c.insets[1] != 100 || c.refresh != 0 {
 		t.Fatalf("%+v %v", c, ok)
+	}
+	pHz := new(enc).i32(1080).i32(2200).i32(420000).i32(1000).u32(1).i32(1080).i32(2400).
+		i32(0).i32(100).i32(0).i32(100).i32(0).i32(1).i32(120000).b
+	c, ok = parseConfig(pHz)
+	if !ok || c.refresh != 120 {
+		t.Fatalf("refresh: %+v %v", c, ok)
 	}
 	bad := new(enc).i32(100000).i32(10).i32(420000).i32(1000).u32(0).i32(0).i32(0).
 		i32(0).i32(0).i32(0).i32(0).i32(0).i32(1).b

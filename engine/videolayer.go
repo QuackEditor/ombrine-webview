@@ -50,10 +50,13 @@ func allocVideoLayerID() uint32 {
 
 type pageVideoLayers struct {
 	// loop goroutine only
-	doc     *docState
-	nodeIDs map[*dom.Node]uint32
-	active  map[*dom.Node]bool
-	comm    []compVideoLayer
+	doc      *docState
+	nodeIDs  map[*dom.Node]uint32
+	active   map[*dom.Node]bool
+	comm     []compVideoLayer
+	candTree *layout.Tree
+	candGen  int
+	noVideo  bool
 
 	// guarded by mu (loop and compositor goroutines)
 	mu   sync.Mutex
@@ -96,7 +99,11 @@ func (p *Page) updateVideoLayers(ds *docState, tree *layout.Tree) {
 		p.clearVideoLayers()
 		return
 	}
+	if vl.noVideo && vl.candTree == tree && vl.candGen == tree.DisplayGen() && len(vl.nodeIDs) == 0 {
+		return
+	}
 	cands := tree.VideoLayerCandidates(p.dpr, ds.scrollX, ds.scrollY, p.devW, p.devH)
+	vl.candTree, vl.candGen, vl.noVideo = tree, tree.DisplayGen(), len(cands) == 0
 	if len(cands) == 0 && len(vl.nodeIDs) == 0 {
 		return
 	}
@@ -208,6 +215,7 @@ func (p *Page) clearVideoLayers() {
 	vl.nodeIDs = nil
 	vl.active = nil
 	vl.comm = nil
+	vl.candTree, vl.candGen, vl.noVideo = nil, 0, false
 	p.emitVideoLayers(nil)
 }
 

@@ -167,7 +167,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 .u32(getResources().getDisplayMetrics().densityDpi * 1000)
                 .u32(Math.round(c.fontScale * 1000)).u32(dark() ? 1 : 0).u32(sw).u32(sh)
                 .u32(insets[0]).u32(insets[1]).u32(insets[2]).u32(insets[3]).u32(imeHeight)
-                .u32(c.orientation).done());
+                .u32(c.orientation).u32(refreshMilliHz()).done());
+    }
+
+    /** Display refresh rate in millihertz, clamped to a plausible range. */
+    private int refreshMilliHz() {
+        float hz = 60f;
+        try {
+            android.view.Display d = Build.VERSION.SDK_INT >= 30
+                    ? getDisplay() : getWindowManager().getDefaultDisplay();
+            if (d != null) hz = d.getRefreshRate();
+        } catch (Exception ignored) { }
+        if (!(hz >= 30f) || hz > 240f) hz = 60f;
+        return Math.round(hz * 1000f);
     }
 
     @Override

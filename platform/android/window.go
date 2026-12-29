@@ -641,6 +641,17 @@ func (w *Window) FontScale() float64 {
 	return w.cfg.fontScale
 }
 
+// RefreshRate is the display refresh rate from CONFIG, in Hz. Shells that
+// omit the field leave it at 0, and fling pacing then falls back to 60 Hz.
+func (w *Window) RefreshRate() float64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.cfg.refresh >= 30 && w.cfg.refresh <= 240 {
+		return w.cfg.refresh
+	}
+	return 60
+}
+
 // ScaleFactor is densityDpi/160 (Android's density: 2.625 on a 420 dpi
 // phone; iOS's UIScreen.scale: 2.0 or 3.0).
 func (w *Window) ScaleFactor() float64 {
@@ -1056,6 +1067,7 @@ var (
 	_ ptypes.FileDialoger      = (*Window)(nil)
 	_ ptypes.WindowSecurer     = (*Window)(nil)
 	_ ptypes.DirectFrameWriter = (*Window)(nil)
+	_ ptypes.RefreshRater      = (*Window)(nil)
 )
 
 // Debug dumps (DEBUG): requested through `adb shell dumpsys activity

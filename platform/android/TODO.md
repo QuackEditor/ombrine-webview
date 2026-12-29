@@ -75,11 +75,10 @@ Owner: the Android port (android-lead).
   which an fd cannot do).
 - Vsync: frames are paced by buffer ACKs only. A Choreographer tick would
   let rAF and animations follow the display and stop when idle.
-- Shell copy: a full 1080x2190 frame costs ~6 ms in Presenter.draw (the
-  buffer wait is 0.2-0.5 ms), measured on a Pixel 10a. For small damage
-  (caret, typing, animations), copy only the damaged rows: keep
-  per-buffer damage keyed by HardwareBuffer.getId() (API 31+; full copy
-  below), as the Go side does for its two buffers.
+- Shell copy: Presenter.draw copies damaged rows (HardwareBuffer.getId,
+  API 34+) and, for large copies, splits the memcpy across display-priority
+  threads. Remaining: a full-frame copy is still required on scroll, and
+  zero-copy present would remove it.
 - Zero-copy present: let ui draw straight into the shared buffer (an optional
   back-buffer provider interface), which saves one full-frame copy.
 - Mouse on Chromebooks: hover is passed through; the right button, the

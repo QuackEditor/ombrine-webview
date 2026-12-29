@@ -439,6 +439,7 @@ final class Shell {
     // ---- connection ----------------------------------------------------
 
     private void connect(Process p, String path, String token, long t0) {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
         LocalSocket s = null;
         // Wait up to 20 s (matching Go's acceptTimeout and safely above
         // Android's 10 s profileLockWait on package update), aborting early

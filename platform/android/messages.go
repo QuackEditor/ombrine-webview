@@ -31,10 +31,11 @@ type config struct {
 	dpi              float64 // densityDpi
 	fontScale        float64 // Configuration.fontScale
 	dark             bool
-	screenW, screenH int    // whole display, device px
-	insets           [4]int // system bars and cutout around the surface: left, top, right, bottom (device px)
-	ime              int    // keyboard height covering the window bottom (device px)
-	orientation      int    // 1 portrait, 2 landscape
+	screenW, screenH int     // whole display, device px
+	insets           [4]int  // system bars and cutout around the surface: left, top, right, bottom (device px)
+	ime              int     // keyboard height covering the window bottom (device px)
+	orientation      int     // 1 portrait, 2 landscape
+	refresh          float64 // display refresh rate, Hz; 0 if the shell omitted it
 }
 
 func parseConfig(p []byte) (c config, ok bool) {
@@ -49,6 +50,12 @@ func parseConfig(p []byte) (c config, ok bool) {
 	}
 	c.ime = clampInt(d.i32(), 0, maxDim)
 	c.orientation = d.i32()
+	if d.ok && len(d.b) >= 4 {
+		hz := float64(d.i32()) / 1000
+		if hz >= 30 && hz <= 240 {
+			c.refresh = hz
+		}
+	}
 	if !d.ok || c.w <= 0 || c.h <= 0 || c.w > maxDim || c.h > maxDim || c.w*c.h > maxPixels {
 		return config{}, false
 	}

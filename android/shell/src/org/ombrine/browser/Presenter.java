@@ -13,6 +13,7 @@ import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * Puts the browser's frames on screen. The browser writes RGBA pixels into
@@ -50,6 +51,13 @@ final class Presenter {
 
     private long startUptime; // when the browser was started, for the first-frame log
 
+    // Parallel copy of a full frame into the ImageWriter buffer. Graphic
+    // memory stores are slow on one core (~1 GB/s); extra display-priority
+    // workers raise the write bandwidth without changing the pixels.
+    private static final int COPY_SLICES = 4;
+    private static final int MIN_PARALLEL_ROWS = 128;
+    private final CopyPool copyPool = new CopyPool();
+
     Presenter(Shell shell) { this.shell = shell; }
 
     synchronized void started(long uptimeMs) { startUptime = uptimeMs; }
@@ -69,11 +77,159 @@ final class Presenter {
         surface = null;
     }
 
+    private ImageWriter newWriter() {
+        return ImageWriter.newInstance(surface, 3, PixelFormat.RGBA_8888);
+    }
+
     private void closeWriter() {
         hbCount = 0;
         if (writer != null) {
             try { writer.close(); } catch (Exception ignored) { }
             writer = null;
+        }
+    }
+
+    /** Copies rows [y0, y1) from the shared memfd into the ImageWriter plane. */
+    private void copyRows(ByteBuffer src, ByteBuffer dst, int base, int srcStride, int dstStride,
+            int rowBytes, int y0, int y1, int imgH) {
+        int rows = y1 - y0;
+        boolean bulk = srcStride == dstStride && rowBytes == w * 4 && imgH >= y1
+                && dst.capacity() >= y1 * srcStride;
+        if (rows >= MIN_PARALLEL_ROWS) {
+            copyPool.copy(src, dst, base, srcStride, dstStride, rowBytes, y0, y1, bulk);
+            return;
+        }
+        copySlice(src, dst, base, srcStride, dstStride, rowBytes, y0, y1, bulk);
+    }
+
+    private static void copySlice(ByteBuffer src, ByteBuffer dst, int base, int srcStride, int dstStride,
+            int rowBytes, int y0, int y1, boolean bulk) {
+        ByteBuffer s = src.duplicate();
+        ByteBuffer d = dst.duplicate();
+        if (bulk) {
+            s.position(base + y0 * srcStride).limit(base + y1 * srcStride);
+            d.position(y0 * dstStride);
+            d.put(s);
+            return;
+        }
+        for (int y = y0; y < y1 && (long) y * dstStride + rowBytes <= d.capacity(); y++) {
+            s.limit(base + y * srcStride + rowBytes).position(base + y * srcStride);
+            d.position(y * dstStride);
+            d.put(s);
+        }
+    }
+
+    /** Fixed pool of display-priority threads that copy disjoint row ranges. */
+    private static final class CopyPool {
+        private final Object lock = new Object();
+        private final Worker[] workers = new Worker[COPY_SLICES - 1];
+        private ByteBuffer src, dst;
+        private int base, srcStride, dstStride, rowBytes, y0, y1;
+        private boolean bulk;
+        private CountDownLatch done;
+        private int generation;
+
+        CopyPool() {
+            for (int i = 0; i < workers.length; i++) {
+                workers[i] = new Worker(i);
+                Thread t = new Thread(workers[i], "ombrine-copy-" + i);
+                t.setDaemon(true);
+                t.start();
+            }
+        }
+
+        void copy(ByteBuffer src, ByteBuffer dst, int base, int srcStride, int dstStride,
+                int rowBytes, int y0, int y1, boolean bulk) {
+            int rows = y1 - y0;
+            int n = workers.length + 1;
+            CountDownLatch latch = new CountDownLatch(workers.length);
+            synchronized (lock) {
+                this.src = src;
+                this.dst = dst;
+                this.base = base;
+                this.srcStride = srcStride;
+                this.dstStride = dstStride;
+                this.rowBytes = rowBytes;
+                this.y0 = y0;
+                this.y1 = y1;
+                this.bulk = bulk;
+                this.done = latch;
+                generation++;
+                lock.notifyAll();
+            }
+            int first = y0 + (rows / n);
+            try {
+                copySlice(src, dst, base, srcStride, dstStride, rowBytes, y0, first, bulk);
+            } finally {
+                // Even on failure, finish all writes before draw can close the image.
+                boolean interrupted = false;
+                while (true) {
+                    try {
+                        latch.await();
+                        break;
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+                synchronized (lock) {
+                    // Idle workers must not keep the memfd mapping or image alive.
+                    this.src = null;
+                    this.dst = null;
+                    this.done = null;
+                }
+                if (interrupted) Thread.currentThread().interrupt();
+            }
+        }
+
+        private final class Worker implements Runnable {
+            final int index;
+            int seen;
+
+            Worker(int index) { this.index = index; }
+
+            public void run() {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+                while (true) {
+                    ByteBuffer src, dst;
+                    int base, srcStride, dstStride, rowBytes, y0, y1, slice0, slice1;
+                    boolean bulk;
+                    CountDownLatch latch;
+                    synchronized (lock) {
+                        while (generation == seen) {
+                            try {
+                                lock.wait();
+                            } catch (InterruptedException e) {
+                                return;
+                            }
+                        }
+                        seen = generation;
+                        src = CopyPool.this.src;
+                        dst = CopyPool.this.dst;
+                        base = CopyPool.this.base;
+                        srcStride = CopyPool.this.srcStride;
+                        dstStride = CopyPool.this.dstStride;
+                        rowBytes = CopyPool.this.rowBytes;
+                        y0 = CopyPool.this.y0;
+                        y1 = CopyPool.this.y1;
+                        bulk = CopyPool.this.bulk;
+                        latch = CopyPool.this.done;
+                    }
+                    int rows = y1 - y0;
+                    int n = workers.length + 1;
+                    int slice = index + 1;
+                    slice0 = y0 + (rows * slice) / n;
+                    slice1 = y0 + (rows * (slice + 1)) / n;
+                    try {
+                        if (slice1 > slice0) {
+                            copySlice(src, dst, base, srcStride, dstStride, rowBytes, slice0, slice1, bulk);
+                        }
+                    } finally {
+                        src = null;
+                        dst = null;
+                        latch.countDown();
+                    }
+                }
+            }
         }
     }
 
@@ -152,14 +308,14 @@ final class Presenter {
         }
         long t0 = System.nanoTime();
         try {
-            if (writer == null) writer = ImageWriter.newInstance(surface, 3, PixelFormat.RGBA_8888);
+            if (writer == null) writer = newWriter();
             Image img = writer.dequeueInputImage(); // may wait for a free buffer
             if (img.getWidth() != w || img.getHeight() != h) {
                 // the writer still hands out buffers of the surface's old size
                 // (keyboard, rotation): start a new one at the current size
                 img.close();
                 closeWriter();
-                writer = ImageWriter.newInstance(surface, 3, PixelFormat.RGBA_8888);
+                writer = newWriter();
                 img = writer.dequeueInputImage();
             }
             long t1 = System.nanoTime();
@@ -200,17 +356,7 @@ final class Presenter {
             // still lag) gets the frame clipped rather than an overflow
             int row = Math.min(Math.min(rs, img.getWidth() * 4), w * 4);
             if (cy1 > cy0) {
-                if (rs == stride && row == w * 4 && img.getHeight() >= cy1 && dst.capacity() >= cy1 * stride) {
-                    src.position(base + cy0 * stride).limit(base + cy1 * stride);
-                    dst.position(cy0 * rs);
-                    dst.put(src);
-                } else {
-                    for (int y = cy0; y < cy1 && (long) y * rs + row <= dst.capacity(); y++) {
-                        src.limit(base + y * stride + row).position(base + y * stride);
-                        dst.position(y * rs);
-                        dst.put(src);
-                    }
-                }
+                copyRows(src, dst, base, stride, rs, row, cy0, cy1, img.getHeight());
             }
             writer.queueInputImage(img);
         } catch (Exception e) {
