@@ -26,6 +26,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A CSS background image no longer stays missing, or stuck on an old
+  frame of an animation, when a script took its element away, hid or
+  moved it and put it back before the image arrived or the animation
+  moved on. Contributed by [@drewwells](https://github.com/drewwells)
+  in [#31](https://github.com/ombrine/ombrine/pull/31).
 - `position-visibility` reads back as `anchor-visible` and
   `anchor-valid`, the names in the current spec and in Chrome; the
   older plural spellings are still accepted. Contributed by
