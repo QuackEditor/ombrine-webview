@@ -89,17 +89,55 @@ func (t *Tab) contextMenu(m proto.ContextMenu) {
 	// the documents the browser knows this tab hosts (it is the new
 	// tab's initiator for "Open link in new tab"), else the page's.
 	m.PageURL = top.URL.String()
-	doc, found := t.net.Docs.Find(func(d broker.Doc) bool { return d.URL != nil && d.URL.String() == m.FrameURL })
-	if !found {
-		doc, m.FrameURL = top, m.PageURL
+	var docs []broker.Doc // every document at that URL (A > B > A has two)
+	t.net.Docs.Find(func(d broker.Doc) bool {
+		if d.URL != nil && d.URL.String() == m.FrameURL && len(docs) < broker.MaxDocs {
+			docs = append(docs, d)
+		}
+		return false
+	})
+	var o Opener
+	if len(docs) == 0 {
+		m.FrameURL = m.PageURL
+		o = t.withContext(top)
+	} else {
+		cands := make([]Opener, len(docs))
+		for i, d := range docs {
+			cands[i] = t.withContext(d)
+		}
+		o = leastAuthority(cands)
 	}
 	t.stateMu.Lock()
 	defer t.stateMu.Unlock()
 	if !t.closed {
 		// The opener keeps an opaque (sandboxed) document opaque: the UI
 		// must not rebuild one from the URL.
-		t.o.OnContextMenu(m, t.withContext(doc))
+		t.o.OnContextMenu(m, o)
 	}
+}
+
+// leastAuthority picks, among the documents a menu's frame URL may
+// name, the one with the least authority: opaque, then a frame with a
+// cross-site ancestor, then any frame, then the top level.
+func leastAuthority(cands []Opener) Opener {
+	rank := func(o Opener) int {
+		switch c := o.FetchContext(); {
+		case c.Origin == "null":
+			return 3
+		case c.CrossSiteAncestor && c.Frame:
+			return 2
+		case c.Frame:
+			return 1
+		}
+		return 0
+	}
+	best := cands[0]
+	for _, o := range cands[1:] {
+		if rank(o) > rank(best) {
+			best = o
+		}
+	}
+	return best
 }
 
 func (t *Tab) touchSelection(s proto.TouchSelection) {

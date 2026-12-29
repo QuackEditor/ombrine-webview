@@ -1,10 +1,12 @@
 package host
 
 import (
+	"net/url"
 	"testing"
 	"time"
 
 	"browser/platform"
+	"browser/tabproc/broker"
 )
 
 // Paste in the browser's context menu or touch selection toolbar allows
@@ -73,3 +75,25 @@ type nopClip struct{}
 
 func (nopClip) ReadClipboard() (string, error) { return "", nil }
 func (nopClip) WriteClipboard(string) error    { return nil }
+
+// A menu's frame URL can name several documents (A embeds B, which
+// embeds A's page again): the one with the least authority is used, and
+// its context says it is a cross-site frame.
+func TestMenuLeastAuthority(t *testing.T) {
+	a, _ := url.Parse("https://a.example/page")
+	top := Opener{doc: broker.Doc{URL: a, Origin: "https://a.example"}, ctx: true, top: a}
+	inner := Opener{doc: broker.Doc{URL: a, Origin: "https://a.example", Parent: 2}, ctx: true, top: a, cross: true}
+	sandboxed := Opener{doc: broker.Doc{URL: a, Parent: 3}, ctx: true, top: a}
+	for _, order := range [][]Opener{{top, inner}, {inner, top}} {
+		c := leastAuthority(order).FetchContext()
+		if !c.Frame || !c.CrossSiteAncestor || c.Origin != "https://a.example" {
+			t.Errorf("picked %+v", c)
+		}
+	}
+	if c := leastAuthority([]Opener{top, inner, sandboxed}).FetchContext(); c.Origin != "null" || !c.NoReferrer {
+		t.Errorf("sandboxed: %+v", c)
+	}
+	if c := leastAuthority([]Opener{top}).FetchContext(); c.Frame || c.CrossSiteAncestor {
+		t.Errorf("top: %+v", c)
+	}
+}

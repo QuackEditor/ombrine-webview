@@ -120,6 +120,7 @@ type FetchContext struct {
 	Origin              string   // the initiator's origin, "null" for an opaque one
 	NoReferrer          bool
 	CrossSiteAncestor   bool
+	Frame               bool // a document in a frame (not the top level)
 }
 
 // withContext records the tab's top-level document and d's cookie
@@ -140,7 +141,8 @@ func (t *Tab) withContext(d broker.Doc) Opener {
 // opaque initiator and no referrer, and a document whose cookie context
 // is unknown is cross-site.
 func (o Opener) FetchContext() FetchContext {
-	c := FetchContext{Initiator: o.doc.URL, Origin: o.doc.Origin, TopLevel: o.top, CrossSiteAncestor: o.cross || !o.ctx}
+	c := FetchContext{Initiator: o.doc.URL, Origin: o.doc.Origin, TopLevel: o.top, CrossSiteAncestor: o.cross || !o.ctx,
+		Frame: o.doc.Parent != 0}
 	if o.doc.Origin == "" || o.doc.URL == nil {
 		c.Initiator, c.Origin, c.NoReferrer = &url.URL{Scheme: "about", Opaque: "blank"}, "null", true
 		c.CrossSiteAncestor = true

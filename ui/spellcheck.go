@@ -671,6 +671,8 @@ func (b *Browser) saveURL(raw string, m engine.ContextMenu, from *openerRef) {
 		c := from.opener.FetchContext()
 		req.Initiator, req.TopLevel, req.InitiatorOrigin = c.Initiator, c.TopLevel, c.Origin
 		req.NoReferrer, req.CrossSiteAncestor = c.NoReferrer, c.CrossSiteAncestor
+		// a frame at its page's URL (A > B > A) is still a frame
+		req.Frame = req.Frame || c.Frame
 	}
 	_ = dm.Start(req)
 }
