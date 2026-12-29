@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Styled horizontal range</title>
+<style>
+body { margin: 0; background: white }
+input { appearance: none; display: block; width: 220px; height: 30px; margin: 0; padding: 0; border: 0; --accent: #e04020 }
+input::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) 50%, #303040 50%);
+}
+input::-webkit-slider-thumb {
+  appearance: none; width: 20px; height: 20px; margin-top: -7px;
+  border-radius: 50%; border: 2px solid black; background: var(--accent);
+}
+</style>
+<input type="range" value="50">

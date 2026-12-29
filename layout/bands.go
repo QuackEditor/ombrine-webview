@@ -1562,6 +1562,20 @@ func (t *Tree) volatileSig(it *ditem, gen int) uint64 {
 		h.ws(a.Name)
 		h.ws(a.Value)
 	}
+	if r.kind == replRange && t.r != nil && b.Style.Appearance == css.AppearanceNone {
+		for _, ps := range [...]*css.ComputedStyle{r.track, r.thumb} {
+			h.wu(t.styleHash(ps))
+			if ps != nil {
+				// styleHash skips geometry normally represented by layout boxes.
+				hashReflect(&h, reflect.ValueOf(ps.Display), 0)
+				hashReflect(&h, reflect.ValueOf(ps.Width), 0)
+				hashReflect(&h, reflect.ValueOf(ps.Height), 0)
+				hashReflect(&h, reflect.ValueOf(ps.MarginTop), 0)
+				h.unhashable()
+			}
+		}
+		h.ws(n.Value())
+	}
 	if r.isPlace && t.r != nil {
 		if ps := t.r.PseudoStyle(n, css.PseudoPlaceholder); ps != nil {
 			writeColor(&h, ps.Color)

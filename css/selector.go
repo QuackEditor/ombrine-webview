@@ -129,6 +129,8 @@ const (
 	PseudoSelection
 	PseudoBackdrop
 	PseudoFileSelectorButton
+	PseudoSliderTrack
+	PseudoSliderThumb
 	// the ::-webkit-scrollbar parts of an element's scrollbars
 	// (webkitscrollbar.go): the bar, its thumb, its track, the corner
 	PseudoScrollbar
@@ -140,6 +142,7 @@ const (
 )
 
 var pseudoElementNames = map[string]PseudoElement{
+	"-webkit-slider-runnable-track": PseudoSliderTrack, "-webkit-slider-thumb": PseudoSliderThumb,
 	"before": PseudoBefore, "after": PseudoAfter, "first-line": PseudoFirstLine,
 	"first-letter": PseudoFirstLetter, "marker": PseudoMarker,
 	"placeholder": PseudoPlaceholder, "selection": PseudoSelection,
@@ -208,6 +211,12 @@ func validPTNameAndClass(args []ComponentValue) bool {
 }
 
 func (p PseudoElement) String() string {
+	switch p {
+	case PseudoSliderTrack:
+		return "::-webkit-slider-runnable-track"
+	case PseudoSliderThumb:
+		return "::-webkit-slider-thumb"
+	}
 	if s := scrollbarPseudoName(p); s != "" {
 		return s
 	}
@@ -968,6 +977,9 @@ func (sp *selParser) compound(sel *Selector) (compound, PseudoElement, error) {
 					} else if name == "view-transition" && !sel.IsShadowPseudo() {
 						pe = PseudoUnsupported
 						sel.vtPseudo = vtRoot
+					} else if strings.HasPrefix(name, "-moz-range-") {
+						// Reject the whole selector list, including any WebKit alternatives.
+						return c, pe, ErrInvalidSelector
 					} else if strings.HasPrefix(name, "-webkit-") || strings.HasPrefix(name, "-moz-") {
 						// unknown prefixed ones never match; the scrollbar
 						// parts style the element's scrollbars

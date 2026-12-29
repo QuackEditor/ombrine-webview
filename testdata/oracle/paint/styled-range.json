@@ -1,0 +1,6 @@
+{
+  "title": "A styled range paints both the gradient track and the custom thumb",
+  "probes": [
+    { "pixels": true, "clip": [0, 0, 220, 30] }
+  ]
+}

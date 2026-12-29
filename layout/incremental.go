@@ -787,7 +787,7 @@ func fixedCBStyle(cs *css.ComputedStyle, kind boxKind) bool {
 }
 
 func replEq(a, b *replaced) bool {
-	return a.kind == b.kind && a.url == b.url && a.img == b.img && a.svgDoc == b.svgDoc && a.broken == b.broken && a.pending == b.pending &&
+	return a.track == b.track && a.thumb == b.thumb && a.kind == b.kind && a.url == b.url && a.img == b.img && a.svgDoc == b.svgDoc && a.broken == b.broken && a.pending == b.pending &&
 		a.alt == b.alt && a.label == b.label && a.isPlace == b.isPlace && a.dom == b.dom &&
 		a.vidW == b.vidW && a.vidH == b.vidH // (media.go: a video's intrinsic size)
 }

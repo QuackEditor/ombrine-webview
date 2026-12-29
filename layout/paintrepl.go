@@ -614,6 +614,42 @@ func attrFloat(b *Box, name string, def float64) float64 {
 	return f
 }
 
+// RangeThumbWidth keeps pointer-to-value conversion in sync with paint.
+func (t *Tree) RangeThumbWidth(n *dom.Node, width float64) float64 {
+	if t.r != nil && t.r.Style(n).Appearance == css.AppearanceNone {
+		return rangeThumbWidth(t.r.PseudoBox(n, css.PseudoSliderThumb), width)
+	}
+	return 16
+}
+
+func rangeThumbWidth(ps *css.ComputedStyle, width float64) float64 {
+	if ps == nil {
+		return 16
+	}
+	return math.Max(0, fc.LengthOr(ps.Width, width, 16))
+}
+
+// sliderRects gives paint and damage tracking the same part geometry.
+// Without a styled track, the thumb is centered before applying its margin.
+func (parts *replaced) sliderRects(r geom.Rect, fraction float64) (track, thumb geom.Rect) {
+	cy := r.Min.Y + r.H()/2
+	if ps := parts.track; ps != nil {
+		h := math.Max(0, fc.LengthOr(ps.Height, r.H(), r.H()))
+		track = geom.RectXYWH(r.Min.X, cy-h/2, r.W(), h)
+	}
+	if ps := parts.thumb; ps != nil {
+		w := rangeThumbWidth(ps, r.W())
+		h := math.Max(0, fc.LengthOr(ps.Height, r.H(), 16))
+		y := cy - h/2
+		if parts.track != nil {
+			y = track.Min.Y
+		}
+		y += fc.LengthOr(ps.MarginTop, r.W(), 0)
+		thumb = geom.RectXYWH(r.Min.X+math.Max(0, r.W()-w)*fraction, y, w, h)
+	}
+	return
+}
+
 func (p *painter) paintRange(b *Box, r geom.Rect) {
 	mn := attrFloat(b, "min", 0)
 	mx := attrFloat(b, "max", 100)
@@ -634,11 +670,15 @@ func (p *painter) paintRange(b *Box, r geom.Rect) {
 	cy := r.Min.Y + r.H()/2
 	pal := p.t.ctl(b.Style)
 	accent := pal.accentOf(b.Style)
-	tx := r.Min.X + 8 + (r.W()-16)*t
+	tx := r.Min.X + 8 + math.Max(0, r.W()-16)*t
 	if b.Style.Appearance == css.AppearanceNone {
-		// appearance: none removes the native track (the element's own
-		// background shows instead); the thumb keeps its default
-		// appearance, as ::-webkit-slider-thumb styles are not supported
+		track, thumb := b.repl.sliderRects(r, t)
+		p.paintPart(b, b.repl.track, track)
+		if b.repl.thumb != nil {
+			p.paintPart(b, b.repl.thumb, thumb)
+			return
+		}
+		// Without a thumb rule the native thumb remains visible.
 		path := gfx.NewPath()
 		path.Circle(tx, cy, 8)
 		p.c.Fill(path, gfx.NonZero, solid(accent))

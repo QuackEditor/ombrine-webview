@@ -52,11 +52,12 @@ const (
 )
 
 type replaced struct {
-	kind   replKind
-	url    string
-	img    image.Image
-	svgDoc *dom.Document
-	broken bool
+	kind         replKind
+	track, thumb *css.ComputedStyle // appearance:none range parts
+	url          string
+	img          image.Image
+	svgDoc       *dom.Document
+	broken       bool
 	// pending: an <img> whose image is still loading (or a deferred lazy
 	// image): like Chromium it takes no room and paints nothing, neither
 	// its alt text nor the broken-image frame (ElementImageLoading)
@@ -181,6 +182,10 @@ func (bd *builder) initReplaced(b *Box, k replKind) {
 		}
 	default:
 		r.label, r.isPlace = controlLabel(n, k)
+		if k == replRange && b.Style.Appearance == css.AppearanceNone && bd.r != nil {
+			r.track = bd.r.PseudoBox(n, css.PseudoSliderTrack)
+			r.thumb = bd.r.PseudoBox(n, css.PseudoSliderThumb)
+		}
 	}
 	r.dom = replDOM(n, k) // incremental.go
 }
@@ -258,10 +263,14 @@ const noFileLabel = "No file chosen"
 // controlMatches reports whether the replaced box b of form control n
 // is what initReplaced would build now (the builder's subtree reuse,
 // prebuild.go).
-func controlMatches(n *dom.Node, b *Box) bool {
+func controlMatches(resolver *style.Resolver, n *dom.Node, b *Box) bool {
 	r := b.repl
 	if r == nil || !isControl(r.kind) {
 		return false
+	}
+	if r.kind == replRange && b.Style.Appearance == css.AppearanceNone {
+		return r.track == resolver.PseudoBox(n, css.PseudoSliderTrack) &&
+			r.thumb == resolver.PseudoBox(n, css.PseudoSliderThumb)
 	}
 	l, p := controlLabel(n, r.kind)
 	return l == r.label && p == r.isPlace && replDOM(n, r.kind) == r.dom

@@ -240,7 +240,31 @@ func computeInkMargin(it *ditem) float64 {
 		m += cs.OutlineWidth + math.Abs(cs.OutlineOffset)
 	case dReplaced:
 		if b.repl != nil && b.repl.kind == replRange {
-			m = math.Max(m, 8) // the 16px thumb overhangs a thin track
+			m = 8 // native thumb
+			if b.repl.track != nil || b.repl.thumb != nil {
+				content := makeGeom(cs, it.rect, b.border, b.padding).content
+				// The endpoints bound all intermediate thumb positions.
+				track, left := b.repl.sliderRects(content, 0)
+				_, right := b.repl.sliderRects(content, 1)
+				m = math.Max(m, partOverhang(it.rect, track, b.repl.track))
+				m = math.Max(m, partOverhang(it.rect, left.Union(right), b.repl.thumb))
+			}
+		}
+	}
+	return m
+}
+
+func partOverhang(box, part geom.Rect, ps *css.ComputedStyle) float64 {
+	if ps == nil || part.Empty() || ps.Display.IsNone() || ps.Visibility != css.VisibilityVisible {
+		return 0
+	}
+	left, top := box.Min.X-part.Min.X, box.Min.Y-part.Min.Y
+	right, bottom := part.Max.X-box.Max.X, part.Max.Y-box.Max.Y
+	m := max(left, right, top, bottom)
+	for _, s := range ps.BoxShadow {
+		if !s.Inset {
+			edge := max(left-s.OffsetX, right+s.OffsetX, top-s.OffsetY, bottom+s.OffsetY)
+			m = max(m, edge+1.5*s.Blur+max(0, s.Spread))
 		}
 	}
 	return m
