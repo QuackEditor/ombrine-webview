@@ -121,10 +121,12 @@ func DecodeAudioOutData(b []byte) (AudioOutData, error) {
 	if len(b) < 8 {
 		return AudioOutData{}, ErrBad
 	}
-	id, n := binary.LittleEndian.Uint32(b), int(binary.LittleEndian.Uint32(b[4:]))
-	if id == 0 || n == 0 || n > MaxAudioOutChunk || len(b) != 8+4*n {
+	id, un := binary.LittleEndian.Uint32(b), binary.LittleEndian.Uint32(b[4:])
+	// compared unsigned: on 32-bit targets int(un) may be negative
+	if id == 0 || un == 0 || un > MaxAudioOutChunk || uint64(len(b)) != 8+4*uint64(un) {
 		return AudioOutData{}, ErrBad
 	}
+	n := int(un)
 	d := AudioOutData{ID: id, Samples: make([]float32, n)}
 	for i := range d.Samples {
 		v := math.Float32frombits(binary.LittleEndian.Uint32(b[8+4*i:]))
@@ -162,14 +164,25 @@ func DecodeAudioOutCtl(b []byte) (AudioOutCtl, error) {
 // browser took from the tab so far (the credit is Queue minus what was
 // sent and not taken), Played and Age its play position (played frames,
 // measured Age before sending), Latency the delay from the browser's
-// queue to the speaker. Ended: the stream is gone (Err says why).
+// queue to the speaker. Ended: the stream is gone (Code and Err say
+// why). It also answers KAudioOutCtl, so that the tab sees the new
+// credit before the call returns.
 type AudioOutState struct {
 	ID            uint32
 	Taken, Played int64
 	Age, Latency  time.Duration
 	Ended         bool
+	Code          uint8 // AudioErrClosed, AudioErrLost (0: other)
 	Err           string
 }
+
+// AudioOutState.Code values, and the KAudioOutCtl error texts they
+// stand for (platform.ErrAudioClosed, ErrAudioLost).
+const (
+	AudioErrClosed = 1 + iota
+	AudioErrLost
+	maxAudioErrCode = AudioErrLost
+)
 
 func (a AudioOutState) Encode() []byte {
 	var w wire.Writer
@@ -179,14 +192,15 @@ func (a AudioOutState) Encode() []byte {
 	w.I64(int64(a.Age))
 	w.I64(int64(a.Latency))
 	w.Bool(a.Ended)
+	w.U8(a.Code)
 	w.Str(clip(a.Err, maxAudioErr))
 	return w.Out()
 }
 
 func DecodeAudioOutState(b []byte) (AudioOutState, error) {
 	r := wire.NewReader(b)
-	a := AudioOutState{ID: r.U32(), Taken: r.I64(), Played: r.I64(), Age: time.Duration(r.I64()), Latency: time.Duration(r.I64()), Ended: r.Bool(), Err: r.Str(maxAudioErr)}
-	if r.Done() != nil || a.ID == 0 || a.Taken < 0 || a.Played < 0 || a.Age < 0 || a.Latency < 0 {
+	a := AudioOutState{ID: r.U32(), Taken: r.I64(), Played: r.I64(), Age: time.Duration(r.I64()), Latency: time.Duration(r.I64()), Ended: r.Bool(), Code: r.U8(), Err: r.Str(maxAudioErr)}
+	if r.Done() != nil || a.ID == 0 || a.Taken < 0 || a.Played < 0 || a.Age < 0 || a.Latency < 0 || a.Code > maxAudioErrCode {
 		return AudioOutState{}, ErrBad
 	}
 	return a, nil

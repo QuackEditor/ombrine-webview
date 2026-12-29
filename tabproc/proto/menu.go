@@ -250,7 +250,7 @@ func DecodeImageHead(b []byte) (ImageHead, error) {
 	r := wire.NewReader(b)
 	h := ImageHead{W: int(r.U32()), H: int(r.U32())}
 	// each side first: two 32-bit sides overflow an int64 product
-	if r.Done() != nil || h.W > MaxImagePixels || h.H > MaxImagePixels || (h.W == 0) != (h.H == 0) || int64(h.W)*int64(h.H) > MaxImagePixels {
+	if r.Done() != nil || h.W < 0 || h.H < 0 || h.W > MaxImagePixels || h.H > MaxImagePixels || (h.W == 0) != (h.H == 0) || int64(h.W)*int64(h.H) > MaxImagePixels {
 		return ImageHead{}, ErrBad
 	}
 	return h, nil

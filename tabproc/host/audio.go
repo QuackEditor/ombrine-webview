@@ -6,6 +6,7 @@ package host
 // browser's names, and cannot queue more than its credit.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -26,6 +27,9 @@ const (
 	audioQueueSamples = 256 << 10
 	// audioTick: how often the play position goes to the tab.
 	audioTick = 100 * time.Millisecond
+	// audioSlice: the longest device write (a flush drops the rest of
+	// the chunk being written).
+	audioSlice = 20 * time.Millisecond
 )
 
 type audioOutState struct {
@@ -46,13 +50,18 @@ type audioOutStream struct {
 	mu    sync.Mutex
 	// chunks waiting for the device; queued counts their frames plus the
 	// chunk being written.
-	chunks [][]float32
-	queued int
-	taken  int64
-	wake   chan struct{}
-	stop   chan struct{}
-	once   sync.Once
-	idle   *sync.Cond // queued reached 0 (Drain)
+	chunks  [][]float32
+	queued  int
+	taken   int64
+	flushes uint64 // counts flushes: a chunk popped before one is dropped
+	wake    chan struct{}
+	stop    chan struct{}
+	once    sync.Once
+	idle    *sync.Cond // queued reached 0 (Drain)
+	// draining, ctlBusy: one Drain and one other control at a time, each
+	// held until the device's call returns (Close needs neither).
+	draining, ctlBusy chan struct{}
+	reportMu          sync.Mutex // one report at a time, in order
 }
 
 // audioName: the tab may only use the names the engine uses.
@@ -113,18 +122,21 @@ func (t *Tab) audioOutOpen(b []byte, r wire.Responder) {
 			as.next = 1
 		}
 		st := &audioOutStream{t: t, id: as.next, s: s, rate: got.SampleRate, ch: got.Channels, queue: q,
-			wake: make(chan struct{}, 1), stop: make(chan struct{})}
+			wake: make(chan struct{}, 1), stop: make(chan struct{}),
+			draining: make(chan struct{}, 1), ctlBusy: make(chan struct{}, 1)}
 		st.idle = sync.NewCond(&st.mu)
 		if as.streams == nil {
 			as.streams = map[uint32]*audioOutStream{}
 		}
 		as.streams[st.id] = st
 		as.mu.Unlock()
-		go st.play()
 		if r.Reply(proto.KAudioOutOpen, proto.AudioOutReady{ID: st.id, SampleRate: got.SampleRate, Channels: got.Channels,
 			ChannelMask: got.ChannelMask, Queue: q}.Encode()) != nil {
 			st.close()
+			return
 		}
+		go st.play()
+		go st.reports()
 	}()
 }
 
@@ -170,11 +182,10 @@ func (t *Tab) audioOutData(b []byte) error {
 	return nil
 }
 
-// play writes the queued samples to the device (its Write blocks) and
-// reports progress.
+// play writes the queued samples to the device (its Write blocks), a
+// slice at a time.
 func (st *audioOutStream) play() {
-	tick := time.NewTicker(audioTick)
-	defer tick.Stop()
+	slice := max(int(audioSlice.Seconds()*float64(st.rate)), 1) * st.ch
 	for {
 		st.mu.Lock()
 		var c []float32
@@ -183,12 +194,11 @@ func (st *audioOutStream) play() {
 			st.chunks[0] = nil
 			st.chunks = st.chunks[1:]
 		}
+		gen := st.flushes
 		st.mu.Unlock()
 		if c == nil {
 			select {
 			case <-st.wake:
-			case <-tick.C:
-				st.report(false, nil)
 			case <-st.s.Done():
 				st.end(st.s.Err())
 				return
@@ -197,23 +207,49 @@ func (st *audioOutStream) play() {
 			}
 			continue
 		}
-		_, err := st.s.Write(c)
-		st.mu.Lock()
-		st.queued -= len(c) / st.ch
-		st.taken += int64(len(c) / st.ch)
-		if st.queued == 0 {
-			st.idle.Broadcast()
+		for len(c) > 0 {
+			st.mu.Lock()
+			flushed := st.flushes != gen
+			st.mu.Unlock()
+			n := min(len(c), slice)
+			var err error
+			if !flushed {
+				_, err = st.s.Write(c[:n])
+			} else {
+				n = len(c) // flushed while it was written: the rest goes too
+			}
+			st.mu.Lock()
+			st.queued -= n / st.ch
+			st.taken += int64(n / st.ch)
+			if st.queued == 0 {
+				st.idle.Broadcast()
+			}
+			st.mu.Unlock()
+			if err != nil {
+				st.end(err)
+				return
+			}
+			c = c[n:]
 		}
-		st.mu.Unlock()
-		if err != nil {
-			st.end(err)
-			return
-		}
-		st.report(false, nil)
 	}
 }
 
-func (st *audioOutStream) report(ended bool, err error) {
+// reports sends the play position while the stream is open, also while
+// a device write blocks.
+func (st *audioOutStream) reports() {
+	tick := time.NewTicker(audioTick)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			st.report(false, nil)
+		case <-st.stop:
+			return
+		}
+	}
+}
+
+func (st *audioOutStream) state(ended bool, err error) proto.AudioOutState {
 	st.mu.Lock()
 	taken := st.taken
 	st.mu.Unlock()
@@ -223,9 +259,25 @@ func (st *audioOutStream) report(ended bool, err error) {
 		s.Played, s.Age, s.Latency = max(played, 0), max(time.Since(at), 0), max(st.s.Latency(), 0)
 	}
 	if err != nil {
-		s.Err = err.Error()
+		s.Err, s.Code = err.Error(), audioErrCode(err)
 	}
-	st.t.mux.Notify(proto.KAudioOutState, s.Encode())
+	return s
+}
+
+func audioErrCode(err error) uint8 {
+	switch {
+	case errors.Is(err, platform.ErrAudioLost):
+		return proto.AudioErrLost
+	case errors.Is(err, platform.ErrAudioClosed):
+		return proto.AudioErrClosed
+	}
+	return 0
+}
+
+func (st *audioOutStream) report(ended bool, err error) {
+	st.reportMu.Lock()
+	defer st.reportMu.Unlock()
+	st.t.mux.Notify(proto.KAudioOutState, st.state(ended, err).Encode())
 }
 
 // end closes the stream after a device error and tells the tab.
@@ -250,7 +302,8 @@ func (st *audioOutStream) close() {
 }
 
 // flush drops the samples not yet given to the device (they count as
-// taken), then the device's.
+// taken; the chunk being written stops at its next slice), then the
+// device's.
 func (st *audioOutStream) flush() error {
 	st.mu.Lock()
 	n := 0
@@ -258,6 +311,7 @@ func (st *audioOutStream) flush() error {
 		n += len(c) / st.ch
 	}
 	st.chunks = nil
+	st.flushes++
 	st.queued -= n
 	st.taken += int64(n)
 	if st.queued == 0 {
@@ -267,14 +321,31 @@ func (st *audioOutStream) flush() error {
 	return st.s.Flush()
 }
 
-// drain waits until the queue is empty, then for the device.
-func (st *audioOutStream) drain() error {
+// drain waits until the queue is empty, then for the device; a
+// canceled call stops waiting for the queue.
+func (st *audioOutStream) drain(canceled <-chan struct{}) error {
+	stopWake := make(chan struct{})
+	defer close(stopWake)
+	go func() { // wakes the wait below on cancel or close
+		select {
+		case <-canceled:
+		case <-st.stop:
+		case <-stopWake:
+			return
+		}
+		st.mu.Lock()
+		st.idle.Broadcast()
+		st.mu.Unlock()
+	}()
 	st.mu.Lock()
 	for st.queued > 0 {
 		select {
 		case <-st.stop:
 			st.mu.Unlock()
 			return platform.ErrAudioClosed
+		case <-canceled:
+			st.mu.Unlock()
+			return context.Canceled
 		default:
 		}
 		st.idle.Wait()
@@ -283,18 +354,37 @@ func (st *audioOutStream) drain() error {
 	return st.s.Drain()
 }
 
-func (t *Tab) audioOutCtl(b []byte, r wire.Responder) {
-	c, err := proto.DecodeAudioOutCtl(b)
+func (t *Tab) audioOutCtl(m wire.Msg, r wire.Responder) error {
+	if m.ID == 0 {
+		return errors.New("host: audio control as a notification") // each one would hold a goroutine unanswered
+	}
+	c, err := proto.DecodeAudioOutCtl(m.Payload)
 	if err != nil {
 		r.Error("bad audio control")
-		return
+		return nil
 	}
 	st := t.audioOutStream(c.ID)
 	if st == nil {
 		r.Error(platform.ErrAudioClosed.Error())
-		return
+		return nil
+	}
+	if c.Op == proto.AudioClose {
+		st.close()
+		r.Reply(proto.KAudioOutCtl, st.state(true, platform.ErrAudioClosed).Encode())
+		return nil
+	}
+	slot := st.ctlBusy
+	if c.Op == proto.AudioDrain {
+		slot = st.draining
+	}
+	select {
+	case slot <- struct{}{}:
+	default:
+		r.Error("audio control busy") // one at a time: a tab cannot pile them up
+		return nil
 	}
 	go func() { // Drain and the device's calls block
+		defer func() { <-slot }() // only once the device's call returned
 		var err error
 		switch c.Op {
 		case proto.AudioPause:
@@ -304,19 +394,16 @@ func (t *Tab) audioOutCtl(b []byte, r wire.Responder) {
 		case proto.AudioFlush:
 			err = st.flush()
 		case proto.AudioDrain:
-			err = st.drain()
-		case proto.AudioClose:
-			st.close()
-		}
-		if c.Op != proto.AudioClose {
-			st.report(false, nil) // before the answer: the tab sees the new credit
+			err = st.drain(r.Canceled())
 		}
 		if err != nil {
 			r.Error(err.Error())
 			return
 		}
-		r.Reply(proto.KAudioOutCtl, nil)
+		// the answer carries the new credit and position
+		r.Reply(proto.KAudioOutCtl, st.state(false, nil).Encode())
 	}()
+	return nil
 }
 
 // closeAudioOut closes every stream: the tab ended.

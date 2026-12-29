@@ -3,6 +3,7 @@ package proto
 import (
 	"math"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"browser/platform"
@@ -71,21 +72,24 @@ func TestTouchDecodeRejects(t *testing.T) {
 		return EncodeTouch(1, platform.TouchEvent{Phase: platform.TouchStart, Points: []platform.TouchPoint{p}}, false)
 	}
 	bad := map[string][]byte{
-		"nan x":        pt(func(p *platform.TouchPoint) { p.X = math.NaN() }),
-		"huge y":       pt(func(p *platform.TouchPoint) { p.Y = 1e9 }),
-		"negative id":  pt(func(p *platform.TouchPoint) { p.ID = -1 }),
-		"huge id":      pt(func(p *platform.TouchPoint) { p.ID = 1 << 20 }),
-		"tool":         pt(func(p *platform.TouchPoint) { p.Tool = 9 }),
-		"phase":        EncodeTouch(1, platform.TouchEvent{Phase: 9}, false),
-		"changed":      EncodeTouch(1, platform.TouchEvent{Phase: platform.TouchStart, Changed: 1, Points: []platform.TouchPoint{{Pressure: 1}}}, false),
-		"tap far away": EncodeTap(1<<40, 0, 0),
-		"scroll inf":   EncodeTouchScroll(0, 0, math.Inf(1), 0),
-		"trailing":     append(EncodeTap(1, 1, 0), 0),
-		"short":        EncodeTap(1, 1, 0)[:5],
-		"op":           {99},
-		"pinch far":    EncodePinch(1, 1e9, 0),
-		"pinch end+":   append(EncodePinchEnd(), 0),
-		"dtap inf":     EncodeDoubleTap(0, math.Inf(-1)),
+		"nan x":       pt(func(p *platform.TouchPoint) { p.X = math.NaN() }),
+		"huge y":      pt(func(p *platform.TouchPoint) { p.Y = 1e9 }),
+		"negative id": pt(func(p *platform.TouchPoint) { p.ID = -1 }),
+		"huge id":     pt(func(p *platform.TouchPoint) { p.ID = 1 << 20 }),
+		"tool":        pt(func(p *platform.TouchPoint) { p.Tool = 9 }),
+		"phase":       EncodeTouch(1, platform.TouchEvent{Phase: 9}, false),
+		"changed":     EncodeTouch(1, platform.TouchEvent{Phase: platform.TouchStart, Changed: 1, Points: []platform.TouchPoint{{Pressure: 1}}}, false),
+		"scroll inf":  EncodeTouchScroll(0, 0, math.Inf(1), 0),
+		"trailing":    append(EncodeTap(1, 1, 0), 0),
+		"short":       EncodeTap(1, 1, 0)[:5],
+		"op":          {99},
+		"pinch far":   EncodePinch(1, 1e9, 0),
+		"pinch end+":  append(EncodePinchEnd(), 0),
+		"dtap inf":    EncodeDoubleTap(0, math.Inf(-1)),
+	}
+	if strconv.IntSize == 64 {
+		far := int64(1) << 40
+		bad["tap far away"] = EncodeTap(int(far), 0, 0)
 	}
 	for name, b := range bad {
 		if _, err := DecodeTouchInput(b); err == nil {

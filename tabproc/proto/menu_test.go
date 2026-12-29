@@ -74,7 +74,7 @@ func TestMenuDecodeRejects(t *testing.T) {
 		"press far":     EncodeLongPress(1, 1<<20, 0, 0),
 		"press answer":  LongPressAck{Result: MaxTouchPress + 1}.Encode(),
 		"head overflow": {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
-		"head wraps":    ImageHead{W: 0xC0000000, H: 0xC0000000}.Encode(),
+		"head wraps":    {0, 0, 0, 0xc0, 0, 0, 0, 0xc0}, // 0xC0000000 by 0xC0000000
 		"head huge":     ImageHead{W: 1 << 16, H: 1 << 16}.Encode(),
 		"head half":     ImageHead{W: 3}.Encode(),
 		"move far":      EncodeTSelMove(0, 1<<20, 0, false),

@@ -439,6 +439,32 @@ func (h *hostile) loop() {
 					h.mux.Notify(proto.KAudioOutData, proto.EncodeAudioOutData(ids[0], samples))
 				}
 			}()
+		case strings.HasSuffix(u, "/audiodrain"):
+			// One drain waiting on a paused stream, a flood of drains
+			// (canceled at once), then a drain as a notification.
+			go func() {
+				v, err := h.mux.Call(context.Background(), proto.KAudioOutOpen, proto.AudioOutOpen{SampleRate: 48000, Channels: 1, Name: "Ombrine"}.Encode())
+				if err != nil {
+					h.report("audiodrain open failed")
+					return
+				}
+				rd, _ := proto.DecodeAudioOutReady(v.Payload)
+				h.mux.Notify(proto.KAudioOutData, proto.EncodeAudioOutData(rd.ID, make([]float32, 480)))
+				drain := proto.AudioOutCtl{ID: rd.ID, Op: proto.AudioDrain}.Encode()
+				go h.mux.Call(context.Background(), proto.KAudioOutCtl, drain)
+				time.Sleep(200 * time.Millisecond)
+				busy := 0
+				for range 200 {
+					ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+					if _, err := h.mux.Call(ctx, proto.KAudioOutCtl, drain); err != nil && strings.Contains(err.Error(), "busy") {
+						busy++
+					}
+					cancel()
+				}
+				h.report(fmt.Sprintf("audiodrain busy %d", busy))
+				time.Sleep(200 * time.Millisecond)
+				h.mux.Notify(proto.KAudioOutCtl, drain)
+			}()
 		case strings.HasSuffix(u, "/menu"):
 			// Unasked: the browser shows no menu.
 			h.mux.Notify(proto.KContextMenu, proto.ContextMenu{ID: 1, LinkURL: "https://evil.example/"}.Encode())
@@ -1310,5 +1336,46 @@ func TestContextMenuOpaqueOpener(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("no menu")
+	}
+}
+
+// A tab cannot pile up audio controls in the browser: one drain at a
+// time per stream (the others are refused while it waits, also once
+// canceled), and a control sent as a notification ends the tab.
+func TestAudioDrainFlood(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
+			s, err := headless.NewAudioStream(c)
+			if err == nil {
+				s.Pause() // the drain waits
+			}
+			return s, err
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	before := runtime.NumGoroutine()
+	tab.Navigate(srv.URL + "/audiodrain")
+	select {
+	case s := <-titles:
+		if s != "audiodrain busy 200" {
+			t.Fatalf("%q", s)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no report")
+	}
+	if n := runtime.NumGoroutine(); n > before+40 {
+		t.Errorf("%d goroutines after the flood (%d before)", n, before)
+	}
+	select {
+	case <-tab.Done():
+	case <-time.After(20 * time.Second):
+		t.Fatal("a tab sending an audio control as a notification kept running")
 	}
 }

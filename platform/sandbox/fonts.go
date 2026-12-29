@@ -85,4 +85,3 @@ func safeFontRoot(dir, home string) bool {
 	}
 	return true
 }
-

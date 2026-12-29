@@ -587,7 +587,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 	case proto.KAudioOutOpen:
 		t.audioOutOpen(m.Payload, r) // audio.go
 	case proto.KAudioOutCtl:
-		t.audioOutCtl(m.Payload, r)
+		if err := t.audioOutCtl(m, r); err != nil {
+			t.fail(err)
+			return
+		}
 	case proto.KAudioOutData:
 		if err := t.audioOutData(m.Payload); err != nil {
 			t.fail(err)

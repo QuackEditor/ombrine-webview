@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,7 +23,14 @@ const (
 
 var errAudioGone = errors.New("tab: the browser ended the audio stream")
 
+// maxAudioEnded bounds the end reports kept for streams not yet
+// registered (an end can overtake the open's answer).
+const maxAudioEnded = 16
+
 func (t *tab) openAudio(c platform.AudioConfig) (platform.AudioStream, error) {
+	if c.SampleRate < 8000 || c.SampleRate > 192000 || c.Channels < 1 || c.Channels > 8 {
+		return nil, platform.ErrAudioFormat // as platform.OpenAudio
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), audioOpenWait)
 	defer cancel()
 	v, err := t.mux.Call(ctx, proto.KAudioOutOpen, proto.AudioOutOpen{SampleRate: c.SampleRate, Channels: c.Channels,
@@ -43,8 +51,45 @@ func (t *tab) openAudio(c platform.AudioConfig) (platform.AudioStream, error) {
 		t.audio = map[uint32]*audioOut{}
 	}
 	t.audio[rd.ID] = a
+	early, ended := t.audioEnded[rd.ID]
+	delete(t.audioEnded, rd.ID)
 	t.mu.Unlock()
+	select {
+	case <-t.mux.Done():
+		a.fail(errAudioGone)
+	default:
+		if ended {
+			a.apply(early)
+		}
+	}
 	return a, nil
+}
+
+// failAudio ends every stream: the connection to the browser closed.
+func (t *tab) failAudio() {
+	t.mu.Lock()
+	var all []*audioOut
+	for _, a := range t.audio {
+		all = append(all, a)
+	}
+	t.mu.Unlock()
+	for _, a := range all {
+		a.fail(errAudioGone)
+	}
+}
+
+// audioErr maps the browser's report to the platform's errors.
+func audioErr(code uint8, text string) error {
+	switch code {
+	case proto.AudioErrLost:
+		return fmt.Errorf("%w (in the browser: %s)", platform.ErrAudioLost, text)
+	case proto.AudioErrClosed:
+		return platform.ErrAudioClosed
+	}
+	if text == "" {
+		return errAudioGone
+	}
+	return fmt.Errorf("%w: %s", errAudioGone, text)
 }
 
 // audioState applies the browser's report on a stream.
@@ -55,23 +100,40 @@ func (t *tab) audioState(b []byte) {
 	}
 	t.mu.Lock()
 	a := t.audio[st.ID]
-	t.mu.Unlock()
-	if a == nil {
-		return
+	if a == nil && st.Ended {
+		if t.audioEnded == nil {
+			t.audioEnded = map[uint32]proto.AudioOutState{}
+		}
+		if len(t.audioEnded) >= maxAudioEnded {
+			for k := range t.audioEnded {
+				delete(t.audioEnded, k)
+				break
+			}
+		}
+		t.audioEnded[st.ID] = st
 	}
+	t.mu.Unlock()
+	if a != nil {
+		a.apply(st)
+	}
+}
+
+// apply takes the browser's report on the stream.
+func (a *audioOut) apply(st proto.AudioOutState) {
 	a.mu.Lock()
 	a.taken = max(a.taken, min(st.Taken, a.sent)) // never more than sent
-	a.played, a.at, a.latency = max(a.played, st.Played), time.Now().Add(-st.Age), st.Latency
-	ended := st.Ended
-	if ended && a.err == nil {
-		a.err = errAudioGone
-		if st.Err != "" {
-			a.err = fmt.Errorf("%w: %s", errAudioGone, st.Err)
+	if !st.Ended {
+		a.played, a.latency = max(a.played, st.Played), st.Latency
+		if at := time.Now().Add(-st.Age); at.After(a.at) {
+			a.at = at
 		}
+	}
+	if st.Ended && a.err == nil {
+		a.err = audioErr(st.Code, st.Err)
 	}
 	a.cond.Broadcast()
 	a.mu.Unlock()
-	if ended {
+	if st.Ended {
 		a.end()
 	}
 }
@@ -183,7 +245,26 @@ func (a *audioOut) ctl(op uint8, wait time.Duration) error {
 	a.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	_, err := a.t.mux.Call(ctx, proto.KAudioOutCtl, proto.AudioOutCtl{ID: a.id, Op: op}.Encode())
+	v, err := a.t.mux.Call(ctx, proto.KAudioOutCtl, proto.AudioOutCtl{ID: a.id, Op: op}.Encode())
+	if err == nil {
+		if st, derr := proto.DecodeAudioOutState(v.Payload); derr == nil && st.ID == a.id {
+			a.apply(st) // the new credit and position, before returning
+		}
+		return nil
+	}
+	a.mu.Lock()
+	closed, gone := a.closed, a.err
+	a.mu.Unlock()
+	switch {
+	case closed:
+		return platform.ErrAudioClosed
+	case gone != nil:
+		return gone
+	case err.Error() == platform.ErrAudioClosed.Error():
+		return platform.ErrAudioClosed
+	case strings.HasPrefix(err.Error(), platform.ErrAudioLost.Error()):
+		return fmt.Errorf("%w (in the browser)", platform.ErrAudioLost)
+	}
 	return err
 }
 
@@ -195,23 +276,29 @@ func (a *audioOut) Resume() error { return a.ctl(proto.AudioResume, audioCtlWait
 func (a *audioOut) Flush() error { return a.ctl(proto.AudioFlush, audioCtlWait) }
 func (a *audioOut) Drain() error { return a.ctl(proto.AudioDrain, audioDrainWait) }
 
+// Close ends the stream at once (pending Write and Drain calls return
+// ErrAudioClosed), then tells the browser; it is idempotent.
 func (a *audioOut) Close() error {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
 		return nil
 	}
-	a.mu.Unlock()
-	err := a.ctl(proto.AudioClose, audioCtlWait)
-	a.mu.Lock()
 	a.closed = true
+	gone := a.err != nil
 	if a.err == nil {
 		a.err = platform.ErrAudioClosed
 	}
 	a.cond.Broadcast()
 	a.mu.Unlock()
 	a.end()
-	return err
+	if gone {
+		return nil // the browser ended it already
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), audioCtlWait)
+	defer cancel()
+	a.t.mux.Call(ctx, proto.KAudioOutCtl, proto.AudioOutCtl{ID: a.id, Op: proto.AudioClose}.Encode())
+	return nil
 }
 
 func (a *audioOut) Done() <-chan struct{} { return a.done }

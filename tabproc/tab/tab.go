@@ -63,6 +63,7 @@ func Main(c *sandbox.Child) {
 		}
 	}
 	close(t.stop)
+	t.failAudio() // audio.go: no writer waits for a browser that is gone
 	t.mu.Lock()
 	p := t.page
 	t.mu.Unlock()
@@ -91,18 +92,19 @@ type tab struct {
 	perm     perms          // perm.go
 	capture  *remoteCapture // capture.go
 
-	mu        sync.Mutex
-	page      *engine.Page
-	producer  *frames.Producer
-	epoch     uint32
-	dirty     bool       // a frame since the last publication
-	navTokens []navToken // the browser's navigations, newest last
-	state     proto.State
-	seq       uint64
-	top       uint64               // the browser's ID of the current top-level document
-	topLocal  bool                 // top is the opaque record of a local document (data:, about:blank)
-	holds     []func()             // HoldTouchScroll releases, oldest first (touch.go)
-	audio     map[uint32]*audioOut // open output streams (audio.go)
+	mu         sync.Mutex
+	page       *engine.Page
+	producer   *frames.Producer
+	epoch      uint32
+	dirty      bool       // a frame since the last publication
+	navTokens  []navToken // the browser's navigations, newest last
+	state      proto.State
+	seq        uint64
+	top        uint64                         // the browser's ID of the current top-level document
+	topLocal   bool                           // top is the opaque record of a local document (data:, about:blank)
+	holds      []func()                       // HoldTouchScroll releases, oldest first (touch.go)
+	audio      map[uint32]*audioOut           // open output streams (audio.go)
+	audioEnded map[uint32]proto.AudioOutState // ends reported before the open's answer
 }
 
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
