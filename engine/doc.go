@@ -149,7 +149,8 @@ type docState struct {
 	// queued; sheetWork counts the elements and loads examined (tests)
 	parserStyles      []*dom.Node
 	blocking          []*sheetLoad
-	blockingAt        int // where sheetsBlock found one last
+	styleImports      map[*dom.Node][]*sheetLoad // those a <style> in the page brought in
+	blockingAt        int                        // where sheetsBlock found one last
 	sheetWait         bool
 	sheetTimer        bool
 	sheetWaitEnded    bool

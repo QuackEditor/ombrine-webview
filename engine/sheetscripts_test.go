@@ -223,34 +223,74 @@ func TestScriptsSheetArrivalWork(t *testing.T) {
 	const n = 2000
 	setSheetBlockTimeout(t, time.Hour)
 	hang := `<link rel=stylesheet href="/color.css?hang">`
-	style := `<style>` + strings.Repeat(`@import 'data:text/css,';`, n) + `</style>`
 	deferred := `<script defer src="/a.js"></script>`
 	srv := sheetScriptServer(t, map[string]string{
-		"first": hang + style + deferred,
-		"last":  style + hang + deferred,
+		"first": hang + `<style>` + strings.Repeat(`@import 'data:text/css,';`, n) + `</style>` + deferred,
+		"last":  hang + deferred,
 	})
-	for _, name := range []string{"first", "last"} {
-		tp := newWebPage(t)
-		tp.Navigate(srv.URL + "/page?" + name)
-		tp.waitFor(name, func(d *Doc) bool {
-			applied := 0
-			for _, sl := range d.ds.imports {
-				if sl.applied {
-					applied++
-				}
-			}
-			return applied == n
-		})
-		tp.do(func(d *Doc) {
-			if !d.ds.sheetWait {
-				t.Errorf("%s: the deferred script does not wait", name)
-			}
-			if d.ds.sheetWork > 8*n {
-				t.Errorf("%s: %d sheets examined for %d @imports", name, d.ds.sheetWork, n)
-			}
-		})
-		tp.Close()
+	check := func(name string, d *Doc) {
+		if !d.ds.sheetWait {
+			t.Errorf("%s: the deferred script does not wait", name)
+		}
+		if d.ds.sheetWork > 8*n {
+			t.Errorf("%s: %d sheets examined for %d @imports", name, d.ds.sheetWork, n)
+		}
 	}
+	tp := newWebPage(t)
+	defer tp.Close()
+	tp.Navigate(srv.URL + "/page?first")
+	tp.waitFor("first", func(d *Doc) bool {
+		applied := 0
+		for _, sl := range d.ds.imports {
+			if sl.applied {
+				applied++
+			}
+		}
+		return applied == n
+	})
+	tp.do(func(d *Doc) { check("first", d) })
+
+	// the other order, with loads that end one by one during the wait
+	last := newWebPage(t)
+	defer last.Close()
+	last.Navigate(srv.URL + "/page?last")
+	last.waitFor("last", func(d *Doc) bool { return d.ds.sheetWait })
+	last.do(func(d *Doc) {
+		loads := make([]*sheetLoad, n)
+		for i := range loads {
+			loads[i] = &sheetLoad{}
+		}
+		d.ds.blocking = append(loads[:n:n], d.ds.blocking...)
+		for _, sl := range loads {
+			sl.applied = true
+			d.ds.sheetDone()
+			d.ds.sheetsSettled()
+		}
+		check("last", d)
+	})
+}
+
+// Nor does each <style> element whose text changes go through all of them.
+func TestScriptsStyleChangeWork(t *testing.T) {
+	const n = 300
+	setSheetBlockTimeout(t, time.Hour)
+	srv := sheetScriptServer(t, map[string]string{
+		"p": `<style>` + strings.Repeat(`@import '/color.css?hang';`, n) + `</style>` +
+			strings.Repeat("<!--x-->", parseChunk/8) + strings.Repeat(`<style>p{}</style>`, n) +
+			`<script defer src="data:text/javascript,1"></script>`,
+	})
+	tp := newWebPage(t)
+	defer tp.Close()
+	tp.Navigate(srv.URL + "/page?p")
+	tp.waitFor("the wait", func(d *Doc) bool { return d.ds.sheetWait })
+	tp.do(func(d *Doc) {
+		if len(d.ds.blocking) != n {
+			t.Errorf("%d sheets pending, want %d", len(d.ds.blocking), n)
+		}
+		if d.ds.sheetWork > 8*n {
+			t.Errorf("%d sheets and elements examined for %d @imports and %d <style>", d.ds.sheetWork, n, n)
+		}
+	})
 }
 
 // What a sheet @imports that arrives after it was given up on does not

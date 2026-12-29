@@ -446,7 +446,7 @@ func (ds *docState) loadImportsFrom(sheet *css.Stylesheet, depth int, chain []st
 		sl.fut = ds.parseSheetOffLoop(sl, ds.fetchSub(u, netload.DestStyle))
 		ds.imports[imp] = sl
 		if sl.scriptBlock && ds.sheetsAwaited() {
-			ds.blocking = append(ds.blocking, sl)
+			ds.listImport(sl)
 		}
 		ds.addBlocker()
 		ds.onDone(sl.fut, "networking", func() { ds.applySheet(sl) })

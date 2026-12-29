@@ -49,8 +49,20 @@ func (ds *docState) sheetsAwaited() bool { return !ds.parseDone || len(ds.deferr
 // forgetSheetWait drops the wait state of the document.
 func (ds *docState) forgetSheetWait() {
 	ds.parserStyles, ds.blocking, ds.blockingAt, ds.sheetsDead = nil, nil, 0, 0
+	ds.styleImports = nil
 	ds.sheetWait, ds.sheetTimer, ds.sheetWaitEnded, ds.sheetResumeQueued = false, false, false, false
 	ds.sheetWaitGen++
+}
+
+// listImport adds a script-blocking @import to the pending sheets.
+func (ds *docState) listImport(sl *sheetLoad) {
+	ds.blocking = append(ds.blocking, sl)
+	if n := sl.owner.style; n != nil {
+		if ds.styleImports == nil {
+			ds.styleImports = map[*dom.Node][]*sheetLoad{}
+		}
+		ds.styleImports[n] = append(ds.styleImports[n], sl)
+	}
 }
 
 // sheetDone is called when a sheet was applied, or its <link> was removed
@@ -172,6 +184,9 @@ func (ds *docState) scriptSheets() []*sheetLoad {
 	}
 	clear(ds.blocking[len(keep):])
 	ds.blocking, ds.blockingAt, ds.sheetsDead = keep, 0, 0
+	if len(keep) == 0 {
+		ds.styleImports = nil
+	}
 	return out
 }
 
@@ -202,16 +217,18 @@ func (ds *docState) giveUpSheets() {
 // styleReplaced is called when the children of a <style> element change:
 // the @imports read from its earlier text no longer block scripts.
 func (ds *docState) styleReplaced(n *dom.Node) {
-	found := false
-	for _, sl := range ds.blocking {
-		if sl.owner.style == n {
-			sl.gaveUp, found = true, true
-		}
+	loads := ds.styleImports[n]
+	if len(loads) == 0 {
+		return
 	}
-	if found {
-		ds.scriptSheets() // takes them off the list
-		ds.sheetsSettled()
+	delete(ds.styleImports, n)
+	for _, sl := range loads {
+		ds.sheetWork++
+		sl.gaveUp = true
 	}
+	ds.sheetsDead += len(loads) - 1
+	ds.sheetDone()
+	ds.sheetsSettled()
 }
 
 // SheetDisabledChanged is called by webapi when a style sheet was enabled
