@@ -522,9 +522,10 @@ type Page struct {
 	// frameDmg: the device rectangle outside which this rendering step
 	// left frame as the previous step delivered it (frameDmgOK: known;
 	// present then diffs only inside it)
-	frameDmg   image.Rectangle
-	frameDmgOK bool
-	paintSeq   uint64 // rendering steps that painted into frame
+	frameDmg     image.Rectangle
+	frameDmgOK   bool
+	paintSeq     uint64  // rendering steps that painted into frame
+	paintScrollY float64 // root offset before snapping for this paint
 	// viewport layer captures for the compositor (compositor.go)
 	barStrips           [3]*image.RGBA // scrollbar check strips (captureViewportLayer)
 	vlLast              vlCache
@@ -871,8 +872,8 @@ func (p *Page) SetVisible(visible bool) {
 // per frame; the intermediate positions are not observable as events).
 //
 // Wheel events are coalesced likewise: a wheel event posted while an
-// earlier one with the same modifiers and delta mode is still queued
-// adds its deltas to it (one wheel event and one scroll for the sum).
+// earlier compatible event is still queued adds its deltas to it
+// (one wheel event and one scroll for the sum).
 // Nothing is merged across other input, moves included.
 func (p *Page) SendInput(ev platform.Event) {
 	gcActive(ev) // gcboost.go
@@ -917,7 +918,7 @@ func (p *Page) SendInput(ev platform.Event) {
 	if we, ok := ev.(platform.WheelEvent); ok {
 		p.pendingMove = nil
 		p.asyncWheel = nil
-		if pw := p.pendingWheel; pw != nil && pw.Mods == we.Mods && pw.DeltaMode == we.DeltaMode {
+		if pw := p.pendingWheel; canMergeWheel(pw, we) {
 			// the queued wheel event scrolls by the sum, from the latest
 			// pointer position
 			pw.X, pw.Y = we.X, we.Y
@@ -958,6 +959,11 @@ func (p *Page) SendInput(ev platform.Event) {
 	}
 }
 
+func canMergeWheel(prev *platform.WheelEvent, e platform.WheelEvent) bool {
+	return prev != nil && prev.Mods == e.Mods && prev.DeltaMode == e.DeltaMode &&
+		prev.Precise == e.Precise && prev.Phase == e.Phase
+}
+
 // compositorInput lets the compositor handle a wheel event or a
 // viewport scrollbar drag without the event loop (compositor.go). It
 // reports whether ev was consumed. p.inputMu is held.
@@ -971,7 +977,7 @@ func (p *Page) compositorInput(ev platform.Event) bool {
 			return false
 		}
 		p.pendingMove = nil
-		if aw := p.asyncWheel; aw != nil && aw.Mods == e.Mods && aw.DeltaMode == e.DeltaMode {
+		if aw := p.asyncWheel; canMergeWheel(aw, e) {
 			aw.X, aw.Y = e.X, e.Y
 			aw.DX += e.DX
 			aw.DY += e.DY

@@ -222,19 +222,21 @@ func (p *Page) snapScroll(ds *docState, tree *layout.Tree) (sx, sy float64, ok b
 		return 0, 0, false
 	}
 	sw, sh, cw, ch := tree.ScrollInfo(nil)
-	snap := func(v, maxV float64) float64 {
-		d := math.Round(v * dpr)
-		if d/dpr > maxV {
-			d = math.Floor(maxV * dpr)
-		}
-		return math.Max(0, d/dpr)
-	}
-	sx, sy = snap(ds.scrollX, math.Max(0, sw-cw)), snap(ds.scrollY, math.Max(0, sh-ch))
+	sx, sy = snapScrollAxis(ds.scrollX, sw-cw, dpr), snapScrollAxis(ds.scrollY, sh-ch, dpr)
 	whole := func(v float64) bool { d := v * dpr; return math.Abs(d-math.Round(d)) < 1e-6 }
 	if whole(ds.scrollX) && whole(ds.scrollY) {
 		return 0, 0, false
 	}
 	return sx, sy, true
+}
+
+// Both frame producers must paint the same row for a fractional target.
+func snapScrollAxis(v, limit, dpr float64) float64 {
+	d := math.Round(v * dpr)
+	if d/dpr > limit {
+		d = math.Floor(limit * dpr)
+	}
+	return math.Max(0, d/dpr)
 }
 
 // wholeDev returns v (device px) rounded when it is within rounding error

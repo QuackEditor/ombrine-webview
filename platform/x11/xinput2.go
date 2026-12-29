@@ -9,23 +9,19 @@ import (
 	"browser/platform/internal/ptypes"
 )
 
-// Smooth scrolling through XInput2, enabled by BROWSER_USE_XINPUT2=1 (like
-// Firefox's MOZ_USE_XINPUT2=1). Off by default: nothing here is then sent
-// to the server, and the wheel is core buttons 4-7.
-//
-// Only raw motion events are selected, on the root window: they carry the
+// XInput 2.1 smooth scrolling. Raw motion events on the root carry the
 // scroll axes of touchpads and high-resolution wheels as relative values,
 // and leave the window's core pointer events alone (selecting XInput2
-// motion on the window would replace them). They cover the whole screen,
-// so they count only while the core events say that the pointer is in the
-// window. The server also emulates wheel clicks for the same movement;
+// motion on the window would replace them). Subscribe only while the
+// pointer is inside. The server emulates wheel clicks for the same movement;
 // those are dropped. Clicks without axis movement (old drivers, XTEST,
 // VNC) scroll as before.
 //
 // The reader goroutine turns the variable-length events into 32-byte
 // queue entries: byte 0 is evGenericEvent, byte 1 the kind (xiEntry*),
-// bytes 4-7 the server time, 8-15 and 16-23 the float64 bits of the
-// scroll distance in pixels (positive: right, down).
+// bytes 2-3 the source, 4-7 the server time, 8-15 and 16-23 the float64
+// bits of the signed scroll units (positive: right, down), byte 24 the
+// axes and precision of the sample.
 
 const (
 	xiOpSelectEvents = 46
@@ -38,6 +34,7 @@ const (
 	xiEvDeviceChanged    = 1
 	xiEvHierarchyChanged = 11
 	xiEvRawMotion        = 17
+	xiRawEmulated        = 1 << 16
 
 	xiClassScroll      = 3
 	xiScrollHorizontal = 2
@@ -49,9 +46,13 @@ const (
 	xiMaxEvent = 64 << 10
 	// xiMaxNotches bounds one movement: more is a bogus value.
 	xiMaxNotches = 50
-	// xiClickDrop is how long (in ms of server time) after axis movement
-	// wheel clicks are taken for emulated ones.
-	xiClickDrop = 150
+	xiHorizontal = 1
+	xiVertical   = 2
+	xiPrecise    = 4
+	// A continuous gesture can include an exact whole unit. Treat it
+	// like the preceding fractions for 120 ms on the same device.
+	xiGestureMS   = 120
+	xiGestureStep = 64
 )
 
 // xiAxis is a scroll axis of a device.
@@ -73,12 +74,12 @@ type smoothState struct {
 	inside bool // the pointer is in the window, at x, y
 	x, y   int
 	mods   ptypes.Mods
-	ax, ay float64 // movement below one pixel, kept for the next event
-	active bool    // time is valid
-	time   uint32  // server time of the last movement in this window
+	source uint16
+	flags  byte
+	time   uint32 // server time of the last movement in this window
 }
 
-func xinput2Wanted() bool { return os.Getenv("BROWSER_USE_XINPUT2") == "1" }
+func xinput2Wanted() bool { return os.Getenv("BROWSER_USE_XINPUT2") != "0" }
 
 // enableXInput2 negotiates XInput 2.1 or later, selects the events and
 // reads the devices' scroll axes.
@@ -106,7 +107,7 @@ func (c *conn) enableXInput2() error {
 	r := newReq(e.major, xiOpSelectEvents, 24).u32(c.screen.Root).u16(2 /* masks */).zero(2).
 		// Hierarchy events can be selected for all devices only.
 		u16(xiAllDevices).u16(1 /* mask words */).u32(1 << xiEvHierarchyChanged).
-		u16(xiAllMasterDevices).u16(1).u32(1<<xiEvRawMotion | 1<<xiEvDeviceChanged)
+		u16(xiAllMasterDevices).u16(1).u32(1 << xiEvDeviceChanged)
 	ck, err := c.sendChecked(r, nil)
 	if err == nil {
 		err = checkedResult(c.wait(ck))
@@ -188,19 +189,34 @@ func (st *xiState) queueEntry(hdr *[32]byte, body []byte) (ev [32]byte, ok bool)
 		ev[1] = xiEntryDevices
 		return ev, true
 	case xiEvRawMotion:
+		// XI2 "Smooth scrolling": the server emulates in both directions.
+		// Leave motion synthesized from a button to the core button path.
+		if le.Uint32(hdr[24:])&xiRawEmulated != 0 {
+			return ev, false
+		}
 		dx, dy, ok := st.rawScroll(hdr, body)
 		if !ok {
 			return ev, false
 		}
 		ev[1] = xiEntryScroll
+		copy(ev[2:4], hdr[20:22])
 		copy(ev[4:8], hdr[12:16])
+		if dx != 0 {
+			ev[24] |= xiHorizontal
+		}
+		if dy != 0 {
+			ev[24] |= xiVertical
+		}
+		if dx != math.Trunc(dx) || dy != math.Trunc(dy) {
+			ev[24] |= xiPrecise
+		}
 		putScroll(&ev, dx, dy)
 		return ev, true
 	}
 	return ev, false
 }
 
-// rawScroll returns the scroll distance of a raw motion event in pixels.
+// rawScroll returns the scroll distance in fractional wheel units.
 func (st *xiState) rawScroll(hdr *[32]byte, body []byte) (dx, dy float64, ok bool) {
 	axes, known := st.axes[le.Uint16(hdr[20:])] // the physical device
 	if !known {
@@ -229,9 +245,9 @@ func (st *xiState) rawScroll(hdr *[32]byte, body []byte) (dx, dy float64, ok boo
 				continue
 			}
 			if a.horizontal {
-				dx += notches * wheelStep
+				dx += notches
 			} else {
-				dy += notches * wheelStep
+				dy += notches
 			}
 			ok = true
 		}
@@ -255,6 +271,10 @@ func mergeXI(last, ev *[32]byte) bool {
 		return false
 	}
 	if ev[1] == xiEntryScroll {
+		if le.Uint16(last[2:]) != le.Uint16(ev[2:]) || last[24] != ev[24] ||
+			le.Uint32(ev[4:])-le.Uint32(last[4:]) >= xiGestureMS {
+			return false
+		}
 		dx, dy := getScroll(last)
 		ex, ey := getScroll(ev)
 		copy(last[4:8], ev[4:8])
@@ -263,31 +283,33 @@ func mergeXI(last, ev *[32]byte) bool {
 	return true
 }
 
-// pointer notes the pointer state of a core event.
-func (s *smoothState) pointer(inside bool, x, y int, mods ptypes.Mods) {
-	s.inside, s.x, s.y, s.mods = inside, x, y, mods
-	if !inside {
-		s.ax, s.ay = 0, 0
+// scrollPointer notes core pointer state and avoids waking every browser
+// window on every mouse movement anywhere on the display.
+func (w *Window) scrollPointer(inside bool, x, y int, mods ptypes.Mods) {
+	s := &w.smooth
+	s.x, s.y, s.mods = x, y, mods
+	if inside == s.inside {
+		return
+	}
+	s.inside, s.flags = inside, 0
+	if st := w.c.xi.Load(); st != nil {
+		mask := uint32(1 << xiEvDeviceChanged)
+		if inside {
+			mask |= 1 << xiEvRawMotion
+		}
+		w.c.sendVoid(newReq(st.major, xiOpSelectEvents, 16).u32(w.c.screen.Root).u16(1).zero(2).
+			u16(xiAllMasterDevices).u16(1).u32(mask))
 	}
 }
 
-// emulated reports whether a wheel click at server time t stems from
-// axis movement that has scrolled already.
-func (s *smoothState) emulated(t uint32) bool {
-	d := int32(t - s.time) // the server time wraps around
-	return s.active && d >= -xiClickDrop && d <= xiClickDrop
-}
-
-// wholePixels adds d to *acc and takes the whole pixels out: the
-// compositor rounds each scroll to device pixels.
-func wholePixels(acc *float64, d float64) float64 {
-	if *acc*d < 0 {
-		*acc = 0 // the direction changed
+// A compatibility click shares the movement's timestamp and native
+// axis, before Shift translates vertical motion to horizontal.
+func (s *smoothState) emulated(t uint32, button byte) bool {
+	axis := byte(xiVertical)
+	if button >= 6 {
+		axis = xiHorizontal
 	}
-	*acc += d
-	n := math.Trunc(*acc + math.Copysign(1e-6, *acc))
-	*acc -= n
-	return n
+	return s.time == t && s.flags&axis != 0
 }
 
 // handleXI handles an XInput2 queue entry (event goroutine).
@@ -303,15 +325,27 @@ func (w *Window) handleXI(ev [32]byte) {
 		if !s.inside || s.x < 0 || s.y < 0 || s.x >= ww || s.y >= wh {
 			return
 		}
-		s.active, s.time = true, le.Uint32(ev[4:])
+		source, t, flags := le.Uint16(ev[2:]), le.Uint32(ev[4:]), ev[24]
+		if source == s.source && t-s.time < xiGestureMS {
+			flags |= s.flags & xiPrecise
+		}
+		s.source, s.time, s.flags = source, t, flags
 		dx, dy := getScroll(&ev)
-		// Notched wheels move by whole notches.
-		precise := math.Mod(dx, wheelStep) != 0 || math.Mod(dy, wheelStep) != 0
-		if s.mods&ptypes.ModShift != 0 && dx == 0 {
-			dx, dy = dy, 0 // Shift+wheel scrolls horizontally
+		step := float64(wheelStep)
+		precise := flags&xiPrecise != 0
+		if precise {
+			step = xiGestureStep
+		}
+		if s.mods&ptypes.ModShift != 0 {
+			// Shift takes the stronger axis. Sideways noise must not
+			// turn a horizontal gesture back into a vertical scroll.
+			if math.Abs(dy) > math.Abs(dx) {
+				dx = dy
+			}
+			dy = 0
 		}
 		we := ptypes.WheelEvent{X: s.x, Y: s.y, DeltaMode: ptypes.DeltaPixel, Mods: s.mods, Precise: precise}
-		we.DX, we.DY = wholePixels(&s.ax, dx), wholePixels(&s.ay, dy)
+		we.DX, we.DY = dx*step, dy*step
 		if we.DX != 0 || we.DY != 0 {
 			w.emit(we)
 		}

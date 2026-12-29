@@ -107,9 +107,9 @@ func TestXInput2RawScroll(t *testing.T) {
 		dx, dy float64
 		ok     bool
 	}{
-		{3, 15, 0, 48, true},
-		{3, -7.5, 0, -24, true},
-		{2, 30, 96, 0, true},
+		{3, 15, 0, 1, true},
+		{3, -7.5, 0, -0.5, true},
+		{2, 30, 2, 0, true},
 		{0, 15, 0, 0, false},     // pointer movement
 		{3, 0, 0, 0, false},      // no movement
 		{3, 100000, 0, 0, false}, // bogus
@@ -143,8 +143,60 @@ func TestXInput2Merge(t *testing.T) {
 	}
 }
 
-func TestXInput2OffByDefault(t *testing.T) {
-	for v, want := range map[string]bool{"": false, "0": false, "1": true} {
+func TestXInput2FractionalQueue(t *testing.T) {
+	// Signed increments and packed X/Y position valuators preceding both
+	// scroll axes, as on a Synaptics touchpad.
+	st := xiState{axes: map[uint16][]xiAxis{xiTestTouchpad: {{2, true, 115}, {3, false, -115}}}}
+	sample := func(tick uint32) [32]byte {
+		b := xiRaw(tick, 3, 0)
+		le.PutUint32(b[32:], 15)
+		b = b[:36]
+		for range 2 {
+			for _, v := range []float64{10, 20, -0.5, -57.5} {
+				b = appendFP3232(b, v)
+			}
+		}
+		le.PutUint32(b[4:], uint32(len(b)-32)/4)
+		ev, ok := st.queueEntry((*[32]byte)(b), b[32:])
+		if !ok {
+			t.Fatal("lost signed motion")
+		}
+		return ev
+	}
+	a, b := sample(100), sample(108)
+	if !mergeXI(&a, &b) {
+		t.Fatal("did not coalesce touchpad samples")
+	}
+	w := &Window{w: 100, h: 100, events: make(chan ptypes.Event, 1)}
+	w.smooth.inside = true
+	check := func(ev [32]byte, dx, dy float64) {
+		t.Helper()
+		w.handleXI(ev)
+		select {
+		case e := <-w.events:
+			if wheel := e.(ptypes.WheelEvent); wheel.DX != dx || wheel.DY != dy || !wheel.Precise {
+				t.Fatalf("touchpad input = %+v, want precise (%v, %v)", wheel, dx, dy)
+			}
+		default:
+			t.Fatal("missing wheel")
+		}
+	}
+	check(a, -64.0/115, 64)
+	w.smooth.mods = ptypes.ModShift
+	check(sample(110), 32, 0)
+	b = sample(300)
+	if mergeXI(&a, &b) {
+		t.Fatal("merged across gestures")
+	}
+	b = sample(116)
+	le.PutUint16(b[2:], 42)
+	if mergeXI(&a, &b) {
+		t.Fatal("merged across devices")
+	}
+}
+
+func TestXInput2Default(t *testing.T) {
+	for v, want := range map[string]bool{"": true, "0": false, "1": true} {
 		t.Setenv("BROWSER_USE_XINPUT2", v)
 		if xinput2Wanted() != want {
 			t.Errorf("%q: %v", v, !want)
@@ -202,6 +254,42 @@ func TestXInput2TooOld(t *testing.T) {
 	}
 }
 
+func TestXInput2PointerSubscription(t *testing.T) {
+	t.Setenv("BROWSER_USE_XINPUT2", "")
+	w, _ := openTest(t, 200, 150)
+	waitExpose(t, w)
+	st := w.c.xi.Load()
+	if st == nil {
+		t.Fatal("XInput2 unavailable on the test display")
+	}
+	check := func(x int16, kind ptypes.MouseKind, want bool) {
+		t.Helper()
+		if err := w.c.xtestFakeInput(xtestMotion, 0, x, 50); err != nil {
+			t.Fatal(err)
+		}
+		waitEvent(t, w, "pointer", func(e ptypes.Event) bool {
+			m, ok := e.(ptypes.MouseEvent)
+			return ok && m.Kind == kind
+		})
+		const xiGetSelectedEvents = 60
+		rep, err := w.c.roundTrip(newReq(st.major, xiGetSelectedEvents, 4).u32(w.c.screen.Root))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for b := rep[32:]; len(b) >= 8; b = b[4+4*int(le.Uint16(b[2:])):] {
+			if le.Uint16(b) == xiAllMasterDevices {
+				if got := le.Uint32(b[4:])&(1<<xiEvRawMotion) != 0; got != want {
+					t.Fatalf("raw motion selected = %v, want %v", got, want)
+				}
+				return
+			}
+		}
+		t.Fatal("no master device mask")
+	}
+	check(50, ptypes.MouseMove, true)
+	check(300, ptypes.MouseLeave, false)
+}
+
 func TestXInput2Scrolling(t *testing.T) {
 	evs := make(chan []byte)
 	defer close(evs)
@@ -247,11 +335,25 @@ func TestXInput2Scrolling(t *testing.T) {
 	evs <- core(evMotionNotify, 0, 1001, 0)
 	mouse("before entering", ptypes.MouseMove)
 
-	evs <- xiRaw(1010, 3, 5)
-	wheel("third of a notch", 0, 16, true)
+	// A finger movement smaller than a pixel still reaches the page.
+	evs <- xiRaw(1005, 3, 15.0/256)
+	wheel("quarter pixel", 0, 0.25, true)
+	evs <- xiRaw(1010, 3, 3.75)
+	wheel("quarter of a notch", 0, 16, true)
 	evs <- core(evButtonPress, 5, 1010, 0) // emulated: dropped
-	evs <- xiRaw(1020, 2, -15)
+	evs <- core(evButtonPress, 6, 1010, 0)
+	wheel("other axis", -48, 0, false)
+	evs <- core(evButtonPress, 5, 1011, 0)
+	wheel("separate click", 0, 48, false)
+	evs <- xiRaw(1020, 3, 15)
+	wheel("whole unit during gesture", 0, 64, true)
+	evs <- xiRaw(1300, 2, -15)
 	wheel("horizontal notch", -48, 0, false)
+	emulated := xiRaw(1400, 3, 15)
+	le.PutUint32(emulated[24:], 1<<16) // XIRawEmulated: a legacy click
+	evs <- emulated
+	evs <- core(evButtonPress, 4, 1400, 0)
+	wheel("legacy click", 0, -48, false)
 	evs <- core(evButtonPress, 5, 5000, 0) // a real click
 	wheel("click", 0, 48, false)
 
@@ -259,6 +361,9 @@ func TestXInput2Scrolling(t *testing.T) {
 	mouse("shift", ptypes.MouseMove)
 	evs <- xiRaw(6010, 3, 15)
 	wheel("shift", 48, 0, false)
+	evs <- xiRaw(6011, 3, -15.0/128)
+	wheel("shift, half pixel", -0.5, 0, true)
+	evs <- core(evButtonPress, 4, 6011, stShift)
 	evs <- core(evMotionNotify, 0, 6020, 0)
 	mouse("no shift", ptypes.MouseMove)
 
@@ -273,7 +378,7 @@ func TestXInput2Scrolling(t *testing.T) {
 		}
 	}
 	evs <- xiRaw(7010, 3, 15)
-	wheel("after the device change", 0, 24, true)
+	wheel("after the device change", 0, 32, true)
 
 	// Another client grabs the pointer: no MouseLeave, no scrolling.
 	evs <- core(evLeaveNotify, 0, 8000, 1<<16)

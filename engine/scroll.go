@@ -3,6 +3,7 @@ package engine
 import (
 	"math"
 	"strings"
+	"time"
 
 	"browser/css"
 	"browser/dom"
@@ -12,6 +13,28 @@ import (
 )
 
 var ptZero = geom.Point{}
+
+// Native finger and momentum phases already have their own timing.
+func continuousWheel(e platform.WheelEvent) bool {
+	return e.Precise && e.DeltaMode == platform.DeltaPixel && e.Phase == platform.WheelPhaseNone
+}
+
+func (ds *docState) wheelSource(e platform.WheelEvent) scrollInput {
+	if continuousWheel(e) && !ds.p.cfg.NoSmoothScroll && !ds.p.mediaPrefs.ReducedMotion {
+		return scrollTrackpad
+	}
+	return scrollWheel
+}
+
+// followScroll closes 30% of the distance per 60 Hz frame. Exponential
+// decay keeps the response independent of input and display rates.
+func followScroll(from, to float64, elapsed time.Duration) float64 {
+	remaining := (to - from) * math.Pow(0.7, max(0, elapsed.Seconds())*60)
+	if math.Abs(remaining) < 0.1 {
+		return to
+	}
+	return to - remaining
+}
 
 // scrollTo scrolls the viewport immediately (document coordinates, clamped).
 func (ds *docState) scrollTo(x, y float64) {
@@ -152,9 +175,22 @@ func (ds *docState) scrollByOpts(start *dom.Node, dx, dy float64, source scrollI
 		sw, sh, cw, ch := t.ScrollInfo(n)
 		x, y := t.ScrollPosition(n)
 		lb := n.IsHTMLElement("select") && isListBox(n) // list boxes scroll their rows (listbox.go)
-		canY := (scrollableStyle(cs.OverflowY) || lb) && sh > ch+0.5 && (dy > 0 && y < sh-ch-0.5 || dy < 0 && y > 0.5)
-		canX := scrollableStyle(cs.OverflowX) && sw > cw+0.5 && (dx > 0 && x < sw-cw-0.5 || dx < 0 && x > 0.5)
+		epsilon := 0.5
+		if source == scrollTrackpad {
+			// A reversal before the first frame belongs to the same box,
+			// even if its painted position is still at the edge.
+			epsilon = 0
+			if a := ds.smoothScrolls[n]; a != nil && a.continuous {
+				x, y = a.toX, a.toY
+			}
+		}
+		canY := (scrollableStyle(cs.OverflowY) || lb) && sh > ch+0.5 && (dy > 0 && y < sh-ch-epsilon || dy < 0 && y > epsilon)
+		canX := scrollableStyle(cs.OverflowX) && sw > cw+0.5 && (dx > 0 && x < sw-cw-epsilon || dx < 0 && x > epsilon)
 		if canY || canX {
+			if source == scrollTrackpad {
+				ds.followWheel(n, x, y, dx, dy, sw-cw, sh-ch)
+				return true
+			}
 			ds.setElementScroll(n, x+dx, y+dy)
 			ds.tagScrollEnd(n, source)
 			ds.noteUserScroll(n) // touchind.go: overlay scroll indicators
@@ -170,15 +206,13 @@ func (ds *docState) scrollByOpts(start *dom.Node, dx, dy float64, source scrollI
 				dx = 0
 			}
 			if dx == 0 && dy == 0 {
-				ds.cancelSmoothScroll(n, true)
+				if a := ds.smoothScrolls[n]; source != scrollTrackpad || a == nil || !a.continuous {
+					ds.cancelSmoothScroll(n, true)
+				}
 				return true // contained: consumed
 			}
 		}
 	}
-	// A user scroll reaching the viewport interrupts any programmatic
-	// smooth scroll on the viewport, even if this axis is already at its
-	// limit (e.g. pressing Left at scrollLeft == 0).
-	progMoved := ds.cancelSmoothScroll(nil, false)
 	// the viewport: not user-scrollable on an axis whose (propagated)
 	// overflow is hidden/clip, nor in a frame with scrolling=no (the
 	// delta then chains to the embedding document)
@@ -191,12 +225,22 @@ func (ds *docState) scrollByOpts(start *dom.Node, dx, dy float64, source scrollI
 	}
 	baseY := ds.scrollY
 	hadWheelAnim := false
-	if source == scrollWheel && ds.parent == nil && ds == ds.p.cur {
+	if (source == scrollWheel || source == scrollTrackpad) && ds.parent == nil && ds == ds.p.cur {
 		// If a compositor wheel smooth scroll or pending wheel offset is
 		// in flight, add to its target instead of cancelling it mid-flight
 		// and losing its remaining distance.
 		baseY, hadWheelAnim = ds.p.comp.takeWheelAnimTarget(ds, ds.scrollY)
 	}
+	if source == scrollTrackpad {
+		maxX, maxY := ds.viewportMaxScroll(t)
+		if ds.followWheel(nil, ds.scrollX, ds.scrollY, dx, dy+(baseY-ds.scrollY), maxX, maxY) {
+			return true
+		}
+	}
+	// A user scroll reaching the viewport interrupts any programmatic
+	// smooth scroll on the viewport, even if this axis is already at its
+	// limit (e.g. pressing Left at scrollLeft == 0).
+	progMoved := ds.cancelSmoothScroll(nil, false)
 	if dx == 0 && dy == 0 && !hadWheelAnim {
 		if progMoved {
 			ds.pendingScrollEnd(nil)
@@ -277,7 +321,7 @@ func (ds *docState) handleWheel(e platform.WheelEvent) bool {
 		// containers, then this viewport, take the delta (no wheel event
 		// is dispatched in this document, as in browsers)
 		dx, dy := ds.wheelDelta(e)
-		moved := ds.scrollByOpts(el, dx, dy, scrollWheel)
+		moved := ds.scrollByOpts(el, dx, dy, ds.wheelSource(e))
 		ds.updateCursorStatus()
 		return moved
 	}
@@ -298,7 +342,7 @@ func (ds *docState) handleWheel(e platform.WheelEvent) bool {
 		ds.updateCursorStatus()
 		return true
 	}
-	moved := ds.scrollByOpts(target, dx, dy, scrollWheel)
+	moved := ds.scrollByOpts(target, dx, dy, ds.wheelSource(e))
 	ds.updateCursorStatus()
 	return moved
 }
