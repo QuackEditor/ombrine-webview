@@ -77,9 +77,7 @@ func TestRemoteDialogBudget(t *testing.T) {
 }
 
 func TestRemoteInternalBrowserNavigation(t *testing.T) {
-	if _, why := helper.Available(false); why != "" {
-		t.Skip(why)
-	}
+	skipNoTabProcess(t)
 	t.Setenv("BROWSER_TAB_PROCESS", "1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -157,9 +155,7 @@ func TestRemoteDownloadProfileAndPrompt(t *testing.T) {
 }
 
 func TestRemoteLocalDocumentNavigation(t *testing.T) {
-	if _, why := helper.Available(false); why != "" {
-		t.Skip(why)
-	}
+	skipNoTabProcess(t)
 	t.Setenv("BROWSER_TAB_PROCESS", "1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -175,9 +171,7 @@ func TestRemoteLocalDocumentNavigation(t *testing.T) {
 }
 
 func TestRemoteNewTabNavigateError(t *testing.T) {
-	if _, why := helper.Available(false); why != "" {
-		t.Skip(why)
-	}
+	skipNoTabProcess(t)
 	var mu sync.Mutex
 	var shown string
 	var sec engine.PageSecurity
@@ -214,9 +208,7 @@ func TestRemoteNewTabNavigateError(t *testing.T) {
 // A tab that went in-process for an internal page goes back to a tab
 // process for the web: typed, or a link of the new tab page.
 func TestRemoteInternalBackToTabProcess(t *testing.T) {
-	if _, why := helper.Available(false); why != "" {
-		t.Skip(why)
-	}
+	skipNoTabProcess(t)
 	t.Setenv("BROWSER_TAB_PROCESS", "1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -240,9 +232,7 @@ func TestRemoteInternalBackToTabProcess(t *testing.T) {
 // A data: URL typed in a tab showing an internal page runs in a tab
 // process, not in the browser's. From agy's review.
 func TestRemoteInternalDataToTabProcess(t *testing.T) {
-	if _, why := helper.Available(false); why != "" {
-		t.Skip(why)
-	}
+	skipNoTabProcess(t)
 	t.Setenv("BROWSER_TAB_PROCESS", "1")
 	h := newKbdHarness(t, "about:blank")
 	h.onUI(func(b *Browser) { b.openNewTab() })
@@ -255,4 +245,17 @@ func TestRemoteInternalDataToTabProcess(t *testing.T) {
 		_, ok := b.cur().page.(*remotePage)
 		return ok && b.cur().title == "dat"
 	})
+}
+
+// skipNoTabProcess skips a test that starts tab processes where this
+// build or system has none (the tab role and its TestMain are in
+// remotepage_sandbox_test.go, built with tabProcessBuild).
+func skipNoTabProcess(t *testing.T) {
+	t.Helper()
+	if !tabProcessBuild {
+		t.Skip("no tab processes in this build")
+	}
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
 }

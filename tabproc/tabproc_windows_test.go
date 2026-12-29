@@ -30,4 +30,8 @@ var socketDenied = []string{"errno 10107", "errno 10013", "errno 10060", "timeou
 // access; tabs never use it (they require the full one).
 const reducedHasNetwork = true
 
+// profileDenied: an AppContainer gets ERROR_ACCESS_DENIED for the user's
+// files (any other error proves nothing).
+func profileDenied(err error) bool { return os.IsPermission(err) }
+
 func checkProbes(res []uint32, reduced bool) []string { return helper.CheckWinProbes(res, reduced) }

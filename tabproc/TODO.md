@@ -32,3 +32,9 @@
 - Windows: frames.release is a no-op (Linux frees hidden tabs' frame
   pages with MADV_REMOVE). Decommitting a view of a pagefile-backed
   section needs a kernel32 call (unsafe, in the security-unsafe list).
+- Windows frame memory: a section is committed whole when made, so
+  DefaultShm is two 4K frames there (64 MiB per tab, charged even if
+  unused; a larger viewport fails to resize). Better: SEC_RESERVE in
+  platform/helper, with the browser committing each layout's slots in
+  its own view before the tab draws (never the tab alone: an
+  uncommitted page read by the browser would fault).

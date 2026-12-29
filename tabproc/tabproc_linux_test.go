@@ -17,6 +17,10 @@ var socketDenied = []string{"errno 13"}
 
 const reducedHasNetwork = false
 
+// profileDenied: the profile is outside the tab's mount namespace
+// (missing) or refused by Landlock.
+func profileDenied(err error) bool { return os.IsNotExist(err) || os.IsPermission(err) }
+
 // probeHome: the escape probes try the user's home directory.
 func probeHome(t *testing.T) string { return os.Getenv("HOME") }
 

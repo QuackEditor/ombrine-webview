@@ -1,4 +1,4 @@
-//go:build (linux && !android) || windows
+//go:build (linux && !android && !nogpu) || (windows && !nogpu)
 
 // Package hostiletest runs the browser side (tabproc/host) against a
 // hostile tab process: a fake tab speaking the protocol, doing what a

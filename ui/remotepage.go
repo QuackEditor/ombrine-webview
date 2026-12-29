@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/internal/androidenv"
 	"browser/internal/i18n"
 	"browser/internal/origin"
 	"browser/platform"
@@ -32,7 +33,7 @@ import (
 // remoteTabsEnabled: new tabs run in sandboxed tab processes (on: the
 // -tab-process flag, Config.TabProcesses; or BROWSER_TAB_PROCESS=1).
 func remoteTabsEnabled(on bool) bool {
-	return (runtime.GOOS == "linux" || runtime.GOOS == "windows") && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
+	return tabProcessBuild && !androidenv.Active() && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
 }
 
 // remoteTabNames: tab processes show their site as their name (Linux;

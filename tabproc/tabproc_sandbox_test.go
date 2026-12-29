@@ -57,14 +57,20 @@ func echo(c *sandbox.Child) {
 			for _, r := range s.Probes() {
 				out = binary.LittleEndian.AppendUint32(out, r)
 			}
-		case "profile":
-			_, err := os.ReadFile(filepath.Join(s.Flags.Home, "profile", "secret"))
-			if err == nil {
-				os.Exit(13)
-			}
-			out = []byte("denied")
 		default:
-			if a, err := netip.ParseAddrPort(strings.TrimPrefix(string(out), "dial ")); err == nil {
+			if path, ok := strings.CutPrefix(string(out), "profile "); ok {
+				// The path comes in the message: Flags.Home is encoded
+				// on Windows.
+				_, err := os.ReadFile(path)
+				switch {
+				case err == nil:
+					out = []byte("readable")
+				case profileDenied(err):
+					out = []byte("denied")
+				default:
+					out = []byte("error: " + err.Error())
+				}
+			} else if a, err := netip.ParseAddrPort(strings.TrimPrefix(string(out), "dial ")); err == nil {
 				// A real TCP connection to a listener of the test: the
 				// sandbox must refuse the socket (Linux) or the
 				// connection (Windows: an AppContainer without network
@@ -94,7 +100,7 @@ func echo(c *sandbox.Child) {
 					if err != nil || d.IsDir() {
 						return nil
 					}
-					if filepath.Ext(path) != ".ttf" && filepath.Ext(path) != ".otf" {
+					if ext := strings.ToLower(filepath.Ext(path)); ext != ".ttf" && ext != ".otf" {
 						return nil
 					}
 					f, err := os.Open(path)
@@ -168,7 +174,7 @@ func start(t *testing.T, level sandbox.Level) *Proc {
 
 func exchange(t *testing.T, p *Proc, msg string) []byte {
 	t.Helper()
-	timer := time.AfterFunc(5*time.Second, func() { p.Conn.Close() })
+	timer := time.AfterFunc(20*time.Second, func() { p.Conn.Close() }) // the Windows probes and font scans are slow
 	defer timer.Stop()
 	if err := p.Conn.WriteMsg([]byte(msg)); err != nil {
 		t.Fatal(err)
@@ -203,8 +209,8 @@ func TestRole(t *testing.T) {
 			if bad := checkProbes(res, level == sandbox.Reduced); len(bad) > 0 {
 				t.Fatal(bad)
 			}
-			if string(exchange(t, p, "profile")) != "denied" {
-				t.Fatal("profile read")
+			if got := string(exchange(t, p, "profile "+secretFile(t))); got != "denied" {
+				t.Fatalf("profile: %s", got)
 			}
 			for _, network := range []string{"tcp4", "tcp6"} {
 				l, err := net.Listen(network, map[string]string{"tcp4": "127.0.0.1:0", "tcp6": "[::1]:0"}[network])
@@ -268,18 +274,25 @@ func TestProfile(t *testing.T) {
 		t.Skip(why)
 	}
 	home := t.TempDir()
-	if err := os.Mkdir(filepath.Join(home, "profile"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "profile", "secret"), []byte("private"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	p, err := Spawn(SpawnOptions{ShmSize: 4096, Test: &helper.TestOptions{Home: home}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	if string(exchange(t, p, "profile")) != "denied" {
-		t.Fatal("profile readable")
+	if got := string(exchange(t, p, "profile "+secretFile(t))); got != "denied" {
+		t.Fatalf("profile: %s", got)
 	}
+}
+
+// secretFile is a file in a profile directory only the user may read.
+func secretFile(t *testing.T) string {
+	dir := filepath.Join(t.TempDir(), "profile")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "secret")
+	if err := os.WriteFile(path, []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
