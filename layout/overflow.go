@@ -554,7 +554,7 @@ func (t *Tree) ScrollInfo(n *dom.Node) (scrollW, scrollH, clientW, clientH float
 // stickyOffset returns the sticky-position shift of b for the current
 // scroll offsets (basic implementation: nearest scroll container or the
 // viewport, constrained by the containing block).
-func (t *Tree) stickyOffset(b *Box) (float64, float64) {
+func (t *Tree) stickyOffset(b *Box, paint bool) (float64, float64) {
 	cs := b.Style
 	var sc *Box
 	for p := b.Parent; p != nil; p = p.Parent {
@@ -575,7 +575,8 @@ func (t *Tree) stickyOffset(b *Box) (float64, float64) {
 		}
 	} else {
 		cw, ch := sc.clientSize()
-		vx, vy, vw, vh = sc.ax+sc.border.Left+sc.scrollX(), sc.ay+sc.border.Top+sc.scrollY(), cw, ch
+		sx, sy := t.scrollTranslation(sc, paint)
+		vx, vy, vw, vh = sc.ax+sc.border.Left+sx, sc.ay+sc.border.Top+sy, cw, ch
 	}
 	x, y := b.ax, b.ay
 	if sc != nil {
