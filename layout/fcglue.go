@@ -769,6 +769,32 @@ func (l *lctx) tableWrapperWidth(w *Box, cbW, avail float64) float64 {
 	return clampf(width)
 }
 
+// gridStretchesTable reports whether table wrapper w is a grid item whose
+// justify-self fills the grid area with its grid box g: normal or stretch,
+// with an auto width and no auto margin. A set height with an aspect-ratio
+// gives the width itself, so it isn't stretched.
+func gridStretchesTable(w, g *Box) bool {
+	p := w.Parent
+	if p == nil || p.kind != kindGrid || w.abspos || p.Style == nil || w.Style == nil || g.Style == nil {
+		return false
+	}
+	if !g.Style.Width.IsAuto() || w.Style.MarginLeft.IsAuto() || w.Style.MarginRight.IsAuto() {
+		return false
+	}
+	if g.Style.AspectRatio.Ratio > 0 && !g.Style.Height.IsAuto() {
+		return false
+	}
+	a := w.Style.JustifySelf.Keyword
+	if a == css.AlignKeywordAuto {
+		a = p.Style.JustifyItems.Keyword
+	}
+	switch a {
+	case css.AlignKeywordNormal, css.AlignKeywordStretch, css.AlignKeywordAuto, css.AlignKeywordLegacy:
+		return true
+	}
+	return false
+}
+
 // layoutTableWrapper lays out the captions and grid box of a table wrapper
 // whose width has been determined. forcedH >= 0 forces the wrapper's target
 // height (flex/grid stretched or flexed height).
@@ -808,6 +834,10 @@ func (l *lctx) layoutTableWrapper(w *Box, cbH, forcedH float64) {
 	// The enclosing cell only needs the grid size and baseline. Its
 	// final layout will size the nested cells at the used height.
 	t.MeasureOnly = l.measuringCell != nil && w.Parent == l.measuringCell && !l.overBudget()
+	if gridStretchesTable(w, g) {
+		t.HasStretchWidth = true
+		t.StretchWidth = w.W
+	}
 	res := table.Layout(t, cbW, cbH, w.W)
 	g.W, g.H = res.Width, res.Height
 	g.rareData().tableRes = &tableResult{res: res}
