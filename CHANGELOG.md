@@ -33,6 +33,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Text in a scrolled box with fractional line heights (such as
+  `font: 12.5px/1.5`) no longer wobbles while smooth scrolling: lines
+  move together, snapped to device pixels, also inside scaled
+  containers. Contributed by [@stagas](https://github.com/stagas) in
+  [#34](https://github.com/ombrine/ombrine/pull/34).
 - Small touchpad movements on Linux (X11) are no longer lost, and
   touchpad scrolling now eases smoothly instead of moving in whole
   pixels, also in nested scrollers. Smooth scrolling through XInput2 is
