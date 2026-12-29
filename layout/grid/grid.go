@@ -1273,5 +1273,30 @@ func (g *grid) containerBaselines() (float64, float64) {
 	case lo != nil:
 		last = lo.y + lo.res.LastBaseline
 	}
+	// with no item to take them from, both baselines are synthesized from
+	// the border box of the first / last item in grid order; a box with
+	// layout containment has none (css-contain-2 #containment-layout)
+	contained := g.cs.Contain&css.ContainLayout != 0 || g.cs.ContentVisibility != css.ContentVisibilityVisible
+	if len(g.items) > 0 && !contained && (math.IsNaN(first) || math.IsNaN(last)) {
+		head, tail := g.items[0], g.items[0]
+		for _, it := range g.items {
+			if it.r0 < head.r0 || it.r0 == head.r0 && it.c0 < head.c0 {
+				head = it
+			}
+			if it.r1 > tail.r1 || it.r1 == tail.r1 && it.c0 >= tail.c0 {
+				tail = it
+			}
+		}
+		syn := func(it *gItem) float64 {
+			v, _ := synthBaselines(alBaseline, nan, nan, it.h, g.c.CentralBaseline)
+			return it.y + v
+		}
+		if math.IsNaN(first) {
+			first = syn(head)
+		}
+		if math.IsNaN(last) {
+			last = syn(tail)
+		}
+	}
 	return first, last
 }
