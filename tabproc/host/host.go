@@ -68,6 +68,15 @@ type Options struct {
 	// Close ended it: the browser shows a crash page and offers a
 	// reload (Exit.URL). Close waits for it, so it must not call Close.
 	OnExit func(Exit)
+	// Clipboard is the system clipboard the tab's page may use (nil:
+	// none): writes within activationWindow of the user's input, reads
+	// right after a paste shortcut or when ClipboardRead allows
+	// (clipboard.go).
+	Clipboard platform.Clipboard
+	// ClipboardRead reports whether the committed site may read the
+	// clipboard without a paste shortcut (the profile's clipboard-read
+	// decision, while the tab is shown).
+	ClipboardRead func() bool
 	// ProcessNames names the tab process after the site of its
 	// committed page (Linux: top, ps; off by default, as any local
 	// user can read process names).
@@ -106,7 +115,8 @@ type Tab struct {
 	fetches   chan struct{} // fetches running: at most maxFetches
 	exitDone  chan struct{} // closed once the exit is known and OnExit returned
 
-	act activation // pageui.go
+	act  activation // pageui.go
+	clip clipState  // clipboard.go
 }
 
 type frameNote struct{ a frames.Announce }
@@ -136,6 +146,7 @@ func Start(o Options) (*Tab, error) {
 		return nil, err
 	}
 	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
+	t.clip.busy = make(chan struct{}, 1)
 	// HTTP authentication is answered in the browser: the challenge, the
 	// prompt and the credentials stay here (netload decides which
 	// requests may ask; the broker ends a prompt with its document).
@@ -428,7 +439,8 @@ func (t *Tab) SendInput(ev platform.Event) error {
 	if b == nil {
 		return nil
 	}
-	t.noteInput(ev) // pageui.go
+	t.noteInput(ev)     // pageui.go
+	t.noteClipInput(ev) // clipboard.go
 	return t.mux.Notify(proto.KInput, b)
 }
 
@@ -518,6 +530,19 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			return
 		}
 		go t.fetch(q, s, r.Canceled())
+	case proto.KClipRead:
+		if m.ID == 0 {
+			t.fail(errors.New("host: clipboard read without a call"))
+			return
+		}
+		t.clipRead(r)
+	case proto.KClipWrite:
+		text, final, err := proto.DecodeClipChunk(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad clipboard text: %w", err))
+			return
+		}
+		t.clipWrite(text, final)
 	default:
 		t.fail(fmt.Errorf("host: unexpected message kind %d", m.Kind))
 	}

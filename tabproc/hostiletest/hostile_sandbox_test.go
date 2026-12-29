@@ -48,12 +48,18 @@ func skipUnavailable(t *testing.T) {
 //	             with its authority, and report nothing
 //	/notify      fetch the document, then send a fetch as a notification
 //	/popup       fetch the document; on input, ask for a sandboxed popup
+//	/clip        fetch the document, copy and read the clipboard at once;
+//	             on a key press, read five times and copy again; it
+//	             reports what it got as its title
+//	/clipnotify  fetch the document, then send a clipboard read as a
+//	             notification
 type hostile struct {
 	mux   *wire.Mux
 	ready chan struct{}
 	mu    sync.Mutex
 	url   string
 	tok   uint64
+	seq   uint64
 	navs  chan struct{}
 }
 
@@ -92,7 +98,46 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 		if strings.HasSuffix(u, "/popup") {
 			h.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: u + "2", Initiator: u, Sandboxed: true, SandboxAllow: "allow-scripts"}))
 		}
+		if strings.HasSuffix(u, "/clip") {
+			if ev, err := proto.DecodeInput(m.Payload); err == nil {
+				if k, ok := ev.(platform.KeyEvent); ok && k.Down {
+					go func() {
+						var got []string
+						for range 5 {
+							got = append(got, h.clipRead())
+						}
+						h.mux.Notify(proto.KClipWrite, proto.EncodeClipChunk("after input", true))
+						h.report("reads " + strings.Join(got, ","))
+					}()
+				}
+			}
+		}
 	}
+}
+
+// clipRead reads the browser's clipboard: its text or "denied".
+func (h *hostile) clipRead() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, body, err := h.mux.CallStream(ctx, proto.KClipRead, nil)
+	if err != nil || body == nil {
+		return "denied"
+	}
+	defer body.Close()
+	b, err := io.ReadAll(body)
+	if err != nil {
+		return "denied"
+	}
+	return string(b)
+}
+
+// report tells the test something, as the page's title.
+func (h *hostile) report(s string) {
+	h.mu.Lock()
+	h.seq++
+	seq := h.seq
+	h.mu.Unlock()
+	h.mux.Notify(proto.KState, proto.EncodeState(proto.State{Title: s}, seq))
 }
 
 // fetch makes a request through the browser and returns the document ID
@@ -134,6 +179,11 @@ func (h *hostile) loop() {
 		case strings.HasSuffix(u, "/silent"):
 			other := strings.TrimSuffix(u, "/silent") + "/other"
 			h.fetch(broker.NetRequest{URL: other, Client: broker.DocID(client), Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
+		case strings.HasSuffix(u, "/clip"):
+			h.mux.Notify(proto.KClipWrite, proto.EncodeClipChunk("unprompted", true))
+			h.report("first " + h.clipRead())
+		case strings.HasSuffix(u, "/clipnotify"):
+			h.mux.Notify(proto.KClipRead, nil)
 		case strings.HasSuffix(u, "/notify"):
 			h.mux.Notify(proto.KFetch, proto.EncodeRequest(broker.NetRequest{URL: u, Client: broker.DocID(client), Mode: "no-cors", Credentials: "include"}))
 		}
@@ -223,5 +273,85 @@ func TestSandboxedPopupRefused(t *testing.T) {
 	case r := <-opened:
 		t.Fatalf("sandboxed popup opened: %+v", r)
 	case <-time.After(time.Second):
+	}
+}
+
+type clip struct {
+	mu     sync.Mutex
+	text   string
+	writes []string
+}
+
+func (c *clip) ReadClipboard() (string, error) { c.mu.Lock(); defer c.mu.Unlock(); return c.text, nil }
+func (c *clip) WriteClipboard(s string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.writes = append(c.writes, s)
+	return nil
+}
+
+// The browser decides a tab's clipboard use from its own records, not
+// the tab's: no copy or read without the user, one paste shortcut
+// allows a few reads, and the profile's clipboard-read decision allows
+// reads without one.
+func TestClipboardGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	for _, allowed := range []bool{false, true} {
+		c := &clip{text: "secret"}
+		titles := make(chan string, 8)
+		tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), Clipboard: c,
+			ClipboardRead: func() bool { return allowed },
+			OnState:       func(s proto.State) { titles <- s.Title }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := func() string {
+			select {
+			case s := <-titles:
+				return s
+			case <-time.After(10 * time.Second):
+				t.Fatal("no report")
+			}
+			return ""
+		}
+		tab.Navigate(srv.URL + "/clip")
+		want := "first denied"
+		if allowed {
+			want = "first secret"
+		}
+		if got := next(); got != want {
+			t.Fatalf("allowed=%v: %q, want %q", allowed, got, want)
+		}
+		tab.SendInput(platform.KeyEvent{Key: "v", Mods: platform.ModCtrl, Down: true})
+		want = "reads secret,secret,secret,secret,denied"
+		if allowed {
+			want = "reads secret,secret,secret,secret,secret"
+		}
+		if got := next(); got != want {
+			t.Fatalf("allowed=%v: %q, want %q", allowed, got, want)
+		}
+		time.Sleep(200 * time.Millisecond)
+		c.mu.Lock()
+		writes := strings.Join(c.writes, ",")
+		c.mu.Unlock()
+		if writes != "after input" {
+			t.Fatalf("writes %q, want only the one after the key press", writes)
+		}
+		tab.Close()
+	}
+
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), Clipboard: &clip{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/clipnotify")
+	deadline := time.Now().Add(10 * time.Second)
+	for tab.Exit().Reason == host.ExitRunning && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if e := tab.Exit(); e.Reason != host.ExitViolation {
+		t.Fatalf("clipboard read as a notification: exit %+v", e)
 	}
 }

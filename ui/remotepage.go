@@ -26,6 +26,7 @@ import (
 	"browser/internal/i18n"
 	"browser/internal/origin"
 	"browser/platform"
+	"browser/profile"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
 )
@@ -137,6 +138,7 @@ func (p *remotePage) start() error {
 	p.mu.Unlock()
 	t, err := host.Start(host.Options{W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader,
 		ProcessNames: p.names,
+		Clipboard:    p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)
@@ -285,6 +287,25 @@ func (p *remotePage) onState(st proto.State) {
 
 // onCommit: the browser recorded a new top-level document; the address
 // bar follows it now, even if the tab never reports its state.
+// clipboardReadAllowed: the profile lets the committed top-level origin
+// read the clipboard (navigator.clipboard.readText; host/clipboard.go
+// asks only for reads without a paste shortcut), while the tab is shown.
+func (p *remotePage) clipboardReadAllowed() bool {
+	t := p.current()
+	p.mu.Lock()
+	visible := p.visible
+	p.mu.Unlock()
+	if t == nil || !visible || p.cfg.Profile == nil {
+		return false
+	}
+	u, opaque := t.Committed()
+	pu, err := url.Parse(u)
+	if opaque || err != nil {
+		return false
+	}
+	return engine.ClipboardReadDecision(p.cfg.Profile.Prefs(), origin.FromURL(pu).Serialize()) == profile.ToggleAllow
+}
+
 func (p *remotePage) onCommit() {
 	t := p.current()
 	if t == nil {

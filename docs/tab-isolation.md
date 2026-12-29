@@ -260,6 +260,40 @@ cannot reach other tabs, other profiles or documents it does not host.
 | Agent, MCP, WebDriver | Authentication, scope and approvals stay in the browser; it sends bounded commands to one document. A tab can never invoke tools or reach other tabs. |
 | Storage (localStorage, IndexedDB, Cache API, cookies via `document.cookie`) | Served by the browser for the document's storage key only. |
 
+### Permissions in tab processes
+
+A tab process keeps the engine's permission logic for the page's
+behaviour (prompt queues, per-document grants, abuse limits), but only
+the browser's answer counts. The browser never takes the tab's word
+for an origin: the requesting document must be one of the tab's
+documents in the broker's records, and the decision is the one stored
+in the profile for the committed top-level origin. The capability
+itself (clipboard contents, a position, a notification on screen,
+camera frames) comes from the browser, so a compromised tab that
+skips the engine's checks gets nothing more. Stored decisions are
+stored and changed in the browser only; the tab gets those of its
+committed top-level origin on each commit, for `Notification.permission`
+and `navigator.permissions.query`.
+
+- **Clipboard.** Writes are accepted within 5 seconds of a user click
+  or key press the browser delivered to that tab. Reads are answered
+  right after a paste shortcut the browser delivered (one read per
+  paste), or when the profile allows clipboard reading for the
+  top-level origin and the tab is shown.
+- **Prompts.** A request names the document's origin; the browser shows
+  its own prompt for the recorded origins (as for an in-process page:
+  one at a time, only in the selected tab) and stores a remembered
+  decision itself.
+- **Notifications.** Shown by the browser only for an origin the
+  profile allows, with the browser's rate limits; clicks and closes go
+  back to the tab.
+- **Location.** The browser reads the position and coarsens it per
+  top-level origin with the profile's key (every tab of a site gets the
+  same grid), and sends fixes only while the origin is allowed.
+- **Camera, microphone, screen.** Captured by the browser and streamed
+  to the tab after the browser's prompt; the indicators and Stop are the
+  browser's.
+
 ### Shared web features
 
 These are shared between tabs today and must work across processes

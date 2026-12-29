@@ -39,6 +39,8 @@ const (
 	KDownload  // notify: Download (tab to parent)
 	KFrameGone // notify: broker document ID (tab to parent)
 	KProcName  // notify: the name the tab process shows (parent to tab; ProcName)
+	KClipRead  // stream call: empty (tab to parent); stream: the clipboard's text
+	KClipWrite // notify: ClipChunk (tab to parent): part of a text to copy
 )
 
 // Command ops (KCommand).
@@ -117,6 +119,29 @@ func DecodeFind(b []byte) (FindResult, error) {
 		return FindResult{}, ErrBad
 	}
 	return f, nil
+}
+
+// MaxClipText bounds clipboard text either way (KClipRead, KClipWrite).
+const MaxClipText = 16 << 20
+
+// MaxClipChunk is the most text in one KClipWrite.
+const MaxClipChunk = 96 << 10
+
+// EncodeClipChunk is a KClipWrite: final marks the text's last part.
+func EncodeClipChunk(text string, final bool) []byte {
+	b := make([]byte, 1, 1+len(text))
+	if final {
+		b[0] = 1
+	}
+	return append(b, text...)
+}
+
+// DecodeClipChunk checks a KClipWrite.
+func DecodeClipChunk(b []byte) (text string, final bool, err error) {
+	if len(b) < 1 || b[0] > 1 || len(b)-1 > MaxClipChunk {
+		return "", false, ErrBad
+	}
+	return string(b[1:]), b[0] == 1, nil
 }
 
 // MaxProcName bounds a process name (KProcName).

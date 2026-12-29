@@ -261,6 +261,7 @@ func (t *tab) start(in proto.Init) error {
 			t.mux.Notify(proto.KFind, proto.EncodeFind(proto.FindResult{Query: r.Query, Active: int32(min(r.Active, 1<<20)), Total: int32(min(r.Total, 1<<20)), Final: r.Final, Capped: r.Capped}))
 		},
 		OnConsole:  func(string, string) {},
+		Clipboard:  clipboard{t}, // the browser's (clipboard.go)
 		OnJSDialog: t.dialog,
 		OnNewTab:   t.openTab,
 		Downloads:  download.NewManager(download.Config{Forward: t.download}),

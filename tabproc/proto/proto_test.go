@@ -99,6 +99,7 @@ func FuzzDecoders(f *testing.F) {
 	f.Add(EncodeInput(platform.KeyEvent{Key: "a"}))
 	f.Add(EncodeFrameGone(7))
 	f.Add([]byte("amazon.fr"))
+	f.Add(EncodeClipChunk("copied", true))
 	f.Add(EncodeRequest(broker.NetRequest{URL: "https://a/", Mode: "cors", Credentials: "omit"}))
 	u, _ := url.Parse("https://a/")
 	f.Add(EncodeHead(&netload.Response{URL: u, Status: 200}, false))
@@ -112,6 +113,7 @@ func FuzzDecoders(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		DecodeFrameGone(b)
 		DecodeProcName(b)
+		DecodeClipChunk(b)
 		DecodeDialog(b)
 		DecodeDialogResult(b)
 		DecodeOpenTab(b)
