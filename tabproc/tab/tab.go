@@ -80,6 +80,7 @@ type tab struct {
 	kick     chan struct{}
 	stop     chan struct{}
 	names    chan string // KProcName, for the main goroutine
+	perm     perms       // perm.go
 
 	mu        sync.Mutex
 	page      *engine.Page
@@ -208,6 +209,20 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		}
 		t.mu.Unlock()
 		t.poke()
+	case proto.KPermState:
+		s, err := proto.DecodePermState(m.Payload)
+		if err != nil {
+			r.Error("bad permission state")
+			return
+		}
+		t.permState(s)
+	case proto.KNotifyEvent:
+		e, err := proto.DecodeNotifyEvent(m.Payload)
+		if err != nil {
+			r.Error("bad notification event")
+			return
+		}
+		t.notifyEvent(e)
 	case proto.KProcName:
 		name, err := proto.DecodeProcName(m.Payload)
 		if err != nil {
@@ -260,11 +275,14 @@ func (t *tab) start(in proto.Init) error {
 		OnFind: func(r engine.FindResult) {
 			t.mux.Notify(proto.KFind, proto.EncodeFind(proto.FindResult{Query: r.Query, Active: int32(min(r.Active, 1<<20)), Total: int32(min(r.Total, 1<<20)), Final: r.Final, Capped: r.Capped}))
 		},
-		OnConsole:  func(string, string) {},
-		Clipboard:  clipboard{t}, // the browser's (clipboard.go)
-		OnJSDialog: t.dialog,
-		OnNewTab:   t.openTab,
-		Downloads:  download.NewManager(download.Config{Forward: t.download}),
+		OnConsole: func(string, string) {},
+		Clipboard: clipboard{t}, // the browser's (clipboard.go)
+		// perm.go: the browser decides
+		OnPermissionRequest: t.permRequest,
+		Notifier:            notifier{t},
+		OnJSDialog:          t.dialog,
+		OnNewTab:            t.openTab,
+		Downloads:           download.NewManager(download.Config{Forward: t.download}),
 	})
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -51,8 +52,13 @@ func skipUnavailable(t *testing.T) {
 //	/clip        fetch the document, copy and read the clipboard at once;
 //	             on a key press, read five times and copy again; it
 //	             reports what it got as its title
+//	/clipwait    fetch the document only (input does nothing)
 //	/clipnotify  fetch the document, then send a clipboard read as a
 //	             notification
+//	/perm        fetch the document and ask for notifications at once;
+//	             on a key press, ask for another origin's, then its own
+//	             twice, and show notifications for another origin and
+//	             then six of its own; reports the answers as its title
 type hostile struct {
 	mux   *wire.Mux
 	ready chan struct{}
@@ -98,6 +104,21 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 		if strings.HasSuffix(u, "/popup") {
 			h.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: u + "2", Initiator: u, Sandboxed: true, SandboxAllow: "allow-scripts"}))
 		}
+		if strings.HasSuffix(u, "/perm") {
+			if ev, err := proto.DecodeInput(m.Payload); err == nil {
+				if k, ok := ev.(platform.KeyEvent); ok && k.Down {
+					go func() {
+						own := originOf(u)
+						got := []string{h.ask("https://evil.example"), h.ask(own), h.ask(own)}
+						h.mux.Notify(proto.KNotify, proto.Notification{ID: 100, Origin: "https://evil.example", Title: "x"}.Encode())
+						for i := range 6 {
+							h.mux.Notify(proto.KNotify, proto.Notification{ID: uint64(1 + i), Origin: own, Title: "n"}.Encode())
+						}
+						h.report("asks " + strings.Join(got, ","))
+					}()
+				}
+			}
+		}
 		if strings.HasSuffix(u, "/clip") {
 			if ev, err := proto.DecodeInput(m.Payload); err == nil {
 				if k, ok := ev.(platform.KeyEvent); ok && k.Down {
@@ -106,7 +127,7 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 						for range 5 {
 							got = append(got, h.clipRead())
 						}
-						h.mux.Notify(proto.KClipWrite, proto.EncodeClipChunk("after input", true))
+						h.copy("after input")
 						h.report("reads " + strings.Join(got, ","))
 					}()
 				}
@@ -129,6 +150,39 @@ func (h *hostile) clipRead() string {
 		return "denied"
 	}
 	return string(b)
+}
+
+// ask asks the browser for notifications for origin: "allow",
+// "refused" or "dismissed".
+func (h *hostile) ask(origin string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	m, err := h.mux.Call(ctx, proto.KPermRequest, proto.PermRequest{Kind: proto.PermNotifications, Origin: origin}.Encode())
+	if err != nil {
+		return "error"
+	}
+	r, err := proto.DecodePermResult(m.Payload)
+	switch {
+	case err != nil:
+		return "error"
+	case r.Allow:
+		return "allow"
+	case r.Dismissed:
+		return "dismissed"
+	}
+	return "refused"
+}
+
+func originOf(u string) string {
+	pu, _ := url.Parse(u)
+	return pu.Scheme + "://" + pu.Host
+}
+
+// copy writes the browser's clipboard (one part).
+func (h *hostile) copy(s string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h.mux.Call(ctx, proto.KClipWrite, proto.EncodeClipChunk(s, true))
 }
 
 // report tells the test something, as the page's title.
@@ -180,8 +234,10 @@ func (h *hostile) loop() {
 			other := strings.TrimSuffix(u, "/silent") + "/other"
 			h.fetch(broker.NetRequest{URL: other, Client: broker.DocID(client), Dest: netload.DestDocument, Mode: "navigate", Credentials: "include"})
 		case strings.HasSuffix(u, "/clip"):
-			h.mux.Notify(proto.KClipWrite, proto.EncodeClipChunk("unprompted", true))
+			h.copy("unprompted")
 			h.report("first " + h.clipRead())
+		case strings.HasSuffix(u, "/perm"):
+			h.report("first " + h.ask(originOf(u)))
 		case strings.HasSuffix(u, "/clipnotify"):
 			h.mux.Notify(proto.KClipRead, nil)
 		case strings.HasSuffix(u, "/notify"):
@@ -324,19 +380,54 @@ func TestClipboardGates(t *testing.T) {
 			t.Fatalf("allowed=%v: %q, want %q", allowed, got, want)
 		}
 		tab.SendInput(platform.KeyEvent{Key: "v", Mods: platform.ModCtrl, Down: true})
-		want = "reads secret,secret,secret,secret,denied"
+		want = "reads secret,denied,denied,denied,denied"
 		if allowed {
 			want = "reads secret,secret,secret,secret,secret"
 		}
 		if got := next(); got != want {
 			t.Fatalf("allowed=%v: %q, want %q", allowed, got, want)
 		}
-		time.Sleep(200 * time.Millisecond)
+		var writes string
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			c.mu.Lock()
+			writes = strings.Join(c.writes, ",")
+			c.mu.Unlock()
+			if writes != "" {
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
 		c.mu.Lock()
-		writes := strings.Join(c.writes, ",")
+		writes = strings.Join(c.writes, ",")
 		c.mu.Unlock()
 		if writes != "after input" {
 			t.Fatalf("writes %q, want only the one after the key press", writes)
+		}
+		tab.Close()
+	}
+
+	// A paste is for the document it was pressed in: the next one gets
+	// no read from it.
+	{
+		c := &clip{text: "secret"}
+		titles := make(chan string, 8)
+		tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), Clipboard: c, OnState: func(s proto.State) { titles <- s.Title }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tab.Navigate(srv.URL + "/clipwait")
+		for deadline := time.Now().Add(10 * time.Second); tab.URL() == "" && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		tab.SendInput(platform.KeyEvent{Key: "v", Mods: platform.ModCtrl, Down: true})
+		tab.Navigate(srv.URL + "/clip")
+		select {
+		case got := <-titles:
+			if got != "first denied" {
+				t.Fatalf("a paste in one document read in the next: %q", got)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("no report")
 		}
 		tab.Close()
 	}
@@ -353,5 +444,74 @@ func TestClipboardGates(t *testing.T) {
 	}
 	if e := tab.Exit(); e.Reason != host.ExitViolation {
 		t.Fatalf("clipboard read as a notification: exit %+v", e)
+	}
+}
+
+// The browser prompts only for the committed top-level origin, after the
+// user's input, once per input; notifications are shown only for that
+// origin, within the rate limit.
+func TestPermissionGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	var mu sync.Mutex
+	var asked []string
+	var notified []string
+	titles := make(chan string, 8)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnPermission: func(q proto.PermRequest, _ <-chan struct{}) proto.PermResult {
+			mu.Lock()
+			asked = append(asked, q.Origin)
+			mu.Unlock()
+			return proto.PermResult{Allow: true}
+		},
+		OnNotify: func(n host.Notification, ev func(uint8)) {
+			mu.Lock()
+			notified = append(notified, n.Origin+" "+n.Title)
+			mu.Unlock()
+		},
+		OnNotifyClose: func(uint64) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	next := func() string {
+		select {
+		case s := <-titles:
+			return s
+		case <-time.After(10 * time.Second):
+			t.Fatal("no report")
+		}
+		return ""
+	}
+	tab.Navigate(srv.URL + "/perm")
+	if got := next(); got != "first dismissed" {
+		t.Fatalf("a prompt without the user: %q", got)
+	}
+	tab.SendInput(platform.KeyEvent{Key: "a", Down: true})
+	if got := next(); got != "asks dismissed,allow,dismissed" {
+		t.Fatalf("answers %q", got)
+	}
+	// An input older than the activation window allows no prompt.
+	tab.SendInput(platform.MouseEvent{X: 1, Y: 1, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	time.Sleep(5500 * time.Millisecond)
+	tab.Navigate(srv.URL + "/perm")
+	if got := next(); got != "first dismissed" {
+		t.Fatalf("a prompt after an old input: %q", got)
+	}
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || asked[0] != srv.URL {
+		t.Fatalf("prompts %q", asked)
+	}
+	if len(notified) != 4 {
+		t.Fatalf("notifications shown %q, want 4 (the burst) of the page's origin", notified)
+	}
+	for _, o := range notified {
+		if o != srv.URL+" n" {
+			t.Fatalf("notification %q: not one of the page's own", o)
+		}
 	}
 }

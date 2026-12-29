@@ -17,6 +17,9 @@ import (
 // asking the system clipboard.
 const clipReadTimeout = 5 * time.Second
 
+// clipWriteTimeout bounds sending a copy (at most MaxClipText).
+const clipWriteTimeout = 10 * time.Second
+
 type clipboard struct{ t *tab }
 
 func (c clipboard) ReadClipboard() (string, error) {
@@ -44,9 +47,13 @@ func (c clipboard) WriteClipboard(text string) error {
 	if len(text) > proto.MaxClipText {
 		return errors.New("tab: text too long to copy")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), clipWriteTimeout)
+	defer cancel()
 	for {
+		// One part at a time, each answered: a large copy never fills
+		// the connection's queue.
 		n := min(len(text), proto.MaxClipChunk)
-		if err := c.t.mux.Notify(proto.KClipWrite, proto.EncodeClipChunk(text[:n], n == len(text))); err != nil {
+		if _, err := c.t.mux.Call(ctx, proto.KClipWrite, proto.EncodeClipChunk(text[:n], n == len(text))); err != nil {
 			return err
 		}
 		text = text[n:]

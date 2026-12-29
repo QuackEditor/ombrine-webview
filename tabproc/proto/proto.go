@@ -40,7 +40,13 @@ const (
 	KFrameGone // notify: broker document ID (tab to parent)
 	KProcName  // notify: the name the tab process shows (parent to tab; ProcName)
 	KClipRead  // stream call: empty (tab to parent); stream: the clipboard's text
-	KClipWrite // notify: ClipChunk (tab to parent): part of a text to copy
+	KClipWrite // call: ClipChunk (tab to parent): part of a text to copy; empty reply once taken
+
+	KPermRequest // call: PermRequest (tab to parent); reply: PermResult once the user answered
+	KPermState   // notify: PermState (parent to tab): the committed site's stored decisions
+	KNotify      // notify: Notification (tab to parent): show it
+	KNotifyClose // notify: notification ID (tab to parent)
+	KNotifyEvent // notify: NotifyEvent (parent to tab)
 )
 
 // Command ops (KCommand).
@@ -121,8 +127,9 @@ func DecodeFind(b []byte) (FindResult, error) {
 	return f, nil
 }
 
-// MaxClipText bounds clipboard text either way (KClipRead, KClipWrite).
-const MaxClipText = 16 << 20
+// MaxClipText bounds clipboard text either way (KClipRead, KClipWrite),
+// as webapi's clipboard text.
+const MaxClipText = 8 << 20
 
 // MaxClipChunk is the most text in one KClipWrite.
 const MaxClipChunk = 96 << 10

@@ -77,6 +77,21 @@ type Options struct {
 	// clipboard without a paste shortcut (the profile's clipboard-read
 	// decision, while the tab is shown).
 	ClipboardRead func() bool
+	// OnPermission prompts for a permission of the committed top-level
+	// origin (q.Origin, from the browser's records) and returns the
+	// user's answer, storing a decision in the profile; it returns at
+	// once (a refusal) when cancel closes. It runs on its own goroutine,
+	// one prompt at a time, only after the user's input (perm.go).
+	OnPermission func(q proto.PermRequest, cancel <-chan struct{}) proto.PermResult
+	// PermState returns the profile's decisions for a top-level origin,
+	// sent to the tab on each commit.
+	PermState func(origin string) proto.PermState
+	// OnNotify shows a notification of the committed top-level origin if
+	// the profile allows it (else events(proto.NotifyFailed)); events
+	// reports what happens to it, from any goroutine. OnNotifyClose
+	// closes one (perm.go).
+	OnNotify      func(n Notification, events func(ev uint8))
+	OnNotifyClose func(id uint64)
 	// ProcessNames names the tab process after the site of its
 	// committed page (Linux: top, ps; off by default, as any local
 	// user can read process names).
@@ -117,6 +132,7 @@ type Tab struct {
 
 	act  activation // pageui.go
 	clip clipState  // clipboard.go
+	perm permState  // perm.go
 }
 
 type frameNote struct{ a frames.Announce }
@@ -157,6 +173,7 @@ func Start(o Options) (*Tab, error) {
 		if t.closed {
 			return
 		}
+		t.permCommitted() // perm.go
 		if o.ProcessNames {
 			// Under stateMu: of two commits racing here, the newest
 			// record is the name sent last.
@@ -179,6 +196,7 @@ func Start(o Options) (*Tab, error) {
 			t.failAs(ExitCrashed, errors.New("host: tab process exited"))
 		}
 		<-proc.Done()
+		t.closeNotifications() // perm.go
 		e := Exit{Code: -1}
 		if ps := proc.ExitState(); ps != nil {
 			e.Code, e.Status = ps.ExitCode(), ps.String()
@@ -426,7 +444,12 @@ func (t *Tab) ReadFrame(fn func(img *image.RGBA, changed image.Rectangle)) {
 
 // SetVisible tells the tab whether it is shown (a hidden page stops
 // animating and painting).
-func (t *Tab) SetVisible(v bool) error { return t.mux.Notify(proto.KVisible, proto.EncodeFlag(v)) }
+func (t *Tab) SetVisible(v bool) error {
+	if !v {
+		t.clipReset() // a hidden tab gets no paste (clipboard.go)
+	}
+	return t.mux.Notify(proto.KVisible, proto.EncodeFlag(v))
+}
 
 // Trim asks the tab to release what it can rebuild (frames, tiles,
 // caches; with images, decoded images too) and return it to the system.
@@ -531,18 +554,31 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		}
 		go t.fetch(q, s, r.Canceled())
 	case proto.KClipRead:
-		if m.ID == 0 {
-			t.fail(errors.New("host: clipboard read without a call"))
+		if m.ID == 0 || len(m.Payload) != 0 {
+			t.fail(errors.New("host: bad clipboard read"))
 			return
 		}
 		t.clipRead(r)
+	case proto.KPermRequest:
+		if m.ID == 0 {
+			t.fail(errors.New("host: permission request without a call"))
+			return
+		}
+		t.permRequest(m, r)
+	case proto.KNotify:
+		t.notify(m)
+	case proto.KNotifyClose:
+		t.notifyClose(m)
 	case proto.KClipWrite:
 		text, final, err := proto.DecodeClipChunk(m.Payload)
-		if err != nil {
-			t.fail(fmt.Errorf("host: bad clipboard text: %w", err))
+		if err != nil || m.ID == 0 {
+			// A call, answered once taken: the tab sends the next part
+			// then (its queue stays bounded).
+			t.fail(errors.New("host: bad clipboard text"))
 			return
 		}
 		t.clipWrite(text, final)
+		r.Reply(proto.KClipWrite, nil)
 	default:
 		t.fail(fmt.Errorf("host: unexpected message kind %d", m.Kind))
 	}

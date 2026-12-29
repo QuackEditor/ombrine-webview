@@ -278,8 +278,10 @@ and `navigator.permissions.query`.
 - **Clipboard.** Writes are accepted within 5 seconds of a user click
   or key press the browser delivered to that tab. Reads are answered
   right after a paste shortcut the browser delivered (one read per
-  paste), or when the profile allows clipboard reading for the
-  top-level origin and the tab is shown.
+  paste, for that document, while the tab is shown), or when the
+  profile allows clipboard reading for the top-level origin and the
+  tab is shown. Of the copies waiting for the system clipboard, only
+  the latest is kept.
 - **Prompts.** A request names the document's origin; the browser shows
   its own prompt for the recorded origins (as for an in-process page:
   one at a time, only in the selected tab) and stores a remembered

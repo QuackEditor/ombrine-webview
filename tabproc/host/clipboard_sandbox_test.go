@@ -51,16 +51,25 @@ func TestTabClipboard(t *testing.T) {
 		w.Write([]byte(`<!doctype html><title>t</title><body style="margin:0">
 <button id=b style="display:block;width:300px;height:80px">copy</button>
 <textarea id=ta style="display:block;width:300px;height:80px"></textarea>
+<button id=r style="display:block;width:300px;height:80px">read</button>
 <script>
 navigator.clipboard.writeText("at load").catch(() => {})
-b.onclick = () => navigator.clipboard.writeText(` + "`big:${'x'.repeat(300000)}`" + `).then(() => document.title = "copied", e => document.title = "copy failed " + e)
+b.onclick = () => {
+  navigator.clipboard.writeText("first:" + "y".repeat(5000000))
+  navigator.clipboard.writeText(` + "`big:${'x'.repeat(5000000)}`" + `).then(() => document.title = "copied", e => document.title = "copy failed " + e)
+}
+r.onclick = () => navigator.clipboard.readText().then(s => document.title = "read " + s, e => document.title = "read failed " + e.name)
 ta.oninput = () => document.title = "pasted " + ta.value.length + " " + ta.value.slice(0, 12)
 </script>`))
 	}))
 	defer srv.Close()
 	clip := &fakeClipboard{text: "system text"}
 	w := newWatcher()
-	tab, err := Start(Options{W: 320, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState, Clipboard: clip})
+	tab, err := Start(Options{W: 320, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState, Clipboard: clip,
+		// The profile lets the site read the clipboard.
+		PermState:     func(string) proto.PermState { return proto.PermState{ClipboardRead: proto.DecisionAllow} },
+		ClipboardRead: func() bool { return true },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +88,12 @@ ta.oninput = () => document.title = "pasted " + ta.value.length + " " + ta.value
 			break
 		}
 	}
-	if text, n := clip.get(); n != 1 || len(text) != 300004 || !strings.HasPrefix(text, "big:xxx") {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if text, _ := clip.get(); strings.HasPrefix(text, "big:") {
+			break
+		}
+	}
+	if text, n := clip.get(); n < 1 || len(text) != 5000004 || !strings.HasPrefix(text, "big:xxx") {
 		t.Fatalf("after the click: %d writes, %d bytes", n, len(text))
 	}
 
@@ -88,4 +102,39 @@ ta.oninput = () => document.title = "pasted " + ta.value.length + " " + ta.value
 	tab.SendInput(platform.KeyEvent{Key: "v", Code: "KeyV", Mods: platform.ModCtrl, Down: true})
 	tab.SendInput(platform.KeyEvent{Key: "v", Code: "KeyV", Mods: platform.ModCtrl})
 	w.until(t, "the paste", func(s proto.State, _ *image.RGBA) bool { return s.Title == "pasted 11 pasted text" })
+
+	click(tab, 100, 200) // navigator.clipboard.readText, allowed by the profile
+	w.until(t, "readText", func(s proto.State, _ *image.RGBA) bool { return strings.HasPrefix(s.Title, "read") })
+	w.mu.Lock()
+	title := w.state.Title
+	w.mu.Unlock()
+	if title != "read pasted text" {
+		t.Fatalf("readText: %q", title)
+	}
+}
+
+func TestIsPaste(t *testing.T) {
+	for _, c := range []struct {
+		goos string
+		e    platform.KeyEvent
+		want bool
+	}{
+		{"linux", platform.KeyEvent{Key: "v", Mods: platform.ModCtrl, Down: true}, true},
+		{"linux", platform.KeyEvent{Key: "V", Mods: platform.ModCtrl | platform.ModShift, Down: true}, true},
+		{"linux", platform.KeyEvent{Key: "Insert", Mods: platform.ModShift, Down: true}, true},
+		{"linux", platform.KeyEvent{Key: "v", Mods: platform.ModMeta, Down: true}, false},
+		{"linux", platform.KeyEvent{Key: "v", Mods: platform.ModCtrl | platform.ModAlt, Down: true}, false},
+		{"linux", platform.KeyEvent{Key: "v", Mods: platform.ModCtrl, Down: true, Repeat: true}, false},
+		{"linux", platform.KeyEvent{Key: "v", Mods: platform.ModCtrl}, false},
+		{"windows", platform.KeyEvent{Key: "v", Mods: platform.ModCtrl | platform.ModNumLock, Down: true}, true},
+		{"darwin", platform.KeyEvent{Key: "v", Mods: platform.ModMeta, Down: true}, true},
+		{"darwin", platform.KeyEvent{Key: "v", Mods: platform.ModMeta | platform.ModShift, Down: true}, true},
+		{"darwin", platform.KeyEvent{Key: "v", Mods: platform.ModCtrl, Down: true}, false},
+		{"darwin", platform.KeyEvent{Key: "Insert", Mods: platform.ModShift, Down: true}, false},
+		{"darwin", platform.KeyEvent{Key: "Paste", Down: true}, true},
+	} {
+		if got := isPasteOn(c.goos, c.e); got != c.want {
+			t.Errorf("%s %+v: %v, want %v", c.goos, c.e, got, c.want)
+		}
+	}
 }
