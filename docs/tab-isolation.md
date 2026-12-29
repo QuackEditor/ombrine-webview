@@ -418,6 +418,35 @@ The single-process mode keeps today's security level and says so.
 | Android, step 2 | `android:isolatedProcess` services (throwaway user id, `isolated_app` SELinux domain), descriptors passed by the Java shell over Binder. Open question: whether `isolated_app` may execute our binary from `nativeLibraryDir`; if not, it needs a JNI library, which needs cgo, a policy exception. |
 | iOS | No other processes are possible for a self-signed app. BrowserEngineKit content extensions need Apple-granted entitlements and EU App Store or marketplace distribution, which Ombrine does not use. iOS stays single-process. |
 
+### Why iOS stays single-process
+
+iOS isolates apps well from each other and from the system: each app
+runs in its own sandbox, and code signing refuses executable memory an
+app creates itself, so injected machine code cannot run. What iOS does
+not offer is a way for an app to isolate a part of itself:
+
+- **No processes of its own.** An app cannot start another process
+  (`fork` and `posix_spawn` are refused), so there is nothing to put a
+  page in. App extensions are separate processes, but the system starts
+  them for fixed purposes (a share sheet, a keyboard), not on demand.
+- **No self-restriction.** There is no seccomp, Landlock or
+  `sandbox_init`: an app cannot give up rights it has, for itself or a
+  thread, the way Ombrine's tab processes give up files, the network
+  and new processes on the other platforms.
+- **BrowserEngineKit** (iOS 17.4 and later, in the EU) is the exception
+  Apple made for browsers: it lets an app run web content, networking
+  and rendering in separate sandboxed extensions. It needs entitlements
+  Apple grants on request, and distribution through the App Store or an
+  approved marketplace. Ombrine is installed by the user and has
+  neither, so it cannot use it.
+
+So on iOS a page that took control of the engine would have the app's
+rights: other tabs, cookies and the saved passwords (still not other
+apps or the system). The defences there are the ones inside the engine:
+memory-safe Go with bounded parsers, no JIT, and the engine's own
+checks (same-origin rules, permission prompts). Tab processes remain a feature
+of Linux, Windows, macOS and Android.
+
 ## Plan
 
 1. **Threat model and capability table** for every browser service a
