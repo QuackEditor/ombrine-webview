@@ -9,6 +9,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Styled range sliders: `::-webkit-slider-runnable-track` and
+  `::-webkit-slider-thumb` now paint for `appearance: none` sliders,
+  and pointer input follows the styled thumb's width. Contributed by
+  [@stagas](https://github.com/stagas) in
+  [#36](https://github.com/ombrine/ombrine/pull/36).
 - Optional experimental stepped touch scrolling in Settings › Appearance,
   for three-line jumps while dragging and coasting on touch screens.
 - Pointer Lock, for games and 3D viewers that steer with the mouse.
