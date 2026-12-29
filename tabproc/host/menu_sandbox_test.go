@@ -38,7 +38,7 @@ func TestTabContextMenu(t *testing.T) {
 <img src="` + src + `" style="position:absolute;left:0;top:40px;width:30px;height:20px">
 <textarea style="position:absolute;left:0;top:70px;width:200px;height:40px;font:20px sans-serif" oninput="document.title='len '+this.value.length">hello world</textarea>
 <p style="position:absolute;left:0;top:130px;margin:0;width:300px">Wonderful words</p>
-<script>document.title = "ready"</script>`))
+<script>onload = () => { document.title = "ready" } // after the image decoded</script>`))
 	}))
 	defer srv.Close()
 	menus := make(chan proto.ContextMenu, 8)
@@ -142,7 +142,7 @@ func TestTabTallSelection(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write([]byte(`<!doctype html><body style="margin:0;font:20px sans-serif"><p style="margin:0">Wonderful words</p>
-<div style="height:60000px"></div><p>the end</p><script>document.title = "ready"</script>`))
+<div style="height:60000px"></div><p>the end</p><script>onload = () => { document.title = "ready" } // after the image decoded</script>`))
 	}))
 	defer srv.Close()
 	sels := make(chan proto.TouchSelection, 64)
