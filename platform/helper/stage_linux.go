@@ -184,15 +184,11 @@ func stage1(f Flags, spec RoleSpec) {
 		}
 		status = append(status, "landlock"+strconv.Itoa(abi), "nnp", "nocaps")
 	}
-	var env []string
-	for _, e := range pol.Env {
-		if k, _, ok := strings.Cut(e, "="); ok && k != "" && !strings.HasPrefix(k, "BROWSER_HELPER_") {
-			env = append(env, e)
-		}
-	}
+	var over []string
 	if seccompOnly {
-		env = append(env, androidenv.ChildEnv()...)
+		over = androidenv.ChildEnv()
 	}
+	env := stage2Env(pol.Env, over)
 	env = append(env, envStatus+"="+strings.Join(status, "+"))
 	if len(pol.Seccomp) > 0 {
 		env = append(env, "BROWSER_HELPER_SECCOMP="+strings.Join(pol.Seccomp, ","))
@@ -316,4 +312,24 @@ func stage2(f Flags, spec RoleSpec) {
 	}
 	s.Shm = shm
 	spec.Main(s)
+}
+
+// stage2Env is the policy's environment (without BROWSER_HELPER_
+// variables, which stage 1 sets itself) followed by over, whose values
+// (on Android the shell's TZ and locales) win: of two equal keys,
+// Getenv sees the first, so the policy's copy is left out.
+func stage2Env(pol, over []string) []string {
+	keys := map[string]bool{}
+	for _, e := range over {
+		if k, _, ok := strings.Cut(e, "="); ok {
+			keys[k] = true
+		}
+	}
+	var env []string
+	for _, e := range pol {
+		if k, _, ok := strings.Cut(e, "="); ok && k != "" && !strings.HasPrefix(k, "BROWSER_HELPER_") && !keys[k] {
+			env = append(env, e)
+		}
+	}
+	return append(env, over...)
 }

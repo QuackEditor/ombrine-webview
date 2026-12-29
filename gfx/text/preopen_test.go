@@ -23,6 +23,22 @@ func TestKeepFontFilesOpen(t *testing.T) {
 	if n := db.KeepFontFilesOpen(); n < 1 {
 		t.Fatalf("kept %d files", n)
 	}
+	// resolved: dir with symbolic links resolved (a temporary directory
+	// can sit behind one); the scan and the preopened map use such paths
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		preopenMu.Lock()
+		defer preopenMu.Unlock()
+		for p, f := range preopened {
+			if filepath.Dir(p) == resolved {
+				f.Close()
+				delete(preopened, p)
+			}
+		}
+	})
 	if err := os.Chmod(dir, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -30,10 +46,9 @@ func TestKeepFontFilesOpen(t *testing.T) {
 	if _, err := os.Open(path); err == nil {
 		t.Skip("the directory is still readable")
 	}
-	real, _ := filepath.EvalSymlinks(dir) // the scan records real paths
 	var e *faceEntry
 	for _, x := range db.entries {
-		if filepath.Dir(x.path) == real || filepath.Dir(x.path) == dir {
+		if filepath.Dir(x.path) == resolved || filepath.Dir(x.path) == dir {
 			e = x
 		}
 	}

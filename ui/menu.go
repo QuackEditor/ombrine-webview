@@ -695,6 +695,8 @@ func (b *Browser) popupMouse(e platform.MouseEvent) bool {
 				if items[i].kind == itemZoom {
 					sub = -1
 					for j, zr := range zoomParts(rr) {
+						// the whole row's height: a touch-sized target
+						zr.Min.Y, zr.Max.Y = rr.Min.Y, rr.Max.Y
 						if zr.Contains(pt) {
 							sub = j
 						}

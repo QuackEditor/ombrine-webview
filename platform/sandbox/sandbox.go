@@ -337,6 +337,9 @@ func Launch(role string, p Profile, payload any) (*Process, error) {
 		if runtime.GOOS != "linux" && runtime.GOOS != "android" {
 			return nil, ErrUnsupported
 		}
+		if p.Require != Reduced {
+			return nil, ErrWeak // as TestReduced: the zero Require means Full
+		}
 		mode, st.Level = helper.ModeSeccompOnly, Reduced
 	}
 	o := helper.SpawnOptions{Role: role, Mode: mode, ShmSize: p.Shm, Arg: p.Caps.String(), Test: p.Test, Stderr: p.Stderr}
