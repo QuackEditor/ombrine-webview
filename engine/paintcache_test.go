@@ -13,6 +13,12 @@ const paintCacheSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="50" height
 // the cached bytes are charged to the image budget and released when the
 // source bitmap is discarded or the budget needs room.
 func TestPaintCacheReuse(t *testing.T) {
+	// Idle prepainting can add quarter-resolution rasters or refresh
+	// them after loadGen changes between the two cache snapshots.
+	old := lowFill
+	lowFill = false
+	t.Cleanup(func() { lowFill = old })
+
 	svgURL := "data:image/svg+xml," + url.PathEscape(paintCacheSVG)
 	red := color.NRGBA{255, 0, 0, 255}
 	u := imgServer(t, `<!doctype html><style>body{margin:0}img,div{display:block}</style>
