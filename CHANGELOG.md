@@ -14,6 +14,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   notice names the site, and Esc always brings the pointer back, as do
   switching tabs or windows. On Linux (X11, and Wayland compositors
   with pointer constraints), Windows and macOS.
+- `word-break: keep-hangul`: Korean wraps only at spaces, while
+  Chinese and Japanese characters still wrap anywhere.
 
 ### Fixed
 
@@ -34,6 +36,17 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   match-parent` aligns its text to the right.
 - Text cut short by `text-overflow: ellipsis` keeps each letter
   together with its accents.
+- `text-transform: uppercase` and `lowercase` follow the page's
+  language and Unicode's full case rules: ß becomes SS, a final Greek
+  sigma becomes ς, and Turkish text keeps its dotted and dotless i.
+- Control characters in text show as a visible symbol instead of
+  vanishing, and a carriage return counts as a space.
+- An ideographic space or other wide space at the end of a line no
+  longer pushes the line's text off center or right alignment, nor
+  widens a box sized to its content.
+- `text-indent` also moves an absolutely positioned box placed where
+  the first line starts, and `each-line` indents the line after a
+  block inside the text.
 
 ### Security
 

@@ -171,9 +171,6 @@
     "Changing 'hyphenate-limit-lines' via CSSOM triggers a layout"
    ]
   },
-  "/css/css-text/hyphens/hyphens-auto-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/hyphens/hyphens-auto-004.html": {
    "status": "FAIL"
   },
@@ -1227,13 +1224,7 @@
   "/css/css-text/text-indent/text-indent-caret-001.html": {
    "status": "FAIL"
   },
-  "/css/css-text/text-indent/text-indent-each-line-after-block-level-box.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/text-indent/text-indent-percentage-001.xht": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-indent/text-indent-with-absolute-pos-child.html": {
    "status": "FAIL"
   },
   "/css/css-text/text-justify/distribute-alias.tentative.html": {
@@ -1562,9 +1553,6 @@
   "/css/css-text/text-transform/text-transform-fullwidth-012.html": {
    "status": "FAIL"
   },
-  "/css/css-text/text-transform/text-transform-letter-spacing-001.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/text-transform/text-transform-letter-spacing-002.html": {
    "status": "FAIL"
   },
@@ -1589,9 +1577,6 @@
   "/css/css-text/text-transform/text-transform-tailoring-001a.html": {
    "status": "FAIL"
   },
-  "/css/css-text/text-transform/text-transform-tailoring-002.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/text-transform/text-transform-tailoring-002a.html": {
    "status": "FAIL"
   },
@@ -1605,42 +1590,6 @@
    "status": "FAIL"
   },
   "/css/css-text/text-transform/text-transform-tailoring-dynamic.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-032.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-033.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-034.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-035.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-038.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-039.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-040.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-041.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-042.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-043.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-044.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/text-transform/text-transform-upperlower-105.html": {
    "status": "FAIL"
   },
   "/css/css-text/text-transform/text-transform-upperlower-106.html": {
@@ -1669,199 +1618,13 @@
   "/css/css-text/white-space/break-spaces-with-ideographic-space-010.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/control-chars-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-005.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-008.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-00B.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/control-chars-00C.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-00D.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-00E.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-00F.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-010.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-018.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-019.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-01A.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-01B.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-01C.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-01D.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-01E.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-01F.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-07F.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-080.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-081.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-082.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-083.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-084.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-085.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-086.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-087.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-088.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-089.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-08A.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-08B.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-08C.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-08D.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-08E.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-08F.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-090.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-091.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-092.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-093.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-094.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-095.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-096.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-097.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-098.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-099.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-09A.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-09B.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-09C.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-09D.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-09E.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/control-chars-09F.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/eol-spaces-bidi-002.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/eol-spaces-bidi-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/full-width-leading-spaces-004.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/hanging-whitespace-002.tentative.html": {
@@ -2131,46 +1894,16 @@
   "/css/css-text/white-space/trailing-ideographic-space-002.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/trailing-ideographic-space-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/trailing-ideographic-space-004.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/trailing-ideographic-space-005.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/trailing-ideographic-space-006.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ideographic-space-008.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/trailing-ideographic-space-010.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/trailing-ideographic-space-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ideographic-space-013.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ideographic-space-014.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ideographic-space-015.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ideographic-space-016.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ideographic-space-026.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/trailing-ideographic-space-027.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ideographic-space-028.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/trailing-ideographic-space-break-spaces-001.html": {
@@ -2192,15 +1925,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/trailing-ideographic-space-break-spaces-007.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ogham-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ogham-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/trailing-ogham-003.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/trailing-ogham-004.html": {
