@@ -56,3 +56,25 @@ var m=document.createElement('video'); m.muted=true; m.src='` + src + `'; docume
 		t.Errorf("metadata: %+v", s)
 	}
 }
+
+// A live stream's position state (infinite duration) gives no position;
+// non-finite positions and rates are TypeErrors.
+func TestMediaSessionLivePosition(t *testing.T) {
+	e := webapitest.New(t, `<body></body>`, webapitest.Options{URL: "https://example.test/"})
+	t.Cleanup(e.W.Close)
+	e.Run(`navigator.mediaSession.metadata = new MediaMetadata({title: "Live"});
+navigator.mediaSession.playbackState = "playing";
+navigator.mediaSession.setPositionState({duration: Infinity, position: 5, playbackRate: 1});
+var errs = [];
+for (const st of [{duration: 10, position: NaN}, {duration: 10, playbackRate: Infinity}, {duration: 10, playbackRate: NaN}]) {
+  try { navigator.mediaSession.setPositionState(st); errs.push("none") } catch (e) { errs.push(e.name) }
+}`)
+	if s := e.W.MediaSession(); s.State != "playing" || s.HasPosition || s.Duration != 0 || s.Position != 0 {
+		t.Errorf("live: %+v", s)
+	}
+	waitJS(t, e, `errs.join() === "TypeError,TypeError,TypeError"`)
+	e.Run(`navigator.mediaSession.setPositionState({duration: 100, position: 1, playbackRate: 20})`)
+	if s := e.W.MediaSession(); s.HasPosition {
+		t.Errorf("rate out of range: %+v", s)
+	}
+}

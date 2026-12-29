@@ -136,9 +136,14 @@ func (b *Browser) mediaShown(t *tab, s engine.MediaSession) osmedia.Session {
 	if m.Title == "" {
 		m.Title = t.title
 	}
-	if m.Artist == "" {
-		if u, err := url.Parse(s.Origin); err == nil && u.Hostname() != "" {
-			m.Artist = u.Hostname()
+	// The site always shows, named by the browser: a page's own
+	// artist line cannot pass for another site's.
+	if u, err := url.Parse(s.Origin); err == nil && u.Hostname() != "" {
+		switch host := u.Hostname(); m.Artist {
+		case "", host:
+			m.Artist = host
+		default:
+			m.Artist += " · " + host
 		}
 	}
 	return m

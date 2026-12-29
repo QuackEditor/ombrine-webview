@@ -128,6 +128,7 @@ func (w *Window) installMediaMisc() {
 		md := mdh(c)
 		md.artwork = w.parseArtwork(c, v)
 		md.artObj = js.Undefined
+		w.mediaSessionUpdate()
 	})
 
 	ms := w.DefineClass("MediaSession", "", nil, 0)
@@ -189,7 +190,10 @@ func (w *Window) installMediaMisc() {
 				return w.toNum(v)
 			}
 			d, p, r := num("duration", math.NaN()), num("position", 0), num("playbackRate", 1)
-			if math.IsNaN(d) || d < 0 {
+			if math.IsNaN(p) || math.IsInf(p, 0) || math.IsNaN(r) || math.IsInf(r, 0) {
+				c.TypeError("Failed to execute 'setPositionState' on 'MediaSession': The provided double value is non-finite.")
+			}
+			if math.IsNaN(d) || d < 0 { // +Inf: a live stream
 				c.TypeError("Failed to execute 'setPositionState' on 'MediaSession': The provided duration cannot be less than zero.")
 			}
 			if p < 0 || p > d {
@@ -396,13 +400,15 @@ func (w *Window) sessionMedia() *mediaEl {
 	}
 	var best *mediaEl
 	w.media.each(func(m *mediaEl) {
-		audible := !m.paused && !m.muted && m.volume > 0 && m.n.IsConnected()
+		// Detached media (new Audio(url).play()) counts too; media
+		// removed from its document is forgotten (mediaEl.removed).
+		audible := !m.paused && !m.muted && m.volume > 0
 		if audible && !m.sessionAudible {
 			w.mediaSessionSeq++
 			m.sessionSeq = w.mediaSessionSeq // started playing audibly
 		}
 		m.sessionAudible = audible
-		if m.sessionSeq == 0 || !m.n.IsConnected() {
+		if m.sessionSeq == 0 {
 			return
 		}
 		switch {
@@ -431,7 +437,7 @@ func (w *Window) mediaSessionUpdate() {
 	if info.HasPosition {
 		// The position advances by itself: report it again only when
 		// it jumps (a seek), not for playback going on.
-		key = fmt.Sprintf("%q %v %v %.0f", info.Title+info.Artist+info.Album, info.Artwork, info.Actions, info.Duration) + info.State + fmt.Sprint(info.Rate, math.Round(info.Position))
+		key = fmt.Sprintf("%q %q %q %q %v %.0f %s %v %v", info.Title, info.Artist, info.Album, info.Artwork, info.Actions, info.Duration, info.State, info.Rate, math.Round(info.Position))
 	}
 	if key == w.mediaSessionLast {
 		return
@@ -503,17 +509,27 @@ func (w *Window) MediaSession() MediaSessionInfo {
 		info.HasPosition, info.Duration, info.Rate = true, m.duration, m.rate
 		info.Position = math.Max(0, math.Min(m.position(), m.duration))
 	}
+	if info.HasPosition && !(finite(info.Duration, info.Position, info.Rate) && info.Duration <= maxSessionSeconds &&
+		math.Abs(info.Rate) <= 16) {
+		// A live stream (infinite duration) or out of the controls'
+		// range: no position.
+		info.HasPosition, info.Duration, info.Position, info.Rate = false, 0, 0, 0
+	}
 	if info.State != "playing" {
 		info.Rate = 0
 	}
 	return info
 }
 
+// maxSessionSeconds bounds the durations the controls get.
+const maxSessionSeconds = 1e9
+
 // sessionActions are the actions the OS controls know, in order.
 var sessionActions = []string{"play", "pause", "previoustrack", "nexttrack", "seekbackward", "seekforward", "seekto", "skipad", "stop"}
 
 // clip cuts s to at most n bytes, on a character boundary.
 func clip(s string, n int) string {
+	s = strings.ToValidUTF8(s, "\uFFFD") // lone surrogates
 	if len(s) <= n {
 		return s
 	}

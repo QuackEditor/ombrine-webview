@@ -88,9 +88,9 @@ func (p *Page) mediaSessionGone(ds *docState) {
 }
 
 // reportMediaSession picks the session the controls show, of the
-// current top-level document's tree (the document
-// that started playing last, else the top-level document's, else the
-// one that played last) and reports it when it changed.
+// current top-level document's tree (a playing one first, then the
+// top-level document's, then the one that reported last) and reports
+// it when it changed.
 func (p *Page) reportMediaSession() {
 	ms := &p.msess
 	var best *mediaSessionDoc

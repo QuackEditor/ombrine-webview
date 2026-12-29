@@ -3,6 +3,7 @@ package proto
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -47,4 +48,24 @@ func FuzzDecodeMediaSession(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Whatever the page reported, Fit gives a session the browser accepts.
+func TestMediaSessionFit(t *testing.T) {
+	for _, s := range []MediaSession{
+		{Title: "Live", State: "playing", HasPosition: true, Duration: math.Inf(1), Rate: 1},
+		{Title: "x\xff", State: "weird", Actions: []string{"play", "dance"}, HasPosition: true, Duration: 10, Position: math.NaN()},
+		{State: "paused", HasPosition: true, Duration: 2e9, Position: 1, Rate: 20},
+		{Title: strings.Repeat("é", 400), State: "playing", Rate: math.NaN()},
+	} {
+		f := s.Fit()
+		got, err := DecodeMediaSession(f.Encode())
+		if err != nil {
+			t.Errorf("%+v: fit %+v does not decode: %v", s, f, err)
+			continue
+		}
+		if got.HasPosition || slices.Contains(got.Actions, "dance") {
+			t.Errorf("%+v: decoded %+v", s, got)
+		}
+	}
 }

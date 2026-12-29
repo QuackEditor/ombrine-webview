@@ -2,6 +2,8 @@ package proto
 
 import (
 	"math"
+	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"browser/tabproc/wire"
@@ -30,6 +32,36 @@ type MediaSession struct {
 	Actions                  []string
 	Duration, Position, Rate float64
 	HasPosition              bool
+}
+
+// Fit makes s decodable (the tab calls it before sending): valid,
+// bounded text, a known state, known actions, and no position unless
+// every number is finite and in range.
+func (s MediaSession) Fit() MediaSession {
+	fit := func(t string) string {
+		t = strings.ToValidUTF8(t, "\uFFFD")
+		if len(t) > MaxMediaText {
+			n := MaxMediaText
+			for n > 0 && !utf8.RuneStart(t[n]) {
+				n--
+			}
+			t = t[:n]
+		}
+		return t
+	}
+	s.Title, s.Artist, s.Album = fit(s.Title), fit(s.Artist), fit(s.Album)
+	if !slices.Contains(MediaStates, s.State) {
+		s.State = "none"
+	}
+	s.Actions = slices.DeleteFunc(slices.Clone(s.Actions), func(a string) bool { return !slices.Contains(MediaActions, a) })
+	ok := true
+	for _, f := range []float64{s.Duration, s.Position, s.Rate} {
+		ok = ok && !math.IsNaN(f) && !math.IsInf(f, 0)
+	}
+	if !ok || s.Duration < 0 || s.Duration > maxMediaSeconds || s.Position < 0 || s.Position > s.Duration || math.Abs(s.Rate) > 16 {
+		s.HasPosition, s.Duration, s.Position, s.Rate = false, 0, 0, 0
+	}
+	return s
 }
 
 func (s MediaSession) Encode() []byte {

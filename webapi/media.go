@@ -222,10 +222,23 @@ func (m *mediaEl) queue(fn func()) {
 // fire queues a simple event at the element.
 func (m *mediaEl) fire(name string) {
 	m.queue(func() { m.w.FireEvent(m.n, name, false, false) })
+	m.sessionEvent(name)
+}
+
+// sessionEvent updates the OS media controls after the events that
+// change what they show.
+func (m *mediaEl) sessionEvent(name string) {
+	switch name {
+	case "durationchange", "seeked", "ratechange", "volumechange", "emptied", "ended":
+		m.w.mediaSessionUpdate()
+	}
 }
 
 // fireNow dispatches synchronously (inside a task already).
-func (m *mediaEl) fireNow(name string) { m.w.FireEvent(m.n, name, false, false) }
+func (m *mediaEl) fireNow(name string) {
+	m.w.FireEvent(m.n, name, false, false)
+	m.sessionEvent(name)
+}
 
 func (m *mediaEl) resolvePending() {
 	ps := m.pending
@@ -1767,8 +1780,12 @@ func (m *mediaEl) bufferedRanges() media.Ranges {
 // in case it is re-inserted).
 func (m *mediaEl) removed() {
 	m.w.addTimer(0, false, func() {
-		if !m.n.IsConnected() && !m.paused {
-			m.pause()
+		if !m.n.IsConnected() {
+			if !m.paused {
+				m.pause()
+			}
+			m.sessionSeq, m.sessionAudible = 0, false // out of the OS controls
+			m.w.mediaSessionUpdate()
 		}
 		m.review() // idle and disconnected: held weakly from now on
 	})

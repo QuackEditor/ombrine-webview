@@ -9,6 +9,8 @@ import (
 // OS media controls), with the site the browser names for it; an
 // earlier process's report is dropped.
 func (p *remotePage) mediaSession(gen uint64, s host.MediaSession) {
+	p.mediaMu.Lock() // see remotePage.mediaMu
+	defer p.mediaMu.Unlock()
 	p.mu.Lock()
 	stale := gen != p.tabGen || p.closed || p.crashed != nil
 	p.mu.Unlock()

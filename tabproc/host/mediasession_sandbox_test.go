@@ -25,6 +25,12 @@ func TestTabMediaSession(t *testing.T) {
 navigator.mediaSession.metadata = new MediaMetadata({title: "Song", artist: "Band"});
 navigator.mediaSession.playbackState = "playing";
 navigator.mediaSession.setActionHandler("nexttrack", () => { document.title = "next"; });
+navigator.mediaSession.setActionHandler("previoustrack", () => {
+  // A live stream: an honest tab must not be killed for it.
+  navigator.mediaSession.metadata = new MediaMetadata({title: "Live"});
+  navigator.mediaSession.setPositionState({duration: Infinity, position: 0, playbackRate: 1});
+  document.title = "live";
+});
 </script>`))
 	}))
 	defer srv.Close()
@@ -47,7 +53,7 @@ navigator.mediaSession.setActionHandler("nexttrack", () => { document.title = "n
 			t.Fatal("no media session")
 		}
 	}
-	if s.Artist != "Band" || s.State != "playing" || s.Origin != srv.URL || len(s.Actions) != 1 || s.Actions[0] != "nexttrack" {
+	if s.Artist != "Band" || s.State != "playing" || s.Origin != srv.URL || len(s.Actions) != 2 || s.Actions[0] != "previoustrack" || s.Actions[1] != "nexttrack" {
 		t.Errorf("%+v", s)
 	}
 	if err := tab.MediaAction("nexttrack", math.NaN()); err != nil {
@@ -57,4 +63,18 @@ navigator.mediaSession.setActionHandler("nexttrack", () => { document.title = "n
 	if tab.MediaAction("bogus", 0) == nil || tab.MediaAction("seekto", -1) == nil {
 		t.Error("bad action sent")
 	}
+	if err := tab.MediaAction("previoustrack", math.NaN()); err != nil {
+		t.Fatal(err)
+	}
+	for s.Title != "Live" {
+		select {
+		case s = <-got:
+		case <-time.After(20 * time.Second):
+			t.Fatal("no live session (tab killed?)")
+		}
+	}
+	if s.HasPosition {
+		t.Errorf("live: %+v", s)
+	}
+	w.until(t, "the tab alive", func(st proto.State, _ *image.RGBA) bool { return st.Title == "live" })
 }

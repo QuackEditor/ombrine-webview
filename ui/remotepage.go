@@ -65,6 +65,10 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
+	// mediaMu orders media session reports with the crash's "none"
+	// (remotepage_media.go): a report that passed its check is queued
+	// before the crash's.
+	mediaMu  sync.Mutex
 	permStop func()              // ends engine.WatchPermissions
 	capture  engine.CaptureState // the tab's open devices (remotepage_capture.go), under mu
 	cfg      engine.Config
@@ -512,7 +516,9 @@ func (p *remotePage) onExit(gen uint64, e host.Exit) {
 	p.endMenus() // remotepage_menu.go
 	c := p.cfg
 	if c.OnMediaSession != nil {
+		p.mediaMu.Lock()
 		c.OnMediaSession(engine.MediaSession{State: "none"}) // the OS controls go with the process
+		p.mediaMu.Unlock()
 	}
 	if c.OnLoading != nil {
 		c.OnLoading(false)

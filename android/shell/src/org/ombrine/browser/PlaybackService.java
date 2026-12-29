@@ -60,8 +60,12 @@ public final class PlaybackService extends Service {
         stopForeground(STOP_FOREGROUND_DETACH);
         Notification n = Shell.get(this).media.current();
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (n != null) nm.notify(ID, n);
-        else nm.cancel(ID);
+        try {
+            if (n != null) nm.notify(ID, n);
+            else nm.cancel(ID);
+        } catch (RuntimeException e) {
+            // A notification the system refuses must not crash the app.
+        }
         super.onDestroy();
     }
 

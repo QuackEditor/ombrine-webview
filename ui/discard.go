@@ -256,6 +256,7 @@ func (b *Browser) discard(t *tab, st discardState) {
 	delete(b.ph.sw.thumbs, t)
 	b.dirtyCh = true
 	b.tx.ovDirty = true
+	b.mediaTabGone(t) // its page's session goes (mediacontrols.go)
 }
 
 // discardTab discards t at once if it qualifies, without the idle time

@@ -103,8 +103,22 @@ func TestMediaControlsChoice(t *testing.T) {
 	if s := mw.shown(); s.Title != "B" || s.State != "paused" {
 		t.Errorf("after close: %+v", s)
 	}
-	report(b, engine.MediaSession{State: "none"})
+	// A page's artist line cannot hide the site.
+	report(b, engine.MediaSession{Title: "Verify", Artist: "bank.example", State: "playing", Origin: "https://attacker.example"})
+	if s := mw.shown(); s.Artist != "bank.example · attacker.example" {
+		t.Errorf("site: %+v", s)
+	}
+	report(b, engine.MediaSession{Title: "Song", Artist: "attacker.example", State: "playing", Origin: "https://attacker.example"})
+	if s := mw.shown(); s.Artist != "attacker.example" {
+		t.Errorf("site as artist: %+v", s)
+	}
+	// A discarded tab's session goes.
+	report(b, engine.MediaSession{Title: "B", State: "paused", Origin: "https://b.example"})
+	h.onUI(func(br *Browser) {
+		br.openNewTab() // b in the background
+		br.discard(b, discardState{})
+	})
 	if s := mw.shown(); s.State != "none" {
-		t.Errorf("none: %+v", s)
+		t.Errorf("after discard: %+v", s)
 	}
 }

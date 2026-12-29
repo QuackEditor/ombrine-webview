@@ -631,6 +631,7 @@ func (b *Browser) newTabPage(t *tab) Page {
 			}
 			p.Close()
 			t.page = w.newInternalPage(t)
+			w.mediaTabGone(t) // the tab process's session goes
 			t.page.Navigate(u)
 		}
 		return p

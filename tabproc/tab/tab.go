@@ -333,7 +333,7 @@ func (t *tab) start(in proto.Init) error {
 		SearchFetch:  t.searchFetch, // search.go
 		OnMediaSession: func(s engine.MediaSession) { // the OS media controls
 			t.mux.Notify(proto.KMediaSession, proto.MediaSession{Title: s.Title, Artist: s.Artist, Album: s.Album, State: s.State,
-				Actions: s.Actions, Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition}.Encode())
+				Actions: s.Actions, Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition}.Fit().Encode())
 		},
 		OnTitle:   func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
 		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
