@@ -21,6 +21,7 @@ import (
 
 	"browser/netload"
 	"browser/platform"
+	"browser/platform/headless"
 	"browser/platform/helper"
 	"browser/platform/location"
 	"browser/platform/sandbox"
@@ -62,13 +63,14 @@ func skipUnavailable(t *testing.T) {
 //	             twice, and show notifications for another origin and
 //	             then six of its own; reports the answers as its title
 type hostile struct {
-	mux   *wire.Mux
-	ready chan struct{}
-	mu    sync.Mutex
-	url   string
-	tok   uint64
-	seq   uint64
-	navs  chan struct{}
+	lastHandle string // the camera the browser granted (capture probes)
+	mux        *wire.Mux
+	ready      chan struct{}
+	mu         sync.Mutex
+	url        string
+	tok        uint64
+	seq        uint64
+	navs       chan struct{}
 }
 
 func hostileMain(c *sandbox.Child) {
@@ -217,6 +219,87 @@ func (fixedLocation) StartLocation(_, _ bool, report func(location.Fix, int)) fu
 	return func() {}
 }
 
+// openCamera opens a camera by handle: "ok", or the browser's error.
+func (h *hostile) openCamera(handle string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, body, err := h.mux.CallStream(ctx, proto.KCameraOpen, proto.CameraOpen{Handle: handle}.Encode())
+	if err != nil {
+		return err.Error()
+	}
+	defer body.Close()
+	b := make([]byte, proto.FormatSize)
+	if _, err := io.ReadFull(body, b); err != nil {
+		return err.Error()
+	}
+	return "ok"
+}
+
+func (h *hostile) streamErr(k wire.Kind, payload []byte) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, body, err := h.mux.CallStream(ctx, k, payload)
+	if err != nil {
+		return err.Error()
+	}
+	body.Close()
+	return "opened"
+}
+
+func (h *hostile) capturePrompt(q proto.CaptureRequest) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	m, err := h.mux.Call(ctx, proto.KCapturePrompt, q.Encode())
+	if err != nil {
+		return err.Error()
+	}
+	d, err := proto.DecodeCaptureDecision(m.Payload)
+	switch {
+	case err != nil:
+		return "error"
+	case d.Allow:
+		h.lastHandle = d.Camera
+		return "allow"
+	case d.Dismissed:
+		return "dismissed"
+	}
+	return "refused"
+}
+
+// captureProbe tries what a compromised tab would, in order.
+func (h *hostile) captureProbe(own string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	m, err := h.mux.Call(ctx, proto.KCaptureDevices, nil)
+	if err != nil {
+		return "no devices"
+	}
+	ds, err := proto.DecodeDevices(m.Payload)
+	if err != nil || len(ds) == 0 {
+		return "no devices"
+	}
+	var out []string
+	cam := ""
+	for _, d := range ds {
+		if d.Label != "" || strings.HasPrefix(d.ID, "fake-") {
+			out = append(out, "leak "+d.ID+" "+d.Label)
+		}
+		if d.Kind == platform.VideoInput {
+			cam = d.ID
+		}
+	}
+	out = append(out,
+		h.openCamera(cam),             // not granted
+		h.openCamera("fake-camera-0"), // a system ID
+		h.streamErr(proto.KDisplayOpen, proto.DisplayOpen{FPS: 30}.Encode()), // no prompt
+		h.streamErr(proto.KAudioOpen, proto.AudioOpen{Loopback: true}.Encode()),
+		h.capturePrompt(proto.CaptureRequest{Origin: "https://evil.example", Camera: true}),
+		h.capturePrompt(proto.CaptureRequest{Origin: own, Display: true}), // no input
+		h.capturePrompt(proto.CaptureRequest{Origin: own, Camera: true}),
+		h.openCamera(h.lastHandle))
+	return strings.Join(out, ",")
+}
+
 func originOf(u string) string {
 	pu, _ := url.Parse(u)
 	return pu.Scheme + "://" + pu.Host
@@ -282,6 +365,10 @@ func (h *hostile) loop() {
 			h.report("first " + h.clipRead())
 		case strings.HasSuffix(u, "/perm"):
 			h.report("first " + h.ask(originOf(u)))
+		case strings.HasSuffix(u, "/capture"):
+			go func() { h.report("capture " + h.captureProbe(originOf(u))) }()
+		case strings.HasSuffix(u, "/capture2"):
+			go func() { h.report("capture2 " + h.openCamera(h.lastHandle)) }()
 		case strings.HasSuffix(u, "/locask"):
 			go func() {
 				before := h.position()
@@ -631,5 +718,63 @@ func TestPermissionGates(t *testing.T) {
 		if o != srv.URL+" n" {
 			t.Fatalf("notification %q: not one of the page's own", o)
 		}
+	}
+}
+
+// A compromised tab gets no device labels or system IDs before a grant,
+// opens no device without one (nor by system ID), no screen without the
+// user's choice, no prompt for another origin, and a grant only for its
+// document.
+func TestCaptureGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	set, err := headless.NewCaptureSet(headless.CaptureOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var prompted []string
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState:         func(s proto.State) { titles <- s.Title },
+		Capture:         set,
+		CaptureDecision: func(string) (uint8, uint8) { return proto.DecisionAsk, proto.DecisionAsk },
+		OnCapturePrompt: func(p host.CapturePrompt, _ <-chan struct{}) host.CaptureChoice {
+			mu.Lock()
+			prompted = append(prompted, p.Origin)
+			mu.Unlock()
+			if len(p.Cameras) == 0 {
+				return host.CaptureChoice{}
+			}
+			return host.CaptureChoice{Allow: true, Camera: p.Cameras[0].ID}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	next := func() string {
+		select {
+		case s := <-titles:
+			return s
+		case <-time.After(20 * time.Second):
+			t.Fatal("no report")
+		}
+		return ""
+	}
+	tab.Navigate(srv.URL + "/capture")
+	want := "capture " + strings.Join([]string{proto.CaptureDenied, proto.CaptureDenied, proto.CaptureDenied, proto.CaptureDenied,
+		"dismissed", "dismissed", "allow", "ok"}, ",")
+	if got := next(); got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	tab.Navigate(srv.URL + "/capture2")
+	if got := next(); got != "capture2 "+proto.CaptureDenied {
+		t.Fatalf("a grant kept for the next document: %q", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(prompted) != 1 || prompted[0] != srv.URL {
+		t.Fatalf("prompts %q", prompted)
 	}
 }

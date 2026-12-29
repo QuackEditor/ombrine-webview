@@ -94,6 +94,16 @@ type Options struct {
 	// closes one (perm.go).
 	OnNotify      func(n Notification, events func(ev uint8))
 	OnNotifyClose func(id uint64)
+	// Capture opens cameras, microphones and screens for the page
+	// (capture.go): CaptureDecision is the profile's camera and
+	// microphone decisions for an origin (proto.Decision*);
+	// OnCapturePrompt shows the browser's prompt (cancel closed: dropped)
+	// and stores a remembered choice; OnCaptureState reports the devices
+	// open, for the indicators.
+	Capture         platform.CaptureBackend
+	CaptureDecision func(origin string) (camera, microphone uint8)
+	OnCapturePrompt func(p CapturePrompt, cancel <-chan struct{}) CaptureChoice
+	OnCaptureState  func(CaptureLive)
 	// Location provides positions for the committed site while it is
 	// allowed: LocationDecision is the profile's decision for an origin
 	// (proto.Decision*; precise for an allow), else the user allowed it
@@ -143,6 +153,7 @@ type Tab struct {
 	act  activation // pageui.go
 	clip clipState  // clipboard.go
 	perm permState  // perm.go
+	capt captState  // capture.go
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -582,6 +593,16 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.permRequest(m, r)
 	case proto.KLocation:
 		t.location(m, r)
+	case proto.KCaptureDevices:
+		t.captureDevices(m, r)
+	case proto.KCapturePrompt:
+		t.capturePrompt(m, r)
+	case proto.KCameraOpen:
+		t.cameraOpen(m, r)
+	case proto.KDisplayOpen:
+		t.displayOpen(m, r)
+	case proto.KAudioOpen:
+		t.audioOpen(m, r)
 	case proto.KNotify:
 		t.notify(m)
 	case proto.KNotifyClose:

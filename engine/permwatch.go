@@ -70,7 +70,7 @@ func PermissionEmbargoed(ps *profile.PrefStore, origin, kind string) bool {
 		clipPermStore.mu.Lock()
 		defer clipPermStore.mu.Unlock()
 		return loadClipPermLocked(ps).Origins[o].Until > now
-	case PermissionLocation:
+	case PermissionLocation, PermissionCamera, PermissionMicrophone:
 		return embargoed(ps, o, kind)
 	}
 	return false
@@ -99,7 +99,7 @@ func RecordPermissionDismissal(ps *profile.PrefStore, origin, kind string) {
 		_ = updateNotifPerm(ps, o, func(r *notifPermRecord) { bump(&r.Dismissals, &r.Until) })
 	case PermissionClipboardReadKind:
 		updateClipPerm(ps, o, func(r *clipPermRecord) { bump(&r.Dismissals, &r.Until) })
-	case PermissionLocation:
+	case PermissionLocation, PermissionCamera, PermissionMicrophone:
 		recordDismissal(ps, o, kind)
 		permissionsChanged(ps)
 	}
@@ -110,9 +110,10 @@ func RecordPermissionDismissal(ps *profile.PrefStore, origin, kind string) {
 func NotificationPrivateDelay() time.Duration { return notifPrivateDelay }
 
 // ClearPermissionDismissals forgets origin's dismissals of kind after
-// the user chose (location; the other kinds' setters already do).
+// the user chose (location, camera, microphone; the other kinds'
+// setters already do).
 func ClearPermissionDismissals(ps *profile.PrefStore, origin, kind string) {
-	if o := canonPermOrigin(origin); o != "" && kind == PermissionLocation {
+	if o := canonPermOrigin(origin); o != "" && (kind == PermissionLocation || kind == PermissionCamera || kind == PermissionMicrophone) {
 		clearDismissals(ps, o, kind)
 	}
 }

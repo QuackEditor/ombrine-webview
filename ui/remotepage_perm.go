@@ -92,7 +92,8 @@ func (p *remotePage) permState(origin string) proto.PermState {
 		}
 		return decisionOf(v)
 	}
-	return proto.PermState{Notifications: d(proto.PermNotifications), ClipboardRead: d(proto.PermClipboardRead), Location: d(proto.PermLocation)}
+	return proto.PermState{Notifications: d(proto.PermNotifications), ClipboardRead: d(proto.PermClipboardRead), Location: d(proto.PermLocation),
+		Camera: p.mediaDecision(ps, origin, engine.PermissionCamera), Microphone: p.mediaDecision(ps, origin, engine.PermissionMicrophone)}
 }
 
 // locationStored is the profile's location decision for origin; the

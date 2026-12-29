@@ -18,8 +18,6 @@ func (p *remotePage) AllowSelection() {}
 
 func (p *remotePage) Busy() (r0 time.Duration) { return }
 
-func (p *remotePage) CaptureState() (r0 engine.CaptureState) { return }
-
 func (p *remotePage) ContentBlockLogID() (r0 uint64) { return }
 
 func (p *remotePage) ContentBlocking() (blocked int, enabled, active bool) { return }
@@ -116,12 +114,6 @@ func (p *remotePage) SetPrefersDark(dark bool) {}
 func (p *remotePage) SetSmoothScroll(on bool) {}
 
 func (p *remotePage) ShowsPDFViewer() (r0 bool) { return }
-
-func (p *remotePage) StopCapture() {}
-
-func (p *remotePage) StopDisplayCapture() {}
-
-func (p *remotePage) StopMediaCapture() {}
 
 func (p *remotePage) StopOutOfMemory() {}
 

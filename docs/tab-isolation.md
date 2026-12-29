@@ -94,8 +94,8 @@ meets the challenge and asks the user, with the engine's limits (one
 prompt at a time, at most eight a minute, none for 20 seconds from a
 server whose prompt was cancelled), so the credentials never reach the
 tab; saved logins are not filled in such prompts yet. The clipboard,
-notifications and location work (see "Permissions in tab processes");
-camera, microphone, screen sharing, passwords, printing and the
+notifications, location, camera, microphone and screen sharing work
+(see "Permissions in tab processes"); passwords, printing and the
 inspector are not there yet. An iframe sandboxed by
 its `sandbox` attribute only is known to the browser by its URL's
 origin: a compromised tab can act as it, which is the limit accepted
@@ -309,8 +309,18 @@ remembering location.
   document stops the system's provider at once; a tab that stops
   reading its positions is ended.
 - **Camera, microphone, screen.** Captured by the browser and streamed
-  to the tab after the browser's prompt; the indicators and Stop are the
-  browser's.
+  to the tab. The tab knows devices by handles (never their system
+  IDs) and gets their labels only once the site may use them. The
+  browser's prompt lists the browser's own devices and screens (a
+  screen's thumbnails never reach the tab), stores "Allow always" and
+  blocks, and embargoes repeated dismissals; camera and microphone
+  prompts need no input unless the document refused one, screen
+  sharing needs a click or key press. A device opens only for the
+  committed document: allowed for its origin, or chosen in a prompt
+  for that document (a chosen screen opens once). A new document, Stop
+  in the indicators or a block in Settings closes the devices; the
+  indicators show what the browser opened. Frames travel over the
+  connection for now (a shared-memory path is in tabproc/TODO.md).
 
 ### Shared web features
 

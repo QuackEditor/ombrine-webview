@@ -71,8 +71,8 @@ const (
 // PermState is what the profile stores for the committed top-level
 // origin (Origin "": none, an opaque or local document).
 type PermState struct {
-	Origin                                 string
-	Notifications, ClipboardRead, Location uint8 // Decision*
+	Origin                                                     string
+	Notifications, ClipboardRead, Location, Camera, Microphone uint8 // Decision*
 }
 
 func (s PermState) Encode() []byte {
@@ -81,13 +81,15 @@ func (s PermState) Encode() []byte {
 	w.U8(s.Notifications)
 	w.U8(s.ClipboardRead)
 	w.U8(s.Location)
+	w.U8(s.Camera)
+	w.U8(s.Microphone)
 	return w.Out()
 }
 
 func DecodePermState(b []byte) (PermState, error) {
 	r := wire.NewReader(b)
-	s := PermState{Origin: r.Str(maxShort), Notifications: r.U8(), ClipboardRead: r.U8(), Location: r.U8()}
-	if r.Done() != nil || s.Notifications > DecisionBlock || s.ClipboardRead > DecisionBlock || s.Location > DecisionBlock {
+	s := PermState{Origin: r.Str(maxShort), Notifications: r.U8(), ClipboardRead: r.U8(), Location: r.U8(), Camera: r.U8(), Microphone: r.U8()}
+	if r.Done() != nil || max(s.Notifications, s.ClipboardRead, s.Location, s.Camera, s.Microphone) > DecisionBlock {
 		return PermState{}, ErrBad
 	}
 	return s, nil

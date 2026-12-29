@@ -47,3 +47,16 @@ reading `Notification.permission` or `navigator.permissions.query` at
 load may see the previous state for a moment. The browser still
 decides every request. Fix: carry the PermState in the document's
 response head (proto.EncodeHead), applied before the parser runs.
+
+## Capture
+
+- Frames go over the connection in 64 KiB credit steps: fine for a
+  camera, heavy for 1080p screens. Use a shared-memory ring like the
+  tab's own frames.
+- A tab capturing itself ("this tab" in the prompt) is the tab's own
+  rendering: the indicators do not show it yet.
+- Device IDs a page sees (engine's per-origin hashing) use the tab's
+  in-memory salt: they change when the tab process restarts. The
+  browser could hand stable per-origin handles instead.
+- The engine's "blocked camera" address bar state (CameraBlocked) is
+  not reported for tab processes.

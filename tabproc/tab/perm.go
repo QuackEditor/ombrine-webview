@@ -26,6 +26,9 @@ func (t *tab) permRequest(r engine.PermissionRequest, decide func(engine.Permiss
 		kind = proto.PermClipboardRead
 	case r.Location:
 		kind = proto.PermLocation
+	case r.Camera || r.Microphone || r.Display:
+		t.captureRequest(r, decide)
+		return
 	default:
 		decide(engine.PermissionDecision{})
 		return
@@ -95,12 +98,19 @@ func (t *tab) permState(s proto.PermState) {
 		if s.Location != old.Location {
 			engine.SetLocationPermission(nil, s.Origin, toggle(s.Location), true)
 		}
+		if s.Camera != old.Camera {
+			engine.SetMediaPermission(nil, s.Origin, engine.PermissionCamera, toggle(s.Camera))
+		}
+		if s.Microphone != old.Microphone {
+			engine.SetMediaPermission(nil, s.Origin, engine.PermissionMicrophone, toggle(s.Microphone))
+		}
 		return
 	}
 	engine.ClearNotificationPermissions(nil, "")
 	if t.perm.origin != "" {
 		engine.SetClipboardReadDecision(nil, t.perm.origin, profile.ToggleDefault)
 		engine.SetLocationPermission(nil, t.perm.origin, profile.ToggleDefault, false)
+		engine.ClearMediaPermissions(nil, t.perm.origin)
 	}
 	t.perm.origin, t.perm.state = s.Origin, s
 	if s.Origin == "" {
@@ -110,6 +120,77 @@ func (t *tab) permState(s proto.PermState) {
 	engine.SetClipboardReadDecision(nil, s.Origin, toggle(s.ClipboardRead))
 	// Precise for the engine: the browser coarsens an approximate grant.
 	engine.SetLocationPermission(nil, s.Origin, toggle(s.Location), true)
+	engine.SetMediaPermission(nil, s.Origin, engine.PermissionCamera, toggle(s.Camera))
+	engine.SetMediaPermission(nil, s.Origin, engine.PermissionMicrophone, toggle(s.Microphone))
+}
+
+// captureRequest forwards a camera, microphone or screen prompt: the
+// browser prompts from its own device list (the devices' IDs here are
+// its handles) and answers with handles, mapped back to this request's
+// tokens.
+func (t *tab) captureRequest(r engine.PermissionRequest, decide func(engine.PermissionDecision)) {
+	q := proto.CaptureRequest{Origin: r.TopOrigin, Camera: r.Camera, Microphone: r.Microphone, Display: r.Display,
+		DisplayAudio: r.DisplayAudio, MonitorAllowed: true}
+	for _, c := range r.Cameras {
+		q.Cameras = append(q.Cameras, c.ID)
+	}
+	for _, c := range r.Microphones {
+		q.Microphones = append(q.Microphones, c.ID)
+	}
+	go func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			select {
+			case <-r.Cancel:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		m, err := t.mux.Call(ctx, proto.KCapturePrompt, q.Encode())
+		if err != nil {
+			decide(engine.PermissionDecision{Dismissed: true})
+			return
+		}
+		res, err := proto.DecodeCaptureDecision(m.Payload)
+		if err != nil || !res.Allow {
+			decide(engine.PermissionDecision{Dismissed: err != nil || res.Dismissed})
+			return
+		}
+		d := engine.PermissionDecision{Allow: true}
+		token := func(l []engine.DeviceChoice, id string) string {
+			for _, c := range l {
+				if c.ID == id {
+					return c.Token
+				}
+			}
+			return ""
+		}
+		if r.Camera {
+			if d.Camera = token(r.Cameras, res.Camera); d.Camera == "" {
+				decide(engine.PermissionDecision{})
+				return
+			}
+		}
+		if r.Microphone {
+			if d.Microphone = token(r.Microphones, res.Microphone); d.Microphone == "" {
+				decide(engine.PermissionDecision{})
+				return
+			}
+		}
+		if r.Display {
+			d.DisplaySource = engine.SystemPickerToken
+			if res.DisplayTab {
+				for _, c := range r.Displays {
+					if c.Kind == "browser" {
+						d.DisplaySource = c.Token
+					}
+				}
+			}
+			d.ShareAudio = res.DisplayAudio
+		}
+		decide(d)
+	}()
 }
 
 // notifier shows the page's notifications through the browser.

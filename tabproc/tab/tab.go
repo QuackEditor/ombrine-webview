@@ -39,6 +39,9 @@ func Main(c *sandbox.Child) {
 	// One worker: navigations and input events must keep their order,
 	// and every handler here returns at once.
 	t.mux = wire.NewMux(wire.NewMsgConn(c.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024})
+	// Cameras, microphones and screens are the browser's (capture.go).
+	t.capture = &remoteCapture{t: t}
+	platform.SetCaptureBackend(t.capture)
 	close(t.muxReady)
 	if err := c.Ready(nil); err != nil {
 		c.Fail(err)
@@ -79,8 +82,9 @@ type tab struct {
 	muxReady chan struct{} // closed once mux is set (handle waits for it)
 	kick     chan struct{}
 	stop     chan struct{}
-	names    chan string // KProcName, for the main goroutine
-	perm     perms       // perm.go
+	names    chan string    // KProcName, for the main goroutine
+	perm     perms          // perm.go
+	capture  *remoteCapture // capture.go
 
 	mu        sync.Mutex
 	page      *engine.Page
@@ -223,6 +227,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			return
 		}
 		t.notifyEvent(e)
+	case proto.KCaptureDevicesChanged:
+		t.capture.devicesChanged()
 	case proto.KProcName:
 		name, err := proto.DecodeProcName(m.Payload)
 		if err != nil {

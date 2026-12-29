@@ -56,7 +56,10 @@ const (
 
 // DeviceChoice is one device offered in the prompt's picker.
 type DeviceChoice struct {
-	Token   string // opaque, valid for this request only
+	Token string // opaque, valid for this request only
+	// ID is the device's backend ID, never shown (a tab process maps the
+	// browser's choice back to Token with it).
+	ID      string
 	Label   string // from the OS (untrusted text: draw it as text only)
 	Default bool   // the system default of its kind
 }

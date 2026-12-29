@@ -42,12 +42,18 @@ const (
 	KClipRead  // stream call: empty (tab to parent); stream: the clipboard's text
 	KClipWrite // call: ClipChunk (tab to parent): part of a text to copy; empty reply once taken
 
-	KPermRequest // call: PermRequest (tab to parent); reply: PermResult once the user answered
-	KPermState   // notify: PermState (parent to tab): the committed site's stored decisions
-	KNotify      // notify: Notification (tab to parent): show it
-	KNotifyClose // notify: notification ID (tab to parent)
-	KNotifyEvent // notify: NotifyEvent (parent to tab)
-	KLocation    // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
+	KPermRequest           // call: PermRequest (tab to parent); reply: PermResult once the user answered
+	KPermState             // notify: PermState (parent to tab): the committed site's stored decisions
+	KNotify                // notify: Notification (tab to parent): show it
+	KNotifyClose           // notify: notification ID (tab to parent)
+	KNotifyEvent           // notify: NotifyEvent (parent to tab)
+	KCaptureDevices        // call (tab to parent): empty; reply: EncodeDevices
+	KCaptureDevicesChanged // notify (parent to tab): empty
+	KCapturePrompt         // call: CaptureRequest (tab to parent); reply: CaptureDecision
+	KCameraOpen            // stream call: CameraOpen; stream: EncodeFormat, then FrameHead and planes per frame
+	KDisplayOpen           // stream call: DisplayOpen; stream: as KCameraOpen
+	KAudioOpen             // stream call: AudioOpen; stream: AudioHead, then chunks
+	KLocation              // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
 )
 
 // Command ops (KCommand).

@@ -619,11 +619,11 @@ func (c *pageCapture) show(p *Page, pp *permPrompt) {
 		case d.Kind == platform.VideoInput && req.Camera:
 			t := newToken()
 			pp.tokens[t] = d.ID
-			req.Cameras = append(req.Cameras, DeviceChoice{Token: t, Label: d.Label, Default: d.Default})
+			req.Cameras = append(req.Cameras, DeviceChoice{Token: t, ID: d.ID, Label: d.Label, Default: d.Default})
 		case d.Kind == platform.AudioInput && req.Microphone:
 			t := newToken()
 			pp.tokens[t] = d.ID
-			req.Microphones = append(req.Microphones, DeviceChoice{Token: t, Label: d.Label, Default: d.Default})
+			req.Microphones = append(req.Microphones, DeviceChoice{Token: t, ID: d.ID, Label: d.Label, Default: d.Default})
 		}
 	}
 	if req.Display {
@@ -870,6 +870,7 @@ func openDevices(cam, mic *platform.DeviceInfo, cc, ac mstream.Constraints) (src
 		}
 	}()
 	fs := currentCaptureSources()
+	refreshLabels(cam, mic)
 	if cam != nil {
 		if err := platform.RequestOSCapturePermission(platform.VideoInput); err != nil {
 			return nil, osDenied("camera")
@@ -1523,4 +1524,31 @@ func (c *pageCapture) sessionCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.sessions)
+}
+
+// refreshLabels re-reads the labels of the granted devices: a backend
+// may list them without labels before the grant (a tab process's, whose
+// browser shows labels only to a site that may use the device).
+func refreshLabels(devs ...*platform.DeviceInfo) {
+	need := false
+	for _, d := range devs {
+		need = need || d != nil && d.Label == ""
+	}
+	if !need {
+		return
+	}
+	list, err := platform.Devices()
+	if err != nil {
+		return
+	}
+	for _, d := range devs {
+		if d == nil || d.Label != "" {
+			continue
+		}
+		for _, x := range list {
+			if x.ID == d.ID && x.Kind == d.Kind {
+				d.Label = x.Label
+			}
+		}
+	}
 }

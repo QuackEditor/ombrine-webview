@@ -52,7 +52,8 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
-	permStop func() // ends engine.WatchPermissions
+	permStop func()              // ends engine.WatchPermissions
+	capture  engine.CaptureState // the tab's open devices (remotepage_capture.go), under mu
 	cfg      engine.Config
 	names    bool // name the tab process after its site (remoteTabNames)
 	// Called only for a browser navigation, never a tab's claim/request.
@@ -147,6 +148,7 @@ func (p *remotePage) start() error {
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
+		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)
