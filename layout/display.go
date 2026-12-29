@@ -18,6 +18,7 @@ import (
 type spatial struct {
 	parent *spatial
 	kind   spKind
+	paint  bool        // cached matrix uses device-pixel scroll offsets
 	role   uint8       // which of its box's own nodes it is (0: root, fixed)
 	m      geom.Matrix // spTransform: full matrix in parent space
 	box    *Box        // the box that created it (spScroll / spSticky: the scroller / sticky box)
@@ -56,12 +57,36 @@ const (
 )
 
 func (s *spatial) worldMatrix(gen int) geom.Matrix {
+	return s.matrix(gen, false)
+}
+
+func (s *spatial) matrix(gen int, paint bool) geom.Matrix {
 	if s == nil {
 		return geom.Identity
 	}
-	if s.gen == gen {
+	if s.gen == gen && s.paint == paint {
 		return s.world
 	}
+	w := s.localMatrix(paint)
+	if s.parent != nil {
+		w = s.parent.matrix(gen, paint).Mul(w)
+	}
+	s.world, s.gen, s.paint = w, gen, paint
+	return w
+}
+
+// Snap the scroll layer once before rasterizing. Otherwise fractional
+// line heights make individual baselines round at different times.
+// Geometry queries and scroll events retain the exact CSS offsets.
+func (t *Tree) scrollTranslation(b *Box, paint bool) (x, y float64) {
+	x, y = b.scrollX(), b.scrollY()
+	if dpr := t.vp.DPR; paint && dpr > 0 {
+		x, y = math.Round(x*dpr)/dpr, math.Round(y*dpr)/dpr
+	}
+	return x, y
+}
+
+func (s *spatial) localMatrix(paint bool) geom.Matrix {
 	var local geom.Matrix
 	switch s.kind {
 	case spRoot:
@@ -69,7 +94,8 @@ func (s *spatial) worldMatrix(gen int) geom.Matrix {
 	case spTransform:
 		local = s.m
 	case spScroll:
-		local = geom.Translate(-s.box.scrollX(), -s.box.scrollY())
+		x, y := s.env.t.scrollTranslation(s.box, paint)
+		local = geom.Translate(-x, -y)
 	case spFixed:
 		local = geom.Translate(s.env.t.scrollX, s.env.t.scrollY)
 	case spFixedX:
@@ -77,15 +103,10 @@ func (s *spatial) worldMatrix(gen int) geom.Matrix {
 	case spFixedY:
 		local = geom.Translate(0, s.env.t.scrollY)
 	case spSticky:
-		dx, dy := s.env.t.stickyOffset(s.box)
+		dx, dy := s.env.t.stickyOffset(s.box, paint)
 		local = geom.Translate(dx, dy)
 	}
-	w := local
-	if s.parent != nil {
-		w = s.parent.worldMatrix(gen).Mul(local)
-	}
-	s.world, s.gen = w, gen
-	return w
+	return local
 }
 
 // clipNode is a clip rectangle (optionally rounded) in a spatial node's

@@ -839,26 +839,7 @@ func spatialRelative(sp, stop *spatial) (geom.Matrix, bool) {
 	}
 	m := geom.Identity
 	for i := len(chain) - 1; i >= 0; i-- {
-		s := chain[i]
-		var local geom.Matrix
-		switch s.kind {
-		case spRoot:
-			local = geom.Identity
-		case spTransform:
-			local = s.m
-		case spScroll:
-			local = geom.Translate(-s.box.scrollX(), -s.box.scrollY())
-		case spFixed:
-			local = geom.Translate(s.env.t.scrollX, s.env.t.scrollY)
-		case spFixedX:
-			local = geom.Translate(s.env.t.scrollX, 0)
-		case spFixedY:
-			local = geom.Translate(0, s.env.t.scrollY)
-		case spSticky:
-			dx, dy := s.env.t.stickyOffset(s.box)
-			local = geom.Translate(dx, dy)
-		}
-		m = m.Mul(local)
+		m = m.Mul(chain[i].localMatrix(true))
 	}
 	return m, true
 }
