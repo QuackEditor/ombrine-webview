@@ -43,10 +43,29 @@ var audioOff atomic.Bool
 // goroutine.
 func DisableAudioOutput() { audioOff.Store(true) }
 
+// audioOut is set by SetAudioOutput.
+var audioOut atomic.Pointer[func(AudioConfig) (AudioStream, error)]
+
+// SetAudioOutput makes every later OpenAudio open its stream with open
+// instead of the system's audio, even after DisableAudioOutput: a
+// sandboxed tab process plays through the browser process, which owns
+// the device (tabproc). nil restores the default. Goroutine-safe.
+func SetAudioOutput(open func(AudioConfig) (AudioStream, error)) {
+	if open == nil {
+		audioOut.Store(nil)
+		return
+	}
+	audioOut.Store(&open)
+}
+
 // OpenAudio opens a playback stream on the default output device
-// (openAudio, per OS). It returns an error wrapping ErrNoAudio when no
-// output is available, or after DisableAudioOutput.
+// (openAudio, per OS), or with the opener SetAudioOutput installed. It
+// returns an error wrapping ErrNoAudio when no output is available, or
+// after DisableAudioOutput.
 func OpenAudio(c AudioConfig) (AudioStream, error) {
+	if f := audioOut.Load(); f != nil {
+		return (*f)(c)
+	}
 	if audioOff.Load() {
 		return nil, fmt.Errorf("%w (audio output disabled in this process)", ErrNoAudio)
 	}

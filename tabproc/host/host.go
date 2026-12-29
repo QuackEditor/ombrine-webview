@@ -116,6 +116,9 @@ type Options struct {
 	// tab's page, as engine.Config.OnFullscreen;
 	// Tab.SetFullscreenState answers.
 	OnFullscreen func(on bool, origin string)
+	// OpenAudio opens an output stream for the tab's sound (default:
+	// platform.OpenAudioOrSilent).
+	OpenAudio func(platform.AudioConfig) (platform.AudioStream, error)
 	// OnContextMenu shows the page's context menu (menu.go): only after
 	// the user asked for one, with the page and frame addresses checked
 	// against the browser's own records.
@@ -178,9 +181,10 @@ type Tab struct {
 	pl   pointerLock // pointerlock.go
 	// permSeq numbers the PermStates sent (under stateMu).
 	permSeq uint64
-	fs      pointerLock // fullscreen (pointerlock.go)
-	touch   touchState  // touch.go
-	menu    menuState   // menu.go
+	fs      pointerLock   // fullscreen (pointerlock.go)
+	touch   touchState    // touch.go
+	menu    menuState     // menu.go
+	audio   audioOutState // audio.go
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -248,7 +252,8 @@ func Start(o Options) (*Tab, error) {
 		case <-proc.Done():
 			t.failAs(ExitCrashed, errors.New("host: tab process exited"))
 		}
-		t.dropTouches() // touch.go: no answer will come
+		t.dropTouches()   // touch.go: no answer will come
+		t.closeAudioOut() // audio.go
 		<-proc.Done()
 		t.closeNotifications() // perm.go
 		e := Exit{Code: -1}
@@ -577,6 +582,15 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			}
 		}
 		t.stateMu.Unlock()
+	case proto.KAudioOutOpen:
+		t.audioOutOpen(m.Payload, r) // audio.go
+	case proto.KAudioOutCtl:
+		t.audioOutCtl(m.Payload, r)
+	case proto.KAudioOutData:
+		if err := t.audioOutData(m.Payload); err != nil {
+			t.fail(err)
+			return
+		}
 	case proto.KContextMenu:
 		cm, err := proto.DecodeContextMenu(m.Payload)
 		if err != nil {

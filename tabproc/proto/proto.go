@@ -67,6 +67,10 @@ const (
 	KTouchSelection        // notify (tab to parent): TouchSelection; the touch selection's extent changed
 	KLongPress             // call (parent to tab): LongPress; reply: one byte, engine.TouchPress
 	KContextImage          // stream call (parent to tab): a context menu ID; stream: ImageHead (8 bytes), then the RGBA rows
+	KAudioOutOpen          // call (tab to parent): AudioOutOpen; reply: AudioOutReady (audio.go)
+	KAudioOutData          // notify (tab to parent): AudioOutData, samples for a stream
+	KAudioOutCtl           // call (tab to parent): AudioOutCtl; empty reply once done
+	KAudioOutState         // notify (parent to tab): AudioOutState, a stream's progress
 )
 
 // Command ops (KCommand).

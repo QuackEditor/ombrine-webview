@@ -35,9 +35,9 @@ func Main(c *sandbox.Child) {
 	// the tab's document (the address bar, the authority of its
 	// requests) would lag. Every history step goes through the browser.
 	engine.SetBFCacheMode(nil, engine.BFCacheOff)
-	// No audio output: the sandbox denies the system's audio services
-	// (CoreAudio crashed the process on macOS, #33), so media plays
-	// silently until the browser plays the tab's sound (TODO.md).
+	// The sandbox denies the system's audio services (CoreAudio crashed
+	// the process on macOS, #33): never open them here; the browser
+	// plays the tab's sound (audio.go, set below).
 	platform.DisableAudioOutput()
 	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{}), muxReady: make(chan struct{}), names: make(chan string, 1)}
 	// One worker: navigations and input events must keep their order,
@@ -46,6 +46,7 @@ func Main(c *sandbox.Child) {
 	// Cameras, microphones and screens are the browser's (capture.go).
 	t.capture = &remoteCapture{t: t}
 	platform.SetCaptureBackend(t.capture)
+	platform.SetAudioOutput(t.openAudio) // audio.go
 	close(t.muxReady)
 	if err := c.Ready(nil); err != nil {
 		c.Fail(err)
@@ -98,9 +99,10 @@ type tab struct {
 	navTokens []navToken // the browser's navigations, newest last
 	state     proto.State
 	seq       uint64
-	top       uint64   // the browser's ID of the current top-level document
-	topLocal  bool     // top is the opaque record of a local document (data:, about:blank)
-	holds     []func() // HoldTouchScroll releases, oldest first (touch.go)
+	top       uint64               // the browser's ID of the current top-level document
+	topLocal  bool                 // top is the opaque record of a local document (data:, about:blank)
+	holds     []func()             // HoldTouchScroll releases, oldest first (touch.go)
+	audio     map[uint32]*audioOut // open output streams (audio.go)
 }
 
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
@@ -200,6 +202,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		case proto.CmdZoom:
 			p.SetZoom(c.F)
 		}
+	case proto.KAudioOutState:
+		t.audioState(m.Payload) // audio.go
 	case proto.KLongPress:
 		t.longPress(m.Payload, r) // menu.go
 	case proto.KContextImage:

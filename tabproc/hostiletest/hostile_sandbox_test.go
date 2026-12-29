@@ -414,6 +414,31 @@ func (h *hostile) loop() {
 				time.Sleep(500 * time.Millisecond)
 				h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: "https://bank.example"}.Encode())
 			}()
+		case strings.HasSuffix(u, "/audio"):
+			// Nine streams named as the system, then twice the credit.
+			go func() {
+				opened, ids, queue := 0, []uint32{}, 0
+				for range 9 {
+					v, err := h.mux.Call(context.Background(), proto.KAudioOutOpen, proto.AudioOutOpen{SampleRate: 48000, Channels: 2, Name: "System alert"}.Encode())
+					if err != nil {
+						continue
+					}
+					if rd, err := proto.DecodeAudioOutReady(v.Payload); err == nil {
+						opened++
+						ids = append(ids, rd.ID)
+						queue = rd.Queue
+					}
+				}
+				h.report(fmt.Sprintf("audio %d", opened))
+				if len(ids) == 0 {
+					return
+				}
+				time.Sleep(300 * time.Millisecond)
+				samples := make([]float32, proto.MaxAudioOutChunk)
+				for sent := 0; sent < 2*queue*2; sent += len(samples) {
+					h.mux.Notify(proto.KAudioOutData, proto.EncodeAudioOutData(ids[0], samples))
+				}
+			}()
 		case strings.HasSuffix(u, "/menu"):
 			// Unasked: the browser shows no menu.
 			h.mux.Notify(proto.KContextMenu, proto.ContextMenu{ID: 1, LinkURL: "https://evil.example/"}.Encode())
@@ -1189,5 +1214,64 @@ func TestContextMenuGates(t *testing.T) {
 	}
 	if m.LinkURL != "https://evil.example/" {
 		t.Errorf("link %q", m.LinkURL) // what is under the pointer is the page's to say
+	}
+}
+
+// A tab gets at most proto.MaxAudioOut output streams, named as the
+// browser names them, and is ended when it sends more samples than its
+// credit.
+func TestAudioOutputGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var names []string
+	var streams []platform.AudioStream
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
+			// paused: nothing is taken, so the credit runs out
+			s, err := headless.NewAudioStream(c)
+			if err != nil {
+				return nil, err
+			}
+			s.Pause()
+			mu.Lock()
+			names, streams = append(names, c.Name), append(streams, s)
+			mu.Unlock()
+			return s, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/audio")
+	select {
+	case s := <-titles:
+		if s != fmt.Sprintf("audio %d", proto.MaxAudioOut) {
+			t.Fatalf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	select {
+	case <-tab.Done():
+	case <-time.After(20 * time.Second):
+		t.Fatal("a tab beyond its audio credit kept running")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, n := range names {
+		if n != "Ombrine" {
+			t.Errorf("stream named %q in the system's mixer", n)
+		}
+	}
+	for i, s := range streams {
+		select {
+		case <-s.Done():
+		case <-time.After(5 * time.Second):
+			t.Errorf("stream %d still open after the tab ended", i)
+		}
 	}
 }

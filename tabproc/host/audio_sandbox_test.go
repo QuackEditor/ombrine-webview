@@ -1,0 +1,243 @@
+package host
+
+import (
+	"image"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"browser/netload"
+	"browser/platform"
+	"browser/platform/headless"
+	"browser/tabproc/proto"
+)
+
+// recStream is a silent real-time stream that records what it plays.
+type recStream struct {
+	*headless.AudioStream
+	mu      sync.Mutex
+	samples int
+	loud    bool
+	closed  bool
+	name    string
+}
+
+func (r *recStream) Write(p []float32) (int, error) {
+	n, err := r.AudioStream.Write(p)
+	r.mu.Lock()
+	r.samples += n
+	for _, v := range p[:n] {
+		if v > 0.05 || v < -0.05 {
+			r.loud = true
+		}
+	}
+	r.mu.Unlock()
+	return n, err
+}
+
+func (r *recStream) Close() error {
+	r.mu.Lock()
+	r.closed = true
+	r.mu.Unlock()
+	return r.AudioStream.Close()
+}
+
+// A page in a sandboxed tab plays sound: the browser opens the stream
+// (with its own name), receives the samples and plays them at the
+// device's pace; the stream closes with the tab.
+func TestTabAudioOutput(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><body style="margin:0;height:300px"><script>
+onclick = () => {
+	const c = new AudioContext()
+	const o = c.createOscillator()
+	o.frequency.value = 440
+	o.connect(c.destination)
+	o.start()
+	c.resume().then(() => { document.title = "playing" })
+}
+document.title = "ready"
+</script>`))
+	}))
+	defer srv.Close()
+	var mu sync.Mutex
+	var streams []*recStream
+	w := newWatcher()
+	tab, err := Start(Options{W: 200, H: 200, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
+			hs, err := headless.NewAudioStream(c)
+			if err != nil {
+				return nil, err
+			}
+			r := &recStream{AudioStream: hs, name: c.Name}
+			mu.Lock()
+			streams = append(streams, r)
+			mu.Unlock()
+			return r, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.Navigate(srv.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	tab.SendInput(platform.MouseEvent{X: 50, Y: 50, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	tab.SendInput(platform.MouseEvent{X: 50, Y: 50, Kind: platform.MouseUp, Button: platform.ButtonLeft})
+	w.until(t, "the sound starting", func(s proto.State, _ *image.RGBA) bool { return s.Title == "playing" })
+	deadline := time.Now().Add(15 * time.Second)
+	var played int
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		played = 0
+		loud := false
+		for _, r := range streams {
+			r.mu.Lock()
+			played += r.samples
+			loud = loud || r.loud
+			r.mu.Unlock()
+		}
+		mu.Unlock()
+		if played > 48000 && loud { // half a second of stereo at 48 kHz, or more
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	mu.Lock()
+	n := len(streams)
+	mu.Unlock()
+	if n == 0 || played <= 48000 {
+		t.Fatalf("%d streams, %d samples played", n, played)
+	}
+	start := time.Now()
+	time.Sleep(time.Second)
+	mu.Lock()
+	more := 0
+	for _, r := range streams {
+		r.mu.Lock()
+		more += r.samples
+		r.mu.Unlock()
+	}
+	mu.Unlock()
+	// the device's pace (a real-time silent stream), not as fast as the
+	// tab can render: about a second's worth more
+	if rate := float64(more-played) / time.Since(start).Seconds(); rate < 20000 || rate > 1e6 {
+		t.Errorf("played %.0f samples a second", rate)
+	}
+	tab.Close()
+	mu.Lock()
+	defer mu.Unlock()
+	for _, r := range streams {
+		r.mu.Lock()
+		if !r.closed || r.name != "Ombrine" && r.name != "Ombrine call" {
+			t.Errorf("stream %q closed %v", r.name, r.closed)
+		}
+		r.mu.Unlock()
+	}
+}
+
+// wavTone is a mono 16-bit WAV of a 440 Hz tone.
+func wavTone(rate int, d time.Duration) []byte {
+	n := int(d.Seconds() * float64(rate))
+	b := make([]byte, 0, 44+2*n)
+	le32 := func(v int) { b = append(b, byte(v), byte(v>>8), byte(v>>16), byte(v>>24)) }
+	le16 := func(v int) { b = append(b, byte(v), byte(v>>8)) }
+	b = append(b, "RIFF"...)
+	le32(36 + 2*n)
+	b = append(b, "WAVEfmt "...)
+	le32(16)
+	le16(1)
+	le16(1)
+	le32(rate)
+	le32(rate * 2)
+	le16(2)
+	le16(16)
+	b = append(b, "data"...)
+	le32(2 * n)
+	for i := range n {
+		v := int(12000 * math.Sin(2*math.Pi*440*float64(i)/float64(rate)))
+		le16(v)
+	}
+	return b
+}
+
+// An <audio> element in a sandboxed tab plays, pauses, seeks and ends:
+// the stream's pause, flush and drain go through the browser.
+func TestTabAudioElement(t *testing.T) {
+	skipUnavailable(t)
+	wav := wavTone(16000, 1500*time.Millisecond)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tone.wav" {
+			w.Header().Set("Content-Type", "audio/wav")
+			w.Write(wav)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><body style="margin:0;height:300px">
+<audio id=a src="/tone.wav" preload=auto></audio><script>
+const a = document.getElementById("a")
+let step = 0
+a.onplaying = () => {
+	if (step == 0) {
+		step = 1
+		setTimeout(() => { a.pause() }, 300)
+	}
+}
+a.onpause = () => {
+	if (step == 1) {
+		step = 2
+		document.title = "paused " + (a.currentTime > 0.1)
+		a.currentTime = 1.0
+		a.play()
+	}
+}
+a.onended = () => { document.title = "ended " + step }
+onclick = () => a.play()
+a.oncanplaythrough = () => { document.title = "ready" }
+</script>`))
+	}))
+	defer srv.Close()
+	var mu sync.Mutex
+	var streams []*recStream
+	w := newWatcher()
+	tab, err := Start(Options{W: 200, H: 200, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
+			hs, err := headless.NewAudioStream(c)
+			if err != nil {
+				return nil, err
+			}
+			r := &recStream{AudioStream: hs, name: c.Name}
+			mu.Lock()
+			streams = append(streams, r)
+			mu.Unlock()
+			return r, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate(srv.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the audio loaded", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	tab.SendInput(platform.MouseEvent{X: 50, Y: 50, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	tab.SendInput(platform.MouseEvent{X: 50, Y: 50, Kind: platform.MouseUp, Button: platform.ButtonLeft})
+	w.until(t, "the pause", func(s proto.State, _ *image.RGBA) bool { return s.Title == "paused true" })
+	w.until(t, "the end after the seek", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ended 2" })
+	mu.Lock()
+	defer mu.Unlock()
+	loud := false
+	for _, r := range streams {
+		r.mu.Lock()
+		loud = loud || r.loud
+		r.mu.Unlock()
+	}
+	if len(streams) == 0 || !loud {
+		t.Errorf("%d streams, sound %v", len(streams), loud)
+	}
+}

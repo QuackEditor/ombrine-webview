@@ -55,9 +55,7 @@
   in a tab process (no inspector across processes yet).
 - DisplayScale (engine.Config) does not reach tab processes: a PDF in a
   zoomed tab draws its viewer's chrome at the page zoom, not at 100%.
-- Audio output: tab processes cannot reach the system's sound service
-  (on macOS, CoreAudio crashed the tab with SIGBUS, issue #33). Stopgap:
-  the tab disables audio output at start-up and pages play silently
-  (bee37af4c, platform.DisableAudioOutput).
-  Real fix: broker the samples to the browser process (a KAudioOutput
-  stream, the reverse of KAudioOpen), which plays them.
+- Audio output plays in the browser (host/audio.go, issue #33). Not
+  yet: the browser's own autoplay gate (a compromised tab plays without
+  a click), a per-tab mute or audible indicator (none in single-process
+  mode either), samples in shared memory instead of 64 KiB messages.
