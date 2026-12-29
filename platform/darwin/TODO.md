@@ -306,3 +306,13 @@ before either).
 - New sub-package `platform/darwin/seatbelt`: purego binding of sandbox_init and
   sandbox_free_error (plus sandbox_check and a bootstrap_look_up probe) from libSystem, used
   only by platform/helper inside helper processes. No dependency on the GUI files.
+
+## Hardened runtime (from tab isolation, 2026-12-29)
+- Owner decision: release builds get an ad-hoc signature with the
+  hardened runtime, made on a Mac (`codesign --force --sign - --options
+  runtime`; see docs/releasing.md, macOS), so that macOS refuses
+  executable memory made at run time, as Linux and Windows tab
+  processes do. To check before: start-up, purego framework loading
+  (library validation accepts Apple's system frameworks), camera,
+  microphone and screen capture (their entitlements, above), the GPU
+  and media helpers (`allow-jit` if a driver needs it).
