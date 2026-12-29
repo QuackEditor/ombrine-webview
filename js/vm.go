@@ -1575,6 +1575,16 @@ outer:
 							pc += 4
 							continue
 						}
+						// Dictionary shapes belong to individual objects. A sibling
+						// can still have the same writable data field at this offset.
+						if o.shape.dict && ic.shape != nil && o.shape.ownDataAt(ic.slot, f.code.names[insns[pc+1]]) && o.shape.props[ic.slot].flags&pWritable != 0 {
+							o.slots[ic.slot] = stack[sp-1]
+							stack[sp-1] = Value{}
+							stack[sp-2] = Value{}
+							sp -= 2
+							pc += 4
+							continue
+						}
 						if ic.trans != nil && putPropTrans(o, ic, stack[sp-1]) {
 							stack[sp-1] = Value{}
 							stack[sp-2] = Value{}
