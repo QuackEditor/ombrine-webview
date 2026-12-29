@@ -186,7 +186,7 @@ func DecodeLongPressAck(b []byte) (LongPressAck, error) {
 	return a, nil
 }
 
-// MaxTouchPress bounds KLongPress's answer (engine.TouchPressEditable).
+// MaxTouchPress bounds KLongPressAck's answer (engine.TouchPressEditable).
 const MaxTouchPress = 3
 
 // EncodeContextCmd is a context menu command (ContextCmd).

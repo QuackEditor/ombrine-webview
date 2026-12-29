@@ -664,8 +664,13 @@ func (b *Browser) saveURL(raw string, m engine.ContextMenu, from *openerRef) {
 	if pu, err := url.Parse(m.PageURL); err == nil && (pu.Scheme == "http" || pu.Scheme == "https") {
 		req.TopLevel = pu
 	}
-	if from != nil && from.opener.Opaque() {
-		req.InitiatorOrigin = "null" // a sandboxed document stays opaque (no site's cookies)
+	if from != nil {
+		// a page in a tab process: the browser's record of the document,
+		// not the tab's URLs (a sandboxed document stays opaque: no
+		// referrer, no site's cookies)
+		c := from.opener.FetchContext()
+		req.Initiator, req.TopLevel, req.InitiatorOrigin = c.Initiator, c.TopLevel, c.Origin
+		req.NoReferrer, req.CrossSiteAncestor = c.NoReferrer, c.CrossSiteAncestor
 	}
 	_ = dm.Start(req)
 }

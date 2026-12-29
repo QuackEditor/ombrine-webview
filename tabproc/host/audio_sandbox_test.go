@@ -18,11 +18,12 @@ import (
 // recStream is a silent real-time stream that records what it plays.
 type recStream struct {
 	*headless.AudioStream
-	mu      sync.Mutex
-	samples int
-	loud    bool
-	closed  bool
-	name    string
+	mu         sync.Mutex
+	samples    int
+	loud       bool
+	closed     bool
+	name       string
+	flushDelay time.Duration // a device whose Flush takes this long
 }
 
 func (r *recStream) Write(p []float32) (int, error) {
@@ -36,6 +37,11 @@ func (r *recStream) Write(p []float32) (int, error) {
 	}
 	r.mu.Unlock()
 	return n, err
+}
+
+func (r *recStream) Flush() error {
+	time.Sleep(r.flushDelay)
+	return r.AudioStream.Flush()
 }
 
 func (r *recStream) Close() error {
@@ -170,6 +176,14 @@ func wavTone(rate int, d time.Duration) []byte {
 // the stream's pause, flush and drain go through the browser.
 func TestTabAudioElement(t *testing.T) {
 	skipUnavailable(t)
+	// also on a device whose Flush is slow: the seek's Flush and the
+	// play's Resume overlap
+	for _, delay := range []time.Duration{0, 30 * time.Millisecond} {
+		t.Run(delay.String(), func(t *testing.T) { testTabAudioElement(t, delay) })
+	}
+}
+
+func testTabAudioElement(t *testing.T, flushDelay time.Duration) {
 	wav := wavTone(16000, 1500*time.Millisecond)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/tone.wav" {
@@ -211,7 +225,7 @@ a.oncanplaythrough = () => { document.title = "ready" }
 			if err != nil {
 				return nil, err
 			}
-			r := &recStream{AudioStream: hs, name: c.Name}
+			r := &recStream{AudioStream: hs, name: c.Name, flushDelay: flushDelay}
 			mu.Lock()
 			streams = append(streams, r)
 			mu.Unlock()

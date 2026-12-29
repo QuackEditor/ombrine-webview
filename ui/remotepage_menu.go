@@ -44,6 +44,10 @@ func (p *remotePage) contextMenu(gen uint64, w proto.ContextMenu, o host.Opener)
 	}
 	id := remoteMenuIDs.Add(1)
 	p.mu.Lock()
+	if gen != p.tabGen || p.closed || p.crashed != nil {
+		p.mu.Unlock() // ended meanwhile
+		return
+	}
 	if p.menus == nil {
 		p.menus = map[uint64]remoteMenu{}
 	}
@@ -97,17 +101,28 @@ func menuTabRequest(t *tab, m engine.ContextMenu, u string) engine.NewTabRequest
 	r := engine.NewTabRequest{URL: u, Initiator: m.FrameURL}
 	if o := menuOpener(t, m); o != nil {
 		r.Opener = o
+		if o.opener.Opaque() {
+			r.Initiator = "about:blank"
+		}
 	}
 	return r
 }
 
 func (p *remotePage) touchSelection(gen uint64, s proto.TouchSelection) {
-	if _, ok := p.live(gen); !ok || p.cfg.OnTouchSelection == nil {
+	if p.cfg.OnTouchSelection == nil {
 		return
 	}
+	p.selMu.Lock() // no endMenus between the check and the report
+	defer p.selMu.Unlock()
 	p.mu.Lock()
-	p.selShown = s.Active
+	live := gen == p.tabGen && !p.closed && p.crashed == nil
+	if live {
+		p.selShown = s.Active
+	}
 	p.mu.Unlock()
+	if !live {
+		return
+	}
 	p.cfg.OnTouchSelection(engine.TouchSelection{Active: s.Active, Start: s.Start, End: s.End, Editable: s.Editable,
 		Password: s.Password, Collapsed: s.Collapsed, CanPaste: s.CanPaste, Text: s.Text})
 }
@@ -115,6 +130,8 @@ func (p *remotePage) touchSelection(gen uint64, s proto.TouchSelection) {
 // endMenus forgets the menus and hides the touch selection: the tab
 // process ended, restarted or the page closed.
 func (p *remotePage) endMenus() {
+	p.selMu.Lock()
+	defer p.selMu.Unlock()
 	p.mu.Lock()
 	p.menus = nil
 	shown := p.selShown

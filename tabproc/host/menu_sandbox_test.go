@@ -135,6 +135,8 @@ func TestTabContextMenu(t *testing.T) {
 // On a tall page the touch selection's end lies far below the viewport
 // (and the browser's old ±32768 bound): the tab keeps running and the
 // browser gets the selection.
+//
+// A navigation then clears it.
 func TestTabTallSelection(t *testing.T) {
 	skipUnavailable(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +169,22 @@ func TestTabTallSelection(t *testing.T) {
 				if e := tab.Exit(); e.Reason != ExitRunning {
 					t.Fatalf("exit %+v", e)
 				}
-				return
+				// A navigation with the selection shown: the handles go
+				// (and the commit does not hang on the browser's lock).
+				if err := tab.Navigate(srv.URL + "/next"); err != nil {
+					t.Fatal(err)
+				}
+				w.until(t, "the next page", func(s proto.State, _ *image.RGBA) bool { return strings.HasSuffix(s.URL, "/next") })
+				for {
+					select {
+					case s := <-sels:
+						if !s.Active {
+							return
+						}
+					case <-time.After(10 * time.Second):
+						t.Fatal("the selection stayed after the navigation")
+					}
+				}
 			}
 		case <-deadline:
 			t.Fatalf("no tall selection (exit %+v)", tab.Exit())

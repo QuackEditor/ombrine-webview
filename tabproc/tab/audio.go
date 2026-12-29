@@ -155,8 +155,12 @@ type audioOut struct {
 	latency time.Duration
 	err     error // set once ended
 	closed  bool
-	once    sync.Once
-	done    chan struct{}
+	// ctlMu: one Pause, Resume or Flush at a time (the browser refuses a
+	// second while one runs: a media pipeline flushes and resumes at
+	// once on a seek).
+	ctlMu sync.Mutex
+	once  sync.Once
+	done  chan struct{}
 }
 
 func (a *audioOut) end() {
@@ -243,6 +247,10 @@ func (a *audioOut) ctl(op uint8, wait time.Duration) error {
 		return err
 	}
 	a.mu.Unlock()
+	if op != proto.AudioDrain {
+		a.ctlMu.Lock()
+		defer a.ctlMu.Unlock()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	v, err := a.t.mux.Call(ctx, proto.KAudioOutCtl, proto.AudioOutCtl{ID: a.id, Op: op}.Encode())
@@ -262,7 +270,7 @@ func (a *audioOut) ctl(op uint8, wait time.Duration) error {
 		return gone
 	case err.Error() == platform.ErrAudioClosed.Error():
 		return platform.ErrAudioClosed
-	case strings.HasPrefix(err.Error(), platform.ErrAudioLost.Error()):
+	case strings.Contains(err.Error(), platform.ErrAudioLost.Error()):
 		return fmt.Errorf("%w (in the browser)", platform.ErrAudioLost)
 	}
 	return err
@@ -282,6 +290,7 @@ func (a *audioOut) Close() error {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
+		a.end() // Done is closed once any Close returned
 		return nil
 	}
 	a.closed = true

@@ -98,7 +98,7 @@ func (t *Tab) contextMenu(m proto.ContextMenu) {
 	if !t.closed {
 		// The opener keeps an opaque (sandboxed) document opaque: the UI
 		// must not rebuild one from the URL.
-		t.o.OnContextMenu(m, Opener{doc})
+		t.o.OnContextMenu(m, t.withContext(doc))
 	}
 }
 
@@ -116,21 +116,23 @@ func (t *Tab) touchSelection(s proto.TouchSelection) {
 	}
 }
 
-// endMenus: the document changed or the tab ended. No menu request or
-// long press carries over; a touch selection the UI shows ends (the tab
-// may never say so).
+// endMenus: the tab ended. No menu request or long press carries over;
+// a touch selection the UI shows ends (the tab may never say so).
 func (t *Tab) endMenus() {
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	t.endMenusLocked()
+}
+
+// endMenusLocked is endMenus with t.stateMu held: the document changed
+// (permCommitted, under OnCommit's lock).
+func (t *Tab) endMenusLocked() {
 	t.menu.mu.Lock()
 	t.menu.used, t.menu.longPress = true, false
 	active := t.menu.selActive
 	t.menu.selActive = false
 	t.menu.mu.Unlock()
-	if !active {
-		return
-	}
-	t.stateMu.Lock()
-	defer t.stateMu.Unlock()
-	if !t.closed && t.o.OnTouchSelection != nil {
+	if active && !t.closed && t.o.OnTouchSelection != nil {
 		t.o.OnTouchSelection(proto.TouchSelection{})
 	}
 }

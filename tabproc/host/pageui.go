@@ -105,7 +105,48 @@ func (t *Tab) doc(claimed string) (broker.Doc, bool) {
 
 // Opener is a document of a tab, from the browser's records: the
 // authority a new tab it opens navigates with (Tab.NavigateFrom).
-type Opener struct{ doc broker.Doc }
+type Opener struct {
+	doc broker.Doc
+	// ctx: top and cross were recorded with doc (withContext).
+	ctx   bool
+	top   *url.URL
+	cross bool
+}
+
+// FetchContext is the context of a request made for a document: what
+// the browser sends as initiator, referrer and cookie context.
+type FetchContext struct {
+	Initiator, TopLevel *url.URL // nil: none
+	Origin              string   // the initiator's origin, "null" for an opaque one
+	NoReferrer          bool
+	CrossSiteAncestor   bool
+}
+
+// withContext records the tab's top-level document and d's cookie
+// context in an opener for d, as for the downloads d starts.
+func (t *Tab) withContext(d broker.Doc) Opener {
+	o := Opener{doc: d, ctx: true, cross: t.downloadCrossSite(d)}
+	if top, ok := t.net.Docs.Top(); ok {
+		o.top = top.URL
+		if top.Origin == "" {
+			o.top = &url.URL{Scheme: "about", Opaque: "blank"}
+		}
+	}
+	return o
+}
+
+// FetchContext is the context for a request made for the opener's
+// document, as the broker gives its own: an opaque document has an
+// opaque initiator and no referrer, and a document whose cookie context
+// is unknown is cross-site.
+func (o Opener) FetchContext() FetchContext {
+	c := FetchContext{Initiator: o.doc.URL, Origin: o.doc.Origin, TopLevel: o.top, CrossSiteAncestor: o.cross || !o.ctx}
+	if o.doc.Origin == "" || o.doc.URL == nil {
+		c.Initiator, c.Origin, c.NoReferrer = &url.URL{Scheme: "about", Opaque: "blank"}, "null", true
+		c.CrossSiteAncestor = true
+	}
+	return c
+}
 
 // OpenerFromURL is an opener known only by its URL: a page of the
 // browser process, whose engine set it (never a tab's claim). An
@@ -113,13 +154,13 @@ type Opener struct{ doc broker.Doc }
 func OpenerFromURL(s string) Opener {
 	u, err := url.Parse(s)
 	if err != nil || s == "" || u.Scheme == "" {
-		return Opener{broker.Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}}}
+		return Opener{doc: broker.Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}}}
 	}
 	d := broker.Doc{URL: u}
 	if o := origin.FromURL(u); !o.IsOpaque() {
 		d.Origin = o.Serialize()
 	}
-	return Opener{d}
+	return Opener{doc: d}
 }
 
 // Opaque reports whether the opener has an opaque origin (a sandboxed
@@ -222,7 +263,7 @@ func (t *Tab) openTab(m wire.Msg) {
 	t.stateMu.Lock()
 	defer t.stateMu.Unlock()
 	if !t.closed {
-		t.o.OnOpenTab(OpenTab{URL: u.String(), From: Opener{from}, ReferrerPolicy: o.ReferrerPolicy, Sandboxed: o.Sandboxed, SandboxAllow: o.SandboxAllow})
+		t.o.OnOpenTab(OpenTab{URL: u.String(), From: Opener{doc: from}, ReferrerPolicy: o.ReferrerPolicy, Sandboxed: o.Sandboxed, SandboxAllow: o.SandboxAllow})
 	}
 }
 

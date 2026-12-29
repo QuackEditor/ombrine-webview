@@ -105,6 +105,8 @@ type remotePage struct {
 	// selShown: a touch selection of the page is shown.
 	menus    map[uint64]remoteMenu
 	selShown bool
+	// selMu orders the selection reports with endMenus (taken before mu).
+	selMu    sync.Mutex
 	early    *earlyExit
 	resizing bool // a goroutine is sending the latest size
 }
