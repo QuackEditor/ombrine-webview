@@ -4,10 +4,24 @@ package tab
 
 import (
 	"os"
+	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"browser/platform/helper"
+	"browser/tabproc"
 )
+
+// In a tab process, the main goroutine stays on the main thread (init
+// functions run there): only that thread's name is the process's.
+// platform/helper locks the goroutine only later, in main.
+func init() {
+	if helper.Role() == tabproc.Role {
+		runtime.LockOSThread()
+	}
+}
 
 // argv is the process's original argument area: the kernel shows it as
 // /proc/PID/cmdline (ps aux). The Go runtime's os.Args strings point
@@ -45,6 +59,10 @@ func setProcName(name string) {
 			end += 1 + uintptr(len(a))
 		}
 		argv.area = unsafe.Slice(start, end-uintptr(unsafe.Pointer(start)))
+		// os.Args gets copies: the area is about to change under it.
+		for i, a := range os.Args {
+			os.Args[i] = strings.Clone(a)
+		}
 	})
 	if a := argv.area; a != nil {
 		// The area ends before the last argument's NUL, which stays:

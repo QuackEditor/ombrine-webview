@@ -66,3 +66,8 @@
 - UsernsAvailable only reads the AppArmor sysctl: with an AppArmor
   profile granting `userns` to Ombrine (to ship with the packages, an
   owner decision), it should probe instead.
+- stage_linux.go RunIfHelper locks the main goroutine to its thread in
+  main, after invocation()'s system calls: by then it may have left the
+  main thread (seen 1 run in 10). A role that needs the main thread
+  (tabproc/tab: the process name) locks it in an init function; doing
+  it here, for every role, would be simpler.

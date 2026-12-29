@@ -15,6 +15,7 @@ func TestProcName(t *testing.T) {
 		"https://xn--bcher-kva.example/":                    "xn--bcher-kva.example",
 		"https://[::1]:8443/":                               "::1",
 		"about:blank":                                       "local page",
+		"https://www.com/":                                  "www.com",
 		"https://bücher.example/":                           "b??cher.example",
 		"https://" + strings.Repeat("a", 100) + ".example/": strings.Repeat("a", proto.MaxProcName),
 	} {

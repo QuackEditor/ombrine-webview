@@ -141,14 +141,19 @@ func Start(o Options) (*Tab, error) {
 	// requests may ask; the broker ends a prompt with its document).
 	t.net.Auth = o.OnAuth
 	t.net.OnCommit = func() {
+		t.stateMu.Lock()
+		defer t.stateMu.Unlock()
+		if t.closed {
+			return
+		}
 		if o.ProcessNames {
+			// Under stateMu: of two commits racing here, the newest
+			// record is the name sent last.
 			if top, ok := t.net.Docs.Top(); ok {
 				t.mux.Notify(proto.KProcName, []byte(procName(top.URL)))
 			}
 		}
-		t.stateMu.Lock()
-		defer t.stateMu.Unlock()
-		if !t.closed && o.OnCommit != nil {
+		if o.OnCommit != nil {
 			o.OnCommit()
 		}
 	}
@@ -242,7 +247,10 @@ func (t *Tab) URL() string {
 // host without "www.", else "local page"; printable ASCII within
 // proto.MaxProcName.
 func procName(u *url.URL) string {
-	h := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	h := strings.ToLower(u.Hostname())
+	if strings.Count(h, ".") >= 2 {
+		h = strings.TrimPrefix(h, "www.") // not from www.com
+	}
 	b := make([]byte, 0, len(h))
 	for i := 0; i < len(h) && len(b) < proto.MaxProcName; i++ {
 		c := h[i]
