@@ -242,3 +242,17 @@ func TestShortDecimal(t *testing.T) {
 		}
 	}
 }
+
+func TestSmallNegativeStrings(t *testing.T) {
+	for i, cached := range smallNegativeStrings {
+		f := -float64(i + 1)
+		if got := numberToJSString(f); got != cached || got.flat() != strconv.Itoa(-i-1) || got.u == nil {
+			t.Fatalf("unprimed or incorrect cached string for %v", f)
+		}
+	}
+	for _, f := range []float64{-65, -64.25, -1.5, -0.5, math.Copysign(0, -1), 0, 1, math.Inf(-1), math.NaN()} {
+		if got, want := numberToJSString(f).flat(), numberToString(f); got != want {
+			t.Errorf("%v converted to %q, want %q", f, got, want)
+		}
+	}
+}

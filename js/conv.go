@@ -184,10 +184,14 @@ func (rt *Runtime) toString(v Value) (*jsString, error) {
 }
 
 var smallIntStrings [1024]*jsString
+var smallNegativeStrings [64]*jsString
 
 func init() {
 	for i := range smallIntStrings {
 		smallIntStrings[i] = newFlatString(numberToString(float64(i)))
+	}
+	for i := range smallNegativeStrings {
+		smallNegativeStrings[i] = newFlatString(numberToString(-float64(i + 1)))
 	}
 	primeSharedStrings()
 }
@@ -200,6 +204,7 @@ func primeSharedStrings() {
 		strObject, strBoolean, strNumber, strString, strSymbol, strBigint, strFunction}
 	shared = append(shared, strCache[:]...)
 	shared = append(shared, smallIntStrings[:]...)
+	shared = append(shared, smallNegativeStrings[:]...)
 	for _, w := range wellKnownSymbols {
 		shared = append(shared, w.sym.desc)
 	}
@@ -211,11 +216,13 @@ func primeSharedStrings() {
 }
 
 func numberToJSString(f float64) *jsString {
-	if f >= 0 && f < 1024 && f == math.Trunc(f) && !(f == 0 && math.Signbit(f)) {
-		return smallIntStrings[int(f)]
-	}
-	if f == 0 {
-		return smallIntStrings[0]
+	// Both signed zeros stringify as "0".
+	if f >= -float64(len(smallNegativeStrings)) && f < float64(len(smallIntStrings)) && f == math.Trunc(f) {
+		i := int(f)
+		if i >= 0 {
+			return smallIntStrings[i]
+		}
+		return smallNegativeStrings[-i-1]
 	}
 	return newFlatString(numberToString(f))
 }
