@@ -118,7 +118,10 @@ func EncodeTouchHold(hold bool) []byte {
 func EncodePinch(scaleDelta, fx, fy float64) []byte {
 	var w wire.Writer
 	w.U8(inPinch)
-	w.F64(scaleDelta)
+	if !(scaleDelta > 0) {
+		scaleDelta = 1 // NaN or not a scale: no change
+	}
+	w.F64(min(max(scaleDelta, 1e-3), 1e3)) // what the tab accepts (the engine clamps alike)
 	w.F64(fx)
 	w.F64(fy)
 	return w.Out()

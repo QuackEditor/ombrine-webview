@@ -33,6 +33,9 @@ func TestTouchRoundTrip(t *testing.T) {
 	if in, err := DecodeTouchInput(EncodePinch(1.25, 30, 40)); err != nil || in.Op != Pinch || in.Scale != 1.25 || in.FX != 30 || in.FY != 40 {
 		t.Errorf("pinch: %+v %v", in, err)
 	}
+	if in, err := DecodeTouchInput(EncodePinch(1e6, 0, 0)); err != nil || in.Scale != 1e3 {
+		t.Errorf("pinch not clamped: %+v %v", in, err)
+	}
 	if in, err := DecodeTouchInput(EncodePinchEnd()); err != nil || in.Op != PinchEnd {
 		t.Errorf("pinch end: %+v %v", in, err)
 	}
@@ -80,9 +83,6 @@ func TestTouchDecodeRejects(t *testing.T) {
 		"trailing":     append(EncodeTap(1, 1, 0), 0),
 		"short":        EncodeTap(1, 1, 0)[:5],
 		"op":           {99},
-		"pinch nan":    EncodePinch(math.NaN(), 0, 0),
-		"pinch zero":   EncodePinch(0, 0, 0),
-		"pinch huge":   EncodePinch(1e4, 0, 0),
 		"pinch far":    EncodePinch(1, 1e9, 0),
 		"pinch end+":   append(EncodePinchEnd(), 0),
 		"dtap inf":     EncodeDoubleTap(0, math.Inf(-1)),

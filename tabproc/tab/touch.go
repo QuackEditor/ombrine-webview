@@ -54,7 +54,12 @@ func (t *tab) touch(p *engine.Page, in proto.TouchInput) {
 // a resize changes the rendering).
 func (t *tab) reportScale(p *engine.Page) {
 	s, lo, hi := p.PageScale()
-	clamp := func(v float64) float64 { return min(max(v, 0), proto.MaxPageScale) } // what the browser accepts
+	clamp := func(v float64) float64 { // what the browser accepts
+		if !(v >= 0) {
+			return 0 // NaN
+		}
+		return min(v, proto.MaxPageScale)
+	}
 	s, lo, hi = clamp(s), clamp(lo), clamp(hi)
 	t.mu.Lock()
 	same := t.state.Scale == s && t.state.MinScale == lo && t.state.MaxScale == hi
