@@ -322,6 +322,7 @@ func TestHostWorkStopsOnInterrupt(t *testing.T) {
 		return d, root
 	}
 	d, root := big()
+	afterFlip := 0 // selector calls once the interrupt is set
 	cases := []struct {
 		name string
 		op   func()
@@ -337,7 +338,18 @@ func TestHostWorkStopsOnInterrupt(t *testing.T) {
 			r.SelectNodeContents(root)
 			_ = r.String()
 		}},
-		{"querySelectorAll", func() { root.QuerySelectorAllFunc(func(n *Node) bool { time.Sleep(time.Microsecond); return false }) }},
+		{"querySelectorAll", func() {
+			root.QuerySelectorAllFunc(func(n *Node) bool {
+				// a slow selector: spin instead of sleeping, as a sleep
+				// of 1 µs can take a millisecond on a busy machine
+				if d.InterruptHook() {
+					afterFlip++
+				}
+				for t := time.Now(); time.Since(t) < time.Microsecond; {
+				}
+				return false
+			})
+		}},
 	}
 	for _, c := range cases {
 		since := interruptAfter(d, 50*time.Millisecond)
@@ -352,6 +364,11 @@ func TestHostWorkStopsOnInterrupt(t *testing.T) {
 		// packages' tests (toString itself takes about 0.2 s).
 		if lat > 500*time.Millisecond {
 			t.Errorf("%s: stopped %v after the interrupt", c.name, lat)
+		}
+		// (the selector also counts: at most one poll interval of
+		// nodes after the interrupt, whatever the machine's speed)
+		if c.name == "querySelectorAll" && afterFlip > PollInterval {
+			t.Errorf("%s: %d selector calls after the interrupt, want at most %d", c.name, afterFlip, PollInterval)
 		}
 	}
 	d.InterruptHook = nil
