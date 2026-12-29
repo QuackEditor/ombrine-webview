@@ -1,0 +1,5 @@
+Version 0.5.0
+• Les outils de développement s’ouvrent dans un onglet sur téléphone.
+• Les commandes suivent la taille du texte du système.
+• JavaScript plus rapide et prise en charge des modules JSON.
+• Corrections des réglages des sites, du focus clavier, des liens et des champs de texte.

@@ -1,0 +1,5 @@
+Version 0.5.0
+• Developer tools open in a separate tab on phones.
+• Browser controls follow the system text size.
+• Faster JavaScript execution and support for JSON modules.
+• Fixes for site controls, keyboard focus, links and text fields.

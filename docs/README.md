@@ -57,6 +57,7 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 | [Building](building.md) | Building from source, cross-compiling and packaging. |
 | [Testing](testing.md) | Running the tests, conformance suites and fuzzing. |
 | [Releasing](releasing.md) | Reproducible builds, release archives with SHA-256 checksums, the Android APK, the iOS IPA you sign yourself, and icons. |
+| [F-Droid listing](fdroid.md) | Descriptions, translations, Android screenshots and release notes for the app listing. |
 | [Contributing](../CONTRIBUTING.md) | How to send changes. |
 | [Changelog](../CHANGELOG.md) | What changed in each version. |
 | [Third-party notices](../THIRD_PARTY_NOTICES.md) | Code from other projects and its licenses. |

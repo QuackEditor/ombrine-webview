@@ -1,0 +1,15 @@
+Ombrine est un navigateur indépendant dont les moteurs HTML, CSS et JavaScript sont écrits en Go. Il n’utilise ni Chromium, ni WebKit, ni Gecko.
+
+Des outils intégrés pour naviguer :
+• Bloquez les publicités et les traqueurs avec le bloqueur de contenu.
+• Autorisez JavaScript, limitez-le aux scripts du site visité ou bloquez-le.
+• Gérez les autorisations des sites pour les cookies, la caméra, le microphone et la localisation.
+• Organisez les pages en onglets et utilisez les onglets privés pour une session de navigation distincte.
+• Lisez les articles en mode lecture, recherchez du texte dans une page et réglez le zoom.
+• Choisissez une interface claire ou sombre.
+
+Ombrine n’envoie aucune télémétrie. Les paramètres permettent de choisir vos préférences de confidentialité, notamment le DNS sécurisé et la navigation en mode HTTPS uniquement.
+
+La version Android est une préversion. Certains sites peuvent mal fonctionner et les applications web exigeantes peuvent être lentes. Les extensions, la lecture de contenus protégés par DRM et la synchronisation entre navigateurs ne sont pas prises en charge.
+
+Nécessite Android 10 ou une version ultérieure.

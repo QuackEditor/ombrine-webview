@@ -1,0 +1,15 @@
+Ombrine is an independent web browser with its own HTML, CSS and JavaScript engines written in Go. It does not use Chromium, WebKit or Gecko.
+
+Browse with built-in controls:
+• Block ads and trackers with the integrated content blocker.
+• Choose whether JavaScript is allowed, limited to first-party scripts or blocked.
+• Manage site permissions for cookies, camera, microphone and location.
+• Organize pages in tabs and use private tabs for a separate browsing session.
+• Read articles in reader view, find text on a page and adjust the zoom.
+• Choose a light or dark interface.
+
+Ombrine sends no telemetry. Settings let you choose your privacy preferences, including secure DNS and HTTPS-Only browsing.
+
+The Android version is an early preview. Some websites may not work correctly, and demanding web applications can be slow. Extensions, DRM playback and browser sync are not supported.
+
+Requires Android 10 or later.
