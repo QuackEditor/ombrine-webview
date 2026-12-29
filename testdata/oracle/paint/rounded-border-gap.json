@@ -1,0 +1,6 @@
+{
+  "title": "A circular border with one transparent side forms a continuous arc",
+  "probes": [
+    { "pixels": true, "clip": [0, 0, 80, 80] }
+  ]
+}

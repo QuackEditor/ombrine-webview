@@ -1,0 +1,6 @@
+{
+  "title": "Rounded joins follow border widths, including missing sides and sharp inner corners",
+  "probes": [
+    { "pixels": true, "clip": [0, 0, 331, 140] }
+  ]
+}
