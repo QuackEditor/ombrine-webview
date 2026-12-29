@@ -208,6 +208,17 @@ func NewFontDB() *FontDB {
 	return db
 }
 
+// NewFontDBDirs is NewFontDB scanning dirs instead of DefaultFontDirs:
+// for a sandboxed process that may read exactly those directories and
+// could not compute the list itself (no HOME, an unlistable glob).
+func NewFontDBDirs(dirs []string) *FontDB {
+	db := newFontDB(hostFontOS(), append([]string(nil), dirs...))
+	if systemEmoji.Load() {
+		db.plat = db.plat.withSystemEmoji()
+	}
+	return db
+}
+
 // newFontDB builds a database that uses the family tables of goos and
 // scans dirs for system fonts.
 func newFontDB(goos string, dirs []string) *FontDB {

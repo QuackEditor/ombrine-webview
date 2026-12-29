@@ -98,8 +98,8 @@ type tab struct {
 	navTokens []navToken // the browser's navigations, newest last
 	state     proto.State
 	seq       uint64
-	top       uint64 // the browser's ID of the current top-level document
-	topLocal  bool   // top is the opaque record of a local document (data:, about:blank)
+	top       uint64   // the browser's ID of the current top-level document
+	topLocal  bool     // top is the opaque record of a local document (data:, about:blank)
 	holds     []func() // HoldTouchScroll releases, oldest first (touch.go)
 }
 

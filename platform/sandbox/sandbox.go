@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -180,7 +181,11 @@ type Child struct {
 	// NoFiles: once locked down the process may open no file (the
 	// Android sandbox): Init must open what Main will need.
 	NoFiles bool
-	s       *helper.Stage2
+	// FontDirs: with ReadFonts on Linux, Android and macOS, the font
+	// directories the process may read, computed by the browser's side
+	// (its HOME, expanded globs); nil elsewhere.
+	FontDirs []string
+	s        *helper.Stage2
 }
 
 // Ready tells the browser that the process serves; payload (nil or a
@@ -231,6 +236,9 @@ func runChild(r Role, s *helper.Stage2) {
 	}
 	defer conn.Close()
 	c := &Child{Caps: caps, Conn: conn, Shm: s.Shm, NoFiles: s.Flags.Mode == helper.ModeSeccompOnly, s: s}
+	if v, ok := os.LookupEnv(envFontDirs); ok && caps&ReadFonts != 0 {
+		c.FontDirs = childFontDirs(v)
+	}
 	if r.Init != nil {
 		if err := r.Init(c); err != nil {
 			s.Fail(err)
@@ -362,3 +370,22 @@ func Launch(role string, p Profile, payload any) (*Process, error) {
 // Stage2 exposes the platform/helper stage under the role, for
 // system-specific tests (escape probes); roles must not need it.
 func (c *Child) Stage2() *helper.Stage2 { return c.s }
+
+// envFontDirs carries the font directories a role may read to its
+// stage 2 (Child.FontDirs), one per line: set by stage 1 from the
+// host's view, before any untrusted input.
+const envFontDirs = "OMBRINE_SANDBOX_FONT_DIRS"
+
+// maxFontDirs bounds the font directories of a role.
+const maxFontDirs = 64
+
+// childFontDirs parses envFontDirs (at most maxFontDirs absolute paths).
+func childFontDirs(v string) []string {
+	var out []string
+	for _, d := range strings.Split(v, "\n") {
+		if len(out) < maxFontDirs && len(d) <= 4096 && filepath.IsAbs(d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}

@@ -10,12 +10,21 @@ import (
 	"browser/gfx/text"
 )
 
-// maxFontDirs bounds the directories a glob may add.
-const maxFontDirs = 64
-
 // fontDirs returns the existing font directories, with the glob entries
 // of text.DefaultFontDirs (macOS MobileAsset fonts) expanded: sandbox
 // rules take literal paths.
+// fontDirsEnv is the envFontDirs entry for dirs (directories whose
+// name holds a newline are left out).
+func fontDirsEnv(dirs []string) string {
+	var keep []string
+	for _, d := range dirs {
+		if !strings.Contains(d, "\n") {
+			keep = append(keep, d)
+		}
+	}
+	return envFontDirs + "=" + strings.Join(keep, "\n")
+}
+
 func fontDirs(extra ...string) []string {
 	var out []string
 	add := func(dir string) {

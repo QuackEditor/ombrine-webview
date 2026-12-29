@@ -38,7 +38,12 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 	// compilers, NVIDIA's JIT).
 	p := &helper.Policy{Env: []string{"TZ=UTC", "LANG=C.UTF-8"}, NoExec: caps&GPU == 0}
 	if caps&ReadFonts != 0 {
-		p.ReadOnly = append(p.ReadOnly, fontDirs("/etc/fonts")...)
+		dirs := fontDirs()
+		p.ReadOnly = append(p.ReadOnly, dirs...)
+		if st, err := os.Stat("/etc/fonts"); err == nil && st.IsDir() {
+			p.ReadOnly = append(p.ReadOnly, "/etc/fonts")
+		}
+		p.Env = append(p.Env, fontDirsEnv(dirs))
 	}
 	if caps&GPU != 0 {
 		d, err := gpusandbox.Detect("")

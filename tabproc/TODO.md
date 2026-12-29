@@ -43,14 +43,10 @@
 - Device IDs a page sees (engine's per-origin hashing) use the tab's
   in-memory salt: they change when the tab process restarts. The
   browser could hand stable per-origin handles instead.
-- User-installed fonts (`~/.local/share/fonts`, `~/Library/Fonts`):
-  the sandbox lets a tab read them, but the tab gets no HOME and so
-  never scans them; single-process mode uses them. Pass the font
-  directories to the tab (Init) instead of having it recompute them.
-- macOS: the MobileAsset font glob (`/System/Library/AssetsV2/
-  com_apple_MobileAsset_Font*`, downloadable CJK faces) needs a listing
-  of AssetsV2, which the tab's profile denies: tabs miss those fonts.
-  Pass the expanded directories to the tab instead (as for user fonts).
+- Windows: tab processes scan only the system fonts, not the user's
+  (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`): the AppContainer cannot
+  read them. (Linux, Android and macOS tabs get the font directories
+  from the sandbox, user fonts and expanded MobileAsset globs included.)
 - Touch input: taps, pans, flings and raw touch events with their
   answers are forwarded (host/touch.go). Still stubs
   (ui/remotepage_stubs.go): long press (it opens the context menu or a

@@ -225,7 +225,7 @@ func Spawn(o SpawnOptions) (*Process, error) {
 		files = append(files, t.extraFiles...)
 	}
 	argv := append([]string{"ombrine-" + o.Role, Marker}, f.Args()...)
-	env := []string{} // nothing inherited: stage 1 builds the role's environment itself
+	env := policyEnv() // only HOME, for the policy: stage 1 builds the role's environment itself
 	if o.Mode == ModeSeccompOnly {
 		env = append(env, androidenv.ChildEnv()...) // stage 1 passes it on
 	}
