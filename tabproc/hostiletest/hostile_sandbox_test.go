@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -408,6 +409,19 @@ func (h *hostile) loop() {
 		case strings.HasSuffix(u, "/fs"):
 			h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
 			h.report("fs sent")
+		case strings.HasSuffix(u, "/search"):
+			// A search of its own choosing, from a web page.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, body, err := h.mux.CallStream(ctx, proto.KSearch, proto.SearchReq{Q: "leak"}.Encode())
+			res := "denied"
+			if err == nil && body != nil {
+				if b, err := io.ReadAll(body); err == nil {
+					res = "got " + strconv.Itoa(len(b))
+				}
+				body.Close()
+			}
+			cancel()
+			h.report("search " + res)
 		case strings.HasSuffix(u, "/relabel"):
 			// The top-level record made opaque, then fullscreen as
 			// "null" after the test's click: the notice must still name
@@ -1430,5 +1444,36 @@ func TestFullscreenRelabelledTop(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("no fullscreen")
+	}
+}
+
+// A tab on a web page cannot have the browser search for it, even
+// after it showed about:search (whose request is only for the page the
+// browser committed).
+func TestSearchNotGranted(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), SearchEndpoint: srv.URL + "/html/",
+		OnState: func(s proto.State) { titles <- s.Title }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	// The browser's search first: its grant must not outlive the page.
+	if err := tab.Navigate("about:search?q=x"); err != nil {
+		t.Fatal(err)
+	}
+	tab.Navigate(srv.URL + "/search")
+	select {
+	case s := <-titles:
+		if s != "search denied" {
+			t.Errorf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	if e := tab.Exit(); e.Reason != host.ExitRunning {
+		t.Fatalf("exit %+v", e)
 	}
 }

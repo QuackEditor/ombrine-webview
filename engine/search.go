@@ -12,6 +12,7 @@ import (
 
 	"browser/dom"
 	htmlp "browser/html"
+	"browser/internal/ddgsearch"
 	"browser/internal/i18n"
 	"browser/netload"
 )
@@ -22,7 +23,7 @@ import (
 // page except escaped text and http(s) link targets.
 
 // SearchEndpoint is the DuckDuckGo HTML endpoint used by about:search.
-var SearchEndpoint = "https://html.duckduckgo.com/html/"
+var SearchEndpoint = ddgsearch.Endpoint
 
 const maxSearchResults = 50
 
@@ -36,30 +37,7 @@ type SearchResult struct {
 
 // searchQuery returns the q (and optional s offset) parameters of an
 // about:search URL.
-func searchQuery(u *url.URL) (q, offset string) {
-	raw := u.RawQuery
-	if raw == "" {
-		if i := strings.IndexByte(u.Opaque, '?'); i >= 0 {
-			raw = u.Opaque[i+1:]
-		}
-	}
-	v, _ := url.ParseQuery(raw)
-	q = strings.TrimSpace(v.Get("q"))
-	if len(q) > 2048 {
-		q = q[:2048]
-	}
-	offset = v.Get("s")
-	for _, c := range offset {
-		if c < '0' || c > '9' {
-			offset = ""
-			break
-		}
-	}
-	if len(offset) > 6 {
-		offset = ""
-	}
-	return
-}
+func searchQuery(u *url.URL) (q, offset string) { return ddgsearch.Query(u) }
 
 // SearchURL returns the about:search URL for terms.
 func SearchURL(terms string) string {
@@ -82,7 +60,7 @@ func (p *Page) fetchSearch(nav *pendingNav) {
 	if q == "" {
 		body = searchPageHTML("", nil, "", "")
 	} else {
-		results, more, ferr := searchDDG(nav.ctx, p.loader, q, offset)
+		results, more, ferr := searchDDG(nav.ctx, p.loader, p.cfg.SearchFetch, q, offset)
 		if errors.Is(ferr, context.Canceled) {
 			err = ferr
 			return
@@ -103,18 +81,18 @@ func (p *Page) fetchSearch(nav *pendingNav) {
 
 // searchDDG fetches and parses one DuckDuckGo result page. more is the
 // offset of the next page ("" if none).
-func searchDDG(ctx context.Context, loader *netload.Loader, q, offset string) ([]SearchResult, string, error) {
-	ep, err := url.Parse(SearchEndpoint)
+// With fetch (Config.SearchFetch) the browser makes the request.
+func searchDDG(ctx context.Context, loader *netload.Loader, fetch func(ctx context.Context, q, offset string) (*netload.Response, error), q, offset string) ([]SearchResult, string, error) {
+	ep, err := ddgsearch.RequestURL(SearchEndpoint, q, offset)
 	if err != nil {
 		return nil, "", err
 	}
-	v := url.Values{"q": {q}}
-	if offset != "" {
-		v.Set("s", offset)
-		v.Set("dc", offset)
+	var resp *netload.Response
+	if fetch != nil {
+		resp, err = fetch(ctx, q, offset)
+	} else {
+		resp, err = loader.Fetch(ctx, netload.Request{URL: ep, Dest: netload.DestDocument})
 	}
-	ep.RawQuery = v.Encode()
-	resp, err := loader.Fetch(ctx, netload.Request{URL: ep, Dest: netload.DestDocument})
 	if err != nil {
 		return nil, "", err
 	}

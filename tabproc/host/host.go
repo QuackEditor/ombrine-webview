@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"browser/internal/ddgsearch"
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/helper"
@@ -32,9 +33,12 @@ import (
 
 // Options describe a tab.
 type Options struct {
-	W, H      int     // viewport in device pixels
-	DPR       float64 // 0: 1
-	Scripting bool
+	// SearchEndpoint overrides about:search's endpoint (tests; ""
+	// for DuckDuckGo's, internal/ddgsearch).
+	SearchEndpoint string
+	W, H           int     // viewport in device pixels
+	DPR            float64 // 0: 1
+	Scripting      bool
 	// MaxTouchPoints > 0: the window is a touch screen (engine.Config).
 	MaxTouchPoints int
 	// MobileViewport, PhoneUI: engine.Config's.
@@ -184,6 +188,7 @@ type Tab struct {
 	fs      pointerLock   // fullscreen (pointerlock.go)
 	touch   touchState    // touch.go
 	menu    menuState     // menu.go
+	search  searchState   // search.go
 	audio   audioOutState // audio.go
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
@@ -411,6 +416,7 @@ func (t *Tab) Close() {
 // Navigate loads u in the tab as a browser-initiated navigation (the
 // address bar): it gets the broker's one-use token for exactly that URL.
 func (t *Tab) Navigate(u string) error {
+	var search bool
 	pu, err := url.Parse(u)
 	if err != nil {
 		return err
@@ -429,6 +435,20 @@ func (t *Tab) Navigate(u string) error {
 			u, pu.Scheme = "about:blank", "about"
 		case "srcdoc":
 			u, pu.Scheme = "about:srcdoc", "about"
+		case "search":
+			// The tab builds the page, the browser makes the request
+			// (search.go): granted to the document committed below.
+			if q, off := ddgsearch.Query(pu); q != "" {
+				v := url.Values{"q": {q}}
+				if off != "" {
+					v.Set("s", off)
+				}
+				u = "about:search?" + v.Encode()
+			} else {
+				u = "about:search"
+			}
+			search = true
+			pu.Scheme = "about"
 		default:
 			return broker.ErrDenied
 		}
@@ -443,6 +463,11 @@ func (t *Tab) Navigate(u string) error {
 		if err != nil {
 			return err
 		}
+		g := id
+		if !search {
+			g = 0
+		}
+		t.grantSearch(g) // only for about:search
 		return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: u, Local: uint64(id)}.Encode())
 	}
 	var tok uint64
@@ -624,6 +649,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		var w wire.Writer
 		w.U64(uint64(id))
 		r.Reply(proto.KOpaqueClient, w.Out())
+	case proto.KSearch:
+		if err := t.searchMsg(m, r); err != nil { // search.go
+			t.fail(fmt.Errorf("host: bad search: %w", err))
+		}
 	case proto.KLongPressAck:
 		a, err := proto.DecodeLongPressAck(m.Payload)
 		if err != nil {

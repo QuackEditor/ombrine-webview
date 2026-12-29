@@ -5,11 +5,6 @@
   `isComic`). Engine: export it from a small shared package so the two
   cannot drift (a type the engine downloads but the broker commits
   gives a tab that origin's authority).
-- `about:search` is an internal page, so with tab processes it runs in
-  the browser process, and it shows HTML fetched from the search
-  engine. Its result links already go to a tab process with an opaque
-  initiator; the page itself should render in a tab process, or the
-  results be reduced to text and links the browser draws.
 - History steps get a 15 s browser-class grant limited to URLs the tab
   committed; a per-entry record (as the engine's session history) would
   be tighter.

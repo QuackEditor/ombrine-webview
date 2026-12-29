@@ -23,6 +23,7 @@ import (
 
 	"browser/engine"
 	"browser/internal/androidenv"
+	"browser/internal/ddgsearch"
 	"browser/internal/i18n"
 	"browser/internal/origin"
 	"browser/netload"
@@ -160,7 +161,7 @@ func (p *remotePage) start() error {
 	p.startGen++
 	gen := p.startGen
 	p.mu.Unlock()
-	t, err := host.Start(host.Options{W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
+	t, err := host.Start(host.Options{SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
@@ -251,19 +252,34 @@ func shownTabURL(committed, claimed string) string {
 	return cu.String()
 }
 
-// internalURL: an about: page other than blank and srcdoc, in any
+// internalURL: an about: page other than blank, srcdoc and search (the
+// tab process builds search results: tabproc/host/search.go), in any
 // spelling (about:BLANK, about://blank).
 func internalURL(raw string) bool {
+	name, ok := aboutPageName(raw)
+	return ok && name != "blank" && name != "srcdoc" && name != "search"
+}
+
+// searchPageURL: about:search, which the browser starts (a search from
+// an internal page goes without the page's authority).
+func searchPageURL(raw string) bool {
+	name, ok := aboutPageName(raw)
+	return ok && name == "search"
+}
+
+func aboutPageName(raw string) (string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || !strings.EqualFold(u.Scheme, "about") {
-		return false
+		return "", false
 	}
 	name := u.Opaque
 	if name == "" {
 		name = u.Host
 	}
-	name = strings.ToLower(strings.TrimLeft(name, "/"))
-	return name != "blank" && name != "srcdoc"
+	if i := strings.IndexAny(name, "?#"); i >= 0 {
+		name = name[:i]
+	}
+	return strings.ToLower(strings.TrimLeft(name, "/")), true
 }
 
 // remoteLocalURL reduces local documents to an opaque address.
@@ -364,21 +380,52 @@ func (p *remotePage) showURL(t *host.Tab, claimed string, force bool) {
 		// the local ones (less trust) and its exact source view.
 		claimed = committed
 	}
-	p.showAddressLocked(committed, claimed, force)
+	search := ""
+	if s := searchClaim(claimed); s != "" && t.OnSearchPage() {
+		// The search page the browser committed (its own links and
+		// search box keep it there): its terms, never another page.
+		search = s
+	}
+	p.showAddressLocked(committed, claimed, search, force)
+}
+
+// searchClaim is an about:search claim rebuilt from its terms, "" for
+// another URL.
+func searchClaim(claimed string) string {
+	if !searchPageURL(claimed) {
+		return ""
+	}
+	u, err := url.Parse(claimed)
+	if err != nil {
+		return ""
+	}
+	q, off := ddgsearch.Query(u)
+	if q == "" {
+		return "about:search"
+	}
+	v := url.Values{"q": {q}}
+	if off != "" {
+		v.Set("s", off)
+	}
+	return "about:search?" + v.Encode()
 }
 
 func (p *remotePage) showAddress(committed, claimed string, force bool) {
 	p.addrMu.Lock()
 	defer p.addrMu.Unlock()
-	p.showAddressLocked(committed, claimed, force)
+	p.showAddressLocked(committed, claimed, "", force)
 }
 
 // showAddressLocked: p.addrMu is held, so the address and security
 // state the UI gets are one pair, never interleaved with another's.
-func (p *remotePage) showAddressLocked(committed, claimed string, force bool) {
+// search is the about:search URL to show (searchClaim), if the tab is
+// on the browser's search page.
+func (p *remotePage) showAddressLocked(committed, claimed, search string, force bool) {
 	u := shownTabURL(committed, claimed)
 	p.mu.Lock()
-	if local := remoteLocalURL(claimed); local != "" {
+	if search != "" {
+		p.localURL = search
+	} else if local := remoteLocalURL(claimed); local != "" {
 		p.localURL = local
 	}
 	if p.localURL != "" {

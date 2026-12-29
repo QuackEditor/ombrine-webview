@@ -152,7 +152,8 @@ type Config struct {
 	OnURL         func(url string)
 	// WebNavigation, if set, is offered each top-level navigation to a
 	// URL that is not an internal page or a file (http, https, data,
-	// view-source, blob...) before the page starts it: true means the
+	// view-source, blob...), or to about:search (its results come from
+	// the web), before the page starts it: true means the
 	// caller takes it over (a page kept for internal pages, whose web
 	// navigations run in a sandboxed tab process) and this page does not
 	// load it. initiator is the document that started it, nil for the
@@ -173,6 +174,11 @@ type Config struct {
 	// then go without a client). Called on the page loop; may block
 	// briefly (tabproc asks the browser).
 	OpaqueClient func(parent, id uint64, sandbox bool, url string) uint64
+	// SearchFetch, when set, makes about:search's request (terms q,
+	// result offset) for the page: tabproc asks the browser, as a tab
+	// process has no network of its own. The page still parses the
+	// response and builds the results page itself.
+	SearchFetch func(ctx context.Context, q, offset string) (*netload.Response, error)
 	// OnSecurity, called right before every OnURL with the same URL,
 	// reports the security state of what the address bar shows: an
 	// error page instead of the site's document (no padlock), a TLS or

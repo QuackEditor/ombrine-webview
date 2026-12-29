@@ -72,6 +72,7 @@ const (
 	KAudioOutCtl           // call (tab to parent): AudioOutCtl; reply: AudioOutState once done
 	KAudioOutState         // notify (parent to tab): AudioOutState, a stream's progress
 	KOpaqueClient          // call (tab to parent): OpaqueClient; reply: the opaque document's ID (u64)
+	KSearch                // stream call (tab to parent): SearchReq; stream: SearchHead, then the body (search.go)
 )
 
 // Command ops (KCommand).

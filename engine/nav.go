@@ -341,7 +341,7 @@ func (p *Page) navigate(req navRequest) {
 		}
 		p.showError(raw, err)
 	}
-	if err == nil && u != nil && p.cfg.WebNavigation != nil && !strings.EqualFold(u.Scheme, "about") && !strings.EqualFold(u.Scheme, "file") && !strings.EqualFold(u.Scheme, "javascript") {
+	if err == nil && u != nil && p.cfg.WebNavigation != nil && (!strings.EqualFold(u.Scheme, "about") || aboutName(u) == "search") && !strings.EqualFold(u.Scheme, "file") && !strings.EqualFold(u.Scheme, "javascript") {
 		var from *url.URL
 		if !req.browserInitiated() {
 			from = req.initiator

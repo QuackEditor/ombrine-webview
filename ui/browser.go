@@ -652,7 +652,7 @@ func (b *Browser) newInternalPage(t *tab) *engine.Page {
 				}
 				t.page = w.newTabPage(t)
 				self.Close()
-				if rp, ok := t.page.(*remotePage); ok && initiator != nil {
+				if rp, ok := t.page.(*remotePage); ok && initiator != nil && !searchPageURL(u) {
 					// A link of the internal page (search results come
 					// from the web): its authority, not the browser's.
 					rp.navigate(u, &openerRef{opener: host.OpenerFromURL(initiator.String())}, "")
