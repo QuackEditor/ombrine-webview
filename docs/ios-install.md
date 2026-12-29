@@ -122,6 +122,7 @@ security settings.
 
 | Method | Computer needed | Computer OS | Refreshes without a computer | Free-account slots left for your apps |
 |---|---|---|---|---|
+| [iLoader (direct install)](#iloader-direct-install) | Yes (install and refresh) | Linux, macOS, Windows | No (repeat the USB install) | 3 (no store app on device) |
 | [AltStore Classic](#altstore-classic) | Yes (install and refresh) | macOS, Windows | No (Wi-Fi or USB with AltServer) | 2 (AltStore takes 1 of 3) |
 | [SideStore](#sidestore) | Setup only | macOS, Windows, Linux | Yes (Wi-Fi + local VPN) | 2 (SideStore takes 1 of 3) |
 | [Sideloadly](#sideloadly) | Yes (install and refresh) | macOS, Windows | No (Wi-Fi daemon or USB) | 3 (no store app on device) |
@@ -153,6 +154,154 @@ iOS can verify the certificate with Apple.
    confirm after the restart).
 
 You only need to do this once per Apple ID on the device.
+
+## iLoader (direct install)
+
+[iLoader](https://iloader.app/) signs and installs Ombrine's `.ipa`
+directly from Linux, macOS or Windows. It does not need AltStore or an
+on-device store app. This route was tested with iLoader **2.4.8** on
+Linux and an iPad running **iPadOS 18.6**, using the **iloader** Anisette
+server.
+
+### What you need
+
+- **Computer:** Linux with `usbmuxd` installed and running, macOS, or
+  Windows with iTunes installed. Download iLoader from
+  [iloader.app](https://iloader.app/) or its
+  [official releases](https://github.com/nab138/iloader/releases).
+- **USB cable**, an unlocked iPhone or iPad, and a **device passcode**.
+- **Apple Account:** free or paid, with access to its two-factor
+  authentication prompts.
+- The [downloaded and verified Ombrine `.ipa`](#download-and-verify-the-ipa).
+
+### Steps
+
+1. Connect your iPhone or iPad by USB, unlock it, and tap **Trust** on
+   the device if asked. Enter your device passcode there when prompted.
+2. Open iLoader. In **Settings › Anisette Server**, select **iloader**.
+   This is the signing helper used in the tested installation.
+3. Sign in with your Apple Account in iLoader and complete two-factor
+   authentication. Being signed in to iCloud in a web browser does not
+   sign you in to iLoader.
+4. Select your device's **USB** entry under **Devices**.
+5. Click **Import IPA**, choose the verified
+   `ombrine-VERSION-ios-unsigned.ipa`, and wait for signing and
+   installation to finish.
+6. On your iPhone or iPad, enable **Developer Mode** (iOS 16+) and
+   **trust the developer profile**, as described
+   [above](#before-you-install-apple-limits-and-ios-settings). Then open
+   Ombrine.
+
+If selecting the device fails with **Failed to enable Wi-Fi debugging:
+MissingValue**, check that a device passcode is set, leave the device
+unlocked, and retry. For a missing pairing file, reconnect by USB,
+accept any Trust prompt, refresh the device list, and select it again.
+
+If signing fails while contacting an Anisette server, check your
+computer's internet connection and confirm **iloader** is selected in
+**Settings › Anisette Server**. That selection worked in our test after
+an attempt using `mac-ani.jkcoxson.com` failed. Server availability and
+Apple's authentication requirements can change; a server error does not
+necessarily mean your password is wrong.
+
+### Expiry, refresh and updates
+
+With a free Apple Account, Ombrine expires after **7 days**. Reconnect
+over USB and repeat **Import IPA** with the same Apple Account to
+re-sign it before expiry, or to install a newer verified release.
+**Do not uninstall Ombrine first**: installing over the existing app
+preserves its profile when the signing account and bundle ID stay the
+same. This route does not set up automatic refreshes.
+
+iLoader does not install a companion app, so all **3 free-account app
+slots** remain available for your apps. Paid-account signing limits are
+listed [above](#free-apple-id-vs-paid-apple-developer-account).
+
+### Debugging from Linux over USB
+
+The iLoader-installed app can be debugged without SSH access to the
+iPhone or iPad. The tested installation retained **`get-task-allow`**,
+the entitlement that permits debugger attachment. Keep **Developer Mode**
+enabled and the developer profile trusted.
+
+The following route was tested on **iPadOS 18.6**, with
+**pymobiledevice3 11.84.0**, **LLDB 19.1.7**, and the iLoader-signed
+Ombrine **0.5.0 (build 500)**. Attachment, a native thread backtrace,
+register reads, and detachment all worked. These tunnel commands are
+for **iOS/iPadOS 17.4 and later**.
+
+1. Install **LLDB**, **Python 3 with venv support**, and **usbmuxd**
+   using your Linux distribution's package manager. Install
+   [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) in a
+   virtual environment:
+
+   ```sh
+   python3 -m venv ~/.venvs/ombrine-ios-debug
+   . ~/.venvs/ombrine-ios-debug/bin/activate
+   python -m pip install pymobiledevice3==11.84.0
+   ```
+
+2. Connect the device by USB, unlock it, accept any Trust prompt, and
+   open Ombrine. Mount the matching developer image:
+
+   ```sh
+   pymobiledevice3 mounter auto-mount
+   ```
+
+   This downloads the image if needed and personalizes it through
+   Apple's service, so an internet connection is required. A missing
+   image can cause the debugger handshake to fail even when other
+   developer services work.
+
+3. Start a kernel tunnel on Linux and leave this terminal running:
+
+   ```sh
+   sudo "$VIRTUAL_ENV/bin/pymobiledevice3" lockdown start-tunnel
+   ```
+
+   `sudo` is for the Linux tunnel interface; no root access on the iPad
+   is needed. Note the **RSD Address** and **RSD Port** it prints.
+
+4. In a second terminal, activate the same virtual environment. Find
+   Ombrine's installed bundle identifier:
+
+   ```sh
+   . ~/.venvs/ombrine-ios-debug/bin/activate
+   pymobiledevice3 apps list --type User
+   ```
+
+   iLoader appends your Apple Team ID, giving an identifier such as
+   `org.ombrine.browser.TEAMID`. Use the actual installed identifier,
+   not the unsigned IPA's original `org.ombrine.browser`.
+
+5. Attach using the address, port and bundle identifier from above:
+
+   ```sh
+   pymobiledevice3 developer debugserver lldb \
+     --rsd RSD_ADDRESS RSD_PORT org.ombrine.browser.TEAMID
+   ```
+
+   Replace all three placeholders. Pass the **installed bundle ID**;
+   passing an IPA instead would request installation. Attachment stops
+   the app. In LLDB, inspect it and detach when finished:
+
+   ```text
+   process status
+   thread backtrace -c 6
+   register read pc sp fp
+   process detach
+   quit
+   ```
+
+   Detachment lets Ombrine resume. Stop the tunnel with **Ctrl+C** in
+   the first terminal afterward.
+
+The initial attachment can take several minutes while LLDB reads system
+libraries from device memory. An **unable to locate SDK** message or a
+missing shared-cache warning did not prevent the tested attachment.
+Release builds have limited symbols; source lines and variable inspection
+need a matching debug build and symbols. This test does not establish
+full Swift or Go source-level debugging support on Linux.
 
 ## AltStore Classic
 
@@ -244,8 +393,8 @@ has no 3-app limit.
 
 [SideStore](https://sidestore.io) is a fork of AltStore that refreshes
 apps directly on your iPhone or iPad over Wi-Fi, with no computer needed
-after the initial setup. It is also the only `.ipa` signing tool here
-that supports **Linux** for the initial setup.
+after the initial setup. Its initial setup also supports **Linux** via
+[iLoader](#iloader-direct-install).
 
 After setting up SideStore, add `https://ombrine.org/altstore.json` in
 its **Sources** screen, then install Ombrine from the listing. The same
@@ -461,7 +610,7 @@ To update Ombrine on iPhone or iPad:
 
 Your Ombrine profile carries over as long as the installed app keeps the
 same bundle ID (`org.ombrine.browser`, or the custom bundle ID you chose
-in Xcode). Note that AltStore and SideStore automatically append your
+in Xcode). Note that iLoader, AltStore and SideStore append your
 Apple Team ID to `org.ombrine.browser` when signing; as long as you keep
 using the same tool and Apple ID, the bundle ID stays the same and the
 update overwrites the old app in place. Switching to a different signing
@@ -485,6 +634,10 @@ with an empty profile.
     servers, and you can self-host your own).
   - **Sideloadly** is closed-source and uses a remote Anisette server by
     default (with a local Anisette option).
+  - **iLoader** is open-source and uses a remote Anisette server for
+    signing headers. The tested route uses its **iloader** server
+    selection. Enter your Apple Account credentials only in iLoader's
+    sign-in window.
   - If you prefer not to enter your main Apple ID into a third-party
     tool, you can use a separate Apple ID for sideloading.
 - **Verify the hash first.** Always download Ombrine from the official
