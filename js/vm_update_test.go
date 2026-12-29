@@ -4,6 +4,18 @@ import "testing"
 
 func TestNumericPropertyUpdate(t *testing.T) {
 	for _, tc := range []struct{ name, script, want string }{
+		{"scaleAndMove", `
+    function step(p){'use strict';p.v *= 0.5;p.x += p.v;p.y -= p.v}
+    let p={x:1,y:2,v:4},log=[];
+    for(let i=0;i<80;i++){p.v=4;step(p)}
+    log.push(p.x,p.y,p.v);
+    p.v=-0;step(p);log.push(Object.is(p.v,-0));
+    p.v={valueOf(){log.push("value");return 8}};step(p);
+    log.push(p.x,p.y,p.v);
+    Object.defineProperty(p,"v",{get(){log.push("read");return 8},set(n){log.push("set"+n)}});
+    step(p);log.push(p.x,p.y);
+    Object.freeze(p);try{step(p)}catch(e){log.push(e.name)}
+    log.join()`, "161,-158,2,true,value,165,-162,4,read,set4,read,read,173,-170,read,set4,read,TypeError"},
 		{"results", `
     function step(x,y,z){ let v=z; x.f++; --x.g; let old=x.f--; let now=++x.g; x.f+=x.f; let sum=(x.f+=y.g); x.g*=v; x.g-=1; x.g/=2; return [old,now,sum,x.f,x.g].join() }
     let a={f:3,g:4}, b={g:2};
@@ -115,5 +127,37 @@ func TestQuickPropertyUpdateGuards(t *testing.T) {
 	}
 	if text := rt.ToGoString(got); text != "61,2,value,4,read,5,read,7,8,TypeError,n,2" {
 		t.Fatal(text)
+	}
+}
+
+func TestQuickPropertyUpdateSameReceiver(t *testing.T) {
+	rt := New()
+	fn, err := rt.RunScript("move.js", "(function(p){p.x += p.v})")
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := rt.RunScript("point.js", "({x:1,v:2})")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rt.Call(fn, Undefined, obj); err != nil {
+		t.Fatal(err)
+	}
+	fc := fn.obj().fn.code
+	if len(fc.code) < 16 || fc.code[2] != opDup || fc.code[6] != opFArgGetProp {
+		t.Fatal(fc.disassemble())
+	}
+	c := fc.code[2:]
+	f := frame{code: fc}
+	stack := []Value{obj}
+	read := &fc.ics[c[8]]
+	dst := &obj.obj().slots[fc.ics[c[12]].slot]
+	read.version++
+	if n := quickPropertyUpdate(obj.obj(), &f, c, stack); n != 0 || dst.num != 3 {
+		t.Fatal("stale source cache changed state")
+	}
+	read.version--
+	if n := quickPropertyUpdate(obj.obj(), &f, c, stack); n != 14 || dst.num != 5 {
+		t.Fatal("same receiver hit", n, dst.num)
 	}
 }
