@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rounded border joins with unequal widths</title>
+<style>
+body { margin: 0; background: white; display: flex }
+div { width: 100px; height: 100px; border-radius: 30px }
+.single { border-top: 20px solid red }
+.thin { border: 20px solid red; border-left: 1px solid blue }
+.sharp { border: 5px solid blue; border-top: 30px solid red; border-radius: 20px 0 0 0 }
+</style>
+<div class="single"></div>
+<div class="thin"></div>
+<div class="sharp"></div>
