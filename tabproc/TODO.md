@@ -25,3 +25,10 @@
   back to the tab, and MouseEvent.DX/DY in proto input encoding (a
   move coalescing in tabproc, if added, must sum DX/DY). The grab,
   banner, Escape and PointerUnlockEvent stay in the browser.
+- Time zone: tab processes do not get the browser's zone. The Linux
+  and macOS sandboxes set TZ=UTC, so Date in a tab shows UTC; a Windows
+  tab reads the system zone. Send the zone name in the tab's start
+  message and set time.Local there (time/tzdata is linked in).
+- Windows: frames.release is a no-op (Linux frees hidden tabs' frame
+  pages with MADV_REMOVE). Decommitting a view of a pagefile-backed
+  section needs a kernel32 call (unsafe, in the security-unsafe list).

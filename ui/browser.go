@@ -43,7 +43,8 @@ type Config struct {
 	Home     string // initial URL ("" = about:blank)
 	Quiet    bool   // do not print console messages
 	// TabProcesses runs tabs in sandboxed tab processes (experimental,
-	// Linux: docs/tab-isolation.md; also BROWSER_TAB_PROCESS=1).
+	// Linux and Windows: docs/tab-isolation.md; also
+	// BROWSER_TAB_PROCESS=1).
 	TabProcesses bool
 	ForcedDark   bool // forced dark reading mode (toggled with Ctrl+Shift+D)
 	// Private marks a private window: the chrome uses the private theme

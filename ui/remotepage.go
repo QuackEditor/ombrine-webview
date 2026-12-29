@@ -1,10 +1,10 @@
 package ui
 
 // A tab's page in a sandboxed tab process (tabproc/host;
-// docs/tab-isolation.md), behind BROWSER_TAB_PROCESS=1 on Linux while
-// it is incomplete. It gets the hooks an in-process page would
-// (tabPageConfig) and drives them from the tab's messages; what it does
-// not support yet is in remotepage_stubs.go.
+// docs/tab-isolation.md), behind BROWSER_TAB_PROCESS=1 on Linux and
+// Windows while it is incomplete. It gets the hooks an in-process page
+// would (tabPageConfig) and drives them from the tab's messages; what it
+// does not support yet is in remotepage_stubs.go.
 //
 // The tab is not trusted: the address bar shows the URL the tab reports
 // only within the origin of the document the browser committed for it
@@ -32,7 +32,7 @@ import (
 // remoteTabsEnabled: new tabs run in sandboxed tab processes (on: the
 // -tab-process flag, Config.TabProcesses; or BROWSER_TAB_PROCESS=1).
 func remoteTabsEnabled(on bool) bool {
-	return runtime.GOOS == "linux" && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
+	return (runtime.GOOS == "linux" || runtime.GOOS == "windows") && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
 }
 
 // navRevert is how long the address bar keeps a URL the user asked for
