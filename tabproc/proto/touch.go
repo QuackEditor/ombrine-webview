@@ -29,7 +29,9 @@ type TouchInput struct {
 	X, Y    int // TouchTap, TouchScroll: page-area device pixels
 	DX, DY  float64
 	Mods    platform.Mods
-	Hold    bool // TouchHold: true holds, false releases
+	Hold    bool    // TouchHold: true holds, false releases
+	Scale   float64 // Pinch: the scale change since the last step
+	FX, FY  float64 // Pinch, DoubleTap: page-area device pixels
 }
 
 // TouchInput ops.
@@ -38,6 +40,9 @@ const (
 	TouchTap    = inTap
 	TouchScroll = inTouchScroll
 	TouchHold   = inTouchHold
+	Pinch       = inPinch
+	PinchEnd    = inPinchEnd
+	DoubleTap   = inDoubleTap
 )
 
 // maxTouchCoord bounds touch coordinates (as DecodeInput's).
@@ -109,10 +114,32 @@ func EncodeTouchHold(hold bool) []byte {
 	return w.Out()
 }
 
+// EncodePinch encodes a pinch step (engine.Page.PinchZoom).
+func EncodePinch(scaleDelta, fx, fy float64) []byte {
+	var w wire.Writer
+	w.U8(inPinch)
+	w.F64(scaleDelta)
+	w.F64(fx)
+	w.F64(fy)
+	return w.Out()
+}
+
+// EncodePinchEnd encodes the end of a pinch.
+func EncodePinchEnd() []byte { return []byte{inPinchEnd} }
+
+// EncodeDoubleTap encodes a double tap at x, y (engine.Page.DoubleTapZoom).
+func EncodeDoubleTap(x, y float64) []byte {
+	var w wire.Writer
+	w.U8(inDoubleTap)
+	w.F64(x)
+	w.F64(y)
+	return w.Out()
+}
+
 // IsTouchInput reports whether a KInput payload is touch input
 // (DecodeTouchInput) rather than an event for DecodeInput.
 func IsTouchInput(b []byte) bool {
-	return len(b) > 0 && b[0] >= inTouch && b[0] <= inTouchHold
+	return len(b) > 0 && b[0] >= inTouch && b[0] <= inDoubleTap
 }
 
 func finiteIn(v, lim float64) bool { return !math.IsNaN(v) && v >= -lim && v <= lim }
@@ -164,6 +191,13 @@ func DecodeTouchInput(b []byte) (TouchInput, error) {
 		ok = okx && oky && finiteIn(in.DX, 1e6) && finiteIn(in.DY, 1e6)
 	case inTouchHold:
 		in.Hold = r.Bool()
+	case inPinch:
+		in.Scale, in.FX, in.FY = r.F64(), r.F64(), r.F64()
+		ok = in.Scale >= 1e-3 && in.Scale <= 1e3 && finiteIn(in.FX, maxTouchCoord) && finiteIn(in.FY, maxTouchCoord)
+	case inPinchEnd:
+	case inDoubleTap:
+		in.FX, in.FY = r.F64(), r.F64()
+		ok = finiteIn(in.FX, maxTouchCoord) && finiteIn(in.FY, maxTouchCoord)
 	default:
 		return TouchInput{}, ErrBad
 	}

@@ -136,3 +136,37 @@ document.title = "ready"
 	}
 }
 
+// A mobile-viewport page in a tab process: laid out 980 CSS px wide,
+// pinch and double-tap zoom change its scale, which the browser learns.
+func TestTabPinchZoom(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><body style="margin:0;height:3000px"><script>
+const show = () => { document.title = innerWidth + " " + Math.round(visualViewport.scale * 100) }
+visualViewport.onresize = show
+show()
+</script>`))
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	tab, err := Start(Options{W: 490, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		MaxTouchPoints: 5, MobileViewport: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate(srv.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	// 490 device px for 980 CSS px: half scale, the minimum
+	w.until(t, "the mobile layout", func(s proto.State, _ *image.RGBA) bool {
+		return s.Title == "980 50" && s.Scale == 0.5 && s.MinScale == 0.5 && s.MaxScale > 1
+	})
+	tab.PinchZoom(1.5, 245, 150)
+	tab.PinchZoom(4.0/3, 245, 150) // 2× in all
+	tab.PinchEnd()
+	w.until(t, "the pinch", func(s proto.State, _ *image.RGBA) bool { return s.Title == "490 100" && s.Scale == 1 })
+	tab.DoubleTapZoom(100, 100) // above the minimum: back out to it
+	w.until(t, "the double tap", func(s proto.State, _ *image.RGBA) bool { return s.Title == "980 50" && s.Scale == 0.5 })
+}

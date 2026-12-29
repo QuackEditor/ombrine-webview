@@ -25,6 +25,12 @@ func (t *tab) touch(p *engine.Page, in proto.TouchInput) {
 		p.Tap(in.X, in.Y, in.Mods)
 	case proto.TouchScroll:
 		p.TouchScroll(in.X, in.Y, in.DX, in.DY)
+	case proto.Pinch:
+		p.PinchZoom(in.Scale, in.FX, in.FY)
+	case proto.PinchEnd:
+		p.PinchEnd()
+	case proto.DoubleTap:
+		p.DoubleTapZoom(in.FX, in.FY)
 	case proto.TouchHold:
 		t.mu.Lock()
 		var release func()
@@ -41,4 +47,20 @@ func (t *tab) touch(p *engine.Page, in proto.TouchInput) {
 			release()
 		}
 	}
+}
+
+// reportScale tells the browser the page scale and its limits when they
+// changed (after a frame: a pinch, a double tap, a viewport meta tag or
+// a resize changes the rendering).
+func (t *tab) reportScale(p *engine.Page) {
+	s, lo, hi := p.PageScale()
+	clamp := func(v float64) float64 { return min(max(v, 0), proto.MaxPageScale) } // what the browser accepts
+	s, lo, hi = clamp(s), clamp(lo), clamp(hi)
+	t.mu.Lock()
+	same := t.state.Scale == s && t.state.MinScale == lo && t.state.MaxScale == hi
+	t.mu.Unlock()
+	if same || !(lo <= hi) {
+		return
+	}
+	t.setState(func(st *proto.State) { st.Scale, st.MinScale, st.MaxScale = s, lo, hi })
 }

@@ -47,13 +47,14 @@
   (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`): the AppContainer cannot
   read them. (Linux, Android and macOS tabs get the font directories
   from the sandbox, user fonts and expanded MobileAsset globs included.)
-- Touch input: taps, pans, flings and raw touch events with their
-  answers are forwarded (host/touch.go). Still stubs
-  (ui/remotepage_stubs.go): long press (it opens the context menu or a
-  touch selection, both absent from tab processes), the touch selection
-  handles and commands, pinch and double-tap zoom (PageScale,
-  PinchZoom, DoubleTapZoom), TouchPanImmediate (false: a pan always waits
-  for the page's answer).
+- Touch input: taps, pans, flings, raw touch events with their answers,
+  pinch and double-tap zoom are forwarded (host/touch.go; the tab
+  reports its page scale in State). Still stubs (ui/remotepage_stubs.go):
+  long press (it opens the context menu or a touch selection, both
+  absent from tab processes), the touch selection handles and commands,
+  TouchPanImmediate (false: a pan always waits for the page's answer).
+- DisplayScale (engine.Config) does not reach tab processes: a PDF in a
+  zoomed tab draws its viewer's chrome at the page zoom, not at 100%.
 - Audio output: tab processes cannot reach the system's sound service
   (on macOS, CoreAudio crashed the tab with SIGBUS, issue #33). Stopgap:
   the tab disables audio output at start-up and pages play silently

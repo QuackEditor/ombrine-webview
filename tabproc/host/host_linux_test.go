@@ -148,4 +148,3 @@ document.title = "w " + r.join(" ");
 	}
 	t.Log(full)
 }
-

@@ -28,8 +28,6 @@ func (p *remotePage) DesktopSite() (r0 bool) { return }
 
 func (p *remotePage) Do(ctx context.Context, fn func(d *engine.Doc)) (r0 bool) { return }
 
-func (p *remotePage) DoubleTapZoom(x, y float64) {}
-
 func (p *remotePage) ExternalDrag(e platform.DragEvent) {}
 
 func (p *remotePage) JavaScriptNeeded() (r0 bool) { return }
@@ -46,8 +44,6 @@ func (p *remotePage) PDFZoom() (r0 float64, r1 bool) { return }
 
 func (p *remotePage) PDFZoomStep(dir int) {}
 
-func (p *remotePage) PageScale() (scale, minScale, maxScale float64) { return }
-
 func (p *remotePage) PickerCommit(filter string) {}
 
 func (p *remotePage) PickerEnd() {}
@@ -55,10 +51,6 @@ func (p *remotePage) PickerEnd() {}
 func (p *remotePage) PickerSheetDone(id uint64, value string) {}
 
 func (p *remotePage) PickerUnlockScroll() {}
-
-func (p *remotePage) PinchEnd() {}
-
-func (p *remotePage) PinchZoom(scaleDelta, fx, fy float64) {}
 
 func (p *remotePage) ReaderState() (r0 engine.ReaderState) { return }
 

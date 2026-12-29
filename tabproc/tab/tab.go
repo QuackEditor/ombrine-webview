@@ -291,6 +291,7 @@ func (t *tab) start(in proto.Init) error {
 	t.page = engine.NewPage(engine.Config{
 		Width: in.W, Height: in.H, DPR: in.DPR,
 		Loader: loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
+		MobileViewport: in.MobileViewport, PhoneUI: in.PhoneUI,
 		Fonts: fonts, // files.go: nil but in the Android sandbox
 		OnPointerLock: func(on bool, origin string) {
 			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
@@ -386,6 +387,7 @@ func (t *tab) publish() {
 		if t.mux.Notify(proto.KFrame, proto.EncodeFrame(epoch, a)) != nil {
 			return
 		}
+		t.reportScale(p) // touch.go
 	}
 }
 

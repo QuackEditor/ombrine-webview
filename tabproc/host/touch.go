@@ -130,3 +130,16 @@ func (t *Tab) activated() {
 	t.act.last, t.act.consumed = time.Now(), false
 	t.act.mu.Unlock()
 }
+
+// PinchZoom sends a pinch step (as engine.Page.PinchZoom).
+func (t *Tab) PinchZoom(scaleDelta, fx, fy float64) {
+	t.mux.Notify(proto.KInput, proto.EncodePinch(scaleDelta, fx, fy))
+}
+
+// PinchEnd ends a pinch.
+func (t *Tab) PinchEnd() { t.mux.Notify(proto.KInput, proto.EncodePinchEnd()) }
+
+// DoubleTapZoom zooms in or out around x, y (as engine.Page.DoubleTapZoom).
+func (t *Tab) DoubleTapZoom(x, y float64) {
+	t.mux.Notify(proto.KInput, proto.EncodeDoubleTap(x, y))
+}

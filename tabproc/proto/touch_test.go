@@ -30,6 +30,15 @@ func TestTouchRoundTrip(t *testing.T) {
 			t.Errorf("hold %v: %+v %v", h, in, err)
 		}
 	}
+	if in, err := DecodeTouchInput(EncodePinch(1.25, 30, 40)); err != nil || in.Op != Pinch || in.Scale != 1.25 || in.FX != 30 || in.FY != 40 {
+		t.Errorf("pinch: %+v %v", in, err)
+	}
+	if in, err := DecodeTouchInput(EncodePinchEnd()); err != nil || in.Op != PinchEnd {
+		t.Errorf("pinch end: %+v %v", in, err)
+	}
+	if in, err := DecodeTouchInput(EncodeDoubleTap(7, 8)); err != nil || in.Op != DoubleTap || in.FX != 7 || in.FY != 8 {
+		t.Errorf("double tap: %+v %v", in, err)
+	}
 	a := TouchAck{Seq: 9, Prevented: true, Allow: 5, PullRefresh: true}
 	if got, err := DecodeTouchAck(a.Encode()); err != nil || got != a {
 		t.Errorf("ack: %+v %v", got, err)
@@ -71,6 +80,12 @@ func TestTouchDecodeRejects(t *testing.T) {
 		"trailing":     append(EncodeTap(1, 1, 0), 0),
 		"short":        EncodeTap(1, 1, 0)[:5],
 		"op":           {99},
+		"pinch nan":    EncodePinch(math.NaN(), 0, 0),
+		"pinch zero":   EncodePinch(0, 0, 0),
+		"pinch huge":   EncodePinch(1e4, 0, 0),
+		"pinch far":    EncodePinch(1, 1e9, 0),
+		"pinch end+":   append(EncodePinchEnd(), 0),
+		"dtap inf":     EncodeDoubleTap(0, math.Inf(-1)),
 	}
 	for name, b := range bad {
 		if _, err := DecodeTouchInput(b); err == nil {
@@ -86,6 +101,8 @@ func FuzzDecodeTouchInput(f *testing.F) {
 	f.Add(EncodeTouch(1, platform.TouchEvent{Phase: platform.TouchMove, Changed: -1, Points: []platform.TouchPoint{{X: 1, Y: 2, Pressure: 1}}}, true))
 	f.Add(EncodeTap(1, 2, 0))
 	f.Add(EncodeTouchScroll(1, 2, 3, 4))
+	f.Add(EncodePinch(1.1, 2, 3))
+	f.Add(EncodeDoubleTap(1, 2))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		in, err := DecodeTouchInput(b)
 		if err == nil && len(in.Ev.Points) > platform.MaxTouchPoints {

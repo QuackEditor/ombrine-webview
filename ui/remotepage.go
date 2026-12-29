@@ -155,6 +155,7 @@ func (p *remotePage) start() error {
 	gen := p.startGen
 	p.mu.Unlock()
 	t, err := host.Start(host.Options{W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
+		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
@@ -745,8 +746,8 @@ func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
 var _ Page = (*remotePage)(nil)
 
 // Touch input (tabproc/host touch.go): raw touch events with the page's
-// answers, taps, pans and flings. Long press, the touch selection and
-// pinch zoom are not forwarded yet.
+// answers, taps, pans, flings, pinch and double-tap zoom. Long press and
+// the touch selection are not forwarded yet.
 
 func (p *remotePage) SendTouch(ev platform.TouchEvent, panning bool) <-chan engine.TouchAck {
 	out := make(chan engine.TouchAck, 1)
@@ -781,4 +782,33 @@ func (p *remotePage) HoldTouchScroll() func() {
 		return t.HoldTouchScroll()
 	}
 	return func() {}
+}
+
+// PageScale is the scale the tab last reported (1, 1, 1 before).
+func (p *remotePage) PageScale() (scale, minScale, maxScale float64) {
+	p.mu.Lock()
+	st := p.st
+	p.mu.Unlock()
+	if st.MaxScale == 0 {
+		return 1, 1, 1
+	}
+	return st.Scale, st.MinScale, st.MaxScale
+}
+
+func (p *remotePage) PinchZoom(scaleDelta, fx, fy float64) {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.PinchZoom(scaleDelta, fx, fy)
+	}
+}
+
+func (p *remotePage) PinchEnd() {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.PinchEnd()
+	}
+}
+
+func (p *remotePage) DoubleTapZoom(x, y float64) {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.DoubleTapZoom(x, y)
+	}
 }

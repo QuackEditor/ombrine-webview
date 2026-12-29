@@ -21,7 +21,7 @@ func TestRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := Init{W: 640, H: 480, DPR: 2, Scripting: true, Layout: l, MaxTouchPoints: 10}
+	in := Init{W: 640, H: 480, DPR: 2, Scripting: true, Layout: l, MaxTouchPoints: 10, MobileViewport: true, PhoneUI: true}
 	if got, err := DecodeInit(in.Encode(), shm); err != nil || got != in {
 		t.Fatalf("init: %+v %v", got, err)
 	}
@@ -36,9 +36,14 @@ func TestRoundTrips(t *testing.T) {
 	if got, err := DecodeNavigate(nv.Encode()); err != nil || got != nv {
 		t.Fatalf("navigate: %+v %v", got, err)
 	}
-	st := State{Title: "T", URL: "https://example.com/", Loading: true}
+	st := State{Title: "T", URL: "https://example.com/", Loading: true, Scale: 1.5, MinScale: 0.25, MaxScale: 5}
 	if got, seq, err := DecodeState(EncodeState(st, 9)); err != nil || got != st || seq != 9 {
 		t.Fatalf("state: %+v %d %v", got, seq, err)
+	}
+	for _, bad := range []State{{Scale: math.NaN()}, {MaxScale: MaxPageScale + 1}, {MinScale: -1}, {MinScale: 2, MaxScale: 1}} {
+		if _, _, err := DecodeState(EncodeState(bad, 1)); err == nil {
+			t.Errorf("state %+v decoded", bad)
+		}
 	}
 	a := frames.Announce{Slot: 1, Gen: 3, Damage: image.Rect(1, 2, 30, 40)}
 	if e, got, err := DecodeFrame(EncodeFrame(2, a)); err != nil || e != 2 || got != a {

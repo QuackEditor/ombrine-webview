@@ -37,6 +37,8 @@ type Options struct {
 	Scripting bool
 	// MaxTouchPoints > 0: the window is a touch screen (engine.Config).
 	MaxTouchPoints int
+	// MobileViewport, PhoneUI: engine.Config's.
+	MobileViewport, PhoneUI bool
 	// Loader performs the tab's requests (with the profile's cookies,
 	// cache and policies); it must not be a remote loader.
 	Loader *netload.Loader
@@ -267,7 +269,8 @@ func Start(o Options) (*Tab, error) {
 	t.setLayout(l, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), readyTimeout)
 	defer cancel()
-	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints}
+	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
+		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)
