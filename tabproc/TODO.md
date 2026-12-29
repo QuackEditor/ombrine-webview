@@ -54,3 +54,9 @@
 - Android: touch input (SendTouch, TouchScroll, long press, the touch
   selection) is not forwarded to tab processes (ui/remotepage_stubs.go):
   pages in a tab process cannot be scrolled or tapped on a phone yet.
+- Audio output: tab processes cannot reach the system's sound service
+  (on macOS, CoreAudio crashed the tab with SIGBUS, issue #33). Stopgap:
+  the tab disables audio output at start-up and pages play silently
+  (bee37af4c, platform.DisableAudioOutput).
+  Real fix: broker the samples to the browser process (a KAudioOutput
+  stream, the reverse of KAudioOpen), which plays them.

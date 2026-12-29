@@ -39,7 +39,10 @@ Linux, Windows 11, macOS 26 and Android 17. The browser can run its tabs this wa
 experiment you turn on: `-tab-process`, `BROWSER_TAB_PROCESS=1`, or
 "Run each tab in its own sandboxed process" in about:settings (Privacy
 and security; the only way on Android), on Linux, Windows, macOS and
-Android (not for private tabs or sandboxed popups yet). It stays off by default. If a
+Android (not for private tabs or sandboxed popups yet). Pages in a tab
+process play no sound yet: the tab turns audio output off at start-up
+(`platform.DisableAudioOutput`, issue #33), until the samples go to the
+browser process. It stays off by default. If a
 tab process cannot start (for example where unprivileged user
 namespaces are restricted, as on recent Ubuntu), the tab says so and
 Reload tries again: it never quietly runs in the browser process. A
