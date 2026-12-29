@@ -38,9 +38,10 @@ type pointerLockState struct {
 type queuedGrants interface {
 	PointerLockWanted(origin string) bool
 	FullscreenWanted(origin string) bool
-	// WithdrawPendingGrants: Escape came before the UI acted on a
-	// grant (lock: no lock here; full: not fullscreen): withdraw it.
-	WithdrawPendingGrants(lock, full bool)
+	// WithdrawPendingGrants: the user pressed Escape: a grant the UI
+	// has not acted on yet (or that the page has not asked for yet,
+	// with the input before) ends too.
+	WithdrawPendingGrants()
 }
 
 // pointerLockHook is the tab's engine.Config.OnPointerLock. Its calls
@@ -128,10 +129,10 @@ func (b *Browser) pointerLockEvent(ev platform.Event) bool {
 	}
 	if k, ok := ev.(platform.KeyEvent); ok && k.Key == "Escape" && k.Down && !k.Repeat {
 		// A grant queued for the UI but not applied yet ends with this
-		// Escape too (it may run right after).
+		// Escape too (it may run right after), whatever the UI shows.
 		if t := b.cur(); t != nil {
 			if q, ok := t.page.(queuedGrants); ok {
-				q.WithdrawPendingGrants(pl.t == nil, !b.fullscreen)
+				q.WithdrawPendingGrants()
 			}
 		}
 	}

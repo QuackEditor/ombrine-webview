@@ -10,9 +10,9 @@ import (
 // before the UI acted on them (a tab process's, after Escape).
 type withdrawn struct{ Page }
 
-func (withdrawn) PointerLockWanted(string) bool    { return false }
-func (withdrawn) FullscreenWanted(string) bool     { return false }
-func (withdrawn) WithdrawPendingGrants(bool, bool) {}
+func (withdrawn) PointerLockWanted(string) bool { return false }
+func (withdrawn) FullscreenWanted(string) bool  { return false }
+func (withdrawn) WithdrawPendingGrants()        {}
 
 // A lock or fullscreen grant queued for the UI is not acted on once the
 // page withdrew it.
@@ -47,10 +47,7 @@ type pending struct {
 
 func (p *pending) PointerLockWanted(string) bool { return p.lock }
 func (p *pending) FullscreenWanted(string) bool  { return p.full }
-func (p *pending) WithdrawPendingGrants(lock, full bool) {
-	p.lock = p.lock && !lock
-	p.full = p.full && !full
-}
+func (p *pending) WithdrawPendingGrants()        { p.lock, p.full = false, false }
 
 // Escape before the UI acts on a queued grant withdraws it.
 func TestEscapeWithdrawsQueuedGrant(t *testing.T) {

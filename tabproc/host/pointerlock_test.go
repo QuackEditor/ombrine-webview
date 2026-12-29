@@ -66,3 +66,47 @@ func TestLockSyncRefusal(t *testing.T) {
 		t.Fatal("still wanted")
 	}
 }
+
+// lockKinds runs a test for the pointer lock and for fullscreen.
+var lockKinds = []struct {
+	name  string
+	state func(*Tab) *pointerLock
+}{
+	{"lock", func(t *Tab) *pointerLock { return &t.pl }},
+	{"fullscreen", func(t *Tab) *pointerLock { return &t.fs }},
+}
+
+// Escape after a click but before the tab asks: the request the tab
+// sends afterwards finds the click used up.
+func TestEscapeBeforeRequest(t *testing.T) {
+	for _, k := range lockKinds {
+		t.Run(k.name, func(t *testing.T) {
+			tab := &Tab{}
+			tab.act.last = time.Now()
+			tab.WithdrawPendingGrants()
+			granted, refused := false, false
+			tab.grant(k.state(tab), proto.PointerLock{On: true, Origin: "https://a.example"}, func(on bool, _ string) { granted = granted || on }, func() bool { return true }, func() { refused = true })
+			if granted || !refused || tab.PointerLockWanted("https://a.example") || tab.FullscreenWanted("https://a.example") {
+				t.Fatalf("granted %v, refused %v", granted, refused)
+			}
+		})
+	}
+}
+
+// Escape while a grant is being checked (its activation already
+// taken): the grant does not take effect.
+func TestEscapeDuringGrant(t *testing.T) {
+	for _, k := range lockKinds {
+		t.Run(k.name, func(t *testing.T) {
+			tab := &Tab{}
+			tab.act.last = time.Now()
+			grantHook = func() { tab.WithdrawPendingGrants() }
+			defer func() { grantHook = nil }()
+			granted, refused := false, false
+			tab.grant(k.state(tab), proto.PointerLock{On: true, Origin: "https://a.example"}, func(on bool, _ string) { granted = granted || on }, func() bool { return true }, func() { refused = true })
+			if granted || !refused || tab.PointerLockWanted("https://a.example") || tab.FullscreenWanted("https://a.example") {
+				t.Fatalf("granted %v, refused %v", granted, refused)
+			}
+		})
+	}
+}
