@@ -230,12 +230,13 @@ func TestIOSSocketpairMmapBuffers(t *testing.T) {
 
 	// Receive BUFFERS gen 1.
 	b1 := parseIOSBuffers(t, sh.recv(gBuffers))
-	if b1.w != 32 || b1.h != 16 || b1.stride != 128 || b1.gen != 1 || b1.totalSize != 2*16*128 {
+	wantSize := (16*128 + os.Getpagesize() - 1) / os.Getpagesize() * os.Getpagesize()
+	if b1.w != 32 || b1.h != 16 || b1.stride != 128 || b1.gen != 1 || b1.totalSize != numBuffers*wantSize {
 		t.Fatalf("gen 1 BUFFERS mismatch: %+v", b1)
 	}
 	pageMask := uint64(os.Getpagesize() - 1)
 	for i, bd := range b1.bufs {
-		if bd.addr == 0 || bd.size != 16*128 {
+		if bd.addr == 0 || bd.size != uint64(wantSize) || bd.size&pageMask != 0 {
 			t.Fatalf("gen 1 buf %d: bad desc %+v", i, bd)
 		}
 		if bd.addr&pageMask != 0 {

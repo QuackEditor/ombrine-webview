@@ -92,7 +92,7 @@ struct BufferSet: Equatable {
 }
 
 #if canImport(QuartzCore)
-/// Presents Go's mmap-backed RGBA premultiplied frame buffers onto a CALayer.
+/// Presents Go's mmap-backed RGBA frames with Metal and a CGImage fallback.
 ///
 /// Zero-copy & memory-safety contract:
 /// - Go allocates frame buffers outside the Go heap (mmap MAP_PRIVATE|MAP_ANON)
@@ -104,7 +104,14 @@ struct BufferSet: Equatable {
 /// - All mutable presentation state is serialized on the main thread via
 ///   `renderSync`, eliminating races between `present()`, `updateBuffers()`,
 ///   `attach()`, `detachForResize()`, `detachForBackground()`, and `reset()`.
-/// - Steady-state frames (`nbuf >= 2`, matching viewport, foreground) wrap Go's
+/// - On iOS, MetalPresenter wraps each page-aligned mapping in an MTLBuffer.
+///   A display-link mailbox keeps only the newest pending frame and a trusted
+///   kernel transfers it into a drawable owned by Metal. Frame leases protect
+///   slots during GPU reads; cached MTLBuffers separately lease the generation
+///   until every GPU resource reference ends, preventing premature unmapping.
+///   Backgrounding pauses the mailbox; privacy clearing hides the Metal layer
+///   in a flushed transaction. Resuming unhides it atomically with a new image.
+/// - The fallback's steady-state frames (`nbuf >= 2`) wrap Go's
 ///   mmap pointer in a zero-copy `CGDataProvider`/`CGImage` paired with a
 ///   `ZeroCopyLeaseToken`. `Presenter` never sends `ACK(g, b)` while a live
 ///   lease exists for `(g, b)`, and never sends `ACK(g, _)` for any `g` while a
@@ -162,6 +169,9 @@ final class Presenter {
 
     // State accessed exclusively inside renderSync:
     private weak var layer: CALayer?
+#if canImport(UIKit) && canImport(Metal)
+    private var metal: MetalPresenter?
+#endif
     private var layerScale: CGFloat = 1
     private var expectedW: Int = 0
     private var expectedH: Int = 0
@@ -225,6 +235,20 @@ final class Presenter {
             self.expectedW = widthPx
             self.expectedH = heightPx
             self.layerScale = max(1, scale)
+#if canImport(UIKit) && canImport(Metal)
+            if layerChanged {
+                self.metal?.close()
+                self.metal = nil
+            }
+            if self.metal == nil {
+                self.metal = MetalPresenter(parent: layer, retainMapping: { [weak self] gen in
+                    self?.retainGPUGeneration(gen) ?? {}
+                })
+                self.metal?.onPresented = { [weak self] in self?._framesPresented += 1 }
+                self.metal?.onFailure = { [weak self] in self?.resyncHandler() }
+            }
+            self.metal?.resize(bounds: layer.bounds, width: widthPx, height: heightPx, scale: self.layerScale)
+#endif
         }
         if let ack = ackToSend {
             enqueueOrFlushAck(gen: ack.0, buf: ack.1)
@@ -234,6 +258,9 @@ final class Presenter {
     func updateBuffers(_ set: BufferSet) {
         var ackToSend: (UInt32, UInt32)?
         renderSync {
+#if canImport(UIKit) && canImport(Metal)
+            self.metal?.replaceBuffers()
+#endif
             if self.held != nil {
                 ackToSend = self.detachHeldLocked(clear: false)
             }
@@ -250,6 +277,9 @@ final class Presenter {
     func detachForResize() {
         var ackToSend: (UInt32, UInt32)?
         renderSync {
+#if canImport(UIKit) && canImport(Metal)
+            self.metal?.discardPending()
+#endif
             if self.held != nil {
                 ackToSend = self.detachHeldLocked(clear: false)
             }
@@ -328,6 +358,25 @@ final class Presenter {
                 return
             }
 
+#if canImport(UIKit) && canImport(Metal)
+            if let metal = self.metal, !metal.failed {
+                let key = BufferKey(gen: gen, buf: buf)
+                let lease = ZeroCopyLeaseToken(presenter: self, key: key)
+                self.incrementLease(key)
+                if metal.enqueue(set, buf: buf, release: { lease.release() }) {
+                    if let previous = self.detachHeldLocked(clear: false) {
+                        acks.append(previous)
+                    }
+                    self.genDisplayedOnce = true
+                    // This ACK remains deferred through the pending/GPU frame.
+                    // Cached Metal mappings independently fence newer-gen ACKs.
+                    acks.append((gen, safeBuf))
+                    return
+                }
+                lease.release() // idempotent if wrapping already released it
+            }
+#endif
+
             // Copy when in doubt: first frame of a generation, single-buffer
             // fallback, viewport size mismatch, or unexpected reuse of the
             // currently held buffer slot.
@@ -398,6 +447,9 @@ final class Presenter {
         var ackToSend: (UInt32, UInt32)?
         renderSync {
             self.backgrounded = true
+#if canImport(UIKit) && canImport(Metal)
+            self.metal?.pause(clear: clear)
+#endif
             if clear {
                 self.clearedForPrivacy = true
             }
@@ -411,6 +463,9 @@ final class Presenter {
     /// Re-enables layer presentation when returning from background.
     func resumeFromBackground() {
         renderSync {
+#if canImport(UIKit) && canImport(Metal)
+            self.metal?.resume()
+#endif
             self.backgrounded = false
             self.clearedForPrivacy = false
         }
@@ -418,6 +473,10 @@ final class Presenter {
 
     func reset() {
         renderSync {
+#if canImport(UIKit) && canImport(Metal)
+            self.metal?.close()
+            self.metal = nil
+#endif
             self.held = nil
             self.currentSet = nil
             self.genDisplayedOnce = false
@@ -485,6 +544,16 @@ final class Presenter {
         leaseLock.lock()
         liveLeases[key, default: 0] += 1
         leaseLock.unlock()
+    }
+
+    // A generation-only lease uses a sentinel slot, so current-generation ACKs
+    // can recycle real slots after GPU completion. It still fences every ACK
+    // from a newer generation until Metal destroys the imported memory object.
+    func retainGPUGeneration(_ gen: UInt32) -> () -> Void {
+        let key = BufferKey(gen: gen, buf: -1)
+        let token = ZeroCopyLeaseToken(presenter: self, key: key)
+        incrementLease(key)
+        return { token.release() }
     }
 
     private func decrementLeaseAndFlush(_ key: BufferKey) {

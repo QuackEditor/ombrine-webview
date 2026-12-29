@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        AA00C0010000000000000001 /* MetalPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00C0010000000000000001 /* MetalPresenter.swift */; };
 		AA0000010000000000000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000001 /* AppDelegate.swift */; };
 		AA0000020000000000000001 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000020000000000000001 /* SceneDelegate.swift */; };
 		AA0000030000000000000001 /* BrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000030000000000000001 /* BrowserViewController.swift */; };
@@ -26,6 +27,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+        BB00C0010000000000000001 /* MetalPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalPresenter.swift; sourceTree = "<group>"; };
 		BB0000010000000000000001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		BB0000030000000000000001 /* BrowserViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserViewController.swift; sourceTree = "<group>"; };
@@ -101,6 +103,7 @@
 				BB0000050000000000000001 /* Shell.swift */,
 				BB0E01050000000000000001 /* Locations.swift */,
 				BB0000060000000000000001 /* Presenter.swift */,
+                BB00C0010000000000000001 /* MetalPresenter.swift */,
 				BB0000070000000000000001 /* Wire.swift */,
 				BB0000570000000000000001 /* MediaService.swift */,
 				BB0000080000000000000001 /* TextState.swift */,
@@ -232,6 +235,7 @@
 				AA0000050000000000000001 /* Shell.swift in Sources */,
 				AA0E01050000000000000001 /* Locations.swift in Sources */,
 				AA0000060000000000000001 /* Presenter.swift in Sources */,
+                AA00C0010000000000000001 /* MetalPresenter.swift in Sources */,
 				AA0000070000000000000001 /* Wire.swift in Sources */,
 				AA0000570000000000000001 /* MediaService.swift in Sources */,
 				AA0000080000000000000001 /* TextState.swift in Sources */,

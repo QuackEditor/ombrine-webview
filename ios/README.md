@@ -28,17 +28,20 @@ For installing and self-signing the unsigned `.ipa` on an iPhone or iPad
  │ AppDelegate / SceneDelegate (lifecycle, memory)    │◄──────────────►│ cmd/browser/ios.go (OmbrineStart) │
  │ BrowserViewController (safe areas, IME, pickers)   │  PROTOCOL.md   │ platform/android (iOS transport), │
  │ BrowserView (CALayer, touch, edge-back, UITextInput│                │ ui, engine, netload...            │
- │ Presenter (CGImage/CALayer) ◄── mmap RGBA frames ──┼────────────────┤ Present() (MAP_PRIVATE|MAP_ANON)  │
+ │ Presenter (Metal / CGImage) ◄── mmap RGBA frames ─┼────────────────┤ Present() (MAP_PRIVATE|MAP_ANON)  │
  └────────────────────────────────────────────────────┘                └───────────────────────────────────┘
 ```
 
-- **Zero-copy presentation (`Presenter.swift`):** Go allocates frame buffers
-  outside the Go heap (`mmap`) and sends their addresses in `BUFFERS`. On
-  steady-state frames (`nbuf >= 2`), `Presenter` wraps the buffer directly in
-  a `CGDataProvider`/`CGImage` assigned to `CALayer.contents` and ACKs the
-  previously displayed buffer after `CATransaction.flush()`. On the first frame
-  after launch/resize (or backgrounding), it snapshots the image and ACKs
-  immediately so Go can unmap old generations promptly.
+- **Presentation (`Presenter.swift`, `MetalPresenter.swift`):** Go allocates
+  page-aligned frame buffers outside its heap and sends addresses and allocation
+  sizes in `BUFFERS`. Metal wraps the memory without a CPU copy. A fixed pixel
+  kernel transfers RGBA bytes into a drawable on display-link ticks; only the
+  latest pending frame is kept. The mapped slot is ACKed after its GPU read;
+  cached imports separately keep the generation mapped until every resource
+  is destroyed. This avoids the copy-on-write costs of repeatedly handing mutable pixels to `CGImage`. Older generations
+  remain mapped until every resource referencing them is released. Backgrounding
+  pauses delivery, and private content is hidden before the system snapshot.
+  The existing leased `CGImage` path remains available if Metal cannot be used.
 - **Input (`BrowserView.swift`, `TextState.swift`, `KeyMap.swift`):**
   multi-touch mapped to `TOUCH`, left-edge screen swipe mapped to `BACK`,
   hardware keyboard HID usages mapped to `KEY`, and soft keyboard via
@@ -101,6 +104,7 @@ swiftc -parse-as-library -o ios/out/shell_tests \
   ios/shell/Sources/KeychainVault.swift \
   ios/shell/Sources/KeyMap.swift \
   ios/shell/Sources/Presenter.swift \
+  ios/shell/Sources/MetalPresenter.swift \
   ios/shell/Tests/ShellTests.swift
 ./ios/out/shell_tests
 ```
@@ -116,7 +120,7 @@ target="$(uname -m)-apple-ios15.0-simulator"
 xcrun clang -target "$target" -isysroot "$sdk" -c ios/stub/ombrine_stub.c -o ios/out/input_stub.o
 xcrun swiftc -parse-as-library -target "$target" -sdk "$sdk" -I ios/stub \
   -import-objc-header ios/shell/Ombrine-Bridging-Header.h \
-  ios/shell/Sources/{BrowserView,BrowserViewController,DownloadFile,KeyMap,KeychainVault,Presenter,Shell,TextState,Wire}.swift \
+  ios/shell/Sources/{BrowserView,BrowserViewController,DownloadFile,KeyMap,KeychainVault,MetalPresenter,Presenter,Shell,TextState,Wire}.swift \
   ios/shell/Tests/InputSimulator.swift ios/out/input_stub.o -o ios/out/input_sim
 xcrun simctl spawn "$SIM_UDID" "$PWD/ios/out/input_sim"
 ```

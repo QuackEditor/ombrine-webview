@@ -65,7 +65,16 @@ type mmapPool struct {
 func newMmapPool() *mmapPool { return &mmapPool{} }
 
 func (p *mmapPool) alloc(c *conn, bw, bh, stride int, gen uint32) error {
+	if bw <= 0 || bh <= 0 || bw > maxDim || bh > maxDim ||
+		int64(bw)*int64(bh) > maxPixels || stride < bw*4 || stride > maxDim*4 ||
+		int64(bh)*int64(stride) > 512<<20 {
+		return errors.New("android: invalid frame buffer size")
+	}
 	bufSize := bh * stride
+	// Metal wraps these allocations without copying. Both the address and
+	// advertised extent must cover whole VM pages; pixel stride stays exact.
+	page := syscall.Getpagesize()
+	bufSize = (bufSize + page - 1) / page * page
 	totalSize := numBuffers * bufSize
 	if bufSize <= 0 || totalSize <= 0 {
 		return errors.New("android: invalid frame buffer size")

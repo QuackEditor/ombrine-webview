@@ -420,14 +420,16 @@ big-endian):
   and Metal `MTLPixelFormatRGBA8Unorm` without copying or swizzling).
 - Each buffer is allocated outside the Go heap via anonymous
   `syscall.Mmap` (`MAP_ANON | MAP_PRIVATE`), so each `addr` is
-  page-aligned and the Go garbage collector never moves or frees it.
+  page-aligned and the Go garbage collector never moves or frees it. `bufSize`
+  is rounded up to a whole VM page; pixel stride and frame dimensions do not
+  change. This lets Metal import the complete allocation without a CPU copy.
 - After a resize, Go keeps the old generation's mappings alive until the
   shell sends `ACK` for a frame from a newer generation (`ack.gen > old.gen`)
   during a live connection, at which point Go unmaps all older retired
   generations. The shell must finish reading any old buffer before
   acknowledging a frame from the new generation. On disconnect, Go leaves
   remaining mappings in place (bounded across reconnects) so in-flight
-  readers or CoreAnimation layers retaining a zero-copy `CGImage` cannot
+  GPU resources, readers or CoreAnimation layers retaining a zero-copy `CGImage` cannot
   fault on unmapped memory.
 - All other messages (`CONFIG`, `FRAME`, `ACK`, `TOUCH`, `KEY`,
   `COMMIT`, `COMPOSE`, `FINISH`, `DELETE`, `ACTION`, `SELECT`, `REGION`,

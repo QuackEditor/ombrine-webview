@@ -26,6 +26,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- iOS scrolling uses display-paced Metal presentation to avoid costly
+  Core Animation snapshots of the browser's reusable pixel buffers.
 - YouTube and YouTube Music keep playing when their tab or the browser
   goes into the background. Manual pause and playback controls still
   work, and background rendering and timer throttling stay in effect.

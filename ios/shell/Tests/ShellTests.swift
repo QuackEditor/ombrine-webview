@@ -5,6 +5,9 @@ import Darwin
 #if canImport(QuartzCore)
 import QuartzCore
 #endif
+#if canImport(Metal)
+import Metal
+#endif
 
 // Standalone unit test suite for the pure-Swift protocol, buffer validation,
 // editable text mirror, Keychain AES-GCM envelope, key mapping, and URL filter.
@@ -12,6 +15,7 @@ import QuartzCore
 //   swiftc -o shell_tests ios/shell/Sources/Wire.swift \
 //     ios/shell/Sources/DownloadFile.swift ios/shell/Sources/TextState.swift ios/shell/Sources/KeychainVault.swift \
 //     ios/shell/Sources/KeyMap.swift ios/shell/Sources/Presenter.swift \
+//     ios/shell/Sources/MetalPresenter.swift \
 //     ios/shell/Tests/ShellTests.swift && ./shell_tests
 
 var passed = 0
@@ -51,6 +55,73 @@ struct ShellTestMain {
 }
 
 func runAllTests() throws {
+#if canImport(Metal) && canImport(QuartzCore)
+// Pixel format, alpha and padded/unaligned row starts survive the GPU transfer.
+if let device = MTLCreateSystemDefaultDevice() {
+    guard let copier = MetalPixelCopier(device: device), let queue = device.makeCommandQueue() else {
+        check(false, "Metal pixel copier initializes")
+        return
+    }
+    var bytes = [UInt8](repeating: 91, count: 34)
+    let pixels: [[UInt8]] = [[255,0,0,255], [0,255,0,255], [0,0,128,128],
+                             [17,31,63,255], [0,0,0,0], [8,7,6,9]]
+    for y in 0..<2 { for x in 0..<3 {
+        bytes.replaceSubrange((y*17+x*4)..<(y*17+x*4+4), with: pixels[y*3+x])
+    } }
+    let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 3, height: 2, mipmapped: false)
+    desc.storageMode = .shared
+    desc.usage = [.shaderWrite, .shaderRead]
+    guard let buffer = device.makeBuffer(bytes: bytes, length: bytes.count, options: .storageModeShared),
+          let texture = device.makeTexture(descriptor: desc), let commands = queue.makeCommandBuffer() else {
+        check(false, "Metal transfer test resources allocate")
+        return
+    }
+    check(!copier.encode(buffer: buffer, width: 4, height: 2, stride: 17, texture: texture, commands: commands),
+          "Metal rejects a mismatched destination size")
+    check(!copier.encode(buffer: buffer, width: 3, height: 3, stride: 17, texture: texture, commands: commands),
+          "Metal rejects a source extending beyond the allocation")
+    check(copier.encode(buffer: buffer, width: 3, height: 2, stride: 17, texture: texture, commands: commands),
+          "Metal encodes padded RGBA rows")
+    commands.commit()
+    commands.waitUntilCompleted()
+    check(commands.status == .completed, "Metal transfer completes")
+    var out = [UInt8](repeating: 0, count: 24)
+    texture.getBytes(&out, bytesPerRow: 12, from: MTLRegionMake2D(0, 0, 3, 2), mipmapLevel: 0)
+    let expected = pixels.flatMap { [$0[2], $0[1], $0[0], $0[3]] }
+    check(out == expected, "Metal preserves BGRA channel order, alpha and row boundaries")
+
+    // Source mappings cannot be ACKed/unmapped while the GPU retains them.
+    let released = DispatchSemaphore(value: 0)
+    autoreleasepool {
+        let length = Int(getpagesize())
+        let ptr = mmap(nil, length, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0)
+        guard let ptr = ptr, ptr != MAP_FAILED else {
+            check(false, "Metal lifetime test maps memory")
+            return
+        }
+        bytes.withUnsafeBytes { ptr.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) }
+        var imported = device.makeBuffer(bytesNoCopy: ptr, length: length, options: .storageModeShared,
+                                         deallocator: { p, n in
+            munmap(p, n)
+            released.signal()
+        })
+        guard imported != nil, let work = queue.makeCommandBuffer() else {
+            if imported == nil { munmap(ptr, length) }
+            check(false, "Metal lifetime test imports mapping")
+            return
+        }
+        check(copier.encode(buffer: imported!, width: 3, height: 2, stride: 17, texture: texture, commands: work),
+              "Metal lifetime test encodes read")
+        imported = nil
+        check(released.wait(timeout: .now()) == .timedOut, "GPU command retains the mapped source")
+        work.commit()
+        work.waitUntilCompleted()
+    }
+    check(released.wait(timeout: .now() + 5) == .success, "Mapping released after GPU resource lifetime ends")
+} else {
+    print("Metal pixel transfer test skipped: no Metal device")
+}
+#endif
 // 1. WireEnc / WireDec round-trip & bounds
 do {
     let enc = WireEnc()
@@ -499,6 +570,30 @@ func readLayerPixel(_ layer: CALayer) -> (UInt8, UInt8, UInt8, UInt8)? {
     guard let raw = layer.contents else { return nil }
     let img = raw as! CGImage
     return readTopLeftPixel(img)
+}
+
+// GPU import caches fence generation unmapping without blocking slot recycling.
+do {
+    let pool = MmapPoolHarness()
+    let layer = CALayer()
+    let p = Presenter(ack: { g, b in pool.onAck(gen: g, buf: b) }, resync: {})
+    p.attach(layer: layer, widthPx: 64, heightPx: 64, scale: 2)
+    let s1 = pool.allocGen(1, width: 64, height: 64, colors: [(12, 34, 56, 255)])
+    p.updateBuffers(s1)
+    let releaseMapping = p.retainGPUGeneration(1)
+    p.present(gen: 1, buf: 0)
+    check(pool.snapshotAcks().contains(where: { $0.gen == 1 && $0.buf == 0 }),
+          "cached GPU mapping allows same-generation slot ACK")
+    let s2 = pool.allocGen(2, width: 64, height: 64, colors: [(78, 90, 12, 255)])
+    p.updateBuffers(s2)
+    p.present(gen: 2, buf: 0)
+    check(!pool.snapshotAcks().contains(where: { $0.gen == 2 }), "cached old GPU mapping fences a newer ACK")
+    check(!pool.isUnmapped(1), "cached GPU generation remains mapped")
+    releaseMapping()
+    releaseMapping() // completion/teardown paths may meet
+    check(pool.isUnmapped(1), "old generation unmaps when GPU import is destroyed")
+    check(p.liveLeaseCount == 0, "GPU generation release is idempotent")
+    p.reset()
 }
 
 // 8. Presenter HIGH #1 Path 1: back-to-back resizes (BUFFERS 1 -> FRAME 1,0 ->
