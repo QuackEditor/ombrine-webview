@@ -26,6 +26,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- An absolutely positioned form control without a set size, such as a
+  `<select>` or a text field given `inset: 0`, stretches between its
+  insets as in Chrome, so its text is centered in the field and a
+  click anywhere in it reaches the control. Contributed by
+  [@stagas](https://github.com/stagas) in
+  [#29](https://github.com/ombrine/ombrine/pull/29).
 - iOS scrolling uses display-paced Metal presentation to avoid costly
   Core Animation snapshots of the browser's reusable pixel buffers.
 - YouTube and YouTube Music keep playing when their tab or the browser
