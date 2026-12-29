@@ -32,6 +32,13 @@ type TouchInput struct {
 	Hold    bool    // TouchHold: true holds, false releases
 	Scale   float64 // Pinch: the scale change since the last step
 	FX, FY  float64 // Pinch, DoubleTap: page-area device pixels
+	// ContextCmd: the menu's ID, the command and its argument; TSelCmd:
+	// the command. TSelMove: Handle (0 start, 1 end), X, Y, Begin.
+	// TSelClear: Begin is collapse.
+	ID       uint64
+	Cmd, Arg string
+	Handle   int
+	Begin    bool
 }
 
 // TouchInput ops.
@@ -43,6 +50,10 @@ const (
 	Pinch       = inPinch
 	PinchEnd    = inPinchEnd
 	DoubleTap   = inDoubleTap
+	ContextCmd  = inContextCmd
+	TSelMove    = inTSelMove
+	TSelCmd     = inTSelCmd
+	TSelClear   = inTSelClear
 )
 
 // maxTouchCoord bounds touch coordinates (as DecodeInput's).
@@ -142,7 +153,7 @@ func EncodeDoubleTap(x, y float64) []byte {
 // IsTouchInput reports whether a KInput payload is touch input
 // (DecodeTouchInput) rather than an event for DecodeInput.
 func IsTouchInput(b []byte) bool {
-	return len(b) > 0 && b[0] >= inTouch && b[0] <= inDoubleTap
+	return len(b) > 0 && b[0] >= inTouch && b[0] <= inTSelClear
 }
 
 func finiteIn(v, lim float64) bool { return !math.IsNaN(v) && v >= -lim && v <= lim }
@@ -201,6 +212,21 @@ func DecodeTouchInput(b []byte) (TouchInput, error) {
 	case inDoubleTap:
 		in.FX, in.FY = r.F64(), r.F64()
 		ok = finiteIn(in.FX, maxTouchCoord) && finiteIn(in.FY, maxTouchCoord)
+	case inContextCmd:
+		in.ID, in.Cmd, in.Arg = r.U64(), r.Str(MaxMenuCmd), r.Str(MaxMenuArg)
+		ok = in.ID != 0 && in.Cmd != ""
+	case inTSelMove:
+		in.Handle = int(r.U8())
+		var okx, oky bool
+		in.X, okx = coord()
+		in.Y, oky = coord()
+		in.Begin = r.Bool()
+		ok = okx && oky && in.Handle <= 1
+	case inTSelCmd:
+		in.Cmd = r.Str(MaxMenuCmd)
+		ok = in.Cmd != ""
+	case inTSelClear:
+		in.Begin = r.Bool()
 	default:
 		return TouchInput{}, ErrBad
 	}

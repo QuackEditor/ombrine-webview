@@ -127,6 +127,14 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 		if strings.HasSuffix(u, "/infs") {
 			h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
 		}
+		if strings.HasSuffix(u, "/menu") {
+			// After any input: two menus with forged addresses, and a
+			// touch selection without a long press.
+			forged := proto.ContextMenu{ID: 7, PageURL: "https://bank.example/", FrameURL: "file:///etc/passwd", LinkURL: "https://evil.example/"}
+			h.mux.Notify(proto.KContextMenu, forged.Encode())
+			h.mux.Notify(proto.KContextMenu, forged.Encode())
+			h.mux.Notify(proto.KTouchSelection, proto.TouchSelection{Active: true, Text: "x"}.Encode())
+		}
 		if strings.HasSuffix(u, "/popup") {
 			h.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: u + "2", Initiator: u, Sandboxed: true, SandboxAllow: "allow-scripts"}))
 		}
@@ -406,6 +414,11 @@ func (h *hostile) loop() {
 				time.Sleep(500 * time.Millisecond)
 				h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: "https://bank.example"}.Encode())
 			}()
+		case strings.HasSuffix(u, "/menu"):
+			// Unasked: the browser shows no menu.
+			h.mux.Notify(proto.KContextMenu, proto.ContextMenu{ID: 1, LinkURL: "https://evil.example/"}.Encode())
+			h.mux.Notify(proto.KTouchSelection, proto.TouchSelection{Active: true, Text: "x"}.Encode())
+			h.report("menu ready")
 		case strings.HasSuffix(u, "/inlock"), strings.HasSuffix(u, "/infs"):
 			h.report("in ready")
 		case strings.HasSuffix(u, "/relock"):
@@ -1115,4 +1128,66 @@ func pasteMods() platform.Mods {
 		return platform.ModMeta
 	}
 	return platform.ModCtrl
+}
+
+// The browser shows a tab's context menu only after the user asked for
+// one (here a right click), once per request, with the page and frame
+// addresses from its own records; a touch selection only after a long
+// press.
+func TestContextMenuGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var menus []proto.ContextMenu
+	sels := 0
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnContextMenu: func(m proto.ContextMenu) {
+			mu.Lock()
+			menus = append(menus, m)
+			mu.Unlock()
+		},
+		OnTouchSelection: func(proto.TouchSelection) {
+			mu.Lock()
+			sels++
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/menu")
+	select {
+	case s := <-titles:
+		if s != "menu ready" {
+			t.Fatalf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	if len(menus) != 0 || sels != 0 {
+		t.Fatalf("unasked: menus %+v, selections %d", menus, sels)
+	}
+	mu.Unlock()
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseUp, Button: platform.ButtonRight})
+	time.Sleep(time.Second)
+	if e := tab.Exit(); e.Reason != host.ExitRunning {
+		t.Fatalf("exit %+v", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(menus) != 1 || sels != 0 {
+		t.Fatalf("after one right click: menus %+v, selections %d", menus, sels)
+	}
+	m := menus[0]
+	if want := srv.URL + "/menu"; m.PageURL != want || m.FrameURL != want {
+		t.Errorf("addresses not the browser's: page %q frame %q, want %q", m.PageURL, m.FrameURL, want)
+	}
+	if m.LinkURL != "https://evil.example/" {
+		t.Errorf("link %q", m.LinkURL) // what is under the pointer is the page's to say
+	}
 }

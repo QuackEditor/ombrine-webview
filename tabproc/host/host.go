@@ -116,6 +116,13 @@ type Options struct {
 	// tab's page, as engine.Config.OnFullscreen;
 	// Tab.SetFullscreenState answers.
 	OnFullscreen func(on bool, origin string)
+	// OnContextMenu shows the page's context menu (menu.go): only after
+	// the user asked for one, with the page and frame addresses checked
+	// against the browser's own records.
+	OnContextMenu func(proto.ContextMenu)
+	// OnTouchSelection reports the touch selection's extent, after a
+	// long press.
+	OnTouchSelection func(proto.TouchSelection)
 	// Location provides positions for the committed site while it is
 	// allowed: LocationDecision is the profile's decision for an origin
 	// (proto.Decision*; precise for an allow), else the user allowed it
@@ -173,6 +180,7 @@ type Tab struct {
 	permSeq uint64
 	fs      pointerLock // fullscreen (pointerlock.go)
 	touch   touchState  // touch.go
+	menu    menuState   // menu.go
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -514,6 +522,7 @@ func (t *Tab) SendInput(ev platform.Event) error {
 	}
 	t.noteInput(ev)     // pageui.go
 	t.noteClipInput(ev) // clipboard.go
+	t.noteMenuInput(ev) // menu.go
 	return t.mux.Notify(proto.KInput, b)
 }
 
@@ -568,6 +577,20 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			}
 		}
 		t.stateMu.Unlock()
+	case proto.KContextMenu:
+		cm, err := proto.DecodeContextMenu(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad context menu: %w", err))
+			return
+		}
+		t.contextMenu(cm) // menu.go
+	case proto.KTouchSelection:
+		s, err := proto.DecodeTouchSelection(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad touch selection: %w", err))
+			return
+		}
+		t.touchSelection(s) // menu.go
 	case proto.KTouchAck:
 		a, err := proto.DecodeTouchAck(m.Payload)
 		if err != nil {

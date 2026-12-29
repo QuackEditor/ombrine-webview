@@ -292,7 +292,18 @@ remembering the answer (location, camera, microphone).
   paste, for that document, while the tab is shown), or when the
   profile allows clipboard reading for the top-level origin and the
   tab is shown. Of the copies waiting for the system clipboard, only
-  the latest is kept.
+  the latest is kept. Paste in the browser's context menu or touch
+  selection toolbar counts as a paste shortcut.
+- **Context menu, long press.** The tab reports what is under the
+  pointer; the browser shows its own menu only within 5 seconds of a
+  right click, the menu key or a long press it delivered (one menu per
+  request), with the page's address from its records and the frame's
+  only if it is one of the tab's documents (else the page's: it becomes
+  the initiator of "Open link in new tab"). The link, image and text
+  the menu shows are the page's to say, as in one process. The user's
+  choice goes back to the tab as input; Copy image streams the pixels
+  (no image format parsed in the browser). Touch selection handles are
+  drawn only after a long press was sent to the tab.
 - **Prompts.** A request names the document's origin; the browser shows
   its own prompt for the recorded origins (as for an in-process page:
   one at a time, only in the shown tab) and stores a remembered
@@ -414,7 +425,7 @@ The single-process mode keeps today's security level and says so.
 | Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, single-process mode (as for the GPU helper today). Tabs without the GPU may not make memory executable (`mmap` and `mprotect` with `PROT_EXEC` fail), as Windows blocks dynamic code: no injected machine code. |
 | macOS | Seatbelt deny-default profile (`platform/helper`): no network, no files but the font directories (and the metadata of the directories above them), no process creation or signals, no Mach services. Done for `strict` tabs; `gpu`/`media` policies will add the Metal or VideoToolbox services. |
 | Windows | Restricted token, low integrity, AppContainer without capabilities, job object. `strict` tabs can also block win32k calls; `gpu` tabs cannot. Done for `strict` tabs (the only policy so far): win32k calls and dynamic code are blocked, and the network is unreachable (a connection to the browser's own loopback listener is dropped). |
-| Android, step 1 | Done (the reduced level, which the UI requires there): the Go browser starts tab processes itself (`platform/helper` ModeSeccompOnly) with `no_new_privs` and a seccomp filter on top of Android's own: no file opens or path lookups, sockets, `execve`, signals to others or new executable memory after start-up. The tab indexes the system fonts and keeps their files open before (`gfx/text` KeepFontFilesOpen). It gets the shell's page-shaping variables but not the socket, DNS servers or app directories (`androidenv.ChildEnv`). Same app user, so a kernel bug, or a descriptor leaked to it, reaches the app. Touch input reaches tab processes: taps, pans, flings, pinch and double-tap zoom, and the page's touch events with their answers (preventDefault, touch-action), with the mobile layout viewport; long press and the touch selection not yet. MediaCodec stays in the existing `:media` Java process. |
+| Android, step 1 | Done (the reduced level, which the UI requires there): the Go browser starts tab processes itself (`platform/helper` ModeSeccompOnly) with `no_new_privs` and a seccomp filter on top of Android's own: no file opens or path lookups, sockets, `execve`, signals to others or new executable memory after start-up. The tab indexes the system fonts and keeps their files open before (`gfx/text` KeepFontFilesOpen). It gets the shell's page-shaping variables but not the socket, DNS servers or app directories (`androidenv.ChildEnv`). Same app user, so a kernel bug, or a descriptor leaked to it, reaches the app. Touch input reaches tab processes: taps, pans, flings, pinch and double-tap zoom, and the page's touch events with their answers (preventDefault, touch-action), with the mobile layout viewport, long press (the context menu or a word selected, with the selection handles and toolbar). MediaCodec stays in the existing `:media` Java process. |
 | Android, step 2 | `android:isolatedProcess` services (throwaway user id, `isolated_app` SELinux domain), descriptors passed by the Java shell over Binder. Open question: whether `isolated_app` may execute our binary from `nativeLibraryDir`; if not, it needs a JNI library, which needs cgo, a policy exception. |
 | iOS | No other processes are possible for a self-signed app. BrowserEngineKit content extensions need Apple-granted entitlements and EU App Store or marketplace distribution, which Ombrine does not use. iOS stays single-process. |
 

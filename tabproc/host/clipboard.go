@@ -98,6 +98,14 @@ func (t *Tab) noteClipInput(ev platform.Event) {
 	}
 }
 
+// notePasteCommand: the user chose Paste in the browser's context menu
+// or touch selection toolbar; it allows a read as a paste shortcut does.
+func (t *Tab) notePasteCommand() {
+	t.clip.mu.Lock()
+	t.clip.paste, t.clip.pasteLeft = time.Now(), pasteReads
+	t.clip.mu.Unlock()
+}
+
 func isModifier(k string) bool {
 	switch k {
 	case "Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock", "OS", "Super", "Hyper":

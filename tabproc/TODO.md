@@ -48,11 +48,11 @@
   read them. (Linux, Android and macOS tabs get the font directories
   from the sandbox, user fonts and expanded MobileAsset globs included.)
 - Touch input: taps, pans, flings, raw touch events with their answers,
-  pinch and double-tap zoom are forwarded (host/touch.go; the tab
-  reports its page scale in State). Still stubs (ui/remotepage_stubs.go):
-  long press (it opens the context menu or a touch selection, both
-  absent from tab processes), the touch selection handles and commands,
+  pinch and double-tap zoom, long press and the touch selection are
+  forwarded (host/touch.go, host/menu.go). Still a stub:
   TouchPanImmediate (false: a pan always waits for the page's answer).
+- Context menu: "Inspect" (ContextInspect) answers nothing for a page
+  in a tab process (no inspector across processes yet).
 - DisplayScale (engine.Config) does not reach tab processes: a PDF in a
   zoomed tab draws its viewer's chrome at the page zoom, not at 100%.
 - Audio output: tab processes cannot reach the system's sound service

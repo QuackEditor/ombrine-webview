@@ -63,6 +63,10 @@ const (
 	KStopSelfCapture       // notify (parent to tab): empty; Stop in the indicators: end the page's capture of this tab
 	KLocation              // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
 	KTouchAck              // notify (tab to parent): TouchAck, the page's answer to a touch event sent by EncodeTouch
+	KContextMenu           // notify (tab to parent): ContextMenu; the page's context menu opens (menu.go)
+	KTouchSelection        // notify (tab to parent): TouchSelection; the touch selection's extent changed
+	KLongPress             // call (parent to tab): LongPress; reply: one byte, engine.TouchPress
+	KContextImage          // stream call (parent to tab): a context menu ID; stream: ImageHead (8 bytes), then the RGBA rows
 )
 
 // Command ops (KCommand).
@@ -439,6 +443,10 @@ const (
 	inPinch       // a pinch step: scale change and the fingers' midpoint
 	inPinchEnd    // the pinch ended
 	inDoubleTap   // a double tap: zoom in or out
+	inContextCmd  // a context menu command (menu.go)
+	inTSelMove    // a touch selection handle moves
+	inTSelCmd     // a command on the touch selection
+	inTSelClear   // the touch selection ends
 )
 
 const maxKeyText = 256

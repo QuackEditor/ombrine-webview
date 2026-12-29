@@ -200,6 +200,10 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		case proto.CmdZoom:
 			p.SetZoom(c.F)
 		}
+	case proto.KLongPress:
+		t.longPress(m.Payload, r) // menu.go
+	case proto.KContextImage:
+		t.contextImage(m.Payload, r) // menu.go
 	case proto.KTrim:
 		images, err := proto.DecodeFlag(m.Payload)
 		t.mu.Lock()
@@ -296,6 +300,8 @@ func (t *tab) start(in proto.Init) error {
 		OnPointerLock: func(on bool, origin string) {
 			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
+		OnContextMenu:    t.contextMenu,    // menu.go
+		OnTouchSelection: t.touchSelection, // menu.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},

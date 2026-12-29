@@ -163,6 +163,7 @@ func (p *remotePage) start() error {
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
 		OnPointerLock: p.cfg.OnPointerLock, OnFullscreen: p.cfg.OnFullscreen,
+		OnContextMenu: p.contextMenu, OnTouchSelection: p.touchSelection, // remotepage_menu.go
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)
@@ -737,7 +738,6 @@ func (p *remotePage) PickerPreview(_ string, _ bool, fn func(engine.PickInfo)) {
 	go fn(engine.PickInfo{})
 }
 func (p *remotePage) PickerSelect(_, _ int, fn func(engine.PickInfo)) { go fn(engine.PickInfo{}) }
-func (p *remotePage) ContextImage(_ uint64, fn func(*image.RGBA))     { go fn(nil) }
 func (p *remotePage) ContextInspect(_ uint64, fn func(ref string))    { go fn("") }
 func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
 	go fn(engine.TranslatePageInfo{})

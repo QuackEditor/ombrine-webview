@@ -22,8 +22,6 @@ func (p *remotePage) ContentBlockLogID() (r0 uint64) { return }
 
 func (p *remotePage) ContentBlocking() (blocked int, enabled, active bool) { return }
 
-func (p *remotePage) ContextCommand(id uint64, cmd, arg string) {}
-
 func (p *remotePage) DesktopSite() (r0 bool) { return }
 
 func (p *remotePage) Do(ctx context.Context, fn func(d *engine.Doc)) (r0 bool) { return }
@@ -103,14 +101,4 @@ func (p *remotePage) StopScript() {}
 
 func (p *remotePage) ToggleReader() {}
 
-func (p *remotePage) TouchLongPress(x, y int, mods platform.Mods) (r0 <-chan engine.TouchPress) {
-	return
-}
-
 func (p *remotePage) TouchPanImmediate() (r0 bool) { return }
-
-func (p *remotePage) TouchSelectionClear(collapse bool) {}
-
-func (p *remotePage) TouchSelectionCommand(cmd string) {}
-
-func (p *remotePage) TouchSelectionMove(handle int, x, y int, begin bool) {}

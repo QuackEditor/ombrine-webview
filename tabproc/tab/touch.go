@@ -31,6 +31,14 @@ func (t *tab) touch(p *engine.Page, in proto.TouchInput) {
 		p.PinchEnd()
 	case proto.DoubleTap:
 		p.DoubleTapZoom(in.FX, in.FY)
+	case proto.ContextCmd:
+		p.ContextCommand(in.ID, in.Cmd, in.Arg)
+	case proto.TSelMove:
+		p.TouchSelectionMove(in.Handle, in.X, in.Y, in.Begin)
+	case proto.TSelCmd:
+		p.TouchSelectionCommand(in.Cmd)
+	case proto.TSelClear:
+		p.TouchSelectionClear(in.Begin)
 	case proto.TouchHold:
 		t.mu.Lock()
 		var release func()
