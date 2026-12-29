@@ -158,9 +158,26 @@ func (p *Page) MediaAction(action string, seekTime float64) {
 		if !ok {
 			return
 		}
+		// the user pressed an OS media control to start playback: the
+		// page's handler gets user activation, as for input, so its
+		// play() passes the autoplay policy. Not for pause or stop: a
+		// press meant to silence a page opens no popup for it.
+		if mediaActionStartsPlayback(action) && w.HasMediaSessionHandler(action) {
+			ds.notifyActivation()
+		}
 		if !w.MediaSessionActionAt(action, seekTime) {
 			w.MediaSessionDefault(action, seekTime)
 		}
 		p.invalidate() // a paused video's controls, the new position
 	})
+}
+
+// mediaActionStartsPlayback reports the OS media actions that start
+// playback (the ones given user activation).
+func mediaActionStartsPlayback(action string) bool {
+	switch action {
+	case "play", "nexttrack", "previoustrack", "skipad":
+		return true
+	}
+	return false
 }

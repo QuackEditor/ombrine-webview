@@ -8,8 +8,9 @@ import (
 )
 
 // A page's Media Session reaches the OS controls (OnMediaSession), and
-// their action runs the page's handler; a frame's session shows when it
-// plays and the top-level page has none; unloading ends it.
+// their action runs the page's handler (with user activation when it
+// starts playback); a frame's session shows when it plays and the
+// top-level page has none; unloading ends it.
 func TestMediaSessionReport(t *testing.T) {
 	var mu sync.Mutex
 	var got []MediaSession
@@ -31,8 +32,8 @@ func TestMediaSessionReport(t *testing.T) {
 	srv := newServer(t, map[string]string{"/": `<title>p</title><script>
 navigator.mediaSession.metadata = new MediaMetadata({title: "Song", artist: "Band", album: "LP", artwork: [{src: "/a.png"}, {src: "javascript:x"}]});
 navigator.mediaSession.playbackState = "playing";
-navigator.mediaSession.setActionHandler("nexttrack", () => { document.title = "next"; });
-navigator.mediaSession.setActionHandler("seekto", d => { document.title = "seek " + d.seekTime; });
+navigator.mediaSession.setActionHandler("nexttrack", () => { document.title = "next " + navigator.userActivation.isActive; });
+navigator.mediaSession.setActionHandler("seekto", d => { document.title = "seek " + d.seekTime + " " + navigator.userActivation.isActive; });
 navigator.mediaSession.setPositionState({duration: 200, position: 50, playbackRate: 1});
 </script>`, "/other": `<title>o</title>`})
 	tp.load(srv.URL + "/")
@@ -47,10 +48,10 @@ navigator.mediaSession.setPositionState({duration: 200, position: 50, playbackRa
 	if !slices.Equal(s.Artwork, []string{srv.URL + "/a.png"}) {
 		t.Errorf("artwork %q", s.Artwork)
 	}
+	tp.MediaAction("seekto", 42) // no activation: it starts nothing
+	tp.waitFor("seekto", func(d *Doc) bool { return d.Document().Title() == "seek 42 false" })
 	tp.MediaAction("nexttrack", math.NaN())
-	tp.waitFor("the handler", func(d *Doc) bool { return d.Document().Title() == "next" })
-	tp.MediaAction("seekto", 42)
-	tp.waitFor("seekto", func(d *Doc) bool { return d.Document().Title() == "seek 42" })
+	tp.waitFor("the handler", func(d *Doc) bool { return d.Document().Title() == "next true" })
 	tp.MediaAction("bogus", 0) // ignored
 	tp.load(srv.URL + "/other")
 	tp.waitFor("no session", func(d *Doc) bool { return last().State == "none" })

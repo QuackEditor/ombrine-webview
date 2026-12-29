@@ -546,6 +546,17 @@ func (w *Window) MediaSessionAction(action string) bool {
 	return w.MediaSessionActionAt(action, math.NaN())
 }
 
+// HasMediaSessionHandler reports whether the page set a Media Session
+// handler for action.
+func (w *Window) HasMediaSessionHandler(action string) bool {
+	st := w.mediaSession
+	if st == nil {
+		return false
+	}
+	_, ok := st.handlers[action]
+	return ok
+}
+
 // MediaSessionActionAt is MediaSessionAction with the seekto action's
 // time (seconds; NaN for other actions).
 func (w *Window) MediaSessionActionAt(action string, seekTime float64) bool {
