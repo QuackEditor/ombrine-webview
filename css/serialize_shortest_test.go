@@ -22,8 +22,8 @@ func TestComputedShortestSerializations(t *testing.T) {
 		{"clip-path", "inset(10px round 5px 6px / 7px)", "inset(10px round 5px 6px / 7px)"},
 		{"clip-path", "inset(10px round 0px)", "inset(10px)"},
 		{"clip-path", "inset(10px)", "inset(10px)"},
-		{"position-visibility", "anchors-visible", "anchors-visible"},
-		{"position-visibility", "anchor-visible no-overflow", "anchors-visible no-overflow"},
+		{"position-visibility", "anchors-visible", "anchor-visible"},
+		{"position-visibility", "anchor-visible no-overflow", "anchor-visible no-overflow"},
 	}
 	for _, c := range cases {
 		e := NewEngine(nil)

@@ -626,7 +626,7 @@ func (v PositionVisibility) String() string {
 		return "always"
 	}
 	var parts []string
-	for i, n := range []string{"anchors-valid", "anchors-visible", "no-overflow"} {
+	for i, n := range []string{"anchor-valid", "anchor-visible", "no-overflow"} {
 		if v&(1<<i) != 0 {
 			parts = append(parts, n)
 		}
@@ -634,7 +634,9 @@ func (v PositionVisibility) String() string {
 	return strings.Join(parts, " ")
 }
 
-func positionVisibilityTypedP(p *vcur) (any, bool) {
+// CSS Anchor Positioning §6.6 allows the plural spellings as legacy
+// aliases. Both spellings set the same flag and serialize in the singular.
+func positionVisibilityP(p *vcur) (any, bool) {
 	ks, ok := keywordsOnly(p, 3)
 	if !ok {
 		return nil, false
