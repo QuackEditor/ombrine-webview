@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 // Media elements: the engine side of <video>/<audio> playback (webapi

@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebRTC bindings: RTCError, RTCErrorEvent and the RTC event interfaces

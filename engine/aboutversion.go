@@ -284,7 +284,7 @@ func (p *Page) versionFeatures(b buildinfo.Info) []versionRow {
 	} else {
 		f = append(f, versionRow{"JavaScript", onOff(p.cfg.ScriptingEnabled)})
 	}
-	f = append(f, versionRow{"WebRTC", onOff(p.rtcPrefs().Enabled)})
+	f = append(f, versionRow{"WebRTC", onOff(p.rtcEnabled())})
 	f = append(f, versionRow{"Hardware video", hardwareVideoStatus(b)})
 	simd := i18n.T("aboutversion.plain_go", "plain Go")
 	if b.HasExperiment("simd") {

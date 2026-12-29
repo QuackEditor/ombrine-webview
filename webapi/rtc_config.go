@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebRTC bindings: RTCConfiguration and RTCOfferOptions conversion and

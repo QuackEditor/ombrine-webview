@@ -272,22 +272,3 @@ func clearRectRGBA(dst *image.RGBA, r image.Rectangle) {
 		clear(dst.Pix[off : off+w])
 	}
 }
-
-// tabCaptured reports whether a getDisplayMedia capture of this tab runs
-// (goroutine-safe).
-func (p *Page) tabCaptured() bool {
-	c := &p.capt
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, s := range c.sessions {
-		if s.surface != "browser" {
-			continue
-		}
-		for i, e := range s.ended {
-			if !e && s.kinds[i] == featDisplayCapture {
-				return true
-			}
-		}
-	}
-	return false
-}

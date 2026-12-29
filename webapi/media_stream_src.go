@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // MediaStream playback in <video>/<audio> (srcObject) and

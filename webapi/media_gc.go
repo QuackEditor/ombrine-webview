@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // Lifetime of media elements. The window lists every <video>/<audio>

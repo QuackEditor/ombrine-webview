@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebCodecs VideoFrame and VideoColorSpace, their use as canvas image
@@ -811,12 +813,4 @@ func (w *Window) wcTransferable(o *js.Object) (close func(), ok bool, err error)
 		return h.close, true, nil
 	}
 	return nil, false, nil
-}
-
-// wcTransfer is a VideoFrame or AudioData in a postMessage transfer list
-// (clone.go serializeMessage): serialized as a clone, then closed.
-type wcTransfer struct {
-	o     *js.Object
-	close func()
-	idx   int
 }

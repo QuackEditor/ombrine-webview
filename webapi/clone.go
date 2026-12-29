@@ -994,3 +994,11 @@ func (w *Window) installStructuredClone(cl *Class, iface string) {
 		return v
 	})
 }
+
+// wcTransfer is a VideoFrame or AudioData in a postMessage transfer list
+// (clone.go serializeMessage): serialized as a clone, then closed.
+type wcTransfer struct {
+	o     *js.Object
+	close func()
+	idx   int
+}

@@ -303,3 +303,8 @@ func clearCookiesSince(p *profile.Profile, since time.Time) {
 	}
 	p.ClearNetworkState()
 }
+
+type optLV struct {
+	V, L string
+	Sel  bool
+}

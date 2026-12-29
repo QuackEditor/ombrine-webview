@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // Web Audio API bindings over media/webaudio (the rendering engine):

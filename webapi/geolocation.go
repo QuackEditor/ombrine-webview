@@ -164,3 +164,14 @@ func (w *Window) geoJSON(fields geoFields, keys []string) js.Value {
 	}
 	return o.Value()
 }
+
+// callCallback calls a legacy success/error callback, reporting
+// exceptions.
+func (w *Window) callCallback(fn *js.Object, v js.Value) {
+	if fn == nil {
+		return
+	}
+	if _, err := w.rt.Call(fn.Value(), js.Undefined, v); err != nil {
+		w.reportException(err)
+	}
+}

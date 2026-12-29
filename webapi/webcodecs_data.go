@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebCodecs EncodedVideoChunk, EncodedAudioChunk and AudioData.
