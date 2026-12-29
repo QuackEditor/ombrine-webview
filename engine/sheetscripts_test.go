@@ -185,6 +185,64 @@ func TestScriptsSheetStop(t *testing.T) {
 	tp.waitFor("script and DOMContentLoaded", func(*Doc) bool { return len(tp.logs.get("log ")) >= 2 })
 }
 
+// Stop while the document is still arriving ends its loading: content
+// written later brings no DOMContentLoaded and leaves readyState alone.
+func TestScriptsReplacedAfterStop(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<!doctype html><script>
+document.addEventListener('DOMContentLoaded', () => console.log('dcl'))
+let i = setInterval(() => {
+if (document.readyState != 'complete') return
+clearInterval(i)
+document.write('<body>written'); document.close()
+setTimeout(() => console.log('end ' + document.readyState + ' ' + document.body.textContent), 100)
+}, 20)
+console.log('start')</script>` + strings.Repeat("<p>text</p>\n", 5000)))
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	tp := newWebPage(t)
+	defer tp.Close()
+	tp.Navigate(srv.URL)
+	logged := func(s string) func(*Doc) bool {
+		return func(*Doc) bool { return strings.Contains(strings.Join(tp.logs.get("log "), ","), s) }
+	}
+	tp.waitFor("start", logged("start"))
+	tp.Stop()
+	tp.waitFor("end", logged("end "))
+	if got, want := strings.Join(tp.logs.get("log "), ", "), "start, end complete written"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}
+
+// A sheet that the load event of an earlier one removes or disables no
+// longer holds the parser's script.
+func TestScriptsSheetGoneWhileWaiting(t *testing.T) {
+	setSheetBlockTimeout(t, time.Hour)
+	page := func(change string) string {
+		return `<link rel=stylesheet href="/color.css?slow" onload="` + change + `">` +
+			`<link id=b rel=stylesheet href="/color.css?hang"><script>report('a')</script>`
+	}
+	srv := sheetScriptServer(t, map[string]string{
+		"removed":  page("b.remove()"),
+		"disabled": page("b.disabled = true"),
+	})
+	for _, name := range []string{"removed", "disabled"} {
+		t.Run(name, func(t *testing.T) {
+			if got, want := sheetScriptRun(t, srv.URL+"/page?"+name, 2), "a styled, dcl styled"; got != want {
+				t.Errorf("%s, want %s", got, want)
+			}
+		})
+	}
+}
+
 // A <style> whose media does not match does not block for its @imports.
 func TestScriptsStyleMedia(t *testing.T) {
 	setSheetBlockTimeout(t, time.Hour)

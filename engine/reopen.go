@@ -9,8 +9,8 @@ package engine
 
 // documentReplaced is called as document.open() empties the document.
 func (ds *docState) documentReplaced() {
-	if !ds.parseDone || ds.dclFired || ds.unloaded {
-		return // loading still, or done: nothing is left to run
+	if !ds.parseDone || ds.dclFired || ds.loadFired || ds.unloaded {
+		return // loading still, done or stopped: nothing is left to run
 	}
 	ds.reopened = true
 	clear(ds.deferred)

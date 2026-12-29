@@ -249,6 +249,10 @@ func (ds *docState) waitForSheets() {
 			return
 		}
 		for _, sl := range pending {
+			// the load event of an earlier one may have taken it away
+			if blocks, _ := ds.sheetBlocks(sl); !blocks {
+				continue
+			}
 			d := time.Until(deadline)
 			if d <= 0 || !ds.waitBlocking(sl.fut, d) {
 				// (the wait also ends when the script it is in is interrupted)
