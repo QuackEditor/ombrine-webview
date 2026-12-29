@@ -23,11 +23,27 @@ type touchState struct {
 	seq     uint64
 	pending map[uint64]chan proto.TouchAck
 	order   []uint64 // pending, oldest first
+	ended   bool     // the tab's connection ended: no answer will come
+}
+
+// dropTouches answers every pending touch with Dropped, and every later
+// one at once: the connection to the tab ended.
+func (t *Tab) dropTouches() {
+	ts := &t.touch
+	ts.mu.Lock()
+	ts.ended = true
+	pending := ts.pending
+	ts.pending, ts.order = nil, nil
+	ts.mu.Unlock()
+	for seq, ch := range pending {
+		ch <- proto.TouchAck{Seq: seq, Dropped: true}
+	}
 }
 
 // SendTouch sends a raw touch event (page-area device pixels). The
-// channel (buffered) receives one answer: the page's, or Dropped if the
-// event was not sent or the tab stopped answering.
+// channel (buffered) receives exactly one answer: the page's, or Dropped
+// if the event was not sent, the tab stopped answering (64 later events
+// went unanswered) or its connection ended.
 func (t *Tab) SendTouch(ev platform.TouchEvent, panning bool) <-chan proto.TouchAck {
 	ch := make(chan proto.TouchAck, 1)
 	ts := &t.touch
@@ -35,7 +51,9 @@ func (t *Tab) SendTouch(ev platform.TouchEvent, panning bool) <-chan proto.Touch
 	ts.seq++
 	seq := ts.seq
 	b := proto.EncodeTouch(seq, ev, panning)
-	if b == nil {
+	if _, err := proto.DecodeTouchInput(b); b == nil || err != nil || ts.ended {
+		// more fingers, or values the tab would refuse (then it would
+		// not answer); or no tab to answer
 		ts.mu.Unlock()
 		ch <- proto.TouchAck{Seq: seq, Dropped: true}
 		return ch

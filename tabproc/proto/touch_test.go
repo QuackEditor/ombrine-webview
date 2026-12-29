@@ -40,6 +40,12 @@ func TestTouchRoundTrip(t *testing.T) {
 	if IsTouchInput(EncodeInput(platform.KeyEvent{Key: "a", Down: true})) {
 		t.Error("a key is touch input")
 	}
+	// what the engine clamps is clamped, so that the tab answers
+	odd := platform.TouchEvent{Phase: platform.TouchMove, Changed: -1, Points: []platform.TouchPoint{{X: 1, Y: 1, Pressure: 1.5, Radius: -2}, {ID: 1, Pressure: math.NaN(), Radius: 1e9}}}
+	if in, err := DecodeTouchInput(EncodeTouch(2, odd, false)); err != nil || in.Ev.Points[0].Pressure != 1 || in.Ev.Points[0].Radius != 0 ||
+		in.Ev.Points[1].Pressure != 0 || in.Ev.Points[1].Radius != maxTouchCoord {
+		t.Errorf("clamped: %+v %v", in, err)
+	}
 	many := make([]platform.TouchPoint, platform.MaxTouchPoints+1)
 	if EncodeTouch(1, platform.TouchEvent{Points: many}, false) != nil {
 		t.Error("encoded too many fingers")
@@ -55,7 +61,6 @@ func TestTouchDecodeRejects(t *testing.T) {
 	bad := map[string][]byte{
 		"nan x":        pt(func(p *platform.TouchPoint) { p.X = math.NaN() }),
 		"huge y":       pt(func(p *platform.TouchPoint) { p.Y = 1e9 }),
-		"pressure":     pt(func(p *platform.TouchPoint) { p.Pressure = 2 }),
 		"negative id":  pt(func(p *platform.TouchPoint) { p.ID = -1 }),
 		"huge id":      pt(func(p *platform.TouchPoint) { p.ID = 1 << 20 }),
 		"tool":         pt(func(p *platform.TouchPoint) { p.Tool = 9 }),

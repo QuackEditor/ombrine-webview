@@ -59,11 +59,22 @@ func EncodeTouch(seq uint64, ev platform.TouchEvent, panning bool) []byte {
 	w.Bool(panning)
 	w.U8(uint8(len(ev.Points)))
 	for _, p := range ev.Points {
+		// pressure and radius clamped as the engine does (sanitizeTouch);
+		// anything else out of range does not decode (SendTouch drops it)
+		pr, rad := p.Pressure, p.Radius
+		if !(pr >= 0) {
+			pr = 0
+		}
+		pr = min(pr, 1)
+		if !(rad >= 0) {
+			rad = 0
+		}
+		rad = min(rad, maxTouchCoord)
 		w.I64(int64(p.ID))
 		w.F64(p.X)
 		w.F64(p.Y)
-		w.F64(p.Pressure)
-		w.F64(p.Radius)
+		w.F64(pr)
+		w.F64(rad)
 		w.U8(uint8(p.Tool))
 	}
 	return w.Out()

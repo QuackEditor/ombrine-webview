@@ -222,6 +222,8 @@ type Init struct {
 	Layout    frames.Layout
 	// Zone is the browser's IANA time zone name ("" keeps the tab's).
 	Zone string
+	// MaxTouchPoints: engine.Config.MaxTouchPoints (a touch screen).
+	MaxTouchPoints int
 }
 
 // MaxZone bounds a time zone name.
@@ -238,6 +240,7 @@ func (m Init) Encode() []byte {
 	w.F64(m.DPR)
 	w.Bool(m.Scripting)
 	w.Str(clip(m.Zone, MaxZone))
+	w.U8(uint8(min(max(m.MaxTouchPoints, 0), platform.MaxTouchPoints)))
 	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
 }
@@ -245,9 +248,9 @@ func (m Init) Encode() []byte {
 // DecodeInit checks the layout against the shared memory size.
 func DecodeInit(b []byte, shm int64) (Init, error) {
 	r := wire.NewReader(b)
-	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone)}
+	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone), MaxTouchPoints: int(r.U8())}
 	l, err := frames.DecodeLayout(r, shm)
-	if err != nil || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H {
+	if err != nil || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H || m.MaxTouchPoints > platform.MaxTouchPoints {
 		return Init{}, ErrBad
 	}
 	m.Layout = l

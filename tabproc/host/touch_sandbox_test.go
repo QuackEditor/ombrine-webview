@@ -37,7 +37,8 @@ func finger(phase platform.TouchPhase, x, y float64) platform.TouchEvent {
 
 // Touch input reaches a page in a tab process: the page's answers
 // (preventDefault, touch-action), a tap's click, a pan's scroll, and a
-// tap counts as a user activation in the browser.
+// tap counts as a user activation in the browser; the page sees a touch
+// screen.
 func TestTabTouch(t *testing.T) {
 	skipUnavailable(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,12 +50,12 @@ func TestTabTouch(t *testing.T) {
 box.addEventListener("touchstart", e => e.preventDefault(), {passive: false})
 document.addEventListener("click", e => { document.title = "tapped " + e.clientY })
 onscroll = () => { document.title = "scrolled " + (scrollY > 0) }
-document.title = "ready"
+document.title = "ready " + navigator.maxTouchPoints + " " + matchMedia("(pointer: coarse)").matches
 </script>`))
 	}))
 	defer srv.Close()
 	w := newWatcher()
-	tab, err := Start(Options{W: 320, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	tab, err := Start(Options{W: 320, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState, MaxTouchPoints: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,8 @@ document.title = "ready"
 	if err := tab.Navigate(srv.URL + "/"); err != nil {
 		t.Fatal(err)
 	}
-	w.until(t, "the page", func(s proto.State, img *image.RGBA) bool { return s.Title == "ready" && img != nil })
+	// the page knows it is on a touch screen
+	w.until(t, "the page", func(s proto.State, img *image.RGBA) bool { return s.Title == "ready 5 true" && img != nil })
 
 	if a := ack(t, tab.SendTouch(finger(platform.TouchStart, 20, 50), false)); !a.Prevented || a.Dropped {
 		t.Errorf("touchstart on the cancelling box: %+v, want prevented", a)
@@ -89,3 +91,48 @@ document.title = "ready"
 	release()
 	w.until(t, "the pan's scroll", func(s proto.State, _ *image.RGBA) bool { return strings.HasPrefix(s.Title, "scrolled true") })
 }
+
+// Touches the tab never answers (its page is stuck in a touch handler)
+// are answered Dropped once the tab ends, and later ones at once: no
+// caller waits forever.
+func TestTabTouchUnansweredOnExit(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><body style="margin:0;height:500px"><script>
+document.addEventListener("touchstart", () => { document.title = "stuck"; for (;;) {} }, {passive: false})
+document.title = "ready"
+</script>`))
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	tab, err := Start(Options{W: 320, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate(srv.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	var chans []<-chan proto.TouchAck
+	chans = append(chans, tab.SendTouch(finger(platform.TouchStart, 20, 50), false))
+	for range 5 {
+		chans = append(chans, tab.SendTouch(finger(platform.TouchMove, 20, 60), false))
+	}
+	select {
+	case a := <-chans[0]:
+		t.Fatalf("answered from a stuck page: %+v", a)
+	case <-time.After(300 * time.Millisecond):
+	}
+	tab.Kill()
+	for i, ch := range chans {
+		if a := ack(t, ch); !a.Dropped {
+			t.Errorf("touch %d after the tab ended: %+v, want dropped", i, a)
+		}
+	}
+	if a := ack(t, tab.SendTouch(finger(platform.TouchEnd, 20, 60), false)); !a.Dropped {
+		t.Errorf("touch after the end: %+v", a)
+	}
+}
+

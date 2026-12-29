@@ -35,6 +35,8 @@ type Options struct {
 	W, H      int     // viewport in device pixels
 	DPR       float64 // 0: 1
 	Scripting bool
+	// MaxTouchPoints > 0: the window is a touch screen (engine.Config).
+	MaxTouchPoints int
 	// Loader performs the tab's requests (with the profile's cookies,
 	// cache and policies); it must not be a remote loader.
 	Loader *netload.Loader
@@ -236,6 +238,7 @@ func Start(o Options) (*Tab, error) {
 		case <-proc.Done():
 			t.failAs(ExitCrashed, errors.New("host: tab process exited"))
 		}
+		t.dropTouches() // touch.go: no answer will come
 		<-proc.Done()
 		t.closeNotifications() // perm.go
 		e := Exit{Code: -1}
@@ -264,7 +267,7 @@ func Start(o Options) (*Tab, error) {
 	t.setLayout(l, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), readyTimeout)
 	defer cancel()
-	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName()}
+	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)
