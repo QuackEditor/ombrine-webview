@@ -9,6 +9,7 @@ package ddgsearch
 import (
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // Endpoint is DuckDuckGo's HTML endpoint.
@@ -30,12 +31,17 @@ func Query(u *url.URL) (q, offset string) {
 	return Clean(v.Get("q"), v.Get("s"))
 }
 
-// Clean bounds terms and an offset as Query does.
+// Clean bounds terms and an offset as Query does; cleaning its result
+// again changes nothing.
 func Clean(q, offset string) (string, string) {
-	q = strings.TrimSpace(q)
 	if len(q) > MaxQuery {
-		q = q[:MaxQuery]
+		n := MaxQuery
+		for n > 0 && !utf8.RuneStart(q[n]) {
+			n-- // not inside a character
+		}
+		q = q[:n]
 	}
+	q = strings.TrimSpace(q)
 	if len(offset) > 6 {
 		offset = ""
 	}

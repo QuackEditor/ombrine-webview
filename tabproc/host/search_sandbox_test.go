@@ -9,14 +9,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"browser/netload"
 	"browser/tabproc/proto"
 )
 
 // about:search in a tab process: the browser makes the request for the
-// page it committed, the tab builds the results page; its "next"
-// request goes too. Another page gets no search.
+// page it committed, the tab builds the results page. Another page gets
+// no search; the user's Back to the search page does.
 func TestTabSearch(t *testing.T) {
 	skipUnavailable(t)
 	var mu sync.Mutex
@@ -59,5 +60,107 @@ func TestTabSearch(t *testing.T) {
 	w.until(t, "the web page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "web" })
 	if tab.OnSearchPage() {
 		t.Error("still on the search page")
+	}
+	if err := tab.Command(proto.Command{Op: proto.CmdBack}); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the results again", func(s proto.State, _ *image.RGBA) bool {
+		return strings.HasPrefix(s.Title, "gopher") && !s.Loading
+	})
+	mu.Lock()
+	if len(queries) != 2 {
+		t.Errorf("queries after Back %q", queries)
+	}
+	mu.Unlock()
+	if !tab.OnSearchPage() {
+		t.Error("Back: not on the search page")
+	}
+}
+
+// The search request follows no redirect: the other site gets nothing
+// (no cookies, no response for the tab).
+func TestTabSearchNoRedirect(t *testing.T) {
+	skipUnavailable(t)
+	var mu sync.Mutex
+	other := 0
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		other++
+		mu.Unlock()
+		w.Write([]byte("private"))
+	}))
+	defer elsewhere.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+"/account", http.StatusFound)
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	tab, err := Start(Options{W: 320, H: 240, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState, SearchEndpoint: srv.URL + "/html/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate("about:search?q=gopher"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the search page", func(s proto.State, _ *image.RGBA) bool { return strings.HasPrefix(s.Title, "gopher") && !s.Loading })
+	mu.Lock()
+	defer mu.Unlock()
+	if other != 0 {
+		t.Errorf("the redirect was followed (%d requests)", other)
+	}
+}
+
+// A new search replaces one still in flight (a slow endpoint).
+func TestTabSearchReplaces(t *testing.T) {
+	skipUnavailable(t)
+	var mu sync.Mutex
+	var queries []string
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("q")
+		mu.Lock()
+		queries = append(queries, q)
+		mu.Unlock()
+		if q == "slow" {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	}))
+	defer srv.Close()
+	defer close(release)
+	w := newWatcher()
+	tab, err := Start(Options{W: 320, H: 240, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState, SearchEndpoint: srv.URL + "/html/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate("about:search?q=slow"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mu.Lock()
+		n := len(queries)
+		mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no first request")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tab.Navigate("about:search?q=fast"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the second search", func(s proto.State, _ *image.RGBA) bool { return strings.HasPrefix(s.Title, "fast") && !s.Loading })
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queries) != 2 || queries[1] != "fast" {
+		t.Errorf("queries %q", queries)
 	}
 }

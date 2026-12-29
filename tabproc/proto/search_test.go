@@ -3,6 +3,8 @@ package proto
 import (
 	"strings"
 	"testing"
+
+	"browser/internal/ddgsearch"
 )
 
 func TestSearchCodec(t *testing.T) {
@@ -16,13 +18,21 @@ func TestSearchCodec(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	h := SearchHead{Status: 200, ContentType: "text/html"}.Encode()
-	st, n, err := DecodeSearchHeadLen([4]byte(h[:4]))
-	if err != nil || st != 200 || n != 9 || string(h[4:]) != "text/html" {
-		t.Errorf("%d %d %v", st, n, err)
+	h := SearchHead{Status: 200, Local: 7, ContentType: "text/html"}.Encode()
+	got2, n, err := DecodeSearchHead([SearchHeadLen]byte(h[:SearchHeadLen]))
+	if err != nil || got2.Status != 200 || got2.Local != 7 || n != 9 || string(h[SearchHeadLen:]) != "text/html" {
+		t.Errorf("%+v %d %v", got2, n, err)
 	}
-	if _, _, err := DecodeSearchHeadLen([4]byte{0, 0, 0, 0}); err == nil {
+	if _, _, err := DecodeSearchHead([SearchHeadLen]byte{}); err == nil {
 		t.Error("status 0 accepted")
+	}
+	// Clean is idempotent: a query cut at MaxQuery before a space, or
+	// inside a character, decodes after the engine cleaned it.
+	for _, raw := range []string{strings.Repeat("a", 2047) + " b", strings.Repeat("a", 2047) + "é"} {
+		q, _ := ddgsearch.Clean(raw, "")
+		if _, err := DecodeSearchReq(SearchReq{Q: q}.Encode()); err != nil {
+			t.Errorf("cleaned %d-byte query refused", len(q))
+		}
 	}
 }
 

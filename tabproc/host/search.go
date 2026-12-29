@@ -18,28 +18,58 @@ import (
 // own parser), the browser makes the request. Only while the tab shows
 // an about:search page the browser committed (Navigate grants it to
 // that local document; the page's own links and search box stay in
-// it), up to maxSearchFetches, one at a time. The terms may change
+// it), up to maxSearchFetches, one at a time (a new one replaces it),
+// and after the user's history step back to one (searchHistory). The terms may change
 // there (the page's search box): any page may already send its tab to
 // DuckDuckGo with terms of its choosing, so they give a tab nothing
 // more; the endpoint and the request are the browser's.
 
 const (
-	maxSearchFetches = 30
-	searchTimeout    = 30 * time.Second
+	maxSearchFetches    = 30
+	searchTimeout       = 30 * time.Second
+	searchHistoryWindow = 15 * time.Second // as broker.Net.GrantHistory
 )
 
 type searchState struct {
-	mu   sync.Mutex
-	doc  broker.DocID // the about:search document the grant is for
-	left int
-	busy bool
+	mu       sync.Mutex
+	doc      broker.DocID // the about:search document the grant is for
+	left     int
+	ever     bool      // a search page was committed in this tab
+	histTill time.Time // the user's history step may return to one
+	gen      uint64    // of the request in flight
+	cancel   context.CancelFunc
 }
 
 // grantSearch allows about:search's requests to the local document
-// doc (0: none, another page).
+// doc (0: none, another page), and ends one in flight.
 func (t *Tab) grantSearch(doc broker.DocID) {
 	t.search.mu.Lock()
 	t.search.doc, t.search.left = doc, maxSearchFetches
+	if doc != 0 {
+		t.search.ever = true
+	}
+	t.search.endLocked()
+	t.search.mu.Unlock()
+}
+
+// endLocked cancels the request in flight; s.mu is held.
+func (s *searchState) endLocked() {
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	s.gen++
+}
+
+// searchHistory notes the user's back, forward or reload: within
+// searchHistoryWindow, a search page of this tab's history may fetch
+// again (the tab's engine returns to it without the browser's
+// Navigate). It gets a new local record, as Navigate gives one.
+func (t *Tab) searchHistory() {
+	t.search.mu.Lock()
+	if t.search.ever {
+		t.search.histTill = time.Now().Add(searchHistoryWindow)
+	}
 	t.search.mu.Unlock()
 }
 
@@ -54,25 +84,49 @@ func (t *Tab) searchMsg(m wire.Msg, r wire.Responder) error {
 	}
 	top, ok := t.net.Docs.Top()
 	t.search.mu.Lock()
-	allowed := ok && top.ID == t.search.doc && t.search.doc != 0 && t.search.left > 0 && !t.search.busy
+	granted := ok && t.search.doc != 0 && top.ID == t.search.doc
+	step := !granted && t.search.ever && time.Now().Before(t.search.histTill)
+	if step {
+		t.search.histTill = time.Time{} // one step, one page
+	}
+	t.search.mu.Unlock()
+	var local broker.DocID
+	if step {
+		// A history step back to a search page: a new local record
+		// for it (the tab takes it as its top-level record).
+		if local, err = t.net.CommitLocal(); err != nil {
+			r.Error(err.Error())
+			return nil
+		}
+		t.grantSearch(local)
+		top, ok = t.net.Docs.Top()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
+	t.search.mu.Lock()
+	allowed := ok && t.search.doc != 0 && top.ID == t.search.doc && t.search.left > 0
+	var gen uint64
 	if allowed {
+		// A new request replaces the one in flight (a new search from
+		// the page, a reload): one at a time.
 		t.search.left--
-		t.search.busy = true
+		t.search.endLocked()
+		t.search.cancel, gen = cancel, t.search.gen
 	}
 	t.search.mu.Unlock()
 	if !allowed {
+		cancel()
 		r.Error("search not allowed")
 		return nil
 	}
 	s := r.Stream()
 	if wire.StreamErr(s) != nil {
-		t.searchDone()
+		t.searchDone(gen)
+		cancel()
 		r.Error("too many requests at once")
 		return nil
 	}
 	go func() {
-		defer t.searchDone()
-		ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
+		defer t.searchDone(gen)
 		defer cancel()
 		go func() {
 			select {
@@ -90,7 +144,7 @@ func (t *Tab) searchMsg(m wire.Msg, r wire.Responder) error {
 			s.Close(errors.New("host: search results too large"))
 			return
 		}
-		if _, err := s.Write(proto.SearchHead{Status: uint16(resp.Status), ContentType: resp.ContentTypeHeader()}.Encode()); err != nil {
+		if _, err := s.Write(proto.SearchHead{Status: uint16(resp.Status), ContentType: resp.ContentTypeHeader(), Local: uint64(local)}.Encode()); err != nil {
 			return
 		}
 		if len(resp.Body) > 0 {
@@ -112,9 +166,12 @@ func (t *Tab) OnSearchPage() bool {
 	return ok && t.search.doc != 0 && top.ID == t.search.doc
 }
 
-func (t *Tab) searchDone() {
+// searchDone ends request gen, unless another replaced it.
+func (t *Tab) searchDone(gen uint64) {
 	t.search.mu.Lock()
-	t.search.busy = false
+	if t.search.gen == gen {
+		t.search.cancel = nil
+	}
 	t.search.mu.Unlock()
 }
 
@@ -133,7 +190,10 @@ func (t *Tab) fetchSearch(ctx context.Context, q proto.SearchReq) (*netload.Resp
 	if err != nil {
 		return nil, err
 	}
-	resp, err := t.net.Loader.Fetch(ctx, netload.Request{URL: u, Dest: netload.DestDocument, MaxBodySize: proto.MaxSearchBody})
+	// No redirects: the request never leaves the fixed endpoint (a
+	// redirect would take the profile's cookies elsewhere and hand the
+	// tab another site's response).
+	resp, err := t.net.Loader.Fetch(ctx, netload.Request{URL: u, Dest: netload.DestDocument, MaxBodySize: proto.MaxSearchBody, Redirect: netload.RedirectError})
 	if err != nil {
 		return nil, err
 	}

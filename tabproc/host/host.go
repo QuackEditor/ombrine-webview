@@ -517,6 +517,7 @@ func (t *Tab) Command(c proto.Command) error {
 	switch c.Op {
 	case proto.CmdBack, proto.CmdForward, proto.CmdGoTo, proto.CmdReload:
 		t.net.GrantHistory()
+		t.searchHistory() // search.go
 	}
 	return t.mux.Notify(proto.KCommand, b)
 }

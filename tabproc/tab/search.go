@@ -22,14 +22,22 @@ func (t *tab) searchFetch(ctx context.Context, q, offset string) (*netload.Respo
 		return nil, errors.New("tab: no search results")
 	}
 	defer body.Close()
-	var h [4]byte
-	if _, err := io.ReadFull(body, h[:]); err != nil {
+	var hb [proto.SearchHeadLen]byte
+	if _, err := io.ReadFull(body, hb[:]); err != nil {
 		return nil, err
 	}
-	status, n, err := proto.DecodeSearchHeadLen(h)
+	h, n, err := proto.DecodeSearchHead(hb)
 	if err != nil {
 		return nil, err
 	}
+	if h.Local != 0 {
+		// The browser's new record for a search page a history step
+		// returned to: this document's requests go with it.
+		t.mu.Lock()
+		t.top, t.topLocal = h.Local, true
+		t.mu.Unlock()
+	}
+	status := h.Status
 	ct := make([]byte, n)
 	if _, err := io.ReadFull(body, ct); err != nil {
 		return nil, err

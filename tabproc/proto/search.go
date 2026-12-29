@@ -37,30 +37,38 @@ const MaxSearchBody = 2 << 20
 // maxSearchType bounds the content type.
 const maxSearchType = 256
 
-// SearchHead starts a KSearch stream: the endpoint's status and content
-// type; the body follows.
+// SearchHead starts a KSearch stream: the endpoint's status, the local
+// record the browser made for a search page the user's history step
+// returned to (0: none; the tab's top-level record from then on) and
+// the content type; the body follows.
 type SearchHead struct {
 	Status      uint16
+	Local       uint64
 	ContentType string
 }
 
-// Encode returns the head with its length first (the stream's start).
+// SearchHeadLen is the fixed part of a SearchHead.
+const SearchHeadLen = 12
+
+// Encode returns the head (the stream's start).
 func (h SearchHead) Encode() []byte {
 	ct := h.ContentType
 	if len(ct) > maxSearchType {
 		ct = ""
 	}
 	b := binary.LittleEndian.AppendUint16(nil, h.Status)
+	b = binary.LittleEndian.AppendUint64(b, h.Local)
 	b = binary.LittleEndian.AppendUint16(b, uint16(len(ct)))
 	return append(b, ct...)
 }
 
-// DecodeSearchHeadLen returns the status and the content type's length
-// from the stream's first 4 bytes.
-func DecodeSearchHeadLen(b [4]byte) (status uint16, n int, err error) {
-	status, n = binary.LittleEndian.Uint16(b[:2]), int(binary.LittleEndian.Uint16(b[2:]))
-	if status < 100 || status > 599 || n > maxSearchType {
-		return 0, 0, ErrBad
+// DecodeSearchHead decodes the fixed part: the content type's length
+// follows in n bytes.
+func DecodeSearchHead(b [SearchHeadLen]byte) (h SearchHead, n int, err error) {
+	h.Status, h.Local = binary.LittleEndian.Uint16(b[:2]), binary.LittleEndian.Uint64(b[2:10])
+	n = int(binary.LittleEndian.Uint16(b[10:]))
+	if h.Status < 100 || h.Status > 599 || n > maxSearchType {
+		return SearchHead{}, 0, ErrBad
 	}
-	return status, n, nil
+	return h, n, nil
 }
