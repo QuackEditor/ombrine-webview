@@ -127,19 +127,14 @@ func TestPasskeyDialogPrimaryPassword(t *testing.T) {
 	h, _ := pkStart(t, v)
 	h.eval("reg()")
 	waitUntil(t, "create prompt", func() bool { d := h.pkDialog(); return d != nil && d.req.Password })
-	time.Sleep(permInputDelay)
+	// keys count only permInputDelay after the prompt is painted, which
+	// can be late on a busy machine
+	pkWaitPainted(t, h)
+	time.Sleep(permInputDelay + 100*time.Millisecond)
 	h.key("x", "x", 0)
 	h.key("Enter", "", 0)
 	waitUntil(t, "wrong password message", func() bool { d := h.pkDialog(); return d != nil && d.failed != "" })
-	waitUntil(t, "prompt painted", func() bool {
-		var shown bool
-		h.call(func() {
-			if d := h.pkDialog0(); d != nil {
-				shown = !d.shown.IsZero()
-			}
-		})
-		return shown
-	})
+	pkWaitPainted(t, h)
 	time.Sleep(permInputDelay + 100*time.Millisecond)
 	for _, r := range "hunter22" {
 		h.key(string(r), string(r), 0)
@@ -374,4 +369,19 @@ func TestNeonPasskeyPromptNotReplacedByPageDialog(t *testing.T) {
 	})
 	h.key("Escape", "", 0)
 	h.waitTitle("created -7")
+}
+
+// pkWaitPainted waits until the passkey prompt has been painted (its
+// input delay starts then).
+func pkWaitPainted(t *testing.T, h *uiHarness) {
+	t.Helper()
+	waitUntil(t, "prompt painted", func() bool {
+		var shown bool
+		h.call(func() {
+			if d := h.pkDialog0(); d != nil {
+				shown = !d.shown.IsZero()
+			}
+		})
+		return shown
+	})
 }

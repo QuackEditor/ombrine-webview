@@ -10,13 +10,13 @@ import (
 	"browser/platform/pulse"
 )
 
-// OpenAudio opens a playback stream on the PulseAudio native protocol
+// openAudio opens a playback stream on the PulseAudio native protocol
 // server ($PULSE_SERVER, else $XDG_RUNTIME_DIR/pulse/native; PipeWire's
 // pipewire-pulse serves the same socket). Without a reachable server it
 // returns an error wrapping ErrNoAudio. Under the Android shell the
 // stream is the shell's AudioTrack (platform/android, through hostsvc);
 // PulseAudio is never tried there.
-func OpenAudio(c AudioConfig) (AudioStream, error) {
+func openAudio(c AudioConfig) (AudioStream, error) {
 	if h := hostsvc.Get(); h != nil && h.Audio != nil {
 		return h.Audio(c)
 	}

@@ -481,7 +481,7 @@ func (b *Browser) pageMenuEntries(t *tab, m engine.ContextMenu) []menuEntry {
 		es = append(es,
 			menuEntry{label: i18n.T("spellcheck.open_link_new_tab", "Open link in new tab"), disabled: len(b.tabs) >= maxTabs, act: func() {
 				cur := b.active
-				b.openTabFromTab(t, engine.NewTabRequest{URL: link, Initiator: m.FrameURL}) // jstier.go, containers.go
+				b.openTabFromTab(t, menuTabRequest(t, m, link)) // jstier.go, containers.go
 				if cur >= 0 && cur < len(b.tabs) {
 					b.switchTab(cur) // background tab, as in Chromium
 				}
@@ -489,10 +489,10 @@ func (b *Browser) pageMenuEntries(t *tab, m engine.ContextMenu) []menuEntry {
 		)
 		if b.windowsPossible() { // phone_layout.go: not on single-window platforms
 			es = append(es, menuEntry{label: i18n.T("spellcheck.open_link_new_window", "Open link in new window"), disabled: !b.canOpenWindows(), act: func() {
-				b.openLinkInNewWindow(engine.NewTabRequest{URL: link, Initiator: m.FrameURL})
+				b.openLinkInNewWindow(menuTabRequest(t, m, link))
 			}})
 		}
-		es = append(es, b.linkContainerEntry(t, link, m.FrameURL)...) // containers.go
+		es = append(es, b.linkContainerEntry(t, link, menuTabRequest(t, m, link))...) // containers.go
 		if b.canOpenPrivateLink(link) {
 			es = append(es, menuEntry{label: i18n.T("spellcheck.open_link_private_window", "Open link in private window"), act: func() { b.openLinkInPrivateWindow(link) }})
 		} else if b.canOpenPrivateTabs() && !b.isTabPrivate(t) && webURL(link) != "" {
@@ -500,7 +500,7 @@ func (b *Browser) pageMenuEntries(t *tab, m engine.ContextMenu) []menuEntry {
 		}
 		sep()
 		es = append(es,
-			menuEntry{label: i18n.T("spellcheck.save_link_as", "Save link as…"), disabled: b.dl.m == nil || !downloadableURL(link), act: func() { b.saveURL(link, m) }},
+			menuEntry{label: i18n.T("spellcheck.save_link_as", "Save link as…"), disabled: b.dl.m == nil || !downloadableURL(link), act: func() { b.saveURL(link, m, menuOpener(t, m)) }},
 			menuEntry{label: i18n.T("spellcheck.copy_link_address", "Copy link address"), disabled: b.clip == nil, act: func() { _ = b.clip.WriteClipboard(link) }},
 		)
 		sep()
@@ -510,12 +510,14 @@ func (b *Browser) pageMenuEntries(t *tab, m engine.ContextMenu) []menuEntry {
 		es = append(es,
 			menuEntry{label: i18n.T("spellcheck.open_image_new_tab", "Open image in new tab"), disabled: len(b.tabs) >= maxTabs, act: func() {
 				cur := b.active
-				b.openTabFromTab(t, engine.NewTabRequest{URL: img, Initiator: m.FrameURL, OpenImage: true}) // jstier.go, containers.go
+				r := menuTabRequest(t, m, img)
+				r.OpenImage = true
+				b.openTabFromTab(t, r) // jstier.go, containers.go
 				if cur >= 0 && cur < len(b.tabs) {
 					b.switchTab(cur)
 				}
 			}},
-			menuEntry{label: i18n.T("spellcheck.save_image_as", "Save image as…"), disabled: b.dl.m == nil || !downloadableURL(img), act: func() { b.saveURL(img, m) }},
+			menuEntry{label: i18n.T("spellcheck.save_image_as", "Save image as…"), disabled: b.dl.m == nil || !downloadableURL(img), act: func() { b.saveURL(img, m, menuOpener(t, m)) }},
 		)
 		if ic := b.imageClipboard(); ic != nil {
 			id, page := m.ID, t.page
@@ -648,7 +650,7 @@ func downloadableURL(s string) bool {
 
 // saveURL downloads a link or image of the page m was opened on (a
 // browser-initiated download: "Save link as…", "Save image as…").
-func (b *Browser) saveURL(raw string, m engine.ContextMenu) {
+func (b *Browser) saveURL(raw string, m engine.ContextMenu, from *openerRef) {
 	dm := b.tabDownloads(b.cur())
 	u, err := url.Parse(raw)
 	if err != nil || dm == nil {
@@ -661,6 +663,16 @@ func (b *Browser) saveURL(raw string, m engine.ContextMenu) {
 	}
 	if pu, err := url.Parse(m.PageURL); err == nil && (pu.Scheme == "http" || pu.Scheme == "https") {
 		req.TopLevel = pu
+	}
+	if from != nil {
+		// a page in a tab process: the browser's record of the document,
+		// not the tab's URLs (a sandboxed document stays opaque: no
+		// referrer, no site's cookies)
+		c := from.opener.FetchContext()
+		req.Initiator, req.TopLevel, req.InitiatorOrigin = c.Initiator, c.TopLevel, c.Origin
+		req.NoReferrer, req.CrossSiteAncestor = c.NoReferrer, c.CrossSiteAncestor
+		// a frame at its page's URL (A > B > A) is still a frame
+		req.Frame = req.Frame || c.Frame
 	}
 	_ = dm.Start(req)
 }

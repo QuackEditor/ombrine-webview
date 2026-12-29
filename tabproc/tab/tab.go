@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"time"
 
 	"browser/download"
 	"browser/engine"
@@ -35,6 +36,10 @@ func Main(c *sandbox.Child) {
 	// the tab's document (the address bar, the authority of its
 	// requests) would lag. Every history step goes through the browser.
 	engine.SetBFCacheMode(nil, engine.BFCacheOff)
+	// The sandbox denies the system's audio services (CoreAudio crashed
+	// the process on macOS, #33): never open them here; the browser
+	// plays the tab's sound (audio.go, set below).
+	platform.DisableAudioOutput()
 	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{}), muxReady: make(chan struct{}), names: make(chan string, 1)}
 	// One worker: navigations and input events must keep their order,
 	// and every handler here returns at once.
@@ -42,6 +47,7 @@ func Main(c *sandbox.Child) {
 	// Cameras, microphones and screens are the browser's (capture.go).
 	t.capture = &remoteCapture{t: t}
 	platform.SetCaptureBackend(t.capture)
+	platform.SetAudioOutput(t.openAudio) // audio.go
 	close(t.muxReady)
 	if err := c.Ready(nil); err != nil {
 		c.Fail(err)
@@ -58,6 +64,7 @@ func Main(c *sandbox.Child) {
 		}
 	}
 	close(t.stop)
+	t.failAudio() // audio.go: no writer waits for a browser that is gone
 	t.mu.Lock()
 	p := t.page
 	t.mu.Unlock()
@@ -86,16 +93,19 @@ type tab struct {
 	perm     perms          // perm.go
 	capture  *remoteCapture // capture.go
 
-	mu        sync.Mutex
-	page      *engine.Page
-	producer  *frames.Producer
-	epoch     uint32
-	dirty     bool       // a frame since the last publication
-	navTokens []navToken // the browser's navigations, newest last
-	state     proto.State
-	seq       uint64
-	top       uint64 // the browser's ID of the current top-level document
-	topLocal  bool   // top is the opaque record of a local document (data:, about:blank)
+	mu         sync.Mutex
+	page       *engine.Page
+	producer   *frames.Producer
+	epoch      uint32
+	dirty      bool       // a frame since the last publication
+	navTokens  []navToken // the browser's navigations, newest last
+	state      proto.State
+	seq        uint64
+	top        uint64                         // the browser's ID of the current top-level document
+	topLocal   bool                           // top is the opaque record of a local document (data:, about:blank)
+	holds      []func()                       // HoldTouchScroll releases, oldest first (touch.go)
+	audio      map[uint32]*audioOut           // open output streams (audio.go)
+	audioEnded map[uint32]proto.AudioOutState // ends reported before the open's answer
 }
 
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
@@ -148,10 +158,16 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			p.Navigate(nv.URL)
 		}
 	case proto.KInput:
-		ev, err := proto.DecodeInput(m.Payload)
 		t.mu.Lock()
 		p := t.page
 		t.mu.Unlock()
+		if proto.IsTouchInput(m.Payload) {
+			if in, err := proto.DecodeTouchInput(m.Payload); err == nil && p != nil {
+				t.touch(p, in) // touch.go
+			}
+			break
+		}
+		ev, err := proto.DecodeInput(m.Payload)
 		if err == nil && p != nil {
 			p.SendInput(ev)
 		}
@@ -163,6 +179,17 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		if err == nil && p != nil {
 			p.SetVisible(v)
 		}
+	case proto.KMediaAction:
+		if a, err := proto.DecodeMediaAction(m.Payload); err == nil {
+			t.mu.Lock()
+			p := t.page
+			t.mu.Unlock()
+			if p != nil {
+				p.MediaAction(proto.MediaActions[a.Action], a.Seek)
+			}
+		}
+	case proto.KSearchLocal:
+		t.searchLocal(m.Payload) // search.go (a bad one changes nothing)
 	case proto.KCommand:
 		c, err := proto.DecodeCommand(m.Payload)
 		t.mu.Lock()
@@ -189,6 +216,10 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		case proto.CmdZoom:
 			p.SetZoom(c.F)
 		}
+	case proto.KAudioOutState:
+		t.audioState(m.Payload) // audio.go
+	case proto.KContextImage:
+		t.contextImage(m.Payload, r) // menu.go
 	case proto.KTrim:
 		images, err := proto.DecodeFlag(m.Payload)
 		t.mu.Lock()
@@ -279,11 +310,14 @@ func (t *tab) start(in proto.Init) error {
 	loader := &netload.Loader{Remote: &remote{t: t}}
 	t.page = engine.NewPage(engine.Config{
 		Width: in.W, Height: in.H, DPR: in.DPR,
-		Loader: loader, ScriptingEnabled: in.Scripting,
+		Loader: loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
+		MobileViewport: in.MobileViewport, PhoneUI: in.PhoneUI,
 		Fonts: fonts, // files.go: nil but in the Android sandbox
 		OnPointerLock: func(on bool, origin string) {
 			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
+		OnContextMenu:    t.contextMenu,    // menu.go
+		OnTouchSelection: t.touchSelection, // menu.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
@@ -294,10 +328,16 @@ func (t *tab) start(in proto.Init) error {
 			t.mu.Unlock()
 			t.poke()
 		},
-		OnFrameGone: func(id uint64) { t.mux.Notify(proto.KFrameGone, proto.EncodeFrameGone(id)) },
-		OnTitle:     func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
-		OnURL:       func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
-		OnLoading:   func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnFrameGone:  func(id uint64) { t.mux.Notify(proto.KFrameGone, proto.EncodeFrameGone(id)) },
+		OpaqueClient: t.opaqueClient,
+		SearchFetch:  t.searchFetch, // search.go
+		OnMediaSession: func(s engine.MediaSession) { // the OS media controls
+			t.mux.Notify(proto.KMediaSession, proto.MediaSession{Title: s.Title, Artist: s.Artist, Album: s.Album, State: s.State,
+				Actions: s.Actions, Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition}.Fit().Encode())
+		},
+		OnTitle:   func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
+		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
+		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
 		OnHistory: func(back, fwd bool) {
 			t.setState(func(st *proto.State) { st.CanBack, st.CanForward = back, fwd })
 		},
@@ -375,6 +415,7 @@ func (t *tab) publish() {
 		if t.mux.Notify(proto.KFrame, proto.EncodeFrame(epoch, a)) != nil {
 			return
 		}
+		t.reportScale(p) // touch.go
 	}
 }
 
@@ -556,4 +597,33 @@ func credentials(c netload.CredentialsMode) string {
 		return "same-origin"
 	}
 	return "include"
+}
+
+// opaqueClient asks the browser for an opaque record of a document the
+// engine made opaque (engine.Config.OpaqueClient). A frame of a local
+// top-level document (data:, about:blank: no ID in the engine) goes
+// under that document's record.
+func (t *tab) opaqueClient(parent, id uint64, sandbox bool, u string) uint64 {
+	if parent == 0 && id == 0 {
+		t.mu.Lock()
+		if t.topLocal {
+			parent = t.top
+		}
+		t.mu.Unlock()
+		if parent == 0 {
+			return 0
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	v, err := t.mux.Call(ctx, proto.KOpaqueClient, proto.OpaqueClient{Parent: parent, ID: id, Sandbox: sandbox, URL: u}.Encode())
+	if err != nil {
+		return 0
+	}
+	r := wire.NewReader(v.Payload)
+	c := r.U64()
+	if r.Done() != nil {
+		return 0
+	}
+	return c
 }

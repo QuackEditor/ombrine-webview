@@ -148,7 +148,7 @@ func (t *Tree) memoRange(e *bandEnt, it *ditem, gen int, clipMemo map[*clipNode]
 	}
 	r := it.rect
 	m := inkMargin(it) + BandMargin
-	wm := it.sp.worldMatrix(gen)
+	wm := it.sp.paintMatrix(gen)
 	r = geom.Rect{Min: geom.Pt(r.Min.X-m, r.Min.Y-m), Max: geom.Pt(r.Max.X+m, r.Max.Y+m)}
 	d := xformRect(wm, r)
 	cb, clipped := clipDocBounds(it.clip, gen, clipMemo)
@@ -194,7 +194,7 @@ func (t *Tree) memoItem(e *bandEnt, it *ditem, gen int, clipMemo map[*clipNode]c
 	v := h.Sum64()
 	ink := everything
 	if drawn {
-		ink = docInk(it, it.sp.worldMatrix(gen))
+		ink = docInk(it, it.sp.paintMatrix(gen))
 		if e.flags&bmClipped != 0 {
 			cb, _ := clipDocBounds(it.clip, gen, clipMemo)
 			if ink = ink.Intersect(cb); ink.Empty() {

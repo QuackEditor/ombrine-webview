@@ -180,6 +180,16 @@ go run ./cmd/mkapp -zip ombrine-$V-macos.zip -version $V -mtime $DATE \
   not notarized, by project decision: users allow it once with Open
   Anyway in System Settings → Privacy & Security (see
   docs/getting-started.md).
+  Planned, not done yet (owner decision 2026-12-29): sign the app on a
+  Mac with an ad-hoc signature and the hardened runtime,
+  `codesign --force --sign - --options runtime --timestamp=none`, so
+  that macOS refuses executable memory created at run time in the
+  browser and its tab processes (Linux and Windows tabs already refuse
+  it). Before the first such release, check on Apple silicon and Intel
+  that the app starts, purego loads the system frameworks, and the GPU
+  and media helpers work (a helper that needs a JIT needs the
+  `com.apple.security.cs.allow-jit` entitlement), and that the zip
+  stays reproducible.
 - **Windows.** Both the installer and browser lack Authenticode signatures.
   SmartScreen may warn on first start (see docs/getting-started.md).
 - **Licenses.** Every release archive and installer must include

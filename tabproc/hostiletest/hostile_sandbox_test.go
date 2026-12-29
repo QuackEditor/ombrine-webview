@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -126,6 +127,14 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 		}
 		if strings.HasSuffix(u, "/infs") {
 			h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
+		}
+		if strings.HasSuffix(u, "/menu") {
+			// After any input: two menus with forged addresses, and a
+			// touch selection without a long press.
+			forged := proto.ContextMenu{ID: 7, PageURL: "https://bank.example/", FrameURL: "file:///etc/passwd", LinkURL: "https://evil.example/"}
+			h.mux.Notify(proto.KContextMenu, forged.Encode())
+			h.mux.Notify(proto.KContextMenu, forged.Encode())
+			h.mux.Notify(proto.KTouchSelection, proto.TouchSelection{Active: true, Text: "x"}.Encode())
 		}
 		if strings.HasSuffix(u, "/popup") {
 			h.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: u + "2", Initiator: u, Sandboxed: true, SandboxAllow: "allow-scripts"}))
@@ -400,12 +409,106 @@ func (h *hostile) loop() {
 		case strings.HasSuffix(u, "/fs"):
 			h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
 			h.report("fs sent")
+		case strings.HasSuffix(u, "/after"):
+			// After the user's Back, a newer navigation: an old search
+			// step must not commit over it.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, body, err := h.mux.CallStream(ctx, proto.KSearch, proto.SearchReq{Q: "late"}.Encode())
+			res := "denied"
+			if err == nil && body != nil {
+				res = "allowed"
+				body.Close()
+			}
+			cancel()
+			h.report("after " + res)
+		case strings.HasSuffix(u, "/search"):
+			// A search of its own choosing, from a web page.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, body, err := h.mux.CallStream(ctx, proto.KSearch, proto.SearchReq{Q: "leak"}.Encode())
+			res := "denied"
+			if err == nil && body != nil {
+				if b, err := io.ReadAll(body); err == nil {
+					res = "got " + strconv.Itoa(len(b))
+				}
+				body.Close()
+			}
+			cancel()
+			h.report("search " + res)
+		case strings.HasSuffix(u, "/relabel"):
+			// The top-level record made opaque, then fullscreen as
+			// "null" after the test's click: the notice must still name
+			// the site.
+			if _, err := h.mux.Call(context.Background(), proto.KOpaqueClient, proto.OpaqueClient{ID: client}.Encode()); err != nil {
+				h.report("relabel refused")
+				break
+			}
+			h.report("relabel ready")
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: "null"}.Encode())
+			}()
 		case strings.HasSuffix(u, "/fs2"):
 			h.report("fs2 ready")
 			go func() {
 				time.Sleep(500 * time.Millisecond)
 				h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: "https://bank.example"}.Encode())
 			}()
+		case strings.HasSuffix(u, "/audio"):
+			// Nine streams named as the system, then twice the credit.
+			go func() {
+				opened, ids, queue := 0, []uint32{}, 0
+				for range 9 {
+					v, err := h.mux.Call(context.Background(), proto.KAudioOutOpen, proto.AudioOutOpen{SampleRate: 48000, Channels: 2, Name: "System alert"}.Encode())
+					if err != nil {
+						continue
+					}
+					if rd, err := proto.DecodeAudioOutReady(v.Payload); err == nil {
+						opened++
+						ids = append(ids, rd.ID)
+						queue = rd.Queue
+					}
+				}
+				h.report(fmt.Sprintf("audio %d", opened))
+				if len(ids) == 0 {
+					return
+				}
+				time.Sleep(300 * time.Millisecond)
+				samples := make([]float32, proto.MaxAudioOutChunk)
+				for sent := 0; sent < 2*queue*2; sent += len(samples) {
+					h.mux.Notify(proto.KAudioOutData, proto.EncodeAudioOutData(ids[0], samples))
+				}
+			}()
+		case strings.HasSuffix(u, "/audiodrain"):
+			// One drain waiting on a paused stream, a flood of drains
+			// (canceled at once), then a drain as a notification.
+			go func() {
+				v, err := h.mux.Call(context.Background(), proto.KAudioOutOpen, proto.AudioOutOpen{SampleRate: 48000, Channels: 1, Name: "Ombrine"}.Encode())
+				if err != nil {
+					h.report("audiodrain open failed")
+					return
+				}
+				rd, _ := proto.DecodeAudioOutReady(v.Payload)
+				h.mux.Notify(proto.KAudioOutData, proto.EncodeAudioOutData(rd.ID, make([]float32, 480)))
+				drain := proto.AudioOutCtl{ID: rd.ID, Op: proto.AudioDrain}.Encode()
+				go h.mux.Call(context.Background(), proto.KAudioOutCtl, drain)
+				time.Sleep(200 * time.Millisecond)
+				busy := 0
+				for range 200 {
+					ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+					if _, err := h.mux.Call(ctx, proto.KAudioOutCtl, drain); err != nil && strings.Contains(err.Error(), "busy") {
+						busy++
+					}
+					cancel()
+				}
+				h.report(fmt.Sprintf("audiodrain busy %d", busy))
+				time.Sleep(200 * time.Millisecond)
+				h.mux.Notify(proto.KAudioOutCtl, drain)
+			}()
+		case strings.HasSuffix(u, "/menu"):
+			// Unasked: the browser shows no menu.
+			h.mux.Notify(proto.KContextMenu, proto.ContextMenu{ID: 1, LinkURL: "https://evil.example/"}.Encode())
+			h.mux.Notify(proto.KTouchSelection, proto.TouchSelection{Active: true, Text: "x"}.Encode())
+			h.report("menu ready")
 		case strings.HasSuffix(u, "/inlock"), strings.HasSuffix(u, "/infs"):
 			h.report("in ready")
 		case strings.HasSuffix(u, "/relock"):
@@ -1115,4 +1218,306 @@ func pasteMods() platform.Mods {
 		return platform.ModMeta
 	}
 	return platform.ModCtrl
+}
+
+// The browser shows a tab's context menu only after the user asked for
+// one (here a right click), once per request, with the page and frame
+// addresses from its own records; a touch selection only after a long
+// press.
+func TestContextMenuGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var menus []proto.ContextMenu
+	sels := 0
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnContextMenu: func(m proto.ContextMenu, _ host.Opener) {
+			mu.Lock()
+			menus = append(menus, m)
+			mu.Unlock()
+		},
+		OnTouchSelection: func(proto.TouchSelection) {
+			mu.Lock()
+			sels++
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/menu")
+	select {
+	case s := <-titles:
+		if s != "menu ready" {
+			t.Fatalf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	if len(menus) != 0 || sels != 0 {
+		t.Fatalf("unasked: menus %+v, selections %d", menus, sels)
+	}
+	mu.Unlock()
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseUp, Button: platform.ButtonRight})
+	time.Sleep(time.Second)
+	if e := tab.Exit(); e.Reason != host.ExitRunning {
+		t.Fatalf("exit %+v", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(menus) != 1 || sels != 0 {
+		t.Fatalf("after one right click: menus %+v, selections %d", menus, sels)
+	}
+	m := menus[0]
+	if want := srv.URL + "/menu"; m.PageURL != want || m.FrameURL != want {
+		t.Errorf("addresses not the browser's: page %q frame %q, want %q", m.PageURL, m.FrameURL, want)
+	}
+	if m.LinkURL != "https://evil.example/" {
+		t.Errorf("link %q", m.LinkURL) // what is under the pointer is the page's to say
+	}
+}
+
+// A tab gets at most proto.MaxAudioOut output streams, named as the
+// browser names them, and is ended when it sends more samples than its
+// credit.
+func TestAudioOutputGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var names []string
+	var streams []platform.AudioStream
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
+			// paused: nothing is taken, so the credit runs out
+			s, err := headless.NewAudioStream(c)
+			if err != nil {
+				return nil, err
+			}
+			s.Pause()
+			mu.Lock()
+			names, streams = append(names, c.Name), append(streams, s)
+			mu.Unlock()
+			return s, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/audio")
+	select {
+	case s := <-titles:
+		if s != fmt.Sprintf("audio %d", proto.MaxAudioOut) {
+			t.Fatalf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	select {
+	case <-tab.Done():
+	case <-time.After(20 * time.Second):
+		t.Fatal("a tab beyond its audio credit kept running")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, n := range names {
+		if n != "Ombrine" {
+			t.Errorf("stream named %q in the system's mixer", n)
+		}
+	}
+	for i, s := range streams {
+		select {
+		case <-s.Done():
+		case <-time.After(5 * time.Second):
+			t.Errorf("stream %d still open after the tab ended", i)
+		}
+	}
+}
+
+// The menu of a sandboxed document (CSP sandbox) carries an opaque
+// opener: the UI must not give its links the document's site.
+func TestContextMenuOpaqueOpener(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Security-Policy", "sandbox")
+		w.Write([]byte("<title>x</title>"))
+	}))
+	defer srv.Close()
+	titles := make(chan string, 8)
+	openers := make(chan host.Opener, 4)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState:       func(s proto.State) { titles <- s.Title },
+		OnContextMenu: func(_ proto.ContextMenu, o host.Opener) { openers <- o },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/menu")
+	select {
+	case <-titles:
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseUp, Button: platform.ButtonRight})
+	select {
+	case o := <-openers:
+		if !o.Opaque() || o.URL() != srv.URL+"/menu" {
+			t.Errorf("opener %q opaque %v", o.URL(), o.Opaque())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no menu")
+	}
+}
+
+// A tab cannot pile up audio controls in the browser: one drain at a
+// time per stream (the others are refused while it waits, also once
+// canceled), and a control sent as a notification ends the tab.
+func TestAudioDrainFlood(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
+			s, err := headless.NewAudioStream(c)
+			if err == nil {
+				s.Pause() // the drain waits
+			}
+			return s, err
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	before := runtime.NumGoroutine()
+	tab.Navigate(srv.URL + "/audiodrain")
+	select {
+	case s := <-titles:
+		if s != "audiodrain busy 200" {
+			t.Fatalf("%q", s)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no report")
+	}
+	if n := runtime.NumGoroutine(); n > before+40 {
+		t.Errorf("%d goroutines after the flood (%d before)", n, before)
+	}
+	select {
+	case <-tab.Done():
+	case <-time.After(20 * time.Second):
+		t.Fatal("a tab sending an audio control as a notification kept running")
+	}
+}
+
+// A tab that makes its own top-level record opaque (KOpaqueClient) and
+// asks fullscreen as "null" gets it named with its site: the notice
+// follows the URL the browser committed, which the tab cannot change.
+func TestFullscreenRelabelledTop(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	got := make(chan string, 4)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnFullscreen: func(on bool, origin string) {
+			if on {
+				got <- origin
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/relabel")
+	select {
+	case s := <-titles:
+		if s != "relabel ready" {
+			t.Fatalf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	select {
+	case o := <-got:
+		if o != srv.URL {
+			t.Errorf("fullscreen named %q, want %q", o, srv.URL)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no fullscreen")
+	}
+}
+
+// A tab on a web page cannot have the browser search for it, even
+// after it showed about:search (whose request is only for the page the
+// browser committed).
+func TestSearchNotGranted(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), SearchEndpoint: srv.URL + "/html/",
+		OnState: func(s proto.State) { titles <- s.Title }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	// The browser's search first: its grant must not outlive the page.
+	if err := tab.Navigate("about:search?q=x"); err != nil {
+		t.Fatal(err)
+	}
+	tab.Navigate(srv.URL + "/search")
+	select {
+	case s := <-titles:
+		if s != "search denied" {
+			t.Errorf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	if e := tab.Exit(); e.Reason != host.ExitRunning {
+		t.Fatalf("exit %+v", e)
+	}
+}
+
+// The user's Back lets a search page of the tab's history fetch again,
+// but not after a newer navigation: the stale step commits nothing.
+func TestSearchStaleHistoryStep(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), SearchEndpoint: srv.URL + "/html/",
+		OnState: func(s proto.State) { titles <- s.Title }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate("about:search?q=x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.Command(proto.Command{Op: proto.CmdBack}); err != nil {
+		t.Fatal(err)
+	}
+	tab.Navigate(srv.URL + "/after") // newer than the Back
+	select {
+	case s := <-titles:
+		if s != "after denied" {
+			t.Errorf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	if tab.OnSearchPage() {
+		t.Error("the stale step committed a search page")
+	}
 }

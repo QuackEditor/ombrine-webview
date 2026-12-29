@@ -219,8 +219,38 @@ func trimJSSpace(s string) string {
 	return strings.TrimFunc(s, isJSWhitespace)
 }
 
+// shortDecimal handles short ASCII integers without a whitespace
+// scan. Every integer with at most 15 decimal digits is exact in binary64.
+func shortDecimal(s string) (float64, bool) {
+	if len(s) == 0 || len(s) > 15 {
+		return 0, false
+	}
+	neg := s[0] == '-'
+	if neg || s[0] == '+' {
+		s = s[1:]
+		if len(s) == 0 {
+			return 0, false
+		}
+	}
+	var n int64
+	for i := 0; i < len(s); i++ {
+		d := s[i] - '0'
+		if d > 9 {
+			return 0, false
+		}
+		n = n*10 + int64(d)
+	}
+	if neg {
+		return -float64(n), true // preserve negative zero
+	}
+	return float64(n), true
+}
+
 // stringToNumber implements ToNumber applied to a string (Go UTF-8/WTF-8).
 func stringToNumber(s string) float64 {
+	if n, ok := shortDecimal(s); ok {
+		return n
+	}
 	s = trimJSSpace(s)
 	if s == "" {
 		return 0

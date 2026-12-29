@@ -5,6 +5,7 @@ package helper
 import (
 	"bytes"
 	"encoding/binary"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -66,5 +67,20 @@ func TestProfileNoBareRead(t *testing.T) {
 	prof := Profile(&Policy{ReadOnly: []string{"relative", "/bad\"quote"}})
 	if strings.Contains(prof, "(allow file-read*)") || strings.Contains(prof, "file-read-metadata") {
 		t.Fatalf("profile:\n%s", prof)
+	}
+}
+
+// A read-only directory behind a symbolic link (the test's temporary
+// directory: /var is /private/var) is allowed by its real path too, the
+// one Seatbelt matches.
+func TestProfileResolvesLinks(t *testing.T) {
+	dir := t.TempDir()
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof := Profile(&Policy{ReadOnly: []string{dir}})
+	if !strings.Contains(prof, `(subpath "`+dir+`")`) || !strings.Contains(prof, `(subpath "`+real+`")`) {
+		t.Fatalf("profile for %s (real %s):\n%s", dir, real, prof)
 	}
 }

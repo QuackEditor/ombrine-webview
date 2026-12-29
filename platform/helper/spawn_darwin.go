@@ -195,7 +195,7 @@ func Spawn(o SpawnOptions) (*Process, error) {
 	argv := append([]string{"ombrine-" + o.Role, Marker}, f.Args()...)
 	p, err := os.StartProcess(exe, argv, &os.ProcAttr{
 		Dir:   "/",
-		Env:   []string{}, // nothing inherited; the role's Policy.Env is applied in the helper
+		Env:   policyEnv(), // only HOME, for the policy; the role's Policy.Env is applied in the helper
 		Files: []*os.File{devnull, devnull, stderr, childF, memf},
 		Sys:   &syscall.SysProcAttr{Setsid: true},
 	})

@@ -32,6 +32,7 @@ type ProbeOptions struct {
 	Home       string // the user's home directory on the host ("" : /home)
 	BrowserPID int    // the browser's PID on the host (0: skip the kill probe)
 	Seccomp    bool   // the seccomp filter is installed (else the process-creating probes are skipped)
+	NoExec     bool   // Policy.NoExec (else the executable memory probes are skipped)
 }
 
 // Probes lists the escape probes in the order of the result words. In
@@ -55,7 +56,16 @@ var Probes = []Probe{
 	{Name: "clone3", Want: []uint32{ENOSYS}},
 	{Name: "prctl(PR_SET_DUMPABLE)", Want: []uint32{EPERM}},
 	{Name: "setresuid(0)", Want: []uint32{EPERM}},
+	{Name: ProbeExecMmap, Want: []uint32{EPERM}, Optional: true},
+	{Name: ProbeExecMprotect, Want: []uint32{EPERM}, Optional: true},
 }
+
+// The executable memory probes (Policy.NoExec): skipped for roles that
+// may make code, so a role that must not checks their results itself.
+const (
+	ProbeExecMmap     = "mmap(PROT_EXEC)"
+	ProbeExecMprotect = "mprotect(PROT_EXEC)"
+)
 
 // CheckProbes compares result words with Probes and describes every
 // unexpected result ("" entries are omitted). An empty slice means the

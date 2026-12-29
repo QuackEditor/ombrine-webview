@@ -4,6 +4,18 @@ import "testing"
 
 func TestNumericPropertyUpdate(t *testing.T) {
 	for _, tc := range []struct{ name, script, want string }{
+		{"scaleAndMove", `
+    function step(p){'use strict';p.v *= 0.5;p.x += p.v;p.y -= p.v}
+    let p={x:1,y:2,v:4},log=[];
+    for(let i=0;i<80;i++){p.v=4;step(p)}
+    log.push(p.x,p.y,p.v);
+    p.v=-0;step(p);log.push(Object.is(p.v,-0));
+    p.v={valueOf(){log.push("value");return 8}};step(p);
+    log.push(p.x,p.y,p.v);
+    Object.defineProperty(p,"v",{get(){log.push("read");return 8},set(n){log.push("set"+n)}});
+    step(p);log.push(p.x,p.y);
+    Object.freeze(p);try{step(p)}catch(e){log.push(e.name)}
+    log.join()`, "161,-158,2,true,value,165,-162,4,read,set4,read,read,173,-170,read,set4,read,TypeError"},
 		{"results", `
     function step(x,y,z){ let v=z; x.f++; --x.g; let old=x.f--; let now=++x.g; x.f+=x.f; let sum=(x.f+=y.g); x.g*=v; x.g-=1; x.g/=2; return [old,now,sum,x.f,x.g].join() }
     let a={f:3,g:4}, b={g:2};
@@ -115,5 +127,61 @@ func TestQuickPropertyUpdateGuards(t *testing.T) {
 	}
 	if text := rt.ToGoString(got); text != "61,2,value,4,read,5,read,7,8,TypeError,n,2" {
 		t.Fatal(text)
+	}
+}
+
+func TestQuickPropertyUpdateSameReceiver(t *testing.T) {
+	rt := New()
+	fn, err := rt.RunScript("move.js", "(function(p){p.x += p.v})")
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := rt.RunScript("point.js", "({x:1,v:2})")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = rt.Call(fn, Undefined, obj); err != nil {
+		t.Fatal(err)
+	}
+	fc := fn.obj().fn.code
+	if len(fc.code) < 16 || fc.code[2] != opDup || fc.code[6] != opFArgGetProp {
+		t.Fatal(fc.disassemble())
+	}
+	c := fc.code[2:]
+	f := frame{code: fc}
+	stack := []Value{obj}
+	read := &fc.ics[c[8]]
+	dst := &obj.obj().slots[fc.ics[c[12]].slot]
+	read.version++
+	if n := quickPropertyUpdate(obj.obj(), &f, c, stack); n != 0 || dst.num != 3 {
+		t.Fatal("stale source cache changed state")
+	}
+	read.version--
+	if n := quickPropertyUpdate(obj.obj(), &f, c, stack); n != 14 || dst.num != 5 {
+		t.Fatal("same receiver hit", n, dst.num)
+	}
+}
+
+func TestThisStoreAndUpdateGuards(t *testing.T) {
+	rt := New()
+	v, err := rt.RunScript("receiver.js", `
+ let log=[],defaults=0;
+ class Point {
+   constructor(x=++defaults,y=x+1,z=0){this.x=x;this.y=y;this.z=z}
+   move(d){this.x+=d;this.y-=d;this.z++;return this}
+ }
+ for(let i=0;i<100;i++)new Point(i,2,3).move(2);
+ let p=new Point(undefined).move(3);
+ log.push(defaults,p.x,p.y,p.z,new Point(null,0).x===null);
+ Object.defineProperty(Point.prototype,"x",{set(v){log.push("set"+v)},configurable:true});
+ let q=new Point(8); log.push(q.y);
+ Object.defineProperty(p,"x",{get(){log.push("read");return 2},set(v){log.push("write"+v)}});
+ p.move({valueOf(){log.push("convert");return 4}});
+ log.push(p.y,p.z);
+ Object.freeze(q);
+ try{q.move(1)}catch(e){log.push(e.name)}
+ log.join()`)
+	if err != nil || v.Export() != "1,4,-1,1,true,set8,9,read,convert,write6,convert,-5,2,setNaN,TypeError" {
+		t.Fatalf("%v %v", v, err)
 	}
 }

@@ -4,6 +4,7 @@ package tabproc
 
 import (
 	"encoding/binary"
+	"fmt"
 	"net"
 	"os"
 	"slices"
@@ -29,7 +30,23 @@ func profileDenied(err error) bool { return os.IsNotExist(err) || os.IsPermissio
 // probeHome: the escape probes try the user's home directory.
 func probeHome(t *testing.T) string { return os.Getenv("HOME") }
 
-func checkProbes(res []uint32, reduced bool) []string { return helper.CheckProbes(res) }
+func checkProbes(res []uint32, reduced bool) []string { return tabProbes(res) }
+
+// tabProbes: the tab role (no GPU) also may not make memory executable;
+// the shared probe table accepts those probes skipped (GPU roles).
+func tabProbes(res []uint32) []string {
+	bad := helper.CheckProbes(res)
+	for i, p := range helper.Probes {
+		if (p.Name == helper.ProbeExecMmap || p.Name == helper.ProbeExecMprotect) && (i >= len(res) || res[i] != helper.EPERM) {
+			r := uint32(helper.ProbeSkipped)
+			if i < len(res) {
+				r = res[i]
+			}
+			bad = append(bad, fmt.Sprintf("%s: %#x, want EPERM", p.Name, r))
+		}
+	}
+	return bad
+}
 
 func TestBadDescriptors(t *testing.T) {
 	f, err := os.Open(os.DevNull)
@@ -104,7 +121,7 @@ func TestRoleSeccompOnly(t *testing.T) {
 	for i := 0; i+4 <= len(b); i += 4 {
 		res = append(res, binary.LittleEndian.Uint32(b[i:]))
 	}
-	if bad := helper.CheckProbes(res); len(bad) > 0 {
+	if bad := tabProbes(res); len(bad) > 0 {
 		t.Fatal(bad)
 	}
 	// Files of the same user (the Android app's profile) cannot be

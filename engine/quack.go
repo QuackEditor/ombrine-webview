@@ -11,6 +11,12 @@ func setVideoAccountant()  {}
 func setMediaLimits(int64) {}
 
 // No media controls, playback, capture or hardware video in extension panels.
+type MediaSession struct{}
+type mediaSessions struct{}
+
+func (*Page) reportMediaSession()        {}
+func (*Page) mediaSessionGone(*docState) {}
+
 type MediaMenu struct{}
 type internalMedia struct{}
 type pageHWV struct{}

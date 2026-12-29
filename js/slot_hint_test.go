@@ -62,3 +62,56 @@ func TestPolymorphicOwnSlotHint(t *testing.T) {
 		t.Fatalf("got %s accessor/proxy calls, want 16", got)
 	}
 }
+
+func TestDictionaryWriteHint(t *testing.T) {
+	rt := New()
+	fn := runProtectorJS(t, rt, `(function put(o,v) { "use strict"; o.x = v; })`)
+	a := runProtectorJS(t, rt, `({x:1})`)
+	b := runProtectorJS(t, rt, `({x:2})`)
+	a.obj().ensureDict()
+	b.obj().ensureDict()
+	put := func(o Value, n int) {
+		t.Helper()
+		if _, err := rt.Call(fn, Undefined, o, Int(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(a, 3)
+	fc := fn.obj().fn.code
+	if len(fc.ics) != 1 || fc.ics[0].shape != a.obj().shape {
+		t.Fatal(fc.disassemble())
+	}
+	put(b, 4)
+	// A hint hit leaves the original monomorphic cache in place.
+	if fc.ics[0].shape != a.obj().shape || a.obj().slots[0].num != 3 || b.obj().slots[0].num != 4 {
+		t.Fatal("expected a direct write to the second dictionary")
+	}
+}
+
+func TestDictionaryWriteFallback(t *testing.T) {
+	got := runProtectorJS(t, New(), `
+		function put(o,v) { "use strict"; o.x = v; }
+		function dict(o) { delete o.tmp; return o; }
+		const a=dict({x:1,tmp:0}), b=dict({x:2,tmp:0});
+		const log=[];
+		put(a,3);
+		put(b,4);
+		const other=dict({y:5,x:6,tmp:0});
+		put(other,7);
+		log.push(other.y,other.x);
+		put(a,8);
+		Object.defineProperty(b,"x",{set(v){log.push("set"+v)}});
+		put(b,9);
+		delete b.x;
+		Object.setPrototypeOf(b,{set x(v){log.push("proto"+v)}});
+		put(b,10);
+		Object.freeze(a);
+		try { put(a,11); } catch(e) { log.push(e.name); }
+		log.push(a.x);
+		put(new Proxy(b,{set(t,k,v){log.push(k+v);return true}}),12);
+		log.join()
+	`)
+	if got.StringValue() != "5,7,set9,proto10,TypeError,8,x12" {
+		t.Fatal(got)
+	}
+}

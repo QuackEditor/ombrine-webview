@@ -23,6 +23,7 @@ import (
 
 	"browser/engine"
 	"browser/internal/androidenv"
+	"browser/internal/ddgsearch"
 	"browser/internal/i18n"
 	"browser/internal/origin"
 	"browser/netload"
@@ -64,6 +65,10 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
+	// mediaMu orders media session reports with the crash's "none"
+	// (remotepage_media.go): a report that passed its check is queued
+	// before the crash's.
+	mediaMu  sync.Mutex
 	permStop func()              // ends engine.WatchPermissions
 	capture  engine.CaptureState // the tab's open devices (remotepage_capture.go), under mu
 	cfg      engine.Config
@@ -101,8 +106,14 @@ type remotePage struct {
 	// process's only if its number is tabGen (an exit before the
 	// process was installed waits in early).
 	tabGen, startGen uint64
-	early            *earlyExit
-	resizing         bool // a goroutine is sending the latest size
+	// menus: the context menus shown, by the UI's IDs (remotepage_menu.go);
+	// selShown: a touch selection of the page is shown.
+	menus    map[uint64]remoteMenu
+	selShown bool
+	// selMu orders the selection reports with endMenus (taken before mu).
+	selMu    sync.Mutex
+	early    *earlyExit
+	resizing bool // a goroutine is sending the latest size
 }
 
 type earlyExit struct {
@@ -154,7 +165,8 @@ func (p *remotePage) start() error {
 	p.startGen++
 	gen := p.startGen
 	p.mu.Unlock()
-	t, err := host.Start(host.Options{W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader,
+	t, err := host.Start(host.Options{SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
+		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
@@ -162,6 +174,9 @@ func (p *remotePage) start() error {
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
 		OnPointerLock: p.cfg.OnPointerLock, OnFullscreen: p.cfg.OnFullscreen,
+		OnMediaSession:   func(s host.MediaSession) { p.mediaSession(gen, s) },                  // remotepage_media.go
+		OnContextMenu:    func(m proto.ContextMenu, o host.Opener) { p.contextMenu(gen, m, o) }, // remotepage_menu.go
+		OnTouchSelection: func(s proto.TouchSelection) { p.touchSelection(gen, s) },
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)
@@ -242,19 +257,34 @@ func shownTabURL(committed, claimed string) string {
 	return cu.String()
 }
 
-// internalURL: an about: page other than blank and srcdoc, in any
+// internalURL: an about: page other than blank, srcdoc and search (the
+// tab process builds search results: tabproc/host/search.go), in any
 // spelling (about:BLANK, about://blank).
 func internalURL(raw string) bool {
+	name, ok := aboutPageName(raw)
+	return ok && name != "blank" && name != "srcdoc" && name != "search"
+}
+
+// searchPageURL: about:search, which the browser starts (a search from
+// an internal page goes without the page's authority).
+func searchPageURL(raw string) bool {
+	name, ok := aboutPageName(raw)
+	return ok && name == "search"
+}
+
+func aboutPageName(raw string) (string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || !strings.EqualFold(u.Scheme, "about") {
-		return false
+		return "", false
 	}
 	name := u.Opaque
 	if name == "" {
 		name = u.Host
 	}
-	name = strings.ToLower(strings.TrimLeft(name, "/"))
-	return name != "blank" && name != "srcdoc"
+	if i := strings.IndexAny(name, "?#"); i >= 0 {
+		name = name[:i]
+	}
+	return strings.ToLower(strings.TrimLeft(name, "/")), true
 }
 
 // remoteLocalURL reduces local documents to an opaque address.
@@ -355,21 +385,52 @@ func (p *remotePage) showURL(t *host.Tab, claimed string, force bool) {
 		// the local ones (less trust) and its exact source view.
 		claimed = committed
 	}
-	p.showAddressLocked(committed, claimed, force)
+	search := ""
+	if s := searchClaim(claimed); s != "" && t.OnSearchPage() {
+		// The search page the browser committed (its own links and
+		// search box keep it there): its terms, never another page.
+		search = s
+	}
+	p.showAddressLocked(committed, claimed, search, force)
+}
+
+// searchClaim is an about:search claim rebuilt from its terms, "" for
+// another URL.
+func searchClaim(claimed string) string {
+	if !searchPageURL(claimed) {
+		return ""
+	}
+	u, err := url.Parse(claimed)
+	if err != nil {
+		return ""
+	}
+	q, off := ddgsearch.Query(u)
+	if q == "" {
+		return "about:search"
+	}
+	v := url.Values{"q": {q}}
+	if off != "" {
+		v.Set("s", off)
+	}
+	return "about:search?" + v.Encode()
 }
 
 func (p *remotePage) showAddress(committed, claimed string, force bool) {
 	p.addrMu.Lock()
 	defer p.addrMu.Unlock()
-	p.showAddressLocked(committed, claimed, force)
+	p.showAddressLocked(committed, claimed, "", force)
 }
 
 // showAddressLocked: p.addrMu is held, so the address and security
 // state the UI gets are one pair, never interleaved with another's.
-func (p *remotePage) showAddressLocked(committed, claimed string, force bool) {
+// search is the about:search URL to show (searchClaim), if the tab is
+// on the browser's search page.
+func (p *remotePage) showAddressLocked(committed, claimed, search string, force bool) {
 	u := shownTabURL(committed, claimed)
 	p.mu.Lock()
-	if local := remoteLocalURL(claimed); local != "" {
+	if search != "" {
+		p.localURL = search
+	} else if local := remoteLocalURL(claimed); local != "" {
 		p.localURL = local
 	}
 	if p.localURL != "" {
@@ -452,7 +513,13 @@ func (p *remotePage) onExit(gen uint64, e host.Exit) {
 	}
 	p.crashed, p.crashURL = dim, e.URL
 	p.mu.Unlock()
+	p.endMenus() // remotepage_menu.go
 	c := p.cfg
+	if c.OnMediaSession != nil {
+		p.mediaMu.Lock()
+		c.OnMediaSession(engine.MediaSession{State: "none"}) // the OS controls go with the process
+		p.mediaMu.Unlock()
+	}
 	if c.OnLoading != nil {
 		c.OnLoading(false)
 	}
@@ -488,6 +555,7 @@ func (p *remotePage) Close() {
 	if t != nil {
 		t.Close()
 	}
+	p.endMenus()
 }
 
 func (p *remotePage) Navigate(u string) { p.navigate(u, nil, "") }
@@ -612,6 +680,7 @@ func (p *remotePage) restart(u string, from *openerRef) {
 	if old != nil {
 		go old.Close()
 	}
+	p.endMenus()
 	if err := p.start(); err != nil {
 		p.failed(err)
 		return
@@ -728,7 +797,6 @@ func (p *remotePage) SendZoomWheel(_ platform.WheelEvent, done func(canceled boo
 	go done(false)
 }
 func (p *remotePage) SelectedText(_ int, fn func(string))            { go fn("") }
-func (p *remotePage) HoldTouchScroll() func()                        { return func() {} }
 func (p *remotePage) PickerUnzap(fn func(bool))                      { go fn(false) }
 func (p *remotePage) PickerZap(_, _ int, fn func(bool))              { go fn(false) }
 func (p *remotePage) PickerHover(_, _ int, fn func(engine.PickInfo)) { go fn(engine.PickInfo{}) }
@@ -737,10 +805,77 @@ func (p *remotePage) PickerPreview(_ string, _ bool, fn func(engine.PickInfo)) {
 	go fn(engine.PickInfo{})
 }
 func (p *remotePage) PickerSelect(_, _ int, fn func(engine.PickInfo)) { go fn(engine.PickInfo{}) }
-func (p *remotePage) ContextImage(_ uint64, fn func(*image.RGBA))     { go fn(nil) }
 func (p *remotePage) ContextInspect(_ uint64, fn func(ref string))    { go fn("") }
 func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
 	go fn(engine.TranslatePageInfo{})
 }
 
 var _ Page = (*remotePage)(nil)
+
+// Touch input (tabproc/host touch.go): raw touch events with the page's
+// answers, taps, pans, flings, pinch and double-tap zoom; long press and
+// the touch selection are in remotepage_menu.go.
+
+func (p *remotePage) SendTouch(ev platform.TouchEvent, panning bool) <-chan engine.TouchAck {
+	out := make(chan engine.TouchAck, 1)
+	t := p.current()
+	if t == nil || p.isCrashed() {
+		out <- engine.TouchAck{Dropped: true}
+		return out
+	}
+	in := t.SendTouch(ev, panning)
+	go func() {
+		a := <-in // always answered (host.Tab.SendTouch)
+		out <- engine.TouchAck{Prevented: a.Prevented, Allow: engine.TouchAllow(a.Allow), Dropped: a.Dropped, PullRefresh: a.PullRefresh}
+	}()
+	return out
+}
+
+func (p *remotePage) Tap(x, y int, mods platform.Mods) {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.Tap(x, y, mods)
+	}
+}
+
+// TouchScroll is called from the fling goroutine too.
+func (p *remotePage) TouchScroll(x, y int, dx, dy float64) {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.TouchScroll(x, y, dx, dy)
+	}
+}
+
+func (p *remotePage) HoldTouchScroll() func() {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		return t.HoldTouchScroll()
+	}
+	return func() {}
+}
+
+// PageScale is the scale the tab last reported (1, 1, 1 before).
+func (p *remotePage) PageScale() (scale, minScale, maxScale float64) {
+	p.mu.Lock()
+	st := p.st
+	p.mu.Unlock()
+	if st.MaxScale == 0 {
+		return 1, 1, 1
+	}
+	return st.Scale, st.MinScale, st.MaxScale
+}
+
+func (p *remotePage) PinchZoom(scaleDelta, fx, fy float64) {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.PinchZoom(scaleDelta, fx, fy)
+	}
+}
+
+func (p *remotePage) PinchEnd() {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.PinchEnd()
+	}
+}
+
+func (p *remotePage) DoubleTapZoom(x, y float64) {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.DoubleTapZoom(x, y)
+	}
+}

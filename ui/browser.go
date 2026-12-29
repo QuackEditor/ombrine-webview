@@ -176,6 +176,7 @@ type Browser struct {
 	releaseNext, releasePoll time.Time
 	cfg                      Config
 	win                      platform.Window
+	mediaCtl                 mediaControls // OS media controls (mediacontrols.go)
 	clip                     platform.Clipboard
 	prof                     *profile.Profile
 	scale                    float64 // UI scale: device px per chrome px (platform.Scaler)
@@ -419,6 +420,7 @@ func run(cfg Config, started func(*Browser)) error {
 	for _, t := range b.tabs {
 		b.app.visits.close(t)
 	}
+	b.closeMediaControls() // mediacontrols.go
 	err := win.Close()
 	b.windowDone(err) // windows.go: the first window waits for the others
 	b.agentRunDone()
@@ -629,6 +631,7 @@ func (b *Browser) newTabPage(t *tab) Page {
 			}
 			p.Close()
 			t.page = w.newInternalPage(t)
+			w.mediaTabGone(t) // the tab process's session goes
 			t.page.Navigate(u)
 		}
 		return p
@@ -652,7 +655,7 @@ func (b *Browser) newInternalPage(t *tab) *engine.Page {
 				}
 				t.page = w.newTabPage(t)
 				self.Close()
-				if rp, ok := t.page.(*remotePage); ok && initiator != nil {
+				if rp, ok := t.page.(*remotePage); ok && initiator != nil && !searchPageURL(u) {
 					// A link of the internal page (search results come
 					// from the web): its authority, not the browser's.
 					rp.navigate(u, &openerRef{opener: host.OpenerFromURL(initiator.String())}, "")
@@ -806,6 +809,7 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 		OnPrint:    func() { t.post(func(b *Browser) { b.openPrint(t, true) }) },
 	}
 	audioHooks(&cfg, t)       // tabaudio.go
+	mediaHooks(&cfg, t)       // mediacontrols.go
 	b.pwConfigure(t, &cfg)    // passwords.go: saved passwords and autofill
 	b.permConfigure(t, &cfg)  // permission.go: capture prompts and indicators
 	b.gpuConfigure(t, &cfg)   // gpuinfobar.go: slow-3D hint
@@ -864,7 +868,8 @@ func (b *Browser) closeTab(i int) {
 	// (slices.Delete clears the vacated slot: a stale pointer there kept
 	// the closed tab and its page alive)
 	b.tabs = slices.Delete(b.tabs, i, i+1)
-	b.tabRemoved(t) // tabs_state.go
+	b.mediaTabGone(t) // mediacontrols.go
+	b.tabRemoved(t)   // tabs_state.go
 	if len(b.tabs) == 0 {
 		b.syncSecureWindow()
 		b.quit = true

@@ -21,16 +21,29 @@ func (c *compiler) findMatchLocals() {
 }
 
 // The call must store directly to the local. An assignment expression
-// may leave one copy immediately consumed by a branch. The false-keep
+// may leave one copy for a branch or strict null comparison. The false-keep
 // form for && can retain null but always pops a successful match.
 func matchStore(code []int32) int32 {
 	if len(code) >= 2 && (code[0] == opPutLocal || code[0] == opFPutLocalGetLocal) {
 		return code[1]
 	}
-	if len(code) >= 5 && code[0] == opDup && code[1] == opPutLocal && matchBranch(code[3]) {
+	// A strict comparison with null consumes the extra reference and
+	// leaves only a boolean. Neither operand can invoke user code.
+	if len(code) >= 5 && code[0] == opDup && code[1] == opPutLocal &&
+		(matchBranch(code[3]) || code[3] == opNull && matchNullComparison(code[4])) {
 		return code[2]
 	}
 	return -1
+}
+
+// Selection sees the original comparison. Dispatch may see it fused
+// with a following conditional jump.
+func matchNullComparison(op int32) bool {
+	switch op {
+	case opSeq, opSne, opFSeqJumpF, opFSneJumpF, opFSeqJumpT, opFSneJumpT:
+		return true
+	}
+	return false
 }
 
 func matchBranch(op int32) bool {
@@ -101,7 +114,7 @@ func (vm *vm) tryLocalExec(idx int) (bool, error) {
 	next := f.code.code[f.pc+2:]
 	reg := matchStore(next)
 	if reg < 0 || f.code.matchLocals&(1<<uint(reg)) == 0 ||
-		next[0] == opDup && next[4] <= f.pc+5 {
+		next[0] == opDup && next[3] != opNull && next[4] <= f.pc+5 {
 		return false, nil
 	}
 	this, arg := vm.stack[idx+1], vm.stack[idx+2]
@@ -171,11 +184,16 @@ func (vm *vm) tryLocalExec(idx int) (bool, error) {
 		rt.popNative(state)
 	}
 	// Consume Call 1 + PutLocal (4 words) or Call 1 + Dup + PutLocal
-	// + a forward jump (7 words). The interpreter polls on backedges.
+	// + a forward jump (7 words). Before a strict comparison, consume
+	// only the store and leave its duplicate for the VM (5 words).
 	vm.stack[f.lb+reg] = v
 	clear(vm.stack[idx : idx+3])
 	vm.sp = idx
-	if next[0] == opDup {
+	if next[0] == opDup && next[3] == opNull {
+		vm.stack[idx] = v
+		vm.sp++
+		f.pc += 5
+	} else if next[0] == opDup {
 		if ok == (next[3] == opJumpIfTrue) {
 			if next[3] == opJumpIfFalseKeep {
 				vm.stack[idx] = Null

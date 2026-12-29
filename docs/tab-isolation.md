@@ -39,7 +39,15 @@ Linux, Windows 11, macOS 26 and Android 17. The browser can run its tabs this wa
 experiment you turn on: `-tab-process`, `BROWSER_TAB_PROCESS=1`, or
 "Run each tab in its own sandboxed process" in about:settings (Privacy
 and security; the only way on Android), on Linux, Windows, macOS and
-Android (not for private tabs or sandboxed popups yet). It stays off by default. If a
+Android (not for private tabs or sandboxed popups yet). A tab process
+never opens the system's audio (`platform.DisableAudioOutput`; on macOS
+CoreAudio crashed it, issue #33): its streams play in the browser
+process, which opens them under its own name, accepts at most eight per
+tab, and takes samples only within a fixed credit per stream (at most
+1 MiB of memory each; more ends the tab). The page's autoplay rules
+are the engine's, in the tab: a compromised tab can play sound without
+a click, as in one process a page could after one. It stays off by
+default. If a
 tab process cannot start (for example where unprivileged user
 namespaces are restricted, as on recent Ubuntu), the tab says so and
 Reload tries again: it never quietly runs in the browser process. A
@@ -65,7 +73,13 @@ load in a tab process: the browser shows them in its own process, and
 that tab's next navigation to anything but an internal page or a file
 (the web, `data:`, `view-source:`) goes to a new tab process, a link of
 the internal page with that page's (opaque) authority. A tab cannot
-cause either switch. A `data:` or `about:blank` page the user opens gets an opaque record
+cause either switch. The built-in search page (`about:search`) is the
+exception: it shows results taken from the search engine's HTML, so it
+is built in the tab process, which parses that HTML. The tab asks the
+browser for the results and the browser makes the request to the fixed
+endpoint, only while the tab shows a search page the browser opened
+(its own result pages and search box included; 30 requests, one at a
+time); the address bar shows its terms only then. A `data:` or `about:blank` page the user opens gets an opaque record
 in the browser (its requests and navigations go with it, not with the
 previous site), and voids older navigation tokens. `view-source:` of a
 web page is the browser's navigation to that page, recorded opaque; a
@@ -248,6 +262,19 @@ cannot reach other tabs, other profiles or documents it does not host.
   once; more wait. A download or new tab from a document the browser
   cannot place (an `about:blank` or `srcdoc` frame) goes with an opaque
   origin, never the top-level document's.
+- A document the engine makes opaque (a frame sandboxed without
+  `allow-same-origin`, a `data:` frame, a CSP-sandboxed page) asks the
+  browser for an opaque record (`KOpaqueClient`): its own record loses
+  its origin in place, or, for a frame the browser fetched nothing
+  for, a new opaque record goes under its parent (with a `data:`,
+  `about:` or `blob:` URL, never a network one the tab claims). Its
+  requests then go with an opaque initiator, no referrer, no
+  credentials and a cross-site cookie context, and with the address
+  space of the nearest recorded network document (its own, or its
+  creator's), as a browser keeps a sandboxed document's. A sandbox
+  passes to the record's frames; a `data:` record's frames keep their
+  own origins. The request can only lower authority, so a tab gains
+  nothing by sending it.
 - WebSocket, WebTransport, DNS prefetch, preconnect and WebRTC network
   traffic go through the broker the same way.
 
@@ -289,7 +316,18 @@ remembering the answer (location, camera, microphone).
   paste, for that document, while the tab is shown), or when the
   profile allows clipboard reading for the top-level origin and the
   tab is shown. Of the copies waiting for the system clipboard, only
-  the latest is kept.
+  the latest is kept. Paste in the browser's context menu or touch
+  selection toolbar counts as a paste shortcut.
+- **Context menu, long press.** The tab reports what is under the
+  pointer; the browser shows its own menu only within 5 seconds of a
+  right click, the menu key or a long press it delivered (one menu per
+  request), with the page's address from its records and the frame's
+  only if it is one of the tab's documents (else the page's: it becomes
+  the initiator of "Open link in new tab"). The link, image and text
+  the menu shows are the page's to say, as in one process. The user's
+  choice goes back to the tab as input; Copy image streams the pixels
+  (no image format parsed in the browser). Touch selection handles are
+  drawn only after a long press was sent to the tab.
 - **Prompts.** A request names the document's origin; the browser shows
   its own prompt for the recorded origins (as for an in-process page:
   one at a time, only in the shown tab) and stores a remembered
@@ -313,9 +351,10 @@ remembering the answer (location, camera, microphone).
 - **Pointer Lock, fullscreen.** The browser grabs and hides the
   pointer for a document of the tab, or makes the window fullscreen for
   the top-level document, after a click or key press in that document
-  (one per input). It names the site, and ends either on Escape, a tab
-  switch, a new document or the tab's exit (the lock on focus loss
-  too).
+  (one per input). It names the site (none for an opaque document: a
+  sandboxed frame, a `data:` page; the notice still says how to leave),
+  and ends either on Escape, a tab switch, a new document or the tab's
+  exit (the lock on focus loss too).
 - **Camera, microphone, screen.** Captured by the browser and streamed
   to the tab. The tab knows devices by handles (never their system
   IDs) and gets their labels only once the site may use them. The
@@ -408,12 +447,41 @@ The single-process mode keeps today's security level and says so.
 
 | Platform | Tab sandbox |
 |---|---|
-| Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, single-process mode (as for the GPU helper today). |
+| Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, single-process mode (as for the GPU helper today). Tabs without the GPU may not make memory executable (`mmap` and `mprotect` with `PROT_EXEC` fail), as Windows blocks dynamic code: no injected machine code. |
 | macOS | Seatbelt deny-default profile (`platform/helper`): no network, no files but the font directories (and the metadata of the directories above them), no process creation or signals, no Mach services. Done for `strict` tabs; `gpu`/`media` policies will add the Metal or VideoToolbox services. |
 | Windows | Restricted token, low integrity, AppContainer without capabilities, job object. `strict` tabs can also block win32k calls; `gpu` tabs cannot. Done for `strict` tabs (the only policy so far): win32k calls and dynamic code are blocked, and the network is unreachable (a connection to the browser's own loopback listener is dropped). |
-| Android, step 1 | Done (the reduced level, which the UI requires there): the Go browser starts tab processes itself (`platform/helper` ModeSeccompOnly) with `no_new_privs` and a seccomp filter on top of Android's own: no file opens or path lookups, sockets, `execve` or signals to others after start-up. The tab indexes the system fonts and keeps their files open before (`gfx/text` KeepFontFilesOpen). It gets the shell's page-shaping variables but not the socket, DNS servers or app directories (`androidenv.ChildEnv`). Same app user, so a kernel bug, or a descriptor leaked to it, reaches the app. Touch input is not forwarded to tab processes yet. MediaCodec stays in the existing `:media` Java process. |
+| Android, step 1 | Done (the reduced level, which the UI requires there): the Go browser starts tab processes itself (`platform/helper` ModeSeccompOnly) with `no_new_privs` and a seccomp filter on top of Android's own: no file opens or path lookups, sockets, `execve`, signals to others or new executable memory after start-up. The tab indexes the system fonts and keeps their files open before (`gfx/text` KeepFontFilesOpen). It gets the shell's page-shaping variables but not the socket, DNS servers or app directories (`androidenv.ChildEnv`). Same app user, so a kernel bug, or a descriptor leaked to it, reaches the app. Touch input reaches tab processes: taps, pans, flings, pinch and double-tap zoom, and the page's touch events with their answers (preventDefault, touch-action), with the mobile layout viewport, long press (the context menu or a word selected, with the selection handles and toolbar). MediaCodec stays in the existing `:media` Java process. |
 | Android, step 2 | `android:isolatedProcess` services (throwaway user id, `isolated_app` SELinux domain), descriptors passed by the Java shell over Binder. Open question: whether `isolated_app` may execute our binary from `nativeLibraryDir`; if not, it needs a JNI library, which needs cgo, a policy exception. |
 | iOS | No other processes are possible for a self-signed app. BrowserEngineKit content extensions need Apple-granted entitlements and EU App Store or marketplace distribution, which Ombrine does not use. iOS stays single-process. |
+
+### Why iOS stays single-process
+
+iOS isolates apps well from each other and from the system: each app
+runs in its own sandbox, and code signing refuses executable memory an
+app creates itself, so injected machine code cannot run. What iOS does
+not offer is a way for an app to isolate a part of itself:
+
+- **No processes of its own.** An app cannot start another process
+  (`fork` and `posix_spawn` are refused), so there is nothing to put a
+  page in. App extensions are separate processes, but the system starts
+  them for fixed purposes (a share sheet, a keyboard), not on demand.
+- **No self-restriction.** There is no seccomp, Landlock or
+  `sandbox_init`: an app cannot give up rights it has, for itself or a
+  thread, the way Ombrine's tab processes give up files, the network
+  and new processes on the other platforms.
+- **BrowserEngineKit** (iOS 17.4 and later, in the EU) is the exception
+  Apple made for browsers: it lets an app run web content, networking
+  and rendering in separate sandboxed extensions. It needs entitlements
+  Apple grants on request, and distribution through the App Store or an
+  approved marketplace. Ombrine is installed by the user and has
+  neither, so it cannot use it.
+
+So on iOS a page that took control of the engine would have the app's
+rights: other tabs, cookies and the saved passwords (still not other
+apps or the system). The defences there are the ones inside the engine:
+memory-safe Go with bounded parsers, no JIT, and the engine's own
+checks (same-origin rules, permission prompts). Tab processes remain a feature
+of Linux, Windows, macOS and Android.
 
 ## Plan
 

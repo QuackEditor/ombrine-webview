@@ -104,6 +104,7 @@
   "platform/windows/filedialog_windows.go",
   "platform/windows/ime_windows.go",
   "platform/windows/input_windows.go",
+  "platform/windows/mediacontrols_windows.go",
   "platform/windows/placement_windows.go",
   "platform/windows/pointerlock_windows.go",
   "platform/windows/screen_windows.go",

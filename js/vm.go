@@ -1170,6 +1170,22 @@ outer:
 				}
 			case opThis:
 				if t := f.this; t.kind != kindEmpty {
+					// A discarded this.field = local can reuse the normal
+					// shape transition, including its prototype checks.
+					if t.kind == KindObject && pc+6 < len(insns) && insns[pc+1] == opGetLocal && insns[pc+3] == opFPutPropPop && insns[pc+6] == opPop && !rt.dispatchHook {
+						o := t.obj()
+						ic := &f.code.ics[insns[pc+5]]
+						if o.flags&ofExotic == 0 && ic.trans != nil && putPropTrans(o, ic, stack[f.lb+insns[pc+2]]) {
+							pc += 7
+							continue
+						}
+					}
+					if t.kind == KindObject && pc+9 < len(insns) && insns[pc+1] == opDup && insns[pc+2] == opGetProp && !rt.dispatchHook {
+						if n := quickPropertyUpdate(t.obj(), f, insns[pc+1:], stack); n != 0 {
+							pc += n + 1
+							continue
+						}
+					}
 					stack[sp] = t
 					sp++
 					pc++
@@ -1189,7 +1205,14 @@ outer:
 				goto called
 			case opSub:
 				if a, b := stack[sp-2], stack[sp-1]; a.kind == KindNumber && b.kind == KindNumber {
-					stack[sp-2].num = a.num - b.num
+					x := a.num - b.num
+					// A numeric difference raised to a literal 2 needs no second
+					// dispatch or coercion. Preserve individual debugger steps.
+					if pc+3 < len(insns) && insns[pc+1] == opInt && insns[pc+2] == 2 && insns[pc+3] == opExp && !rt.dispatchHook {
+						x *= x
+						pc += 3
+					}
+					stack[sp-2].num = x
 					sp--
 					pc++
 					continue
@@ -1338,6 +1361,16 @@ outer:
 			case opJump:
 				if t := int(insns[pc+1]); t > pc || rt.interruptFlag.Load() == 0 {
 					pc = t
+					continue
+				}
+			case opJumpIfNotUndef:
+				if stack[sp-1].kind == KindUndefined {
+					sp--
+					pc += 2
+					continue
+				}
+				if target := int(insns[pc+1]); target > pc || rt.interruptFlag.Load() == 0 {
+					pc = target
 					continue
 				}
 			case opJumpIfFalse, opJumpIfTrue:
@@ -1569,6 +1602,16 @@ outer:
 						}
 						if o.shape == ic.shape2 && o.shape.version == ic.ver2 {
 							o.slots[ic.slot2] = stack[sp-1]
+							stack[sp-1] = Value{}
+							stack[sp-2] = Value{}
+							sp -= 2
+							pc += 4
+							continue
+						}
+						// Dictionary shapes belong to individual objects. A sibling
+						// can still have the same writable data field at this offset.
+						if o.shape.dict && ic.shape != nil && o.shape.ownDataAt(ic.slot, f.code.names[insns[pc+1]]) && o.shape.props[ic.slot].flags&pWritable != 0 {
+							o.slots[ic.slot] = stack[sp-1]
 							stack[sp-1] = Value{}
 							stack[sp-2] = Value{}
 							sp -= 2
@@ -2556,7 +2599,7 @@ redispatch:
 			// cached transition of a literal's shape (non-dict, so the
 			// key is known to be absent and the result is the same)
 			o.shape = ic.hshape
-			o.slots = append(o.slots, v)
+			o.appendSlot(v)
 			pc += 3
 			goto out
 		}

@@ -78,6 +78,7 @@ final class Shell {
     final VideoLayers videoLayers = new VideoLayers(this);
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     final Audio audio;
+    final MediaControls media = new MediaControls(this);
     final Capture capture;
 
     volatile MainActivity act;
@@ -719,6 +720,15 @@ final class Shell {
                 }});
                 break;
             }
+            case Wire.G_MEDIA_SESSION: {
+                final int state = d.u32(), actions = d.u32(), hasPos = d.u32(), dur = d.u32(), pos = d.u32(), rate = d.u32();
+                final String mTitle = d.str(4096), mArtist = d.str(4096), mAlbum = d.str(4096);
+                if (state < 0 || state > 2) break;
+                main.post(new Runnable() { public void run() {
+                    media.update(state, actions, hasPos != 0, dur & 0xffffffffL, pos & 0xffffffffL, rate / 1000f, mTitle, mArtist, mAlbum);
+                } });
+                break;
+            }
             case Wire.G_DOWNLOADS: {
                 final String status = d.str(16384);
                 main.post(new Runnable() { public void run() { DownloadService.update(Shell.this, status); } });
@@ -1148,6 +1158,8 @@ final class Shell {
     }
 
     boolean validNotifyToken(String tok) { return Intents.validNotifyToken(notifyToken, tok); }
+
+    String notifyTokenValue() { return notifyToken; }
 
     void notificationEvent(int id, int event) {
         send(Wire.S_NOTIFY_EVENT, new Wire.Enc().u32(id).u32(event).done());

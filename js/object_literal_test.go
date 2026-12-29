@@ -48,3 +48,26 @@ func TestLiteralSlotWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedInlineGrowth(t *testing.T) {
+	rt := New()
+	for _, n := range []int{2, 3, 4} {
+		o := newObjectSlots(rt.emptyShape, rt.objectProto, n)
+		if cap(o.slots) != n || o.deadInlineSlots() != 0 {
+			t.Fatalf("incorrect inline width %d", n)
+		}
+		for i := range n {
+			o.addSlot(wkey(string(rune('a'+i))), pDefault, String("value"))
+		}
+		old := o.slots
+		o.addSlot(wkey("extra"), pDefault, Int(7))
+		if o.deadInlineSlots() != int64(n)*sizeValue || o.slots[n] != Int(7) {
+			t.Fatalf("growth at width %d", n)
+		}
+		for i, v := range old {
+			if v != (Value{}) || o.slots[i].StringValue() != "value" {
+				t.Fatalf("width %d, slot %d", n, i)
+			}
+		}
+	}
+}

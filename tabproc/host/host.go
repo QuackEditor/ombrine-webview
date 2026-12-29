@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"browser/internal/ddgsearch"
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/helper"
@@ -32,9 +33,16 @@ import (
 
 // Options describe a tab.
 type Options struct {
-	W, H      int     // viewport in device pixels
-	DPR       float64 // 0: 1
-	Scripting bool
+	// SearchEndpoint overrides about:search's endpoint (tests; ""
+	// for DuckDuckGo's, internal/ddgsearch).
+	SearchEndpoint string
+	W, H           int     // viewport in device pixels
+	DPR            float64 // 0: 1
+	Scripting      bool
+	// MaxTouchPoints > 0: the window is a touch screen (engine.Config).
+	MaxTouchPoints int
+	// MobileViewport, PhoneUI: engine.Config's.
+	MobileViewport, PhoneUI bool
 	// Loader performs the tab's requests (with the profile's cookies,
 	// cache and policies); it must not be a remote loader.
 	Loader *netload.Loader
@@ -112,6 +120,19 @@ type Options struct {
 	// tab's page, as engine.Config.OnFullscreen;
 	// Tab.SetFullscreenState answers.
 	OnFullscreen func(on bool, origin string)
+	// OnMediaSession reports the tab's media session for the OS media
+	// controls (mediasession.go; any goroutine, at most every 100 ms).
+	OnMediaSession func(MediaSession)
+	// OpenAudio opens an output stream for the tab's sound (default:
+	// platform.OpenAudioOrSilent).
+	OpenAudio func(platform.AudioConfig) (platform.AudioStream, error)
+	// OnContextMenu shows the page's context menu (menu.go): only after
+	// the user asked for one, with the page and frame addresses checked
+	// against the browser's own records.
+	OnContextMenu func(proto.ContextMenu, Opener)
+	// OnTouchSelection reports the touch selection's extent, after a
+	// long press.
+	OnTouchSelection func(proto.TouchSelection)
 	// Location provides positions for the committed site while it is
 	// allowed: LocationDecision is the profile's decision for an origin
 	// (proto.Decision*; precise for an allow), else the user allowed it
@@ -167,7 +188,12 @@ type Tab struct {
 	pl   pointerLock // pointerlock.go
 	// permSeq numbers the PermStates sent (under stateMu).
 	permSeq uint64
-	fs      pointerLock // fullscreen (pointerlock.go)
+	fs      pointerLock   // fullscreen (pointerlock.go)
+	touch   touchState    // touch.go
+	menu    menuState     // menu.go
+	search  searchState   // search.go
+	media   mediaState    // mediasession.go
+	audio   audioOutState // audio.go
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -235,6 +261,10 @@ func Start(o Options) (*Tab, error) {
 		case <-proc.Done():
 			t.failAs(ExitCrashed, errors.New("host: tab process exited"))
 		}
+		t.dropTouches()     // touch.go: no answer will come
+		t.closeAudioOut()   // audio.go
+		t.dropLongPresses() // menu.go
+		t.endMenus()
 		<-proc.Done()
 		t.closeNotifications() // perm.go
 		e := Exit{Code: -1}
@@ -263,7 +293,8 @@ func Start(o Options) (*Tab, error) {
 	t.setLayout(l, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), readyTimeout)
 	defer cancel()
-	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName()}
+	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
+		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)
@@ -389,6 +420,7 @@ func (t *Tab) Close() {
 // Navigate loads u in the tab as a browser-initiated navigation (the
 // address bar): it gets the broker's one-use token for exactly that URL.
 func (t *Tab) Navigate(u string) error {
+	var search bool
 	pu, err := url.Parse(u)
 	if err != nil {
 		return err
@@ -407,6 +439,20 @@ func (t *Tab) Navigate(u string) error {
 			u, pu.Scheme = "about:blank", "about"
 		case "srcdoc":
 			u, pu.Scheme = "about:srcdoc", "about"
+		case "search":
+			// The tab builds the page, the browser makes the request
+			// (search.go): granted to the document committed below.
+			if q, off := ddgsearch.Query(pu); q != "" {
+				v := url.Values{"q": {q}}
+				if off != "" {
+					v.Set("s", off)
+				}
+				u = "about:search?" + v.Encode()
+			} else {
+				u = "about:search"
+			}
+			search = true
+			pu.Scheme = "about"
 		default:
 			return broker.ErrDenied
 		}
@@ -421,6 +467,11 @@ func (t *Tab) Navigate(u string) error {
 		if err != nil {
 			return err
 		}
+		g := id
+		if !search {
+			g = 0
+		}
+		t.grantSearch(g) // only for about:search
 		return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: u, Local: uint64(id)}.Encode())
 	}
 	var tok uint64
@@ -470,6 +521,7 @@ func (t *Tab) Command(c proto.Command) error {
 	switch c.Op {
 	case proto.CmdBack, proto.CmdForward, proto.CmdGoTo, proto.CmdReload:
 		t.net.GrantHistory()
+		t.searchHistory() // search.go
 	}
 	return t.mux.Notify(proto.KCommand, b)
 }
@@ -507,6 +559,7 @@ func (t *Tab) SendInput(ev platform.Event) error {
 	}
 	t.noteInput(ev)     // pageui.go
 	t.noteClipInput(ev) // clipboard.go
+	t.noteMenuInput(ev) // menu.go
 	return t.mux.Notify(proto.KInput, b)
 }
 
@@ -561,6 +614,68 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			}
 		}
 		t.stateMu.Unlock()
+	case proto.KAudioOutOpen:
+		t.audioOutOpen(m.Payload, r) // audio.go
+	case proto.KAudioOutCtl:
+		if err := t.audioOutCtl(m, r); err != nil {
+			t.fail(err)
+			return
+		}
+	case proto.KAudioOutData:
+		if err := t.audioOutData(m.Payload); err != nil {
+			t.fail(err)
+			return
+		}
+	case proto.KContextMenu:
+		cm, err := proto.DecodeContextMenu(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad context menu: %w", err))
+			return
+		}
+		t.contextMenu(cm) // menu.go
+	case proto.KTouchSelection:
+		s, err := proto.DecodeTouchSelection(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad touch selection: %w", err))
+			return
+		}
+		t.touchSelection(s) // menu.go
+	case proto.KOpaqueClient:
+		o, err := proto.DecodeOpaqueClient(m.Payload)
+		if err != nil || m.ID == 0 {
+			t.fail(errors.New("host: bad opaque client"))
+			return
+		}
+		id, err := t.net.OpaqueClient(broker.DocID(o.Parent), broker.DocID(o.ID), o.Sandbox, o.URL)
+		if err != nil {
+			r.Error(err.Error())
+			return
+		}
+		var w wire.Writer
+		w.U64(uint64(id))
+		r.Reply(proto.KOpaqueClient, w.Out())
+	case proto.KMediaSession:
+		if err := t.mediaSessionMsg(m); err != nil { // mediasession.go
+			t.fail(fmt.Errorf("host: bad media session: %w", err))
+		}
+	case proto.KSearch:
+		if err := t.searchMsg(m, r); err != nil { // search.go
+			t.fail(fmt.Errorf("host: bad search: %w", err))
+		}
+	case proto.KLongPressAck:
+		a, err := proto.DecodeLongPressAck(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad long press answer: %w", err))
+			return
+		}
+		t.longPressDone(a.Seq, a.Result) // menu.go
+	case proto.KTouchAck:
+		a, err := proto.DecodeTouchAck(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad touch answer: %w", err))
+			return
+		}
+		t.touchAck(a) // touch.go
 	case proto.KFind:
 		f, err := proto.DecodeFind(m.Payload)
 		if err != nil {

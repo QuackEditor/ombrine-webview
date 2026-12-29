@@ -324,8 +324,11 @@ injection on any page you visit can take over**. Only use it for tasks
 where that risk is acceptable, and never with a logged-in account you care
 about.
 
-- Choosing YOLO opens a warning dialog. **Enable YOLO** does nothing until
-  you tick **I understand the risks**.
+- Choosing YOLO opens a warning dialog that lists what a page could make
+  the assistant do while you are signed in: send messages in your name,
+  buy things, delete your data, send what it read to other sites and
+  download files. **Enable YOLO** does nothing until you tick **I
+  understand that a web page could make the assistant do these things**.
 - While YOLO is on, a red badge shows on the panel and on the toolbar
   button, and the agent bar turns red and reads "YOLO: the AI assistant
   acts without asking". Stop always works, and every action is in the

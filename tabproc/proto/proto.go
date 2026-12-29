@@ -62,6 +62,20 @@ const (
 	KCaptureSelf           // notify (tab to parent): one byte, 1 = the page captures this tab ("this tab" in the prompt)
 	KStopSelfCapture       // notify (parent to tab): empty; Stop in the indicators: end the page's capture of this tab
 	KLocation              // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
+	KTouchAck              // notify (tab to parent): TouchAck, the page's answer to a touch event sent by EncodeTouch
+	KContextMenu           // notify (tab to parent): ContextMenu; the page's context menu opens (menu.go)
+	KTouchSelection        // notify (tab to parent): TouchSelection; the touch selection's extent changed
+	KLongPressAck          // notify (tab to parent): LongPressAck, what a long press sent as input (EncodeLongPress) did
+	KContextImage          // stream call (parent to tab): a context menu ID; stream: ImageHead (8 bytes), then the RGBA rows
+	KAudioOutOpen          // call (tab to parent): AudioOutOpen; reply: AudioOutReady (audio.go)
+	KAudioOutData          // notify (tab to parent): AudioOutData, samples for a stream
+	KAudioOutCtl           // call (tab to parent): AudioOutCtl; reply: AudioOutState once done
+	KAudioOutState         // notify (parent to tab): AudioOutState, a stream's progress
+	KOpaqueClient          // call (tab to parent): OpaqueClient; reply: the opaque document's ID (u64)
+	KSearch                // stream call (tab to parent): SearchReq; stream: SearchHead, then the body (search.go)
+	KSearchLocal           // notification (parent to tab): u64, the local record of a search page a history step returned to (search.go)
+	KMediaSession          // notification (tab to parent): MediaSession, for the OS media controls (mediasession.go)
+	KMediaAction           // notification (parent to tab): MediaAction, from the OS media controls (mediasession.go)
 )
 
 // Command ops (KCommand).
@@ -221,6 +235,11 @@ type Init struct {
 	Layout    frames.Layout
 	// Zone is the browser's IANA time zone name ("" keeps the tab's).
 	Zone string
+	// MaxTouchPoints: engine.Config.MaxTouchPoints (a touch screen).
+	MaxTouchPoints int
+	// MobileViewport, PhoneUI: engine.Config's (touch screens: the
+	// mobile layout viewport and pinch zoom; the phone chrome).
+	MobileViewport, PhoneUI bool
 }
 
 // MaxZone bounds a time zone name.
@@ -237,6 +256,9 @@ func (m Init) Encode() []byte {
 	w.F64(m.DPR)
 	w.Bool(m.Scripting)
 	w.Str(clip(m.Zone, MaxZone))
+	w.U8(uint8(min(max(m.MaxTouchPoints, 0), platform.MaxTouchPoints)))
+	w.Bool(m.MobileViewport)
+	w.Bool(m.PhoneUI)
 	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
 }
@@ -244,9 +266,10 @@ func (m Init) Encode() []byte {
 // DecodeInit checks the layout against the shared memory size.
 func DecodeInit(b []byte, shm int64) (Init, error) {
 	r := wire.NewReader(b)
-	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone)}
+	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone), MaxTouchPoints: int(r.U8())}
+	m.MobileViewport, m.PhoneUI = r.Bool(), r.Bool()
 	l, err := frames.DecodeLayout(r, shm)
-	if err != nil || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H {
+	if err != nil || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H || m.MaxTouchPoints > platform.MaxTouchPoints {
 		return Init{}, ErrBad
 	}
 	m.Layout = l
@@ -340,7 +363,13 @@ type State struct {
 	CanBack, CanForward bool
 	Status              string // link URL under the pointer
 	Cursor              uint8  // platform.Cursor
+	// Scale, MinScale, MaxScale: the page scale of a mobile viewport
+	// and its limits (engine.Page.PageScale); 0 until reported (1).
+	Scale, MinScale, MaxScale float64
 }
+
+// MaxPageScale bounds the page scale values a tab reports.
+const MaxPageScale = 100
 
 // maxCursor bounds State.Cursor (platform.Cursor values are below it).
 const maxCursor = 64
@@ -357,6 +386,9 @@ func EncodeState(m State, seq uint64) []byte {
 	w.Bool(m.CanForward)
 	w.Str(clip(m.Status, maxURL))
 	w.U8(m.Cursor)
+	w.F64(m.Scale)
+	w.F64(m.MinScale)
+	w.F64(m.MaxScale)
 	return w.Out()
 }
 
@@ -365,7 +397,9 @@ func DecodeState(b []byte) (State, uint64, error) {
 	seq := r.U64()
 	m := State{Title: r.Str(maxTitle), URL: r.Str(maxURL), Loading: r.Bool()}
 	m.CanBack, m.CanForward, m.Status, m.Cursor = r.Bool(), r.Bool(), r.Str(maxURL), r.U8()
-	if r.Done() != nil || m.Cursor >= maxCursor {
+	m.Scale, m.MinScale, m.MaxScale = r.F64(), r.F64(), r.F64()
+	scaleOK := func(v float64) bool { return v >= 0 && v <= MaxPageScale } // false for NaN
+	if r.Done() != nil || m.Cursor >= maxCursor || !scaleOK(m.Scale) || !scaleOK(m.MinScale) || !scaleOK(m.MaxScale) || m.MinScale > m.MaxScale {
 		return State{}, 0, ErrBad
 	}
 	return m, seq, nil
@@ -410,6 +444,19 @@ const (
 	inMouse = 1 + iota
 	inWheel
 	inKey
+	// touch.go
+	inTouch       // a raw touch event, numbered: the tab answers with KTouchAck
+	inTap         // a tap the browser recognised
+	inTouchScroll // a pan or fling step
+	inTouchHold   // HoldTouchScroll: 1 hold, 0 release
+	inPinch       // a pinch step: scale change and the fingers' midpoint
+	inPinchEnd    // the pinch ended
+	inDoubleTap   // a double tap: zoom in or out
+	inContextCmd  // a context menu command (menu.go)
+	inTSelMove    // a touch selection handle moves
+	inTSelCmd     // a command on the touch selection
+	inTSelClear   // the touch selection ends
+	inLongPress   // a long press, numbered: the tab answers with KLongPressAck
 )
 
 const maxKeyText = 256

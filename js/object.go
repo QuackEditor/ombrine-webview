@@ -587,6 +587,7 @@ const (
 	ofKeyOrder     // string keys listed in a registered order (keyorder.go)
 	ofProtoWatched // Array.prototype / Object.prototype watched by Runtime.noIndexedProto
 	ofExotic       // o.ex != nil (kept in Cache Line 1 with class/flags/alen)
+	ofInline3      // three named slots allocated with the object
 )
 
 // Objects with few named properties are allocated together with their
@@ -595,6 +596,10 @@ type (
 	objInline2 struct {
 		o Object
 		a [2]Value
+	}
+	objInline3 struct {
+		o Object
+		a [3]Value
 	}
 	objInline4 struct {
 		o Object
@@ -614,6 +619,11 @@ func newObjectSlots(shape *Shape, proto *Object, n int) *Object {
 		o = &x.o
 		o.slots = x.a[:0]
 		o.flags = ofInline2
+	case n == 3:
+		x := &objInline3{}
+		o = &x.o
+		o.slots = x.a[:0]
+		o.flags = ofInline3
 	case n <= 4:
 		x := &objInline4{}
 		o = &x.o
@@ -633,6 +643,8 @@ func (o *Object) deadInlineSlots() int64 {
 	switch {
 	case o.flags&ofInline2 != 0:
 		n = 2
+	case o.flags&ofInline3 != 0:
+		n = 3
 	case o.flags&ofInline4 != 0:
 		n = 4
 	default:
@@ -850,6 +862,22 @@ func (o *Object) invalidateWatchedProto() {
 	}
 }
 
+// A growing object keeps its original inline storage for its lifetime.
+// Drop the old references once append has copied the values out.
+func (o *Object) appendSlot(v Value) {
+	if len(o.slots) == cap(o.slots) {
+		o.growSlot(v)
+		return
+	}
+	o.slots = append(o.slots, v)
+}
+
+func (o *Object) growSlot(v Value) {
+	old := o.slots
+	o.slots = append(old, v)
+	o.clearOldInline(old, o.slots)
+}
+
 // addSlot appends a new named property to the shape.
 func (o *Object) addSlot(k PropertyKey, f propFlags, v Value) {
 	if o.flags&ofProtoWatched != 0 && k.sym == nil && maybeIndex(k.name) {
@@ -867,7 +895,7 @@ func (o *Object) addSlot(k PropertyKey, f propFlags, v Value) {
 				sh.idxKeys++
 			}
 		}
-		o.slots = append(o.slots, v)
+		o.appendSlot(v)
 		return
 	}
 	if len(sh.props) >= maxShapeTransitions {
@@ -876,7 +904,7 @@ func (o *Object) addSlot(k PropertyKey, f propFlags, v Value) {
 		return
 	}
 	o.shape = sh.withProp(k, f)
-	o.slots = append(o.slots, v)
+	o.appendSlot(v)
 }
 
 // keyedDictProps is the number of named properties above which a keyed
@@ -980,13 +1008,16 @@ const maxDenseElems = 1 << 27
 // after growth. Release references that would otherwise stay hidden from
 // both script and the heap walker in the abandoned inline cells.
 func (o *Object) replaceElems(next []Value) {
-	old := o.elems
-	if o.flags&(ofInline2|ofInline4) != 0 && cap(old) != 0 &&
+	o.clearOldInline(o.elems, next)
+	o.elems = next
+}
+
+func (o *Object) clearOldInline(old, next []Value) {
+	if o.flags&(ofInline2|ofInline3|ofInline4) != 0 && cap(old) != 0 &&
 		unsafe.SliceData(old) != unsafe.SliceData(next) &&
 		uintptr(unsafe.Pointer(unsafe.SliceData(old))) == uintptr(unsafe.Pointer(o))+unsafe.Sizeof(Object{}) {
 		clear(old[:cap(old)])
 	}
-	o.elems = next
 }
 
 // setElem stores a value densely (caller checked elemsOK).

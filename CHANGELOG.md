@@ -9,6 +9,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Styled range sliders: `::-webkit-slider-runnable-track` and
+  `::-webkit-slider-thumb` now paint for `appearance: none` sliders,
+  and pointer input follows the styled thumb's width. Contributed by
+  [@stagas](https://github.com/stagas) in
+  [#36](https://github.com/ombrine/ombrine/pull/36).
 - Optional experimental stepped touch scrolling in Settings › Appearance,
   for three-line jumps while dragging and coasting on touch screens.
 - Pointer Lock, for games and 3D viewers that steer with the mouse.
@@ -24,8 +29,37 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Contributed by [@slavaolesik](https://github.com/slavaolesik) in
   [#25](https://github.com/ombrine/ombrine/pull/25).
 
+### Changed
+
+- The AI assistant's YOLO warning now spells out what a page could make
+  the assistant do while you are signed in (send messages in your name,
+  buy things, delete your data, send what it read elsewhere, download
+  files), and its checkbox says so instead of "I understand the risks".
+
 ### Fixed
 
+- Rounded borders with a transparent or differently colored side, such
+  as the common CSS spinner, no longer break into separate arcs; joins
+  between sides of different widths follow the width ratio as in
+  other browsers. Contributed by [@stagas](https://github.com/stagas)
+  in [#35](https://github.com/ombrine/ombrine/pull/35).
+- Text in a scrolled box with fractional line heights (such as
+  `font: 12.5px/1.5`) no longer wobbles while smooth scrolling: lines
+  move together, snapped to device pixels, also inside scaled
+  containers. Contributed by [@stagas](https://github.com/stagas) in
+  [#34](https://github.com/ombrine/ombrine/pull/34).
+- Small touchpad movements on Linux (X11) are no longer lost, and
+  touchpad scrolling now eases smoothly instead of moving in whole
+  pixels, also in nested scrollers. Smooth scrolling through XInput2 is
+  now on by default; set `BROWSER_USE_XINPUT2=0` to use plain wheel
+  buttons instead. Reduced motion turns the easing off.
+  Contributed by [@stagas](https://github.com/stagas) in
+  [#32](https://github.com/ombrine/ombrine/pull/32).
+- With `-tab-process` on macOS, a page that plays sound no longer ends
+  its tab process: tab processes have no sound output yet, so media in
+  them plays silently. Reported by
+  [@drewwells](https://github.com/drewwells) in
+  [#33](https://github.com/ombrine/ombrine/issues/33).
 - A CSS background image no longer stays missing, or stuck on an old
   frame of an animation, when a script took its element away, hid or
   moved it and put it back before the image arrived or the animation

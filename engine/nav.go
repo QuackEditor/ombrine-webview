@@ -306,6 +306,7 @@ func (p *Page) install(ds *docState) {
 	// inspector actions from the previous visit before publishing ds.
 	p.inspectEpoch.Add(1)
 	p.running.Store(ds)
+	p.reportMediaSession() // the new document's, if any (mediasession.go)
 	p.restoreResponsive()
 	p.pdfSyncTop()                          // pdfzoom.go: restore page DPR / PDF viewer state on document swap
 	p.unloadHint.Store(ds.stickyActivation) // beforeunload.go
@@ -348,7 +349,7 @@ func (p *Page) navigate(req navRequest) {
 		}
 		p.showError(raw, err)
 	}
-	if err == nil && u != nil && p.cfg.WebNavigation != nil && !strings.EqualFold(u.Scheme, "about") && !strings.EqualFold(u.Scheme, "file") && !strings.EqualFold(u.Scheme, "javascript") {
+	if err == nil && u != nil && p.cfg.WebNavigation != nil && (!strings.EqualFold(u.Scheme, "about") || aboutName(u) == "search") && !strings.EqualFold(u.Scheme, "file") && !strings.EqualFold(u.Scheme, "javascript") {
 		var from *url.URL
 		if !req.browserInitiated() {
 			from = req.initiator

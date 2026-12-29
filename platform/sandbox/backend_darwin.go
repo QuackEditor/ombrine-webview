@@ -26,7 +26,9 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 	}
 	p := &helper.Policy{Env: []string{"TZ=UTC", "LANG=C.UTF-8"}}
 	if caps&ReadFonts != 0 {
-		p.ReadOnly = append(p.ReadOnly, fontDirs()...)
+		dirs := fontDirs() // globs expanded here, where AssetsV2 can be listed
+		p.ReadOnly = append(p.ReadOnly, dirs...)
+		p.Env = append(p.Env, fontDirsEnv(dirs))
 	}
 	return p, nil
 }

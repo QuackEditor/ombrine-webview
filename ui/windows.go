@@ -469,6 +469,7 @@ func (b *Browser) detachTab(t *tab, dst *Browser, g *tabGroup) {
 	}
 	b.tabRemoved(t)
 	t.x.host.Store(dst)
+	b.mediaTabGone(t) // dst shows it again when it next reports
 	if len(b.tabs) == 0 {
 		b.quit = true
 		return

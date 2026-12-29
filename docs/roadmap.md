@@ -153,5 +153,7 @@ changelog for the complete list.
 
 ## Later
 
+- Local apps the assistant can build, and an app store on ombrine.org
+  ([local-apps.md](local-apps.md)).
 - Remaining items in the packages' TODO files.
 - Ideas from the community: open an issue.

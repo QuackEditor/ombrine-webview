@@ -353,12 +353,29 @@ func (rt *Runtime) regexpMatchShape(hasIndices bool) *Shape {
 	return x.matchShapeD
 }
 
+// Reuse existing decimal strings only for canonical ASCII spellings.
+func captureString(s *jsString, from, to int) *jsString {
+	if s.ascii && s.left == nil && to-from >= 2 && to-from <= 3 {
+		digits := s.s[from:to]
+		if digits[0] >= '1' && digits[0] <= '9' && digits[1] >= '0' && digits[1] <= '9' {
+			n := int(digits[0]-'0')*10 + int(digits[1]-'0')
+			if len(digits) == 2 {
+				return smallIntStrings[n]
+			}
+			if digits[2] >= '0' && digits[2] <= '9' {
+				return smallIntStrings[n*10+int(digits[2]-'0')]
+			}
+		}
+	}
+	return s.Substring(from, to)
+}
+
 func fillMatchCaptures(elems []Value, s *jsString, m *regexp.Match) {
 	for i, p := range m.Indices {
 		if p[0] < 0 {
 			elems[i] = Undefined
 		} else {
-			elems[i] = strVal(s.Substring(p[0], p[1]))
+			elems[i] = strVal(captureString(s, p[0], p[1]))
 		}
 	}
 }

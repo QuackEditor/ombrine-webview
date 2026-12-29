@@ -312,6 +312,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     shell.openDownloads();
                     break;
                 }
+                case MediaControls.ACTION_FOCUS: {
+                    if (shell.validNotifyToken(it.getStringExtra("token"))) MediaControls.focus(shell);
+                    break;
+                }
                 case "org.ombrine.browser.NOTIFICATION": {
                     if (!shell.validNotifyToken(it.getStringExtra("token"))) return;
                     int id = it.getIntExtra("notification", 0);

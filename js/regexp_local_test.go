@@ -17,6 +17,10 @@ func TestLocalMatchSelection(t *testing.T) {
 		{"let m=rx.exec(s); if(m) return m[1]", 1},
 		{"const m=rx.exec(s); return m[0]", 1},
 		{"var m,n; m=rx.exec(s);n=rx.exec(s);return m[0]+n[1]", 3},
+		{"var m; while((m=rx.exec(s))!==null) if(m[1]) break", 1},
+		{"var m; return (m=rx.exec(s))===null", 1},
+		{"var m; if((m=rx.exec(s))!==null) return m", 0},
+		{"var m; return (m=rx.exec(s))==null", 0},
 		{"var m;return m=rx.exec(s)", 0},
 		{"var m; if(m=rx.exec(s))return m", 0},
 		{"var m=rx.exec(s); return m&&m[0]", 1},
@@ -219,6 +223,12 @@ func TestLocalMatchStoreEdges(t *testing.T) {
 		{opPutLocal, 1},
 		{opFPutLocalGetLocal, 1, opGetLocal, 0},
 		{opDup, opPutLocal, 1, opJumpIfTrue, 100},
+		{opDup, opPutLocal, 1, opNull, opSeq},
+		{opDup, opPutLocal, 1, opNull, opSne},
+		{opDup, opPutLocal, 1, opNull, opFSeqJumpF},
+		{opDup, opPutLocal, 1, opNull, opFSeqJumpT},
+		{opDup, opPutLocal, 1, opNull, opFSneJumpF},
+		{opDup, opPutLocal, 1, opNull, opFSneJumpT},
 		{opDup, opPutLocal, 1, opJumpIfFalseKeep, 100},
 		{opDup, opPutLocal, 1, opJumpIfFalse, 100},
 	} {
@@ -435,5 +445,40 @@ func TestLocalMatchReuseAfterPrepare(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLocalMatchStrictNull(t *testing.T) {
+	rt := New()
+	got := mustRun(t, rt, `(function(){
+   let m, rx=/(\d+)/g, seen=[];
+   while((m=rx.exec("12 034 999"))!==null) seen.push(m[1],m.index);
+   seen.push(rx.lastIndex,RegExp.$1);
+   if ((m=rx.exec("42"))===null) throw Error("missing match");
+   seen.push(m[0],(m=rx.exec("42"))===null,(m=rx.exec("0"))!==null);
+   if ((m=rx.exec("x"))!==null) throw Error("unexpected match");
+   return seen.join();
+ })()`)
+	if got.Export() != "12,0,034,3,999,7,0,999,42,true,true" {
+		t.Fatal(got.Export())
+	}
+	if rt.rx.spare == nil {
+		t.Fatal("expected a retired private result")
+	}
+}
+
+func TestCaptureDecimalSpelling(t *testing.T) {
+	for i := 10; i <= 999; i++ {
+		text := fmt.Sprint(i)
+		if captureString(newFlatString("x"+text+"y"), 1, 1+len(text)) != smallIntStrings[i] {
+			t.Fatalf("miss for %d", i)
+		}
+	}
+	rt := New()
+	got := mustRun(t, rt, `["","0","00","01","099","+2","-0","-12","1a","10b","2.5","1234","１２","é1","🦉"].every(s=>{
+   const m=/^(.*)$/u.exec(s);return m[0]===s && m[1]===s;
+ })`)
+	if !got.BoolValue() {
+		t.Fatal("capture spelling changed")
 	}
 }

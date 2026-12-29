@@ -105,6 +105,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -352,6 +354,10 @@ type Policy struct {
 	SysDirs  []string // sysfs directories, read-only
 	Env      []string // the whole stage-2 environment besides this package's own variables (KEY=VALUE)
 	Seccomp  []string // syscall names allowed in addition to the base allowlist
+	// NoExec: once locked down, no memory may become executable (mmap
+	// and mprotect with PROT_EXEC fail): no injected machine code. Not
+	// for roles whose libraries generate code (GPU drivers).
+	NoExec bool
 }
 
 // RoleSpec describes a helper role.
@@ -472,4 +478,16 @@ func decodeReady(msg []byte, payload any) (Ready, error) {
 		}
 	}
 	return r, nil
+}
+
+// policyEnv is the environment a helper starts with: only HOME (an
+// absolute path without newlines), so that a role's Policy, computed in
+// the helper before lockdown, sees the user's directories (their fonts).
+// The role's own environment is Policy.Env; HOME is not passed on.
+func policyEnv() []string {
+	h := os.Getenv("HOME")
+	if !filepath.IsAbs(h) || len(h) > 4096 || strings.ContainsAny(h, "\n\x00") {
+		return []string{}
+	}
+	return []string{"HOME=" + h}
 }

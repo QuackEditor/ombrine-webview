@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/internal/i18n"
 	"browser/netload"
 	"browser/platform"
+	"browser/platform/headless"
 	"browser/platform/helper"
 	"browser/platform/sandbox"
 	_ "browser/tabproc/tab" // the tab process role of this test binary
@@ -155,4 +157,102 @@ func TestRemoteCloseDuringRestart(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A page in a tab process gets the browser's context menu on a right
+// click, and its "Open link in new tab" opens the link; a long press
+// selects a word with the selection handles, which go away when the
+// tab process crashes.
+func TestRemoteMenuAndSelection(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/next":
+			w.Write([]byte(`<title>Next</title>`))
+		default:
+			w.Write([]byte(`<title>Menu</title><body style="margin:0;font:20px sans-serif"><a href="/next" style="display:block;height:60px">a link</a><p style="margin:0">Wonderful words</p>`))
+		}
+	}))
+	defer srv.Close()
+	h := newTouchKbdHarness(t, srv.URL+"/")
+	var first *tab
+	h.waitFor("the remote page", func(b *Browser) bool {
+		_, ok := b.cur().page.(*remotePage)
+		first = b.cur()
+		return ok && b.cur().title == "Menu"
+	})
+	h.onUI(func(b *Browser) {
+		p := b.cur().page
+		p.SendInput(platform.MouseEvent{X: 20, Y: 20, Kind: platform.MouseMove})
+		p.SendInput(platform.MouseEvent{X: 20, Y: 20, Kind: platform.MouseDown, Button: platform.ButtonRight, Buttons: platform.ButtonsRight})
+		p.SendInput(platform.MouseEvent{X: 20, Y: 20, Kind: platform.MouseUp, Button: platform.ButtonRight})
+	})
+	open := i18n.T("spellcheck.open_link_new_tab", "Open link in new tab")
+	h.waitFor("the link's menu", func(b *Browser) bool {
+		if b.fx.menu == nil {
+			return false
+		}
+		for _, e := range b.fx.menu.entries {
+			if e.label == open && e.act != nil {
+				e.act()
+				return true
+			}
+		}
+		return false
+	})
+	h.waitFor("the link opened from the menu", func(b *Browser) bool {
+		for _, x := range b.tabs {
+			if x != first && x.title == "Next" {
+				return true
+			}
+		}
+		return false
+	})
+	h.onUI(func(b *Browser) {
+		for i, x := range b.tabs {
+			if x == first {
+				b.switchTab(i)
+			}
+		}
+	})
+	var press <-chan engine.TouchPress
+	h.onUI(func(b *Browser) { press = first.page.TouchLongPress(20, 70, 0) })
+	if r := <-press; r != engine.TouchPressSelection {
+		t.Fatalf("long press: %d", r)
+	}
+	h.waitFor("the selection handles", func(b *Browser) bool {
+		return b.tch.ov.t == first && b.tch.ov.sel.Active && b.tch.ov.sel.Text == "Wonderful"
+	})
+	rp := first.page.(*remotePage)
+	if p, err := os.FindProcess(rp.current().Pid()); err == nil {
+		p.Kill()
+	}
+	h.waitFor("the handles gone with the crash", func(b *Browser) bool { return b.tch.ov.t == nil && !b.tch.ov.sel.Active })
+}
+
+// touchHeadless is a headless window with a touch screen (the UI wires
+// the touch selection only there).
+type touchHeadless struct{ *headless.Window }
+
+func (touchHeadless) SetTouchEvents(bool) {}
+
+// newTouchKbdHarness is newKbdHarness on a touch screen window.
+func newTouchKbdHarness(t *testing.T, home string) *kbdHarness {
+	t.Helper()
+	h := &kbdHarness{t: t, win: headless.New(900, 600), done: make(chan error, 1)}
+	got := make(chan *Browser, 1)
+	go func() {
+		h.done <- run(Config{Window: touchHeadless{h.win}, Home: home, Width: 900, Height: 530, Quiet: true}, func(b *Browser) { got <- b })
+	}()
+	select {
+	case h.b = <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("browser did not start")
+	}
+	t.Cleanup(h.close)
+	return h
 }
