@@ -65,3 +65,8 @@ semantics intact. Leave inconclusive prototypes out of the landing set.
 [First stock comparison and follow-ups](interpreter-pc4.md) cover the nine
 imports and the first call profiles. Isolate regressions before adding
 more work to the dispatch loop.
+
+[Follow-up measurements](interpreter-dispatch.md) cover the isolated
+imports, object growth and numeric squares. The next trial should profile
+Murk's tile lookup with the updated interpreter and test a general
+indexed-load improvement on an unrelated workload as well.
