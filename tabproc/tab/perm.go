@@ -130,7 +130,13 @@ func (t *tab) permState(s proto.PermState) {
 // tokens.
 func (t *tab) captureRequest(r engine.PermissionRequest, decide func(engine.PermissionDecision)) {
 	q := proto.CaptureRequest{Origin: r.TopOrigin, Camera: r.Camera, Microphone: r.Microphone, Display: r.Display,
-		DisplayAudio: r.DisplayAudio, MonitorAllowed: true}
+		DisplayAudio: r.DisplayAudio, MonitorAllowed: !r.NoMonitors}
+	self := ""
+	for _, c := range r.Displays {
+		if c.Kind == "browser" {
+			self, q.SelfAllowed = c.Token, true // the page did not exclude this tab
+		}
+	}
 	for _, c := range r.Cameras {
 		q.Cameras = append(q.Cameras, c.ID)
 	}
@@ -181,11 +187,11 @@ func (t *tab) captureRequest(r engine.PermissionRequest, decide func(engine.Perm
 		if r.Display {
 			d.DisplaySource = engine.SystemPickerToken
 			if res.DisplayTab {
-				for _, c := range r.Displays {
-					if c.Kind == "browser" {
-						d.DisplaySource = c.Token
-					}
+				if self == "" {
+					decide(engine.PermissionDecision{}) // excluded: not offered
+					return
 				}
+				d.DisplaySource = self
 			}
 			d.ShareAudio = res.DisplayAudio
 		}

@@ -64,3 +64,16 @@ func TestRemoteCapturePrompt(t *testing.T) {
 		t.Fatal("an insecure origin")
 	}
 }
+
+// An empty choice is the default device (engine.PermissionDecision).
+func TestDeviceOrDefault(t *testing.T) {
+	l := []platform.DeviceInfo{{ID: "a"}, {ID: "b", Default: true}}
+	for _, c := range []struct{ h, want string }{{"a", "a"}, {"", "b"}} {
+		if got := deviceOrDefault(c.h, l); got != c.want {
+			t.Errorf("%q: %q", c.h, got)
+		}
+	}
+	if got := deviceOrDefault("", l[:1]); got != "a" {
+		t.Errorf("first: %q", got)
+	}
+}

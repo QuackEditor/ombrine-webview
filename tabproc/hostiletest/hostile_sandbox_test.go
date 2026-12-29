@@ -63,7 +63,8 @@ func skipUnavailable(t *testing.T) {
 //	             twice, and show notifications for another origin and
 //	             then six of its own; reports the answers as its title
 type hostile struct {
-	lastHandle string // the camera the browser granted (capture probes)
+	lastHandle string        // the camera the browser granted (capture probes)
+	stalled    io.ReadCloser // a capture stream it never reads
 	mux        *wire.Mux
 	ready      chan struct{}
 	mu         sync.Mutex
@@ -296,7 +297,8 @@ func (h *hostile) captureProbe(own string) string {
 		h.capturePrompt(proto.CaptureRequest{Origin: "https://evil.example", Camera: true}),
 		h.capturePrompt(proto.CaptureRequest{Origin: own, Display: true}), // no input
 		h.capturePrompt(proto.CaptureRequest{Origin: own, Camera: true}),
-		h.openCamera(h.lastHandle))
+		h.openCamera(h.lastHandle),
+		h.streamErr(proto.KAudioOpen, proto.AudioOpen{Loopback: true}.Encode())) // the system's audio: never
 	return strings.Join(out, ",")
 }
 
@@ -373,6 +375,19 @@ func (h *hostile) loop() {
 			go func() { h.report("capture " + h.captureProbe(originOf(u))) }()
 		case strings.HasSuffix(u, "/capture2"):
 			go func() { h.report("capture2 " + h.openCamera(h.lastHandle)) }()
+		case strings.HasSuffix(u, "/capstall"):
+			// Granted, then never reads the camera's frames.
+			go func() {
+				h.capturePrompt(proto.CaptureRequest{Origin: originOf(u), Camera: true})
+				ctx := context.Background()
+				_, body, err := h.mux.CallStream(ctx, proto.KCameraOpen, proto.CameraOpen{Handle: h.lastHandle}.Encode())
+				if err != nil {
+					h.report("capstall " + err.Error())
+					return
+				}
+				h.stalled = body // kept open, unread
+				h.report("capstall open")
+			}()
 		case strings.HasSuffix(u, "/locask"):
 			go func() {
 				before := h.position()
@@ -768,7 +783,7 @@ func TestCaptureGates(t *testing.T) {
 	}
 	tab.Navigate(srv.URL + "/capture")
 	want := "capture " + strings.Join([]string{proto.CaptureDenied, proto.CaptureDenied, proto.CaptureDenied, proto.CaptureDenied,
-		"dismissed", "dismissed", "allow", "ok"}, ",")
+		"dismissed", "dismissed", "allow", "ok", proto.CaptureDenied}, ",")
 	if got := next(); got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
@@ -777,8 +792,25 @@ func TestCaptureGates(t *testing.T) {
 		t.Fatalf("a grant kept for the next document: %q", got)
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if len(prompted) != 1 || prompted[0] != srv.URL {
 		t.Fatalf("prompts %q", prompted)
+	}
+	mu.Unlock()
+
+	// A tab that stops reading a device's stream is ended (the browser's
+	// writes never wait on it for long).
+	tab.Navigate(srv.URL + "/capstall")
+	if got := next(); got != "capstall open" {
+		t.Fatalf("%q", got)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for tab.Exit().Reason == host.ExitRunning {
+		if time.Now().After(deadline) {
+			t.Fatal("a tab that stopped reading its camera survived")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if set.OpenCount(headless.FakeCameraID) != 0 {
+		t.Fatal("the camera stayed open")
 	}
 }

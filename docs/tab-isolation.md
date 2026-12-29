@@ -279,7 +279,7 @@ them (Settings, site information), for `Notification.permission` and
 on the local machine) get permissions. A prompt dismissed three
 times is not shown again for a week, as in one process; a private
 window never asks for notifications and asks for the rest without
-remembering location.
+remembering the answer (location, camera, microphone).
 
 - **Clipboard.** Writes are accepted within 5 seconds of a user click
   or key press the browser delivered to that tab. Reads are answered
@@ -316,11 +316,15 @@ remembering location.
   blocks, and embargoes repeated dismissals; camera and microphone
   prompts need no input unless the document refused one, screen
   sharing needs a click or key press. A device opens only for the
-  committed document: allowed for its origin, or chosen in a prompt
-  for that document (a chosen screen opens once). A new document, Stop
-  in the indicators or a block in Settings closes the devices; the
-  indicators show what the browser opened. Frames travel over the
-  connection for now (a shared-memory path is in tabproc/TODO.md).
+  committed document: allowed for its origin, or allowed in a prompt
+  for that document's visit (camera and microphone by kind, as in one
+  process; a chosen screen opens once). The system's audio is never
+  shared (a shared tab's audio is the tab's own). A new document, or a
+  change in Settings away from allow, closes the devices and ends the
+  visit's grant; Stop in the indicators closes them and refuses those
+  still opening. The indicators show what the browser opened; a tab
+  that stops reading a device's stream is ended. Frames travel over
+  the connection for now (a shared-memory path is in tabproc/TODO.md).
 
 ### Shared web features
 

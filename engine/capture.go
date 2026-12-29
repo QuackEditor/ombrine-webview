@@ -1334,6 +1334,7 @@ func (c *pageCapture) displayChoices(p *Page, pp *permPrompt, r *capReq, req *Pe
 		req.Displays = append(req.Displays, DisplayChoice{Token: t, Kind: "browser", Title: p.title,
 			Thumbnail: func(max image.Point) *image.RGBA { return thumb }})
 	}
+	req.NoMonitors = r.dreq.MonitorTypeSurfaces == "exclude"
 	base := *req
 	go func() {
 		srcs, sys, sc := osDisplaySources()
@@ -1548,6 +1549,9 @@ func refreshLabels(devs ...*platform.DeviceInfo) {
 		for _, x := range list {
 			if x.ID == d.ID && x.Kind == d.Kind {
 				d.Label = x.Label
+				if d.GroupID == "" {
+					d.GroupID = x.GroupID // hidden before the grant too
+				}
 			}
 		}
 	}

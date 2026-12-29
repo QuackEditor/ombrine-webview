@@ -308,18 +308,19 @@ const AudioChunkHeadSize = 16
 // CaptureRequest asks the browser to prompt for capture
 // (KCapturePrompt) for the committed top-level origin: Cameras and
 // Microphones are the device handles the page's constraints allow (none:
-// any).
+// any); MonitorAllowed and SelfAllowed: the page did not exclude whole
+// screens or this tab.
 type CaptureRequest struct {
 	Origin                                    string
 	Camera, Microphone, Display, DisplayAudio bool
-	MonitorAllowed                            bool
+	MonitorAllowed, SelfAllowed               bool
 	Cameras, Microphones                      []string
 }
 
 func (c CaptureRequest) Encode() []byte {
 	var w wire.Writer
 	w.Str(clip(c.Origin, maxShort))
-	for _, v := range []bool{c.Camera, c.Microphone, c.Display, c.DisplayAudio, c.MonitorAllowed} {
+	for _, v := range []bool{c.Camera, c.Microphone, c.Display, c.DisplayAudio, c.MonitorAllowed, c.SelfAllowed} {
 		w.Bool(v)
 	}
 	for _, l := range [][]string{c.Cameras, c.Microphones} {
@@ -336,7 +337,7 @@ func (c CaptureRequest) Encode() []byte {
 
 func DecodeCaptureRequest(b []byte) (CaptureRequest, error) {
 	r := wire.NewReader(b)
-	c := CaptureRequest{Origin: r.Str(maxShort), Camera: r.Bool(), Microphone: r.Bool(), Display: r.Bool(), DisplayAudio: r.Bool(), MonitorAllowed: r.Bool()}
+	c := CaptureRequest{Origin: r.Str(maxShort), Camera: r.Bool(), Microphone: r.Bool(), Display: r.Bool(), DisplayAudio: r.Bool(), MonitorAllowed: r.Bool(), SelfAllowed: r.Bool()}
 	for _, l := range []*[]string{&c.Cameras, &c.Microphones} {
 		n := int(r.U16())
 		if n > MaxCaptureDevices {

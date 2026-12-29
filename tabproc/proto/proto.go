@@ -53,6 +53,7 @@ const (
 	KCameraOpen            // stream call: CameraOpen; stream: EncodeFormat, then FrameHead and planes per frame
 	KDisplayOpen           // stream call: DisplayOpen; stream: as KCameraOpen
 	KAudioOpen             // stream call: AudioOpen; stream: AudioHead, then chunks
+	KCaptureWatch          // notify (tab to parent): empty; the page listens for device changes
 	KLocation              // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
 )
 

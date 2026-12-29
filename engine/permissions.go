@@ -94,6 +94,9 @@ type PermissionRequest struct {
 	SystemPicker bool
 	// DisplayAudio: the page asked for audio with display capture.
 	DisplayAudio bool
+	// NoMonitors: the page excluded whole screens
+	// (monitorTypeSurfaces: "exclude"); Displays already omits them.
+	NoMonitors bool
 	// CanRemember: "Allow always" and a remembered "Block" may be
 	// offered (camera and microphone requests).
 	CanRemember bool

@@ -29,6 +29,7 @@ type remoteCapture struct {
 	mu       sync.Mutex
 	watchers map[int]func()
 	next     int
+	watching bool // the browser was told to watch
 }
 
 func streamErr(err error) error {
@@ -59,6 +60,13 @@ func (c *remoteCapture) Devices() ([]platform.DeviceInfo, error) {
 }
 
 func (c *remoteCapture) WatchDevices(fn func()) (cancel func()) {
+	c.mu.Lock()
+	first := !c.watching
+	c.watching = true
+	c.mu.Unlock()
+	if first {
+		c.t.mux.Notify(proto.KCaptureWatch, nil) // the browser watches until the tab ends
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.watchers == nil {

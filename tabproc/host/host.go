@@ -188,6 +188,7 @@ func Start(o Options) (*Tab, error) {
 	t.clip.busy = make(chan struct{}, 1)
 	t.clip.reading = make(chan struct{}, 1)
 	t.perm.streams = make(chan struct{}, maxLocationStreams)
+	t.capt.streams = make(chan struct{}, maxCaptureSessions)
 	// HTTP authentication is answered in the browser: the challenge, the
 	// prompt and the credentials stay here (netload decides which
 	// requests may ask; the broker ends a prompt with its document).
@@ -595,6 +596,12 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.location(m, r)
 	case proto.KCaptureDevices:
 		t.captureDevices(m, r)
+	case proto.KCaptureWatch:
+		if m.ID != 0 || len(m.Payload) != 0 {
+			t.fail(errors.New("host: bad device watch"))
+			return
+		}
+		t.watchDevices()
 	case proto.KCapturePrompt:
 		t.capturePrompt(m, r)
 	case proto.KCameraOpen:

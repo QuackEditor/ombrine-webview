@@ -40,7 +40,8 @@ type CapturePrompt struct {
 	Camera, Microphone    bool
 	Cameras, Microphones  []platform.DeviceInfo
 	Display, DisplayAudio bool
-	MonitorAllowed        bool
+	MonitorAllowed        bool // whole screens may be offered
+	SelfAllowed           bool // "this tab" may be offered
 	CanRemember           bool
 	TabTitle              string // for the "this tab" choice
 }
@@ -70,22 +71,21 @@ type displayGrant struct {
 	id     string
 	kind   platform.DisplayKind
 	picker bool
-	audio  bool
 }
 
+// captureGrant is what the user chose in the document's prompts. Camera
+// and microphone are granted by kind for the document's visit, as in
+// one process (a page may switch devices); a screen opens once.
 type captureGrant struct {
-	doc        broker.DocID
-	camera     map[string]bool // handles
-	microphone map[string]bool
-	display    *displayGrant // one open per grant
-	loopback   bool          // the shared screen's audio may be opened once
+	doc                broker.DocID
+	camera, microphone bool
+	display            *displayGrant
 }
 
 type session struct {
 	kind  platform.DeviceKind // VideoInput, AudioInput; 0: display
 	close func()
 	doc   broker.DocID
-	loop  bool // the system's audio
 	disp  platform.DisplayKind
 }
 
@@ -99,6 +99,14 @@ type captState struct {
 	sessions map[*session]bool
 	live     CaptureLive
 	watching bool
+	// Stop and commits advance the epochs: an open started before
+	// (still in the system's open or picker) is refused when it returns.
+	mediaEpoch, displayEpoch uint64
+	// seen are the stored decisions last seen for seenDoc: a change
+	// away from allow ends that kind's grant (as in one process).
+	seenDoc          broker.DocID
+	seenCam, seenMic uint8
+	streams          chan struct{} // stream slots of capture sessions
 }
 
 func newHandle() string {
@@ -141,36 +149,40 @@ func (cs *captState) groupOf(g string) string {
 	return h
 }
 
-// mediaAllowed reports whether the committed document doc may open
-// device handle of kind: a stored allow for its origin, or the user's
-// choice in a prompt for that document.
-func (t *Tab) mediaAllowed(doc broker.DocID, origin string, kind platform.DeviceKind, handle string) bool {
+// mediaAllowed reports whether the committed document doc may open a
+// device of kind: a stored allow for its origin, or the user's choice
+// in a prompt for that document; and no Stop since epoch.
+func (t *Tab) mediaAllowed(doc broker.DocID, origin string, kind platform.DeviceKind, epoch uint64) bool {
 	if top, ok := t.topSite(); !ok || top.ID != doc || top.Origin != origin {
 		return false
 	}
+	stored := uint8(proto.DecisionAsk)
 	if t.o.CaptureDecision != nil {
 		cam, mic := t.o.CaptureDecision(origin)
-		d := cam
+		stored = cam
 		if kind == platform.AudioInput {
-			d = mic
+			stored = mic
 		}
-		switch d {
-		case proto.DecisionAllow:
-			return true
-		case proto.DecisionBlock:
+		if stored == proto.DecisionBlock {
 			return false
 		}
 	}
 	t.capt.mu.Lock()
 	defer t.capt.mu.Unlock()
+	if t.capt.mediaEpoch != epoch {
+		return false
+	}
+	if t.o.CaptureDecision != nil && stored == proto.DecisionAllow {
+		return true
+	}
 	g := t.capt.grant
 	if g.doc != doc {
 		return false
 	}
 	if kind == platform.AudioInput {
-		return g.microphone[handle]
+		return g.microphone
 	}
-	return g.camera[handle]
+	return g.camera
 }
 
 // captureDevices answers KCaptureDevices: the system's devices under the
@@ -193,13 +205,7 @@ func (t *Tab) captureDevices(m wire.Msg, r wire.Responder) {
 		top, ok := t.topSite()
 		labels := map[platform.DeviceKind]bool{}
 		out := make([]platform.DeviceInfo, 0, len(ds))
-		t.capt.mu.Lock()
-		if !t.capt.watching {
-			t.capt.watching = true
-			cancel := t.o.Capture.WatchDevices(func() { t.mux.Notify(proto.KCaptureDevicesChanged, nil) })
-			go func() { <-t.proc.Done(); cancel() }()
-		}
-		t.capt.mu.Unlock()
+		t.watchDevices()
 		if ok {
 			for _, k := range []platform.DeviceKind{platform.VideoInput, platform.AudioInput} {
 				labels[k] = t.mayList(top, k)
@@ -228,6 +234,22 @@ func (t *Tab) captureDevices(m wire.Msg, r wire.Responder) {
 	}()
 }
 
+// watchDevices starts telling the tab of device changes (its page
+// listens for devicechange, or listed the devices).
+func (t *Tab) watchDevices() {
+	if t.o.Capture == nil {
+		return
+	}
+	t.capt.mu.Lock()
+	defer t.capt.mu.Unlock()
+	if t.capt.watching {
+		return
+	}
+	t.capt.watching = true
+	cancel := t.o.Capture.WatchDevices(func() { t.mux.Notify(proto.KCaptureDevicesChanged, nil) })
+	go func() { <-t.proc.Done(); cancel() }()
+}
+
 // mayList: the site may use some device of kind (labels are shown).
 func (t *Tab) mayList(top broker.Doc, kind platform.DeviceKind) bool {
 	if t.o.CaptureDecision != nil {
@@ -239,7 +261,7 @@ func (t *Tab) mayList(top broker.Doc, kind platform.DeviceKind) bool {
 	t.capt.mu.Lock()
 	defer t.capt.mu.Unlock()
 	g := t.capt.grant
-	return g.doc == top.ID && (kind == platform.VideoInput && len(g.camera) > 0 || kind == platform.AudioInput && len(g.microphone) > 0)
+	return g.doc == top.ID && (kind == platform.VideoInput && g.camera || kind == platform.AudioInput && g.microphone)
 }
 
 // capturePrompt answers a KCapturePrompt: the browser prompts for the
@@ -303,7 +325,8 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 			close(cancel)
 		}()
 		p := CapturePrompt{Origin: top.Origin, Camera: q.Camera, Microphone: q.Microphone, Display: q.Display,
-			DisplayAudio: q.DisplayAudio, MonitorAllowed: q.MonitorAllowed, CanRemember: !q.Display}
+			DisplayAudio: q.DisplayAudio, MonitorAllowed: q.MonitorAllowed, SelfAllowed: q.SelfAllowed, CanRemember: !q.Display}
+		offered := map[string]bool{}
 		if q.Camera || q.Microphone {
 			ds, _ := t.o.Capture.Devices()
 			want := func(l []string) map[string]bool {
@@ -325,8 +348,10 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 				switch {
 				case d.Kind == platform.VideoInput && q.Camera && (len(cams) == 0 || cams[h]):
 					p.Cameras = append(p.Cameras, o)
+					offered[h] = true
 				case d.Kind == platform.AudioInput && q.Microphone && (len(mics) == 0 || mics[h]):
 					p.Microphones = append(p.Microphones, o)
+					offered[h] = true
 				}
 			}
 			t.capt.mu.Unlock()
@@ -368,30 +393,27 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 				}
 			}
 			if c.Allow {
-				if q.Camera && t.capt.handles[c.Camera] != "" {
-					if g.camera == nil {
-						g.camera = map[string]bool{}
+				// Only a choice the browser offered.
+				ok := (!q.Camera || offered[c.Camera]) && (!q.Microphone || offered[c.Microphone]) && (!c.DisplayTab || q.SelfAllowed)
+				switch {
+				case !ok:
+					res = proto.CaptureDecision{}
+				default:
+					if q.Camera {
+						g.camera, res.Camera = true, c.Camera
 					}
-					g.camera[c.Camera] = true
-					res.Camera = c.Camera
-				}
-				if q.Microphone && t.capt.handles[c.Microphone] != "" {
-					if g.microphone == nil {
-						g.microphone = map[string]bool{}
+					if q.Microphone {
+						g.microphone, res.Microphone = true, c.Microphone
 					}
-					g.microphone[c.Microphone] = true
-					res.Microphone = c.Microphone
-				}
-				if q.Display {
-					res.Display, res.DisplayTab = true, c.DisplayTab
-					if !c.DisplayTab {
-						g.display = &displayGrant{id: c.DisplayID, kind: c.DisplayKind, picker: c.DisplayPicker, audio: c.DisplayAudio && q.DisplayAudio}
-						res.DisplayAudio = g.display.audio
-						g.loopback = g.display.audio
+					if q.Display {
+						// The audio is the tab's own ("share tab audio"):
+						// the browser opens no system audio for a screen.
+						res.Display, res.DisplayTab = true, c.DisplayTab
+						res.DisplayAudio = c.DisplayTab && c.DisplayAudio && q.DisplayAudio
+						if !c.DisplayTab {
+							g.display = &displayGrant{id: c.DisplayID, kind: c.DisplayKind, picker: c.DisplayPicker}
+						}
 					}
-				}
-				if (q.Camera && res.Camera == "") || (q.Microphone && res.Microphone == "") {
-					res = proto.CaptureDecision{} // a choice the browser did not offer
 				}
 			}
 		}
@@ -446,9 +468,11 @@ func (p *paced) try(b ...[]byte) bool {
 	return true
 }
 
-// finish waits for a pending write, then ends the stream with err.
+// finish waits for a pending write, then ends the stream with err; no
+// write starts after it (a frame would split from its head).
 func (p *paced) finish(err error) {
 	p.mu.Lock()
+	p.failed = true
 	done := p.done
 	p.mu.Unlock()
 	if done != nil {
@@ -519,7 +543,7 @@ func (t *Tab) captureChanged(origin string) {
 		switch {
 		case s.kind == platform.VideoInput:
 			l.Camera = true
-		case s.kind == platform.AudioInput && !s.loop:
+		case s.kind == platform.AudioInput:
 			l.Microphone = true
 		case s.kind == 0:
 			l.Screen = true
@@ -541,21 +565,25 @@ func (t *Tab) captureChanged(origin string) {
 }
 
 // StopCapture closes the tab's open devices: media (camera and
-// microphone), display (screens and their audio), or both; the page
-// sees its tracks end. The document's grants of those kinds end too.
+// microphone), display (screens), or both; the page sees its tracks
+// end, and devices still opening are refused. As in one process the
+// document keeps its camera and microphone grants for its visit (the
+// indicators show it if it opens them again); a screen not opened yet
+// is not shared.
 func (t *Tab) StopCapture(media, display bool) {
 	t.capt.mu.Lock()
 	var closing []*session
 	for s := range t.capt.sessions {
-		if media && s.kind != 0 && !s.loop || display && (s.kind == 0 || s.loop) {
+		if media && s.kind != 0 || display && s.kind == 0 {
 			closing = append(closing, s)
 		}
 	}
 	if media {
-		t.capt.grant.camera, t.capt.grant.microphone = nil, nil
+		t.capt.mediaEpoch++
 	}
 	if display {
-		t.capt.grant.display, t.capt.grant.loopback = nil, false
+		t.capt.displayEpoch++
+		t.capt.grant.display = nil
 	}
 	t.capt.mu.Unlock()
 	t.perm.mu.Lock()
@@ -569,8 +597,16 @@ func (t *Tab) StopCapture(media, display bool) {
 // captureCommitted: a new top-level document; the old one's devices
 // close (as in one process) and its grants end.
 func (t *Tab) captureCommitted() {
+	var cam, mic uint8
+	top, ok := t.topSite()
+	if ok && t.o.CaptureDecision != nil {
+		cam, mic = t.o.CaptureDecision(top.Origin)
+	}
 	t.capt.mu.Lock()
 	t.capt.grant = captureGrant{}
+	t.capt.mediaEpoch++
+	t.capt.displayEpoch++
+	t.capt.seenDoc, t.capt.seenCam, t.capt.seenMic = top.ID, cam, mic
 	var closing []*session
 	for s := range t.capt.sessions {
 		closing = append(closing, s)
@@ -579,6 +615,28 @@ func (t *Tab) captureCommitted() {
 	for _, s := range closing {
 		go s.close()
 	}
+}
+
+// captureRefresh: the stored decisions changed (under stateMu). A
+// change of a kind away from allow ends the document's grant of that
+// kind (its sessions then close), as in one process.
+func (t *Tab) captureRefresh() {
+	top, ok := t.topSite()
+	if !ok || t.o.CaptureDecision == nil {
+		return
+	}
+	cam, mic := t.o.CaptureDecision(top.Origin)
+	t.capt.mu.Lock()
+	defer t.capt.mu.Unlock()
+	if t.capt.seenDoc == top.ID && t.capt.grant.doc == top.ID {
+		if cam != t.capt.seenCam && cam != proto.DecisionAllow {
+			t.capt.grant.camera = false
+		}
+		if mic != t.capt.seenMic && mic != proto.DecisionAllow {
+			t.capt.grant.microphone = false
+		}
+	}
+	t.capt.seenDoc, t.capt.seenCam, t.capt.seenMic = top.ID, cam, mic
 }
 
 // watchSession closes s when its document may no longer use it: a new
@@ -603,7 +661,7 @@ func (t *Tab) watchSession(s *session, allowed func() bool, stop <-chan struct{}
 
 // openVideo streams a camera or screen capture to the tab.
 func (t *Tab) openVideo(s wire.StreamWriter, r wire.Responder, top broker.Doc, sess *session, open func() (platform.VideoCapture, error), allowed func() bool) {
-	defer func() { <-t.perm.streams }()
+	defer func() { <-t.capt.streams }()
 	type result struct {
 		vc  platform.VideoCapture
 		err error
@@ -650,9 +708,7 @@ func (t *Tab) openVideo(s wire.StreamWriter, r wire.Responder, top broker.Doc, s
 	defer sess.close()
 	go t.watchSession(sess, allowed, stop)
 	p := &paced{t: t, s: s}
-	if _, err := s.Write(proto.EncodeFormat(vc.Format())); err != nil {
-		return
-	}
+	p.try(proto.EncodeFormat(vc.Format())) // the first write: never dropped; bounded as the rest
 	err := vc.Start(func(f *platform.RawFrame) {
 		select {
 		case <-stop:
@@ -712,7 +768,10 @@ func (t *Tab) cameraOpen(m wire.Msg, r wire.Responder) {
 		return
 	}
 	top, ok := t.topSite()
-	if !ok || t.o.Capture == nil || !t.mediaAllowed(top.ID, top.Origin, platform.VideoInput, q.Handle) {
+	t.capt.mu.Lock()
+	epoch := t.capt.mediaEpoch
+	t.capt.mu.Unlock()
+	if !ok || t.o.Capture == nil || !t.mediaAllowed(top.ID, top.Origin, platform.VideoInput, epoch) {
 		r.Error(proto.CaptureDenied)
 		return
 	}
@@ -727,7 +786,7 @@ func (t *Tab) cameraOpen(m wire.Msg, r wire.Responder) {
 	if !ok {
 		return
 	}
-	allowed := func() bool { return t.mediaAllowed(top.ID, top.Origin, platform.VideoInput, q.Handle) }
+	allowed := func() bool { return t.mediaAllowed(top.ID, top.Origin, platform.VideoInput, epoch) }
 	go t.openVideo(s, r, top, &session{kind: platform.VideoInput, doc: top.ID}, func() (platform.VideoCapture, error) {
 		if err := t.o.Capture.RequestOSCapturePermission(platform.VideoInput); err != nil {
 			return nil, platform.ErrCaptureDenied
@@ -739,14 +798,14 @@ func (t *Tab) cameraOpen(m wire.Msg, r wire.Responder) {
 // captureStream takes a stream slot for a capture.
 func (t *Tab) captureStream(r wire.Responder) (wire.StreamWriter, bool) {
 	select {
-	case t.perm.streams <- struct{}{}:
+	case t.capt.streams <- struct{}{}:
 	default:
 		r.Error(proto.CaptureBusy)
 		return nil, false
 	}
 	s := r.Stream()
 	if wire.StreamErr(s) != nil {
-		<-t.perm.streams
+		<-t.capt.streams
 		r.Error(proto.CaptureBusy)
 		return nil, false
 	}
@@ -766,7 +825,7 @@ func (t *Tab) displayOpen(m wire.Msg, r wire.Responder) {
 	}
 	top, ok := t.topSite()
 	t.capt.mu.Lock()
-	g := t.capt.grant.display
+	g, epoch := t.capt.grant.display, t.capt.displayEpoch
 	if !ok || t.capt.grant.doc != top.ID || g == nil {
 		t.capt.mu.Unlock()
 		r.Error(proto.CaptureDenied)
@@ -784,7 +843,9 @@ func (t *Tab) displayOpen(m wire.Msg, r wire.Responder) {
 	}
 	allowed := func() bool {
 		now, ok := t.topSite()
-		return ok && now.ID == top.ID
+		t.capt.mu.Lock()
+		defer t.capt.mu.Unlock()
+		return ok && now.ID == top.ID && t.capt.displayEpoch == epoch
 	}
 	go t.openVideo(s, r, top, &session{doc: top.ID, disp: g.kind}, func() (platform.VideoCapture, error) {
 		sc, err := t.o.Capture.ScreenCapture(nil)
@@ -811,37 +872,25 @@ func (t *Tab) audioOpen(m wire.Msg, r wire.Responder) {
 		return
 	}
 	top, ok := t.topSite()
-	if !ok || t.o.Capture == nil {
+	// The system's audio (Loopback) is never shared: as in one process,
+	// a shared screen has no audio (a shared tab's is the tab's own).
+	if !ok || t.o.Capture == nil || q.Loopback {
 		r.Error(proto.CaptureDenied)
 		return
 	}
-	var id string
-	var allowed func() bool
-	if q.Loopback {
-		t.capt.mu.Lock()
-		ok = t.capt.grant.doc == top.ID && t.capt.grant.loopback
-		t.capt.grant.loopback = false // once per shared screen
-		t.capt.mu.Unlock()
-		allowed = func() bool {
-			now, ok := t.topSite()
-			return ok && now.ID == top.ID
-		}
-	} else {
-		ok = t.mediaAllowed(top.ID, top.Origin, platform.AudioInput, q.Handle)
-		t.capt.mu.Lock()
-		var known bool
-		id, known = t.capt.handles[q.Handle]
-		t.capt.mu.Unlock()
-		if ok && !known {
-			r.Error(proto.CaptureNotFound)
-			return
-		}
-		allowed = func() bool { return t.mediaAllowed(top.ID, top.Origin, platform.AudioInput, q.Handle) }
-	}
-	if !ok {
+	t.capt.mu.Lock()
+	epoch := t.capt.mediaEpoch
+	id, known := t.capt.handles[q.Handle]
+	t.capt.mu.Unlock()
+	if !t.mediaAllowed(top.ID, top.Origin, platform.AudioInput, epoch) {
 		r.Error(proto.CaptureDenied)
 		return
 	}
+	if !known {
+		r.Error(proto.CaptureNotFound)
+		return
+	}
+	allowed := func() bool { return t.mediaAllowed(top.ID, top.Origin, platform.AudioInput, epoch) }
 	s, ok := t.captureStream(r)
 	if !ok {
 		return
@@ -850,21 +899,19 @@ func (t *Tab) audioOpen(m wire.Msg, r wire.Responder) {
 }
 
 func (t *Tab) openAudio(s wire.StreamWriter, r wire.Responder, top broker.Doc, q proto.AudioOpen, id string, allowed func() bool) {
-	defer func() { <-t.perm.streams }()
+	defer func() { <-t.capt.streams }()
 	type result struct {
 		ac  platform.AudioCapture
 		err error
 	}
 	opened := make(chan result, 1)
 	go func() {
-		if !q.Loopback {
-			if err := t.o.Capture.RequestOSCapturePermission(platform.AudioInput); err != nil {
-				opened <- result{nil, platform.ErrCaptureDenied}
-				return
-			}
+		if err := t.o.Capture.RequestOSCapturePermission(platform.AudioInput); err != nil {
+			opened <- result{nil, platform.ErrCaptureDenied}
+			return
 		}
 		ac, err := t.o.Capture.OpenAudioInput(platform.AudioCaptureConfig{DeviceID: id, SampleRate: q.SampleRate,
-			Channels: q.Channels, Frames: q.Frame, Voice: q.Voice, Loopback: q.Loopback})
+			Channels: q.Channels, Frames: q.Frame, Voice: q.Voice})
 		opened <- result{ac, err}
 	}()
 	var res result
@@ -899,7 +946,7 @@ func (t *Tab) openAudio(s wire.StreamWriter, r wire.Responder, top broker.Doc, q
 	}
 	var once sync.Once
 	stop := make(chan struct{})
-	sess := &session{kind: platform.AudioInput, doc: top.ID, loop: q.Loopback}
+	sess := &session{kind: platform.AudioInput, doc: top.ID}
 	sess.close = func() { once.Do(func() { close(stop); ac.Close() }) }
 	if !t.addSession(sess, allowed) {
 		sess.close()
@@ -912,9 +959,6 @@ func (t *Tab) openAudio(s wire.StreamWriter, r wire.Responder, top broker.Doc, q
 	pf := ac.Processing()
 	head := proto.AudioHead{SampleRate: c.SampleRate, Channels: c.Channels, Frames: frames, EchoCancelled: pf.EchoCancelled,
 		NoiseSuppressed: pf.NoiseSuppressed, GainControlled: pf.GainControlled, Latency: ac.Latency()}
-	if _, err := s.Write(head.Encode()); err != nil {
-		return
-	}
 	go func() {
 		select {
 		case <-r.Canceled():
@@ -925,6 +969,7 @@ func (t *Tab) openAudio(s wire.StreamWriter, r wire.Responder, top broker.Doc, q
 		}
 	}()
 	p := &paced{t: t, s: s}
+	p.try(head.Encode()) // the first write: never dropped; bounded as the rest
 	buf := make([]float32, frames*c.Channels)
 	for {
 		if _, err := ac.Read(buf); err != nil {

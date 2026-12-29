@@ -97,6 +97,7 @@ func (t *Tab) RefreshPermissions() {
 			t.perm.mu.Unlock()
 		}
 	}
+	t.captureRefresh() // capture.go
 	t.perm.mu.Lock()
 	t.permChangedLocked()
 	t.perm.mu.Unlock()

@@ -77,6 +77,7 @@ func (p *remotePage) capturePrompt(q host.CapturePrompt, cancel <-chan struct{})
 	req := engine.PermissionRequest{
 		ID: remotePermIDBase + remotePermIDs.Add(1), Origin: q.Origin, TopOrigin: q.Origin, Cancel: cancel,
 		Camera: q.Camera, Microphone: q.Microphone, Display: q.Display, DisplayAudio: q.DisplayAudio,
+		NoMonitors:  q.Display && !q.MonitorAllowed,
 		CanRemember: q.CanRemember && !p.cfg.Profile.Private(),
 	}
 	for _, d := range q.Cameras {
@@ -88,7 +89,9 @@ func (p *remotePage) capturePrompt(q host.CapturePrompt, cancel <-chan struct{})
 	const tabToken = "this-tab"
 	sources := map[string]platform.DisplaySource{}
 	if q.Display {
-		req.Displays = append(req.Displays, engine.DisplayChoice{Token: tabToken, Kind: "browser", Title: p.title()})
+		if q.SelfAllowed {
+			req.Displays = append(req.Displays, engine.DisplayChoice{Token: tabToken, Kind: "browser", Title: p.title()})
+		}
 		sc, err := platform.ScreenCapture(nil)
 		if err == nil && sc != nil {
 			srcs, _ := sc.Sources()
@@ -141,10 +144,15 @@ func (p *remotePage) capturePrompt(q host.CapturePrompt, cancel <-chan struct{})
 	if !d.Allow {
 		return host.CaptureChoice{}
 	}
-	c := host.CaptureChoice{Allow: true, Remember: d.Remember && req.CanRemember, Camera: d.Camera, Microphone: d.Microphone}
+	// "" is the default device (engine.PermissionDecision).
+	c := host.CaptureChoice{Allow: true, Remember: d.Remember && req.CanRemember,
+		Camera: deviceOrDefault(d.Camera, q.Cameras), Microphone: deviceOrDefault(d.Microphone, q.Microphones)}
 	if q.Display {
 		switch d.DisplaySource {
 		case tabToken:
+			if !q.SelfAllowed {
+				return host.CaptureChoice{}
+			}
 			c.DisplayTab = true
 		case engine.SystemPickerToken:
 			if !req.SystemPicker {
@@ -164,6 +172,20 @@ func (p *remotePage) capturePrompt(q host.CapturePrompt, cancel <-chan struct{})
 		c.DisplayAudio = d.ShareAudio && q.DisplayAudio
 	}
 	return c
+}
+
+// deviceOrDefault is the handle chosen, or with none the default (else
+// the first) device offered.
+func deviceOrDefault(h string, l []platform.DeviceInfo) string {
+	if h != "" || len(l) == 0 {
+		return h
+	}
+	for _, d := range l {
+		if d.Default {
+			return d.ID
+		}
+	}
+	return l[0].ID
 }
 
 // title is the page's title (the "this tab" choice).
