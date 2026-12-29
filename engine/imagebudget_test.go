@@ -24,6 +24,17 @@ func setBudget(t *testing.T, v *atomic.Int64, n int64) {
 	t.Cleanup(func() { v.Store(old) })
 }
 
+// syncDecodesAlways lifts the wall-clock limit on event-loop decodes
+// (syncDecodeMax per decode and per paint pass) for tests that check the
+// pixels of the frame being painted: on a busy machine (CI runs packages
+// at once) a few small PNG decodes can take over 30 ms, and the rest of
+// the pass would go to worker goroutines, blank for a frame. The limit
+// itself is tested with explicit values.
+func syncDecodesAlways(t *testing.T) {
+	t.Helper()
+	setBudget(t, syncDecodeMax, int64(time.Hour))
+}
+
 func solidPNG(t *testing.T, w, h int, c color.NRGBA) []byte {
 	t.Helper()
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))

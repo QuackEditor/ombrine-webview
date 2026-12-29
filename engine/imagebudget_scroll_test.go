@@ -29,7 +29,7 @@ func TestImageScrollOpacityHiddenGallery(t *testing.T) {
 		budget = 28*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{}
 	activeColors := make([]color.NRGBA, cards)
@@ -189,7 +189,7 @@ func TestImageScrollVisibilityAndAncestorOpacity(t *testing.T) {
 		budget = 3*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{}
 	var html strings.Builder
@@ -255,7 +255,7 @@ func TestImageScrollBudgetJumpUnpinsOffscreen(t *testing.T) {
 		budget = 6*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{}
 	var html strings.Builder
@@ -400,7 +400,7 @@ func TestImagePartialPaintPreservesVisibleImages(t *testing.T) {
 		budget = 3*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{
 		"/i/ev.png": solidPNG(t, budgetImgSide, budgetImgSide, budgetColors[0]),
@@ -485,7 +485,7 @@ func TestImageLightModeMarginDoesNotEvictVisible(t *testing.T) {
 		budget = 10*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{}
 	var html strings.Builder
@@ -563,7 +563,7 @@ func TestImagePrepareSubtreeImagesCompAnim(t *testing.T) {
 			budget = 3*oneImg + 1000
 		)
 		setBudget(t, &pageImageBudget, budget)
-		setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+		syncDecodesAlways(t)
 
 		files := map[string][]byte{
 			"/i/vis.png": solidPNG(t, budgetImgSide, budgetImgSide, budgetColors[0]),
@@ -723,7 +723,7 @@ func TestImageModalDialogUnderOpacityZero(t *testing.T) {
 		budget = 2*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{
 		"/i/modal.png": solidPNG(t, budgetImgSide, budgetImgSide, budgetColors[1]),
@@ -871,7 +871,7 @@ func TestImageFirstPassMarginNoThrash(t *testing.T) {
 		budget = 2*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{}
 	var html strings.Builder
@@ -928,7 +928,7 @@ func TestImageRedecodeFailCacheAllowPrev(t *testing.T) {
 		budget = 2*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{
 		"/i/a.png": solidPNG(t, budgetImgSide, budgetImgSide, budgetColors[0]),
@@ -1008,7 +1008,7 @@ func TestImageScrollActiveExceedsBudgetBoundedDecodes(t *testing.T) {
 		budget = 10*oneImg + 1000
 	)
 	setBudget(t, &pageImageBudget, budget)
-	setBudget(t, syncDecodeMax, syncDecodeMax.Load()*int64(raceSlowdown))
+	syncDecodesAlways(t)
 
 	files := map[string][]byte{}
 	activeColors := make([]color.NRGBA, cards)
