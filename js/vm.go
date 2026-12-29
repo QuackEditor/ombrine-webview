@@ -1170,6 +1170,22 @@ outer:
 				}
 			case opThis:
 				if t := f.this; t.kind != kindEmpty {
+					// A discarded this.field = local can reuse the normal
+					// shape transition, including its prototype checks.
+					if t.kind == KindObject && pc+6 < len(insns) && insns[pc+1] == opGetLocal && insns[pc+3] == opFPutPropPop && insns[pc+6] == opPop && !rt.dispatchHook {
+						o := t.obj()
+						ic := &f.code.ics[insns[pc+5]]
+						if o.flags&ofExotic == 0 && ic.trans != nil && putPropTrans(o, ic, stack[f.lb+insns[pc+2]]) {
+							pc += 7
+							continue
+						}
+					}
+					if t.kind == KindObject && pc+9 < len(insns) && insns[pc+1] == opDup && insns[pc+2] == opGetProp && !rt.dispatchHook {
+						if n := quickPropertyUpdate(t.obj(), f, insns[pc+1:], stack); n != 0 {
+							pc += n + 1
+							continue
+						}
+					}
 					stack[sp] = t
 					sp++
 					pc++
@@ -1338,6 +1354,16 @@ outer:
 			case opJump:
 				if t := int(insns[pc+1]); t > pc || rt.interruptFlag.Load() == 0 {
 					pc = t
+					continue
+				}
+			case opJumpIfNotUndef:
+				if stack[sp-1].kind == KindUndefined {
+					sp--
+					pc += 2
+					continue
+				}
+				if target := int(insns[pc+1]); target > pc || rt.interruptFlag.Load() == 0 {
+					pc = target
 					continue
 				}
 			case opJumpIfFalse, opJumpIfTrue:

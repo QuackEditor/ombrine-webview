@@ -161,3 +161,27 @@ func TestQuickPropertyUpdateSameReceiver(t *testing.T) {
 		t.Fatal("same receiver hit", n, dst.num)
 	}
 }
+
+func TestThisStoreAndUpdateGuards(t *testing.T) {
+	rt := New()
+	v, err := rt.RunScript("receiver.js", `
+ let log=[],defaults=0;
+ class Point {
+   constructor(x=++defaults,y=x+1,z=0){this.x=x;this.y=y;this.z=z}
+   move(d){this.x+=d;this.y-=d;this.z++;return this}
+ }
+ for(let i=0;i<100;i++)new Point(i,2,3).move(2);
+ let p=new Point(undefined).move(3);
+ log.push(defaults,p.x,p.y,p.z,new Point(null,0).x===null);
+ Object.defineProperty(Point.prototype,"x",{set(v){log.push("set"+v)},configurable:true});
+ let q=new Point(8); log.push(q.y);
+ Object.defineProperty(p,"x",{get(){log.push("read");return 2},set(v){log.push("write"+v)}});
+ p.move({valueOf(){log.push("convert");return 4}});
+ log.push(p.y,p.z);
+ Object.freeze(q);
+ try{q.move(1)}catch(e){log.push(e.name)}
+ log.join()`)
+	if err != nil || v.Export() != "1,4,-1,1,true,set8,9,read,convert,write6,convert,-5,2,setNaN,TypeError" {
+		t.Fatalf("%v %v", v, err)
+	}
+}
