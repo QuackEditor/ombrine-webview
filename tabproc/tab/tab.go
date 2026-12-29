@@ -450,6 +450,8 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		return nil, nil, err
 	}
 	hl := binary.LittleEndian.Uint32(h[:])
+	withPerms := hl&proto.HeadWithPerms != 0
+	hl &^= proto.HeadWithPerms
 	if hl > proto.MaxHeadBytes {
 		body.Close()
 		cancel()
@@ -466,6 +468,34 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		body.Close()
 		cancel()
 		return nil, nil, err
+	}
+	if withPerms {
+		// The new document's permission decisions, applied before the
+		// engine gets it (its scripts may read them at once).
+		if _, err := io.ReadFull(body, h[:]); err != nil {
+			body.Close()
+			cancel()
+			return nil, nil, err
+		}
+		pl := binary.LittleEndian.Uint32(h[:])
+		if pl > proto.MaxPermState {
+			body.Close()
+			cancel()
+			return nil, nil, proto.ErrBad
+		}
+		pb := make([]byte, pl)
+		if _, err := io.ReadFull(body, pb); err != nil {
+			body.Close()
+			cancel()
+			return nil, nil, err
+		}
+		st, err := proto.DecodePermState(pb)
+		if err != nil {
+			body.Close()
+			cancel()
+			return nil, nil, err
+		}
+		n.t.permState(st)
 	}
 	if req.Dest == netload.DestDocument && resp.Client != 0 {
 		n.t.mu.Lock()

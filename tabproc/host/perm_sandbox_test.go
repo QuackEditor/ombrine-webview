@@ -3,9 +3,11 @@
 package host
 
 import (
+	"fmt"
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -103,4 +105,40 @@ b.onclick = () => Notification.requestPermission().then(s => {
 	time.Sleep(200 * time.Millisecond)
 	click(tab, 100, 150)
 	w.until(t, "the new decision", func(s proto.State, _ *image.RGBA) bool { return s.Title == "now denied" })
+}
+
+// An inline script reads its site's decision at once: the tab has it
+// with the document (it follows the response head), on every commit.
+func TestTabPermStateAtLoad(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<title>x</title><script>document.title = "p " + Notification.permission + " " + location.pathname</script>`))
+	}))
+	defer srv.Close()
+	other := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+	w := newWatcher()
+	tab, err := Start(Options{W: 64, H: 64, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		PermState: func(string) proto.PermState { return proto.PermState{Notifications: proto.DecisionAllow} },
+		OnNotify:  func(Notification, func(uint8)) {}, OnNotifyClose: func(uint64) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	for i := range 20 {
+		base := srv.URL
+		if i%2 == 1 {
+			base = other
+		}
+		path := fmt.Sprintf("/n%d", i)
+		tab.Navigate(base + path)
+		w.until(t, path, func(s proto.State, _ *image.RGBA) bool { return strings.HasSuffix(s.Title, " "+path) })
+		w.mu.Lock()
+		got := w.state.Title
+		w.mu.Unlock()
+		if got != "p granted "+path {
+			t.Fatalf("load %d: %q", i, got)
+		}
+	}
 }

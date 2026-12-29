@@ -49,8 +49,8 @@ func TestTabLocation(t *testing.T) {
 	skipUnavailable(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		// Started a little after load: the stored decision reaches the
-		// tab on commit, maybe after an inline script (tabproc/TODO.md).
+		// Started a little after load (the watch then starts with the
+		// page running).
 		w.Write([]byte(`<!doctype html><title>t</title><script>
 let n = 0
 setTimeout(() => navigator.geolocation.watchPosition(p => document.title = "pos " + (++n) + " " + p.coords.latitude.toFixed(2),

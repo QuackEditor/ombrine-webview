@@ -35,15 +35,6 @@
   its own view before the tab draws (never the tab alone: an
   uncommitted page read by the browser would fault).
 
-## Permission state at load
-
-A tab's KPermState for a new document is handled on the tab's worker
-while the document's body arrives on its stream: an inline script
-reading `Notification.permission` or `navigator.permissions.query` at
-load may see the previous state for a moment. The browser still
-decides every request. Fix: carry the PermState in the document's
-response head (proto.EncodeHead), applied before the parser runs.
-
 ## Capture
 
 - Frames go over the connection in 64 KiB credit steps: fine for a

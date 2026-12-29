@@ -717,11 +717,37 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		s.Close(errors.New("host: response head too large"))
 		return
 	}
-	if _, err := s.Write(binary.LittleEndian.AppendUint32(nil, uint32(len(head)))); err != nil {
+	// A new top-level document: its site's permission decisions follow
+	// the head, so the tab has them before the document's scripts run
+	// (KPermState, sent on commit too, may come later on the tab's
+	// worker).
+	var perms []byte
+	if q.Dest == netload.DestDocument && resp.Client != 0 {
+		t.stateMu.Lock()
+		if top, ok := t.net.Docs.Top(); ok && uint64(top.ID) == resp.Client {
+			var st proto.PermState
+			if _, ok := t.topSite(); ok && t.o.PermState != nil {
+				st = t.o.PermState(top.Origin)
+				st.Origin = top.Origin
+			}
+			perms = st.Encode()
+		}
+		t.stateMu.Unlock()
+	}
+	n := uint32(len(head))
+	if perms != nil {
+		n |= proto.HeadWithPerms
+	}
+	if _, err := s.Write(binary.LittleEndian.AppendUint32(nil, n)); err != nil {
 		return
 	}
 	if _, err := s.Write(head); err != nil {
 		return
+	}
+	if perms != nil {
+		if _, err := s.Write(append(binary.LittleEndian.AppendUint32(nil, uint32(len(perms))), perms...)); err != nil {
+			return
+		}
 	}
 	if body == nil {
 		if len(resp.Body) > 0 {

@@ -239,3 +239,11 @@ func DecodeLocationFix(b []byte) (LocationFix, error) {
 	}
 	return f, nil
 }
+
+// HeadWithPerms, in the length before a fetch's response head, says
+// that a PermState (its own length, then its encoding) follows the head:
+// the committed top-level document's.
+const HeadWithPerms = 1 << 31
+
+// MaxPermState bounds an encoded PermState.
+const MaxPermState = 512
