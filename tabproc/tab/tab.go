@@ -229,6 +229,13 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.notifyEvent(e)
 	case proto.KCaptureDevicesChanged:
 		t.capture.devicesChanged()
+	case proto.KFullscreenState:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if p != nil && len(m.Payload) == 1 {
+			p.SetFullscreenState(m.Payload[0] == 1)
+		}
 	case proto.KPointerUnlock:
 		t.mu.Lock()
 		p := t.page
@@ -268,6 +275,9 @@ func (t *tab) start(in proto.Init) error {
 		Loader: loader, ScriptingEnabled: in.Scripting,
 		OnPointerLock: func(on bool, origin string) {
 			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
+		},
+		OnFullscreen: func(on bool, origin string) {
+			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
 		OnFrame: func(*image.RGBA, image.Rectangle) {
 			t.mu.Lock()

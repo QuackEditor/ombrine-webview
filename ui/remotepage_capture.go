@@ -217,6 +217,13 @@ func (p *remotePage) CaptureState() engine.CaptureState {
 	return p.capture
 }
 
+// SetFullscreenState: the window's fullscreen state for the page.
+func (p *remotePage) SetFullscreenState(on bool) {
+	if t := p.current(); t != nil {
+		t.SetFullscreenState(on)
+	}
+}
+
 // SetPointerLockState: the browser ended the page's pointer lock.
 func (p *remotePage) SetPointerLockState(on bool) {
 	if t := p.current(); t != nil {

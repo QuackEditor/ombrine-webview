@@ -56,6 +56,8 @@ const (
 	KCaptureWatch          // notify (tab to parent): empty; the page listens for device changes
 	KPointerLock           // notify (tab to parent): PointerLock; the page locks or unlocks the pointer
 	KPointerUnlock         // notify (parent to tab): empty; the browser ended or refused the lock
+	KFullscreen            // notify (tab to parent): PointerLock (On, Origin); the page enters or leaves fullscreen
+	KFullscreenState       // notify (parent to tab): one byte, 1 = fullscreen; the window's state for the page
 	KLocation              // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
 )
 

@@ -108,6 +108,10 @@ type Options struct {
 	// page, as engine.Config.OnPointerLock; Tab.SetPointerLockState
 	// answers.
 	OnPointerLock func(on bool, origin string)
+	// OnFullscreen enters (true) or leaves window fullscreen for the
+	// tab's page, as engine.Config.OnFullscreen;
+	// Tab.SetFullscreenState answers.
+	OnFullscreen func(on bool, origin string)
 	// Location provides positions for the committed site while it is
 	// allowed: LocationDecision is the profile's decision for an origin
 	// (proto.Decision*; precise for an allow), else the user allowed it
@@ -159,6 +163,7 @@ type Tab struct {
 	perm permState   // perm.go
 	capt captState   // capture.go
 	pl   pointerLock // pointerlock.go
+	fs   pointerLock // fullscreen (pointerlock.go)
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -240,6 +245,7 @@ func Start(o Options) (*Tab, error) {
 		t.exit = e
 		t.errMu.Unlock()
 		t.endPointerLock(false) // a lock of the ended tab (pointerlock.go)
+		t.endFullscreen()
 		if e.Reason != ExitClosed && o.OnExit != nil {
 			o.OnExit(e)
 		}
@@ -604,6 +610,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.captureDevices(m, r)
 	case proto.KPointerLock:
 		t.pointerLockMsg(m)
+	case proto.KFullscreen:
+		t.fullscreenMsg(m)
 	case proto.KCaptureWatch:
 		if m.ID != 0 || len(m.Payload) != 0 {
 			t.fail(errors.New("host: bad device watch"))

@@ -149,7 +149,7 @@ func (p *remotePage) start() error {
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
-		OnPointerLock: p.cfg.OnPointerLock,
+		OnPointerLock: p.cfg.OnPointerLock, OnFullscreen: p.cfg.OnFullscreen,
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)

@@ -101,8 +101,6 @@ func (p *remotePage) SetDisplayScale(scale float64) {}
 
 func (p *remotePage) SetForcedDark(on bool) {}
 
-func (p *remotePage) SetFullscreenState(on bool) {}
-
 func (p *remotePage) SetMediaPrefs(m engine.MediaPrefs) {}
 
 func (p *remotePage) SetPrefersDark(dark bool) {}

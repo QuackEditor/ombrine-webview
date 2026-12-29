@@ -122,6 +122,7 @@ func (t *Tab) permCommitted() {
 	t.clipReset()           // the last paste was for the old document (clipboard.go)
 	t.captureCommitted()    // its devices close (capture.go)
 	t.endPointerLock(false) // the old document's lock (pointerlock.go; the tab ends it too)
+	t.endFullscreen()
 	t.perm.mu.Lock()
 	t.perm.gen++
 	t.perm.commit = time.Now()

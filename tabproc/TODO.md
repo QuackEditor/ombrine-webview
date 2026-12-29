@@ -19,10 +19,6 @@
   do not load; fail-closed). Give them an opaque broker record (the
   engine reports the frame; the broker records it opaque under its
   parent) and have the engine use it.
-- Fullscreen in tab processes (remotePage.SetFullscreenState is a stub;
-  the tab's engine has no OnFullscreen): forward it as Pointer Lock is
-  (host/pointerlock.go: a document of the tab, a click in it, ended on
-  commit and exit), with the UI's pageFullscreen and its exit bubble.
 - The PermState after a document's head is a snapshot: a KPermState
   sent by a refresh in the moment after it may be applied before it,
   leaving the tab's view of the decisions stale until the next change

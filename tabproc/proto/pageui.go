@@ -156,7 +156,8 @@ func DecodeDownload(b []byte) (Download, error) {
 }
 
 // PointerLock is a page's lock (On) or unlock of the pointer
-// (KPointerLock); Origin is the locking document's.
+// (KPointerLock), or its fullscreen request or exit (KFullscreen);
+// Origin is the asking document's.
 type PointerLock struct {
 	On     bool
 	Origin string

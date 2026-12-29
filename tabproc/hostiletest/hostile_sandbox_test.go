@@ -375,6 +375,15 @@ func (h *hostile) loop() {
 			go func() { h.report("capture " + h.captureProbe(originOf(u))) }()
 		case strings.HasSuffix(u, "/capture2"):
 			go func() { h.report("capture2 " + h.openCamera(h.lastHandle)) }()
+		case strings.HasSuffix(u, "/fs"):
+			h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
+			h.report("fs sent")
+		case strings.HasSuffix(u, "/fs2"):
+			h.report("fs2 ready")
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: "https://bank.example"}.Encode())
+			}()
 		case strings.HasSuffix(u, "/plock"):
 			// Locks without a click, then as another site after one.
 			h.mux.Notify(proto.KPointerLock, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
@@ -871,5 +880,53 @@ func TestPointerLockGates(t *testing.T) {
 	defer mu.Unlock()
 	if len(locks) != 0 {
 		t.Fatalf("locks %q", locks)
+	}
+}
+
+// Fullscreen needs the top-level document's origin and a click in it.
+func TestFullscreenGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var calls []string
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnFullscreen: func(on bool, origin string) {
+			mu.Lock()
+			calls = append(calls, fmt.Sprint(on, " ", origin))
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	next := func() string {
+		select {
+		case s := <-titles:
+			return s
+		case <-time.After(20 * time.Second):
+			t.Fatal("no report")
+		}
+		return ""
+	}
+	tab.Navigate(srv.URL + "/fs")
+	if got := next(); got != "fs sent" {
+		t.Fatalf("%q", got)
+	}
+	tab.Navigate(srv.URL + "/fs2")
+	if got := next(); got != "fs2 ready" {
+		t.Fatalf("%q", got)
+	}
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	time.Sleep(time.Second)
+	if e := tab.Exit(); e.Reason != host.ExitRunning {
+		t.Fatalf("exit %+v", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 0 {
+		t.Fatalf("fullscreen %q", calls)
 	}
 }
