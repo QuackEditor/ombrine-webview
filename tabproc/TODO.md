@@ -13,10 +13,6 @@
 - History steps get a 15 s browser-class grant limited to URLs the tab
   committed; a per-entry record (as the engine's session history) would
   be tighter.
-- Pointer Lock and fullscreen refuse opaque documents (a data: page, a
-  sandboxed iframe with allow-pointer-lock): the broker records them
-  with no origin, where the engine reports "null". The broker now
-  records opaque frames (OpaqueClient): allow them, naming no site.
 - Input coalescing, if added in tabproc, must sum MouseEvent.DX/DY
   (locked pointer moves).
 - Windows: frames.release is a no-op (Linux frees hidden tabs' frame

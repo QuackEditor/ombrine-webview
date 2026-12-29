@@ -345,9 +345,10 @@ remembering the answer (location, camera, microphone).
 - **Pointer Lock, fullscreen.** The browser grabs and hides the
   pointer for a document of the tab, or makes the window fullscreen for
   the top-level document, after a click or key press in that document
-  (one per input). It names the site, and ends either on Escape, a tab
-  switch, a new document or the tab's exit (the lock on focus loss
-  too).
+  (one per input). It names the site (none for an opaque document: a
+  sandboxed frame, a `data:` page; the notice still says how to leave),
+  and ends either on Escape, a tab switch, a new document or the tab's
+  exit (the lock on focus loss too).
 - **Camera, microphone, screen.** Captured by the browser and streamed
   to the tab. The tab knows devices by handles (never their system
   IDs) and gets their labels only once the site may use them. The

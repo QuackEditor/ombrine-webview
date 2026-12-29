@@ -192,7 +192,7 @@ func (t *Tab) pointerLockMsg(m wire.Msg) {
 		return
 	}
 	t.grant(&t.pl, q, t.o.OnPointerLock, func() bool {
-		_, known := t.net.Docs.Find(func(d broker.Doc) bool { return d.Origin != "" && d.Origin == q.Origin })
+		_, known := t.net.Docs.Find(func(d broker.Doc) bool { return docOrigin(d) == q.Origin })
 		return known
 	}, func() { t.mux.Notify(proto.KPointerUnlock, nil) })
 }
@@ -206,8 +206,18 @@ func (t *Tab) fullscreenMsg(m wire.Msg) {
 	}
 	t.grant(&t.fs, q, t.o.OnFullscreen, func() bool {
 		top, ok := t.net.Docs.Top()
-		return ok && top.Origin != "" && top.Origin == q.Origin && !t.fs.reentryBlocked()
+		return ok && docOrigin(top) == q.Origin && !t.fs.reentryBlocked()
 	}, func() { t.notifyFullscreen(false) })
+}
+
+// docOrigin is a document's origin as the engine reports it: "null"
+// for an opaque one (a data: page, a sandboxed frame: OpaqueClient
+// records them), which the UI's notice shows with no site.
+func docOrigin(d broker.Doc) string {
+	if d.Origin == "" {
+		return "null"
+	}
+	return d.Origin
 }
 
 // endPointerLock and endFullscreen end the states on a commit, or for
