@@ -85,7 +85,7 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			outIdx = append(outIdx, i)
 			continue
 		}
-		m := base.Mul(it.sp.worldMatrix(gen))
+		m := base.Mul(it.sp.paintMatrix(gen))
 		if !axisAligned(m) {
 			cand.Reason = "transform"
 			out = append(out, cand)
@@ -128,7 +128,7 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 				clipReason = "rounded-clip"
 				break
 			}
-			mc := base.Mul(c.sp.worldMatrix(gen))
+			mc := base.Mul(c.sp.paintMatrix(gen))
 			if !axisAligned(mc) {
 				clipReason = "clip-transform"
 				break
@@ -166,7 +166,7 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			if it.kind != dPush || !itemBackdrop(it) {
 				continue
 			}
-			mb := base.Mul(it.sp.worldMatrix(gen))
+			mb := base.Mul(it.sp.paintMatrix(gen))
 			rb := snapDeviceRect(xformRect(mb, it.rect))
 			if rb.Overlaps(cClip) {
 				out[oi].Eligible = false

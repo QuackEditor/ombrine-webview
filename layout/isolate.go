@@ -169,7 +169,7 @@ func isoExtent(items []ditem, i int, gen int, memo map[*clipNode]clipBound) (ext
 		if !itemMayPaint(it, &parts) {
 			continue
 		}
-		d := docInk(it, it.sp.worldMatrix(gen))
+		d := docInk(it, it.sp.paintMatrix(gen))
 		if d == everything {
 			return geom.Rect{}, 0, false
 		}
@@ -190,7 +190,7 @@ func growDoc(g *ditem, r geom.Rect, gen int) (geom.Rect, bool) {
 	if len(g.filters) == 0 {
 		return r, true
 	}
-	m := g.sp.worldMatrix(gen)
+	m := g.sp.paintMatrix(gen)
 	scale := math.Sqrt(math.Abs(m.A*m.D - m.B*m.C))
 	if !(scale > 0) {
 		scale = 1

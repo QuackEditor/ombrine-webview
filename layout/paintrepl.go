@@ -401,7 +401,7 @@ func (p *painter) paintInputText(b *Box, r geom.Rect, label string, placeholder,
 		bottom := r.Max.Y
 		// nor those below the region being painted (a tile band of a
 		// tall field), with a margin for glyphs reaching up into it
-		if inv, ok := b.sp.matrix(p.gen, true).Invert(); ok && finiteRect(p.dirty) {
+		if inv, ok := b.sp.paintMatrix(p.gen).Invert(); ok && finiteRect(p.dirty) {
 			if d := inv.TransformRect(p.dirty); finiteRect(d) {
 				bottom = math.Min(bottom, d.Max.Y+2*lh+f.ascent+f.descent)
 			}
