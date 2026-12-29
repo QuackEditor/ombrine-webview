@@ -117,6 +117,17 @@ func TestSeccompDecisions(t *testing.T) {
 			{"prctl", []uint64{22, 2}, errno(errEPERM)}, // PR_SET_SECCOMP
 			{"mknodat", nil, errno(errEPERM)},
 			{"setns", nil, RetKillProcess},
+			{"fcntl", []uint64{3, 3}, RetAllow},           // F_GETFL
+			{"fcntl", []uint64{3, 4, 0x2800}, RetAllow},   // F_SETFL
+			{"fcntl", []uint64{3, 2, 1}, RetAllow},        // F_SETFD
+			{"fcntl", []uint64{3, 8, 1}, errno(errEPERM)}, // F_SETOWN
+			{"fcntl", []uint64{3, 10, 9}, errno(errEPERM)},
+			{"fcntl", []uint64{3, 15}, errno(errEPERM)},
+			{"fcntl", []uint64{3, 1<<32 | 8, 1}, errno(errEPERM)}, // the kernel ignores the high word
+			{"ioctl", []uint64{3, 0x5421}, RetAllow},              // FIONBIO
+			{"ioctl", []uint64{3, 0xc0186441}, RetAllow},          // a DRM ioctl
+			{"ioctl", []uint64{3, 0x8901}, errno(errEPERM)},       // FIOSETOWN
+			{"ioctl", []uint64{3, 0x8902}, errno(errEPERM)},       // SIOCSPGRP
 		}
 		for _, c := range cases {
 			got := evalBPF(t, p, n(c.name), a.Audit, c.args...)

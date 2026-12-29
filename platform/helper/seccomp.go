@@ -36,6 +36,7 @@ const (
 	offArch  = 4
 	offArg0  = 16
 	offArg0H = 20
+	offArg1  = 24 // low word; fcntl and ioctl commands are 32-bit
 )
 
 // Errno values used by the filter (identical on every Linux arch we support).
@@ -174,6 +175,14 @@ var (
 	// PR_SET_PDEATHSIG is excluded: it is set before LockDown and must not
 	// be cleared by a compromised helper.
 	prctlAllowed = []uint32{2, 3, 15, 16, 21, 23, 29, 30, 39, 0x53564d41}
+	// fcntlDenied: F_SETOWN, F_SETSIG, F_SETOWN_EX. A descriptor's owner
+	// gets SIGIO (or any signal set by F_SETSIG, SIGKILL included) from
+	// the kernel when it becomes ready, unseen by the kill rules: a
+	// helper running as the browser's user (ModeSeccompOnly) could name
+	// the browser and kill it with the next message on its socket.
+	fcntlDenied = []uint32{8, 10, 15}
+	// ioctlDenied: FIOSETOWN, SIOCSPGRP, the same owner by ioctl.
+	ioctlDenied = []uint32{0x8901, 0x8902}
 )
 
 func stmt(code uint16, k uint32) Insn              { return Insn{Code: code, K: k} }
@@ -203,6 +212,8 @@ const maxInsns = 4096
 //   - kill and tgkill: only to the helper itself (o.PID), else EPERM;
 //     tkill: EPERM;
 //   - prctl: a few harmless options, else EPERM;
+//   - fcntl and ioctl: setting a descriptor's signal owner (or the
+//     signal sent to it): EPERM;
 //   - new sockets and connections: EACCES;
 //   - with NoFiles, opening files and looking up paths: EACCES;
 //   - the kill list: the process is killed (SIGSYS);
@@ -304,6 +315,15 @@ func BuildSeccomp(a *Arch, o SeccompOptions) ([]Insn, error) {
 	}
 	pr = append(pr, ret(errno(errEPERM)))
 	add("prctl", pr...)
+	denyCmds := func(cmds []uint32) []Insn {
+		b := []Insn{stmt(bpfLdAbsW, offArg1)}
+		for _, c := range cmds {
+			b = append(b, jmp(bpfJeqK, c, 0, 1), ret(errno(errEPERM)))
+		}
+		return append(b, ret(RetAllow))
+	}
+	add("fcntl", denyCmds(fcntlDenied)...)
+	add("ioctl", denyCmds(ioctlDenied)...)
 	for _, s := range seccompEACCES {
 		add(s, ret(errno(errEACCES)))
 	}
