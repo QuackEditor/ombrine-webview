@@ -302,6 +302,7 @@ func (p *Page) install(ds *docState) {
 	// inspector actions from the previous visit before publishing ds.
 	p.inspectEpoch.Add(1)
 	p.running.Store(ds)
+	p.reportMediaSession() // the new document's, if any (mediasession.go)
 	p.restoreResponsive()
 	p.pdfSyncTop()                          // pdfzoom.go: restore page DPR / PDF viewer state on document swap
 	p.unloadHint.Store(ds.stickyActivation) // beforeunload.go

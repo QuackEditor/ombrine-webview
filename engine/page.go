@@ -246,6 +246,10 @@ type Config struct {
 	// Chromium's tab audio indicator. It keeps reporting while the page
 	// is muted (SetAudioMuted). nil: not reported (media_audio.go).
 	OnAudible func(audible bool)
+	// OnMediaSession reports the page's media session for the OS media
+	// controls when it changes (on the page goroutine; mediasession.go).
+	// The UI runs their actions with Page.MediaAction.
+	OnMediaSession func(MediaSession)
 	// OnCaretRect reports the caret rectangle of the focused editable
 	// element in device pixels of the page viewport (IME placement); ok
 	// is false when no editable element has focus. Deduplicated.
@@ -413,6 +417,7 @@ type Config struct {
 
 // Page is one browsing context (a tab).
 type Page struct {
+	msess           mediaSessions // the OS media controls (mediasession.go; page goroutine)
 	inspectProfiler atomic.Pointer[inspectProfile]
 	debugPause      atomic.Pointer[inspectDebug]
 	debugClock      atomic.Pointer[inspectDebugClock]

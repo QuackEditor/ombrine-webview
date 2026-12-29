@@ -102,19 +102,21 @@ type mediaEl struct {
 	n     *dom.Node
 	video bool
 
-	networkState int
-	readyState   int
-	paused       bool
-	seeking      bool
-	err          *mediaError
-	errObj       js.Value
-	currentSrc   string
-	canAutoplay  bool
-	showPoster   bool
-	autoplayed   bool // playing because of autoplay (muted policy)
-	firedData    bool // loadeddata fired since the last load
-	lazyPending  bool
-	loadGen      int // bumped by the load algorithm: stale async steps stop
+	networkState   int
+	readyState     int
+	paused         bool
+	sessionSeq     uint64 // when it last started playing audibly (media session, media_misc.go); 0 never
+	sessionAudible bool   // playing audibly at the last look
+	seeking        bool
+	err            *mediaError
+	errObj         js.Value
+	currentSrc     string
+	canAutoplay    bool
+	showPoster     bool
+	autoplayed     bool // playing because of autoplay (muted policy)
+	firedData      bool // loadeddata fired since the last load
+	lazyPending    bool
+	loadGen        int // bumped by the load algorithm: stale async steps stop
 
 	defRate, rate  float64
 	volume         float64
@@ -2036,6 +2038,7 @@ func (m *mediaEl) setMuted(b bool, gesture bool) {
 	if !b {
 		m.autoplayed = false
 	}
+	m.w.mediaSessionUpdate() // audible now or not
 }
 
 // ---------------------------------------------------------------------------

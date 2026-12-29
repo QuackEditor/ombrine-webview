@@ -762,6 +762,7 @@ func (ds *docState) destroy() {
 	}
 	ds.unloaded = true
 	ds.frameGone()
+	ds.p.mediaSessionGone(ds) // mediasession.go
 	if ds.unwatchSite != nil {
 		defer ds.unwatchSite()
 		defer close(ds.siteDone)
