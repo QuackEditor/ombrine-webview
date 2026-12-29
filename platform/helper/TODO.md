@@ -55,7 +55,8 @@
 - seccomp: the base allowlist (`seccompAllow`) is shared by every role,
   with `ioctl` and `memfd_create` for GPU drivers. A role without
   devices (the tab role: `sandbox` Caps ReadFonts only) should not get
-  them; also refuse `PROT_EXEC` in `mprotect`/`mmap` for it (no JIT).
+  them. (Done: `Policy.NoExec` refuses `PROT_EXEC` in `mmap`/`mprotect`
+  for sandbox roles without the GPU.)
 - seccomp: check the high word of `clone` flags (`offArg0H == 0`), as
   for kill/tgkill/prlimit64.
 - Helpers inherit the browser's stderr (spawn_linux.go): from a

@@ -352,6 +352,10 @@ type Policy struct {
 	SysDirs  []string // sysfs directories, read-only
 	Env      []string // the whole stage-2 environment besides this package's own variables (KEY=VALUE)
 	Seccomp  []string // syscall names allowed in addition to the base allowlist
+	// NoExec: once locked down, no memory may become executable (mmap
+	// and mprotect with PROT_EXEC fail): no injected machine code. Not
+	// for roles whose libraries generate code (GPU drivers).
+	NoExec bool
 }
 
 // RoleSpec describes a helper role.

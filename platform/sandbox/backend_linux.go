@@ -34,7 +34,9 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 	if err := supported(caps); err != nil {
 		return nil, err
 	}
-	p := &helper.Policy{Env: []string{"TZ=UTC", "LANG=C.UTF-8"}}
+	// Pure Go makes no code at run time; GPU drivers do (shader
+	// compilers, NVIDIA's JIT).
+	p := &helper.Policy{Env: []string{"TZ=UTC", "LANG=C.UTF-8"}, NoExec: caps&GPU == 0}
 	if caps&ReadFonts != 0 {
 		p.ReadOnly = append(p.ReadOnly, fontDirs("/etc/fonts")...)
 	}

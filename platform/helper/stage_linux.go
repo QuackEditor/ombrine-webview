@@ -193,6 +193,9 @@ func stage1(f Flags, spec RoleSpec) {
 	if len(pol.Seccomp) > 0 {
 		env = append(env, "BROWSER_HELPER_SECCOMP="+strings.Join(pol.Seccomp, ","))
 	}
+	if pol.NoExec {
+		env = append(env, envNoExec+"=1")
+	}
 	t["s1_exec"] = mono() - f.T0
 	env = append(env, envTiming+"="+timingEnv(t))
 	f.Stage = 2
@@ -220,8 +223,13 @@ type Stage2 struct {
 	timing  map[string]int64
 	sandbox string
 	extra   []string
+	noExec  bool // Policy.NoExec
 	locked  bool
 }
+
+// envNoExec carries Policy.NoExec to stage 2 (set by stage 1, before any
+// untrusted input).
+const envNoExec = "BROWSER_HELPER_NOEXEC"
 
 // Mark records a start-up phase in the ready message's timing.
 func (s *Stage2) Mark(phase string) {
@@ -240,7 +248,7 @@ func (s *Stage2) LockDown(extra ...string) error {
 	}
 	o := SeccompOptions{Trap: s.Flags.Test && s.Flags.Trap, PID: os.Getpid(),
 		Extra:   append(append([]string(nil), s.extra...), extra...),
-		NoFiles: s.Flags.Mode == ModeSeccompOnly}
+		NoFiles: s.Flags.Mode == ModeSeccompOnly, NoExec: s.noExec}
 	if err := installSeccomp(o); err != nil {
 		return err
 	}
@@ -281,7 +289,7 @@ func (s *Stage2) Probes() []uint32 {
 	if !s.Flags.Test {
 		return nil
 	}
-	return RunProbes(ProbeOptions{Home: s.Flags.Home, BrowserPID: s.Flags.BrowserPID, Seccomp: s.locked})
+	return RunProbes(ProbeOptions{Home: s.Flags.Home, BrowserPID: s.Flags.BrowserPID, Seccomp: s.locked, NoExec: s.noExec})
 }
 
 // stage2 maps the shared memory and runs the role.
@@ -296,6 +304,7 @@ func stage2(f Flags, spec RoleSpec) {
 	if x := os.Getenv("BROWSER_HELPER_SECCOMP"); x != "" {
 		s.extra = strings.Split(x, ",")
 	}
+	s.noExec = os.Getenv(envNoExec) == "1"
 	setPdeathsig()
 	setNonDumpable()
 	if f.Mode == ModeFull {
