@@ -40,6 +40,8 @@ type Window struct {
 	hwnd uintptr
 	tid  uint32
 
+	media winMedia // OS media controls (mediacontrols_windows.go)
+
 	mu     sync.Mutex
 	w, h   int
 	scale  float64
@@ -762,6 +764,7 @@ func (w *Window) Close() error {
 	}
 	w.closed = true
 	w.mu.Unlock()
+	w.closeMedia() // before the window it belongs to goes
 	w.do(func() { procDestroyWindow.Call(w.hwnd) })
 	t := time.NewTimer(callTimeout)
 	select {
