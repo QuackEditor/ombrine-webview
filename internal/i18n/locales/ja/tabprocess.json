@@ -1,0 +1,6 @@
+{
+  "settings.section.tab_processes": {"en": "Tab processes", "ja": "タブのプロセス"},
+  "settings.tab_processes.keywords": {"en": "sandbox isolation process security experimental", "ja": "サンドボックス 分離 プロセス セキュリティ 試験運用"},
+  "settings.tab_processes.on": {"en": "Run each tab in its own sandboxed process", "ja": "各タブを専用の分離されたプロセスで実行"},
+  "settings.tab_processes.on_desc": {"en": "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet.", "ja": "試験運用中の機能です。ページはファイル、ネットワーク、ほかのタブに直接アクセスできなくなります。これ以降に開くタブに適用され、プライベートタブはそのままです。一部の機能はこうしたタブではまだ動作しません。"}
+}

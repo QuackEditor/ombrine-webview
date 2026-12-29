@@ -112,6 +112,10 @@ type SeccompOptions struct {
 	// handled calls are rejected, and so are names missing from the
 	// syscall tables in sysnum.go (extend its generator's list).
 	Extra []string
+	// NoFiles (ModeSeccompOnly, where no mount namespace or Landlock
+	// confines paths): opening files and looking up paths fail with
+	// EACCES; only descriptors opened before stay usable.
+	NoFiles bool
 }
 
 // The policy. Order matters for speed only: the filter is a linear chain
@@ -159,6 +163,11 @@ var (
 	// seccompEACCES: no new sockets or connections after initialisation
 	// (X11, D-Bus, Wayland, network); EACCES so callers fail cleanly.
 	seccompEACCES = []string{"socket", "socketpair", "connect", "bind", "listen", "accept", "accept4"}
+	// seccompPathCalls: the allowed calls that name a path (NoFiles
+	// refuses them). fstat, getdents64 and the like work on descriptors
+	// and stay.
+	seccompPathCalls = []string{"openat", "open", "newfstatat", "stat", "lstat", "statx", "statfs",
+		"readlinkat", "readlink", "faccessat", "faccessat2", "access", "getcwd"}
 	// prctlAllowed: PR_GET_PDEATHSIG, PR_GET_DUMPABLE,
 	// PR_SET_NAME, PR_GET_NAME, PR_GET_SECCOMP, PR_CAPBSET_READ,
 	// PR_SET_TIMERSLACK, PR_GET_TIMERSLACK, PR_GET_NO_NEW_PRIVS, PR_SET_VMA.
@@ -195,6 +204,7 @@ const maxInsns = 4096
 //     tkill: EPERM;
 //   - prctl: a few harmless options, else EPERM;
 //   - new sockets and connections: EACCES;
+//   - with NoFiles, opening files and looking up paths: EACCES;
 //   - the kill list: the process is killed (SIGSYS);
 //   - the allowlist: allowed;
 //   - anything else: EPERM (or SIGSYS with o.Trap).
@@ -299,6 +309,11 @@ func BuildSeccomp(a *Arch, o SeccompOptions) ([]Insn, error) {
 	}
 	for _, s := range seccompKill {
 		add(s, ret(RetKillProcess))
+	}
+	if o.NoFiles {
+		for _, s := range seccompPathCalls {
+			add(s, ret(errno(errEACCES)))
+		}
 	}
 	for _, s := range seccompAllow {
 		add(s, ret(RetAllow))

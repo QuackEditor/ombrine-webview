@@ -1,14 +1,19 @@
-//go:build linux && !android && !nogpu
+//go:build linux
 
 package tabproc
 
 import (
+	"encoding/binary"
+	"net"
 	"os"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"browser/platform/helper"
+	"browser/platform/sandbox"
 )
 
 // socketDenied: the errors of a connection attempt from a tab process;
@@ -74,5 +79,45 @@ func TestForbidden(t *testing.T) {
 				t.Errorf("%s: exit %v, want SIGSYS", call, p.ExitState())
 			}
 		})
+	}
+}
+
+// The Android sandbox (seccomp only), forced on a desktop: the escape
+// probes hold, the user's files and the network stay out of reach, and
+// no Landlock or namespace is claimed.
+func TestRoleSeccompOnly(t *testing.T) {
+	if _, why := helper.Available(true); why != "" {
+		t.Skip(why)
+	}
+	p, err := Spawn(SpawnOptions{Require: sandbox.Reduced, TestSeccompOnly: true, ShmSize: 4096,
+		Test: &helper.TestOptions{Home: probeHome(t), BrowserPID: os.Getpid()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	st := p.Strength()
+	if st.Level != sandbox.Reduced || !strings.Contains(st.Detail, "nnp") || !strings.Contains(st.Detail, "seccomp") || strings.Contains(st.Detail, "landlock") || strings.Contains(st.Detail, "userns") {
+		t.Fatalf("strength %+v", st)
+	}
+	b := exchange(t, p, "probe")
+	var res []uint32
+	for i := 0; i+4 <= len(b); i += 4 {
+		res = append(res, binary.LittleEndian.Uint32(b[i:]))
+	}
+	if bad := helper.CheckProbes(res); len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	// Files of the same user (the Android app's profile) cannot be
+	// opened, nor looked up.
+	if got := string(exchange(t, p, "profile "+secretFile(t))); got != "denied" {
+		t.Fatalf("profile: %s", got)
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if got := string(exchange(t, p, "dial "+l.Addr().String())); !slices.Contains(socketDenied, got) {
+		t.Fatalf("connection: %s", got)
 	}
 }

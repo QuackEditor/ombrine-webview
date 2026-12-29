@@ -2,7 +2,6 @@ package text
 
 import (
 	"io"
-	"os"
 	"sync"
 )
 
@@ -79,15 +78,15 @@ type lazyFile struct {
 	size int64 // size when the face was loaded: reads stay below it
 
 	mu  sync.Mutex
-	f   *os.File
+	f   fontFile
 	err error
 }
 
-func (lf *lazyFile) open() (*os.File, error) {
+func (lf *lazyFile) open() (fontFile, error) {
 	lf.mu.Lock()
 	defer lf.mu.Unlock()
 	if lf.f == nil && lf.err == nil {
-		lf.f, lf.err = os.Open(lf.path)
+		lf.f, lf.err = openFontFile(lf.path)
 	}
 	return lf.f, lf.err
 }

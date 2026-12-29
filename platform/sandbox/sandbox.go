@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -129,6 +130,9 @@ type Profile struct {
 	// TestReduced (tests only) uses the reduced sandbox even where the
 	// full one is available, to test it.
 	TestReduced bool
+	// TestSeccompOnly (tests only, Linux): the Android sandbox
+	// (helper.ModeSeccompOnly) on a desktop, as Reduced.
+	TestSeccompOnly bool
 }
 
 var (
@@ -173,7 +177,10 @@ type Child struct {
 	Caps Cap
 	Conn MsgConn
 	Shm  []byte
-	s    *helper.Stage2
+	// NoFiles: once locked down the process may open no file (the
+	// Android sandbox): Init must open what Main will need.
+	NoFiles bool
+	s       *helper.Stage2
 }
 
 // Ready tells the browser that the process serves; payload (nil or a
@@ -223,7 +230,7 @@ func runChild(r Role, s *helper.Stage2) {
 		s.Fail(err)
 	}
 	defer conn.Close()
-	c := &Child{Caps: caps, Conn: conn, Shm: s.Shm, s: s}
+	c := &Child{Caps: caps, Conn: conn, Shm: s.Shm, NoFiles: s.Flags.Mode == helper.ModeSeccompOnly, s: s}
 	if r.Init != nil {
 		if err := r.Init(c); err != nil {
 			s.Fail(err)
@@ -325,6 +332,12 @@ func Launch(role string, p Profile, payload any) (*Process, error) {
 	mode := helper.ModeFull
 	if st.Level == Reduced {
 		mode = helper.Mode(reducedMode)
+	}
+	if p.TestSeccompOnly {
+		if runtime.GOOS != "linux" && runtime.GOOS != "android" {
+			return nil, ErrUnsupported
+		}
+		mode, st.Level = helper.ModeSeccompOnly, Reduced
 	}
 	o := helper.SpawnOptions{Role: role, Mode: mode, ShmSize: p.Shm, Arg: p.Caps.String(), Test: p.Test, Stderr: p.Stderr}
 	h, err := spawn(o, p.Caps)

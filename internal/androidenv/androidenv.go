@@ -41,6 +41,31 @@ var (
 	active     bool
 )
 
+// NoShell is EnvSock's value in a tab process: Android, but no shell
+// socket to talk to.
+const NoShell = "none"
+
+// childVars are the variables a tab process gets (ChildEnv): what shapes
+// a page (SDK, memory, locales, bundled fonts), not the network's DNS
+// servers or the app's directories, which it cannot reach.
+var childVars = []string{EnvSDK, EnvMemClass, EnvTotalRAM, EnvLowRAM, EnvLocales, "OMBRINE_ANDROID_FONTS", "TZ", "GODEBUG"}
+
+// ChildEnv is the environment of a sandboxed tab process started from
+// this one (nil off Android): Active stays true there, with EnvSock set
+// to NoShell.
+func ChildEnv() []string {
+	if !Active() {
+		return nil
+	}
+	env := []string{EnvSock + "=" + NoShell}
+	for _, k := range childVars {
+		if v, ok := os.LookupEnv(k); ok && len(v) <= 4096 && !strings.ContainsAny(v, "\x00\n") {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
 // Active reports whether the process runs under the Android shell.
 func Active() bool {
 	activeOnce.Do(func() { active = os.Getenv(EnvSock) != "" })

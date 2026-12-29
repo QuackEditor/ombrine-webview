@@ -1,4 +1,4 @@
-//go:build linux && !android && !nogpu
+//go:build linux
 
 package sandbox
 

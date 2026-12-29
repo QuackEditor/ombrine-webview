@@ -280,6 +280,7 @@ func (t *tab) start(in proto.Init) error {
 	t.page = engine.NewPage(engine.Config{
 		Width: in.W, Height: in.H, DPR: in.DPR,
 		Loader: loader, ScriptingEnabled: in.Scripting,
+		Fonts: fonts, // files.go: nil but in the Android sandbox
 		OnPointerLock: func(on bool, origin string) {
 			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},

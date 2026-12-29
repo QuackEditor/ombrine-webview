@@ -1,0 +1,6 @@
+{
+  "settings.section.tab_processes": {"en": "Tab processes", "de": "Tab-Prozesse"},
+  "settings.tab_processes.keywords": {"en": "sandbox isolation process security experimental", "de": "Sandbox Isolation Prozess Sicherheit experimentell"},
+  "settings.tab_processes.on": {"en": "Run each tab in its own sandboxed process", "de": "Jeden Tab in einem eigenen isolierten Prozess ausführen"},
+  "settings.tab_processes.on_desc": {"en": "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet.", "de": "Experimentell. Eine Seite kann dann nicht direkt auf deine Dateien, das Netzwerk oder andere Tabs zugreifen. Gilt für ab jetzt geöffnete Tabs; private Tabs bleiben unverändert. Manche Funktionen gehen in solchen Tabs noch nicht."}
+}

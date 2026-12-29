@@ -1,4 +1,4 @@
-//go:build linux && !android && !nogpu
+//go:build linux
 
 package helper
 
@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"browser/internal/androidenv"
 )
 
 // Available reports the sandbox mode helpers can run in on this system,
@@ -19,6 +21,18 @@ import (
 // allowNoUserns, Landlock is recent enough for ModeLandlockOnly). Static
 // checks only (sysctls); a helper's start-up is the real test.
 func Available(allowNoUserns bool) (Mode, string) {
+	if androidenv.Active() {
+		// No probes: Android's own seccomp filter for apps kills the
+		// process on a system call it does not list (Landlock among
+		// them), and apps never get user namespaces.
+		if ArchFor(runtime.GOARCH) == nil {
+			return 0, "no seccomp filter for " + runtime.GOARCH
+		}
+		if !allowNoUserns {
+			return 0, "Android apps get neither user namespaces nor Landlock (seccomp only)"
+		}
+		return ModeSeccompOnly, ""
+	}
 	st := static()
 	if st.why != "" {
 		return 0, st.why
@@ -65,6 +79,16 @@ func static() staticInfo {
 		}
 	})
 	return staticVal
+}
+
+// ReducedMode is the mode Available returns when allowNoUserns lets it
+// do without user namespaces: ModeSeccompOnly on Android, else
+// ModeLandlockOnly.
+func ReducedMode() Mode {
+	if androidenv.Active() {
+		return ModeSeccompOnly
+	}
+	return ModeLandlockOnly
 }
 
 // LandlockABIVersion returns the kernel's Landlock ABI (0: none).
@@ -201,9 +225,13 @@ func Spawn(o SpawnOptions) (*Process, error) {
 		files = append(files, t.extraFiles...)
 	}
 	argv := append([]string{"ombrine-" + o.Role, Marker}, f.Args()...)
+	env := []string{} // nothing inherited: stage 1 builds the role's environment itself
+	if o.Mode == ModeSeccompOnly {
+		env = append(env, androidenv.ChildEnv()...) // stage 1 passes it on
+	}
 	p, err := startProcess(argv, &os.ProcAttr{
 		Dir:   "/",
-		Env:   []string{}, // nothing inherited: stage 1 builds the role's environment itself
+		Env:   env,
 		Files: files,
 		Sys:   sys,
 	})

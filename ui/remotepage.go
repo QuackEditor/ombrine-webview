@@ -27,6 +27,7 @@ import (
 	"browser/internal/origin"
 	"browser/netload"
 	"browser/platform"
+	"browser/platform/sandbox"
 	"browser/profile"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
@@ -35,7 +36,18 @@ import (
 // remoteTabsEnabled: new tabs run in sandboxed tab processes (on: the
 // -tab-process flag, Config.TabProcesses; or BROWSER_TAB_PROCESS=1).
 func remoteTabsEnabled(on bool) bool {
-	return tabProcessBuild && !androidenv.Active() && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
+	return tabProcessBuild && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
+}
+
+// tabSandboxLevel is the sandbox tab processes require: the full one,
+// but on Android, where apps get neither user namespaces nor Landlock,
+// the seccomp-only sandbox (platform/helper ModeSeccompOnly), which the
+// user chose by turning tab processes on there.
+func tabSandboxLevel() sandbox.Level {
+	if androidenv.Active() {
+		return sandbox.Reduced
+	}
+	return sandbox.Full
 }
 
 // remoteTabNames: tab processes show their site as their name (Linux;
@@ -143,8 +155,8 @@ func (p *remotePage) start() error {
 	gen := p.startGen
 	p.mu.Unlock()
 	t, err := host.Start(host.Options{W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader,
-		ProcessNames: p.names,
-		Clipboard:    p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
+		ProcessNames: p.names, Require: tabSandboxLevel(),
+		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,

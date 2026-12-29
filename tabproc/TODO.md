@@ -51,3 +51,6 @@
   com_apple_MobileAsset_Font*`, downloadable CJK faces) needs a listing
   of AssetsV2, which the tab's profile denies: tabs miss those fonts.
   Pass the expanded directories to the tab instead (as for user fonts).
+- Android: touch input (SendTouch, TouchScroll, long press, the touch
+  selection) is not forwarded to tab processes (ui/remotepage_stubs.go):
+  pages in a tab process cannot be scrolled or tapped on a phone yet.

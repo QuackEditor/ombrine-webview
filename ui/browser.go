@@ -614,7 +614,7 @@ func (b *Browser) newTabWith(u string, sb engine.Sandbox) *tab {
 func (b *Browser) newTabPage(t *tab) Page {
 	// Not yet for private tabs and sandboxed popups (their settings are
 	// not passed to a tab process yet).
-	if remoteTabsEnabled(b.cfg.TabProcesses) && !t.priv && !t.x.sandbox.On {
+	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
 		cfg, _ := b.tabPageConfig(t)
 		p, err := newRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames)) // on an error, a page that says so
 		if err != nil {

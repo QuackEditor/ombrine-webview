@@ -1,4 +1,4 @@
-//go:build (linux && !android && !nogpu) || (darwin && !ios && !nogpu) || (windows && !nogpu)
+//go:build linux || (darwin && !ios && !nogpu) || (windows && !nogpu)
 
 package sandbox
 
