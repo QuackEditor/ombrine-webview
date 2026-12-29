@@ -1,0 +1,8 @@
+{
+  "title": "Absolutely positioned form controls stretch between opposing insets",
+  "probes": [
+    { "layout": "#s" },
+    { "hit": [100, 42] },
+    { "layout": "#i" }
+  ]
+}
