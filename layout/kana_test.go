@@ -15,7 +15,7 @@ func TestFullSizeKana(t *testing.T) {
 		"\U0001b132\U0001b151\U0001b155\U0001b167": "こゑコン",
 		"あアｱa字": "あアｱa字",
 	} {
-		if got := transformText(in, css.TextTransformFullSizeKana); got != want {
+		if got := transformText(in, css.TextTransformFullSizeKana, nil); got != want {
 			t.Errorf("%q became %q, want %q", in, got, want)
 		}
 	}

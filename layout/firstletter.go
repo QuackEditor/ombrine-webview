@@ -102,7 +102,7 @@ func (bd *builder) firstLetter(b *Box, n *dom.Node) {
 	ft := bd.newBox(tb.Node, ps, kindText)
 	ft.pseudo = css.PseudoFirstLetter
 	ft.inline = true
-	ft.text = transformText(letter, ps.TextTransform)
+	ft.text = transformText(letter, ps.TextTransform, tb.Node)
 	ft.setDomOff(tb.domOff() + len(lead))
 	fb.add(ft)
 	var add []*Box

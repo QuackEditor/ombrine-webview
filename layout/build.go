@@ -4,6 +4,10 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 
 	"browser/css"
 	"browser/dom"
@@ -309,7 +313,7 @@ func (bd *builder) addNode(b *Box, c *dom.Node) {
 		}
 		tb := bd.newBox(c, cs, kindText)
 		tb.inline = true
-		tb.text = transformText(c.Data, cs.TextTransform)
+		tb.text = transformText(c.Data, cs.TextTransform, c)
 		b.add(tb)
 	case dom.ElementNode:
 		if c.Namespace == dom.NamespaceSVG && !c.Is(dom.NamespaceSVG, "svg") {
@@ -477,7 +481,7 @@ func (bd *builder) genContent(pb *Box, n *dom.Node, cs *css.ComputedStyle, items
 		tb := bd.newBox(n, cs, kindText)
 		tb.inline = true
 		tb.pseudo = pb.pseudo
-		tb.text = transformText(sb.String(), cs.TextTransform)
+		tb.text = transformText(sb.String(), cs.TextTransform, n)
 		pb.add(tb)
 		sb.Reset()
 	}
@@ -1083,12 +1087,12 @@ func attrInt(n *dom.Node, name string, def, lo, hi int) int {
 // ---------------------------------------------------------------------------
 // text-transform
 
-func transformText(s string, tt css.TextTransform) string {
+// transformText applies text-transform to s, the text of (or generated
+// for) node n, whose language tailors the case mappings.
+func transformText(s string, tt css.TextTransform, n *dom.Node) string {
 	switch tt {
-	case css.TextTransformUppercase:
-		return strings.ToUpper(s)
-	case css.TextTransformLowercase:
-		return strings.ToLower(s)
+	case css.TextTransformUppercase, css.TextTransformLowercase:
+		return changeCase(s, tt == css.TextTransformUppercase, n)
 	case css.TextTransformCapitalize:
 		var sb strings.Builder
 		sb.Grow(len(s))
@@ -1130,6 +1134,64 @@ func transformText(s string, tt css.TextTransform) string {
 		return sb.String()
 	}
 	return s
+}
+
+// changeCase maps s to upper or lower case with Unicode's full case
+// mappings (SpecialCasing: ß to SS, final sigma) and the tailorings of
+// the content language (Turkish and Azeri dotted i, Lithuanian,
+// Greek accents, Dutch IJ), as CSS Text 3 §2.1 asks.
+func changeCase(s string, upper bool, n *dom.Node) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	tag := language.Und
+	if n != nil {
+		if l := n.Lang(); l != "" {
+			if t, err := language.Parse(l); err == nil {
+				tag = t
+			}
+		}
+	}
+	if ascii {
+		// only Turkish and Azeri map ASCII letters differently (i, I)
+		if b, _ := tag.Base(); b.String() != "tr" && b.String() != "az" {
+			if upper {
+				return strings.ToUpper(s)
+			}
+			return strings.ToLower(s)
+		}
+	}
+	b, _ := tag.Base()
+	turkic := b.String() == "tr" || b.String() == "az"
+	if upper {
+		// Greek letters with a iota subscript keep it (ᾀ to ᾈ, not ἈΙ),
+		// as browsers and the WPT references do
+		c := cases.Upper(tag)
+		var sb strings.Builder
+		from := 0
+		for i, r := range s {
+			if r >= 0x1F80 && r <= 0x1FAF || r == 0x1FB3 || r == 0x1FBC || r == 0x1FC3 || r == 0x1FCC || r == 0x1FF3 || r == 0x1FFC {
+				sb.WriteString(c.String(s[from:i]))
+				sb.WriteRune(unicode.ToUpper(r))
+				from = i + utf8.RuneLen(r)
+			}
+		}
+		if from == 0 {
+			return c.String(s)
+		}
+		sb.WriteString(c.String(s[from:]))
+		return sb.String()
+	}
+	if !turkic {
+		// İ lowercases to a plain i outside Turkish and Azeri (not i
+		// with a combining dot)
+		s = strings.ReplaceAll(s, "\u0130", "I")
+	}
+	return cases.Lower(tag).String(s)
 }
 
 func isWordChar(r rune) bool {
