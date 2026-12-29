@@ -182,6 +182,7 @@ func saveNotifPermLocked(ps *profile.PrefStore, d notifPermData) error {
 }
 
 func updateNotifPerm(ps *profile.PrefStore, origin string, fn func(r *notifPermRecord)) error {
+	defer permissionsChanged(ps)
 	if origin == "" || canonPermOrigin(origin) != origin {
 		return errInvalidOrigin
 	}
@@ -236,6 +237,7 @@ func SetNotificationPermission(ps *profile.PrefStore, origin string, v profile.T
 // ClearNotificationPermissions forgets the decision and embargo of
 // origin ("" = of every origin).
 func ClearNotificationPermissions(ps *profile.PrefStore, origin string) error {
+	defer permissionsChanged(ps)
 	if origin == "" {
 		notifPermStore.mu.Lock()
 		defer notifPermStore.mu.Unlock()

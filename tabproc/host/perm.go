@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"browser/netload"
 	"browser/tabproc/broker"
 	"browser/tabproc/proto"
 	"browser/tabproc/wire"
@@ -37,10 +38,22 @@ type permState struct {
 	mu       sync.Mutex
 	busy     bool          // a prompt is shown (one at a time)
 	used     time.Time     // the activation the last prompt used
+	gen      uint64        // counts top-level documents
+	commit   time.Time     // the last commit: older input allows no prompt
+	closed   bool          // the tab ended: nothing more is shown
 	cancel   chan struct{} // closed when the top-level document changes
+	locGrant locGrant      // location allowed for this document only
+	locAsked uint64        // gen+1 of a document refused location: its next prompt needs the user's input
+	streams  chan struct{} // position streams (location.go)
 	live     map[uint64]liveNotify
 	tokens   float64
 	refilled time.Time
+}
+
+type locGrant struct {
+	ok      bool
+	precise bool
+	gen     uint64
 }
 
 type liveNotify struct {
@@ -48,14 +61,46 @@ type liveNotify struct {
 	tag string
 }
 
-// topSite returns the committed top-level document if it is an http(s)
-// document with an origin.
+// topSite returns the committed top-level document if it is a secure
+// http(s) document with an origin (permissions are for secure contexts).
 func (t *Tab) topSite() (broker.Doc, bool) {
 	top, ok := t.net.Docs.Top()
-	if !ok || top.Origin == "" || top.URL == nil || top.URL.Scheme != "http" && top.URL.Scheme != "https" {
+	if !ok || top.Origin == "" || top.URL == nil || top.URL.Scheme != "http" && top.URL.Scheme != "https" || !netload.IsPotentiallyTrustworthy(top.URL) {
 		return broker.Doc{}, false
 	}
 	return top, true
+}
+
+// currentSite returns the committed top-level document with its
+// generation; call it, then check the generation is still current under
+// perm.mu: a request seen with one document is never served for the
+// next (a commit of the document returned here, still running, ends
+// what is registered then).
+func (t *Tab) currentSite() (broker.Doc, uint64, bool) {
+	t.perm.mu.Lock()
+	gen := t.perm.gen
+	t.perm.mu.Unlock()
+	top, ok := t.topSite()
+	return top, gen, ok
+}
+
+// RefreshPermissions tells the tab its site's stored decisions again,
+// after the user changed them (Settings, site information).
+func (t *Tab) RefreshPermissions() {
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	t.sendPermState()
+}
+
+// sendPermState sends the committed site's decisions (under stateMu, so
+// they follow commits in order).
+func (t *Tab) sendPermState() {
+	var st proto.PermState
+	if top, ok := t.topSite(); ok && t.o.PermState != nil {
+		st = t.o.PermState(top.Origin)
+		st.Origin = top.Origin
+	}
+	t.mux.Notify(proto.KPermState, st.Encode())
 }
 
 // permCommitted runs on each commit (under stateMu): prompts of the old
@@ -64,6 +109,9 @@ func (t *Tab) topSite() (broker.Doc, bool) {
 func (t *Tab) permCommitted() {
 	t.clipReset() // the last paste was for the old document (clipboard.go)
 	t.perm.mu.Lock()
+	t.perm.gen++
+	t.perm.commit = time.Now()
+	t.perm.locGrant = locGrant{}
 	if t.perm.cancel != nil {
 		close(t.perm.cancel)
 		t.perm.cancel = nil
@@ -76,18 +124,15 @@ func (t *Tab) permCommitted() {
 			t.o.OnNotifyClose(n.id)
 		}
 	}
-	var st proto.PermState
-	if top, ok := t.topSite(); ok && t.o.PermState != nil {
-		st = t.o.PermState(top.Origin)
-		st.Origin = top.Origin
-	}
-	t.mux.Notify(proto.KPermState, st.Encode())
+	t.sendPermState()
 }
 
 // permRequest answers a KPermRequest: refused at once unless the claimed
-// origin is the committed top-level origin's, the user clicked or
-// pressed a key within activationWindow (one prompt per activation),
-// and no other prompt is shown.
+// origin is the committed top-level origin's, no other prompt is shown,
+// the tab is shown, and the user clicked or pressed a key in this
+// document within activationWindow (one prompt per activation). A
+// location prompt needs no input, as on the web, unless this document's
+// last one was refused.
 func (t *Tab) permRequest(m wire.Msg, r wire.Responder) {
 	q, err := proto.DecodePermRequest(m.Payload)
 	if err != nil {
@@ -95,23 +140,28 @@ func (t *Tab) permRequest(m wire.Msg, r wire.Responder) {
 		return
 	}
 	refuse := func() { r.Reply(proto.KPermRequest, proto.PermResult{Dismissed: true}.Encode()) }
-	top, ok := t.topSite()
-	last := t.lastActivation()
-	if !ok || q.Origin != top.Origin || t.o.OnPermission == nil || last.IsZero() || time.Since(last) > activationWindow {
+	top, gen0, ok := t.currentSite()
+	if !ok || q.Origin != top.Origin || t.o.OnPermission == nil || t.hidden.Load() {
 		refuse()
 		return
 	}
+	last := t.lastActivation()
+	fresh := !last.IsZero() && time.Since(last) <= activationWindow
 	t.perm.mu.Lock()
-	if t.perm.busy || !last.After(t.perm.used) {
+	needInput := q.Kind != proto.PermLocation || t.perm.locAsked == t.perm.gen+1
+	if t.perm.busy || t.perm.closed || t.perm.gen != gen0 || needInput && (!fresh || !last.After(t.perm.used) || !last.After(t.perm.commit)) {
 		t.perm.mu.Unlock()
 		refuse()
 		return
 	}
-	t.perm.busy, t.perm.used = true, last
+	t.perm.busy = true
+	if needInput {
+		t.perm.used = last
+	}
 	if t.perm.cancel == nil {
 		t.perm.cancel = make(chan struct{})
 	}
-	gone := t.perm.cancel
+	gone, gen := t.perm.cancel, t.perm.gen
 	t.perm.mu.Unlock()
 	q.Origin = top.Origin
 	go func() {
@@ -139,21 +189,41 @@ func (t *Tab) permRequest(m wire.Msg, r wire.Responder) {
 			res = proto.PermResult{Dismissed: true} // the document went away
 		default:
 		}
+		if q.Kind == proto.PermLocation {
+			t.perm.mu.Lock()
+			if t.perm.gen == gen {
+				if res.Allow && !res.Remember {
+					t.perm.locGrant = locGrant{ok: true, precise: res.Precise, gen: gen}
+				}
+				if !res.Allow {
+					t.perm.locAsked = gen + 1
+				}
+			}
+			t.perm.mu.Unlock()
+			// The browser coarsens what it sends; the tab learns stored
+			// decisions on commits.
+			res.Precise, res.Remember = res.Allow, false
+		}
 		r.Reply(proto.KPermRequest, res.Encode())
 	}()
 }
 
-// cleanText removes control and bidirectional override characters and
-// keeps at most max runes.
-func cleanText(s string, max int) string {
+// cleanText removes control and format characters (bidirectional
+// controls among them) and keeps at most max runes; a line break stays
+// if lines, else becomes a space.
+func cleanText(s string, max int, lines bool) string {
 	var b strings.Builder
 	n := 0
 	for _, c := range s {
 		if n >= max {
 			break
 		}
-		if c == utf8.RuneError || unicode.IsControl(c) || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069 || c == 0x200E || c == 0x200F {
-			if c == '\n' || c == '\t' {
+		if c == utf8.RuneError || unicode.IsControl(c) || unicode.Is(unicode.Cf, c) || c >= 0xFFF9 && c <= 0xFFFB {
+			switch {
+			case c == '\n' && lines:
+				b.WriteByte('\n')
+				n++
+			case c == '\n' || c == '\t':
 				b.WriteByte(' ')
 				n++
 			}
@@ -177,12 +247,17 @@ func (t *Tab) notify(m wire.Msg) {
 	failed := func() {
 		t.mux.Notify(proto.KNotifyEvent, proto.NotifyEvent{ID: tabID, Event: proto.NotifyFailed}.Encode())
 	}
-	top, ok := t.topSite()
+	top, gen0, ok := t.currentSite()
 	if !ok || n.Origin != top.Origin || t.o.OnNotify == nil {
 		failed()
 		return
 	}
 	t.perm.mu.Lock()
+	if t.perm.closed || t.perm.gen != gen0 {
+		t.perm.mu.Unlock()
+		failed()
+		return
+	}
 	now := time.Now()
 	if t.perm.refilled.IsZero() {
 		t.perm.tokens, t.perm.refilled = notifyBurst, now
@@ -203,7 +278,7 @@ func (t *Tab) notify(m wire.Msg) {
 		closing = append(closing, old.id)
 		delete(t.perm.live, tabID)
 	}
-	n.Tag = cleanText(n.Tag, 256)
+	n.Tag = cleanText(n.Tag, 256, false)
 	for id, l := range t.perm.live {
 		if n.Tag != "" && l.tag == n.Tag {
 			closing = append(closing, l.id) // a tag replaces its notification
@@ -229,12 +304,21 @@ func (t *Tab) notify(m wire.Msg) {
 		}
 	}
 	n.ID, n.Origin = id, top.Origin
-	n.Title, n.Body = cleanText(n.Title, 200), cleanText(n.Body, 1000)
+	n.Title, n.Body = cleanText(n.Title, 200, false), cleanText(n.Body, 1000, true)
 	if n.Dir != "ltr" && n.Dir != "rtl" {
 		n.Dir = "auto"
 	}
-	n.Lang = cleanText(n.Lang, 35)
+	n.Lang = cleanText(n.Lang, 35, false)
 	t.o.OnNotify(n, func(ev uint8) { t.notifyEvent(tabID, id, ev) })
+	// A commit or the tab's end may have closed it while it was being
+	// shown (before the UI had it): close it again now.
+	t.perm.mu.Lock()
+	l, still := t.perm.live[tabID]
+	still = still && l.id == id
+	t.perm.mu.Unlock()
+	if !still && t.o.OnNotifyClose != nil {
+		t.o.OnNotifyClose(id)
+	}
 }
 
 // notifyEvent passes an event of a shown notification to the tab, if it
@@ -280,6 +364,7 @@ func (t *Tab) notifyClose(m wire.Msg) {
 // ended).
 func (t *Tab) closeNotifications() {
 	t.perm.mu.Lock()
+	t.perm.closed = true
 	live := t.perm.live
 	t.perm.live = nil
 	t.perm.mu.Unlock()

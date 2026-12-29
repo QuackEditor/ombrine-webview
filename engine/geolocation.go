@@ -398,6 +398,7 @@ func (c *pageCapture) locationDecision(p *Page, pp *permPrompt, d PermissionDeci
 }
 
 func setLocationBlock(ps *profile.PrefStore, on bool) error {
+	defer permissionsChanged(ps)
 	value := "false"
 	if on {
 		value = "true"
@@ -423,4 +424,36 @@ func setLocationBlock(ps *profile.PrefStore, on bool) error {
 // SetLocationPermission updates both parts of the site choice atomically.
 func SetLocationPermission(ps *profile.PrefStore, origin string, v profile.Toggle, precise bool) error {
 	return setMediaPermission(ps, origin, PermissionLocation, v, precise)
+}
+
+// LocationPermission returns the stored location decision of a top-level
+// origin and, for allow, whether it is precise (tab processes:
+// ui/remotepage_perm.go decides there).
+func LocationPermission(ps *profile.PrefStore, topOrigin string) (v profile.Toggle, precise bool) {
+	o := canonPermOrigin(topOrigin)
+	if o == "" {
+		return profile.ToggleDefault, false
+	}
+	r := readPermData(ps).Origins[o]
+	return r.Location, r.Location == profile.ToggleAllow && r.Precise
+}
+
+// LocationBlocked reports the profile's "block every site" location
+// setting.
+func LocationBlocked(prof *profile.Profile) bool {
+	return prof != nil && string(prof.Prefs().Extra(locationBlockKey)) == "true"
+}
+
+// ApproximateLocation coarsens f for an approximate grant of topOrigin
+// as pages in this process do: a fixed grid per top-level origin keyed
+// by ps's salt, so every page and tab process of a site gets the same
+// cells. ok is false if the salt cannot be kept (the fix must then not
+// be given out).
+func ApproximateLocation(ps *profile.PrefStore, topOrigin string, f location.Fix) (location.Fix, bool) {
+	salt := deviceSalt(ps)
+	saved, _ := base64.StdEncoding.DecodeString(readPermData(ps).Salt)
+	if len(salt) != 32 || !bytes.Equal(saved, salt) {
+		return location.Fix{}, false
+	}
+	return approximate(f, salt, topOrigin), true
 }

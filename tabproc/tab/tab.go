@@ -280,6 +280,7 @@ func (t *tab) start(in proto.Init) error {
 		// perm.go: the browser decides
 		OnPermissionRequest: t.permRequest,
 		Notifier:            notifier{t},
+		Location:            remoteLocation{t},
 		OnJSDialog:          t.dialog,
 		OnNewTab:            t.openTab,
 		Downloads:           download.NewManager(download.Config{Forward: t.download}),

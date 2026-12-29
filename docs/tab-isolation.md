@@ -93,9 +93,10 @@ authentication (Basic, Digest) is answered in the browser: its loader
 meets the challenge and asks the user, with the engine's limits (one
 prompt at a time, at most eight a minute, none for 20 seconds from a
 server whose prompt was cancelled), so the credentials never reach the
-tab; saved logins are not filled in such prompts yet. Most other
-features (permissions, passwords, printing, the inspector) are not
-there yet. An iframe sandboxed by
+tab; saved logins are not filled in such prompts yet. The clipboard,
+notifications and location work (see "Permissions in tab processes");
+camera, microphone, screen sharing, passwords, printing and the
+inspector are not there yet. An iframe sandboxed by
 its `sandbox` attribute only is known to the browser by its URL's
 origin: a compromised tab can act as it, which is the limit accepted
 above (a tab can act as any frame it hosts). The tab reports discarded
@@ -272,8 +273,13 @@ itself (clipboard contents, a position, a notification on screen,
 camera frames) comes from the browser, so a compromised tab that
 skips the engine's checks gets nothing more. Stored decisions are
 stored and changed in the browser only; the tab gets those of its
-committed top-level origin on each commit, for `Notification.permission`
-and `navigator.permissions.query`.
+committed top-level origin on each commit and after the user changes
+them (Settings, site information), for `Notification.permission` and
+`navigator.permissions.query`. Only secure contexts (https, or http
+on the local machine) get permissions. A prompt dismissed three
+times is not shown again for a week, as in one process; a private
+window never asks for notifications and asks for the rest without
+remembering location.
 
 - **Clipboard.** Writes are accepted within 5 seconds of a user click
   or key press the browser delivered to that tab. Reads are answered
@@ -284,14 +290,21 @@ and `navigator.permissions.query`.
   the latest is kept.
 - **Prompts.** A request names the document's origin; the browser shows
   its own prompt for the recorded origins (as for an in-process page:
-  one at a time, only in the selected tab) and stores a remembered
-  decision itself.
+  one at a time, only in the shown tab) and stores a remembered
+  decision itself. A prompt needs a user click or key press in that
+  document within 5 seconds, one prompt per input; a location prompt
+  needs none unless the document's last one was refused.
 - **Notifications.** Shown by the browser only for an origin the
-  profile allows, with the browser's rate limits; clicks and closes go
-  back to the tab.
+  profile allows, with the browser's rate limits (per tab for now:
+  four at once then one per 2 seconds, eight open; a tag replaces
+  only that tab's notification); clicks and closes go back to the
+  tab, and a new document closes the old one's.
 - **Location.** The browser reads the position and coarsens it per
   top-level origin with the profile's key (every tab of a site gets the
-  same grid), and sends fixes only while the origin is allowed.
+  same grid), and sends fixes only while the origin is allowed: stored
+  in the profile, or for that document only. The tab's engine treats
+  every grant as precise and never sees the precise position of an
+  approximate one. A hidden tab gets no positions.
 - **Camera, microphone, screen.** Captured by the browser and streamed
   to the tab after the browser's prompt; the indicators and Stop are the
   browser's.

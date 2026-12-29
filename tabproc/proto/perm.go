@@ -10,6 +10,7 @@ import "browser/tabproc/wire"
 const (
 	PermNotifications = 1 + iota
 	PermClipboardRead
+	PermLocation
 	permEnd
 )
 
@@ -36,19 +37,24 @@ func DecodePermRequest(b []byte) (PermRequest, error) {
 }
 
 // PermResult is the user's answer: Allow, or a refusal (Dismissed: the
-// prompt was closed without a choice).
-type PermResult struct{ Allow, Dismissed bool }
+// prompt was closed without a choice). For location, Precise and
+// Remember (else for this document only); the tab always gets Precise
+// (the browser coarsens the positions it sends) and no Remember (it
+// learns stored decisions from PermState).
+type PermResult struct{ Allow, Dismissed, Precise, Remember bool }
 
 func (p PermResult) Encode() []byte {
 	var w wire.Writer
 	w.Bool(p.Allow)
 	w.Bool(p.Dismissed)
+	w.Bool(p.Precise)
+	w.Bool(p.Remember)
 	return w.Out()
 }
 
 func DecodePermResult(b []byte) (PermResult, error) {
 	r := wire.NewReader(b)
-	p := PermResult{Allow: r.Bool(), Dismissed: r.Bool()}
+	p := PermResult{Allow: r.Bool(), Dismissed: r.Bool(), Precise: r.Bool(), Remember: r.Bool()}
 	if r.Done() != nil || p.Allow && p.Dismissed {
 		return PermResult{}, ErrBad
 	}
@@ -65,8 +71,8 @@ const (
 // PermState is what the profile stores for the committed top-level
 // origin (Origin "": none, an opaque or local document).
 type PermState struct {
-	Origin                       string
-	Notifications, ClipboardRead uint8 // Decision*
+	Origin                                 string
+	Notifications, ClipboardRead, Location uint8 // Decision*
 }
 
 func (s PermState) Encode() []byte {
@@ -74,13 +80,14 @@ func (s PermState) Encode() []byte {
 	w.Str(clip(s.Origin, maxShort))
 	w.U8(s.Notifications)
 	w.U8(s.ClipboardRead)
+	w.U8(s.Location)
 	return w.Out()
 }
 
 func DecodePermState(b []byte) (PermState, error) {
 	r := wire.NewReader(b)
-	s := PermState{Origin: r.Str(maxShort), Notifications: r.U8(), ClipboardRead: r.U8()}
-	if r.Done() != nil || s.Notifications > DecisionBlock || s.ClipboardRead > DecisionBlock {
+	s := PermState{Origin: r.Str(maxShort), Notifications: r.U8(), ClipboardRead: r.U8(), Location: r.U8()}
+	if r.Done() != nil || s.Notifications > DecisionBlock || s.ClipboardRead > DecisionBlock || s.Location > DecisionBlock {
 		return PermState{}, ErrBad
 	}
 	return s, nil
@@ -171,4 +178,58 @@ func DecodeID(b []byte) (uint64, error) {
 		return 0, ErrBad
 	}
 	return id, nil
+}
+
+// LocationStart asks for positions (KLocation): High for high accuracy.
+type LocationStart struct{ High bool }
+
+func (l LocationStart) Encode() []byte {
+	var w wire.Writer
+	w.Bool(l.High)
+	return w.Out()
+}
+
+func DecodeLocationStart(b []byte) (LocationStart, error) {
+	r := wire.NewReader(b)
+	l := LocationStart{High: r.Bool()}
+	if r.Done() != nil {
+		return LocationStart{}, ErrBad
+	}
+	return l, nil
+}
+
+// LocationFix is one record of a KLocation stream: a position, or an
+// error (Code 1 denied, 2 unavailable) that ends the stream. Optional
+// measurements are NaN when unknown.
+type LocationFix struct {
+	Code                                       uint8
+	Latitude, Longitude, Accuracy              float64
+	Altitude, AltitudeAccuracy, Heading, Speed float64
+	Timestamp                                  int64
+}
+
+// LocationFixSize is the size of an encoded LocationFix.
+const LocationFixSize = 1 + 8*8
+
+func (f LocationFix) Encode() []byte {
+	var w wire.Writer
+	w.U8(f.Code)
+	for _, v := range []float64{f.Latitude, f.Longitude, f.Accuracy, f.Altitude, f.AltitudeAccuracy, f.Heading, f.Speed} {
+		w.F64(v)
+	}
+	w.U64(uint64(f.Timestamp))
+	return w.Out()
+}
+
+func DecodeLocationFix(b []byte) (LocationFix, error) {
+	if len(b) != LocationFixSize {
+		return LocationFix{}, ErrBad
+	}
+	r := wire.NewReader(b)
+	f := LocationFix{Code: r.U8(), Latitude: r.F64(), Longitude: r.F64(), Accuracy: r.F64(), Altitude: r.F64(),
+		AltitudeAccuracy: r.F64(), Heading: r.F64(), Speed: r.F64(), Timestamp: int64(r.U64())}
+	if r.Done() != nil || f.Code > 2 {
+		return LocationFix{}, ErrBad
+	}
+	return f, nil
 }

@@ -348,6 +348,7 @@ func SetMediaPermission(ps *profile.PrefStore, topOrigin, kind string, v profile
 	return setMediaPermission(ps, topOrigin, kind, v, false)
 }
 func setMediaPermission(ps *profile.PrefStore, topOrigin, kind string, v profile.Toggle, precise bool) error {
+	defer permissionsChanged(ps)
 	o := canonPermOrigin(topOrigin)
 	if o == "" {
 		return errors.New("engine: invalid origin")
@@ -448,6 +449,7 @@ func MediaPermissionSites(ps *profile.PrefStore) []MediaSiteSetting {
 // ClearMediaPermissions forgets every stored decision and embargo of
 // topOrigin ("" = of every origin).
 func ClearMediaPermissions(ps *profile.PrefStore, topOrigin string) error {
+	defer permissionsChanged(ps)
 	o := canonPermOrigin(topOrigin)
 	if topOrigin != "" && o == "" {
 		return errors.New("engine: invalid origin")

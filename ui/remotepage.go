@@ -52,8 +52,9 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
-	cfg   engine.Config
-	names bool // name the tab process after its site (remoteTabNames)
+	permStop func() // ends engine.WatchPermissions
+	cfg      engine.Config
+	names    bool // name the tab process after its site (remoteTabNames)
 	// Called only for a browser navigation, never a tab's claim/request.
 	internalNavigate func(string)
 
@@ -134,6 +135,9 @@ func (p *remotePage) failed(err error) {
 
 func (p *remotePage) start() error {
 	p.mu.Lock()
+	if p.permStop == nil && !p.closed {
+		p.permStop = engine.WatchPermissions(p.permissionsChanged) // remotepage_perm.go
+	}
 	p.startGen++
 	gen := p.startGen
 	p.mu.Unlock()
@@ -142,6 +146,7 @@ func (p *remotePage) start() error {
 		Clipboard:    p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,
+		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)
@@ -454,6 +459,9 @@ func (p *remotePage) Close() {
 	p.mu.Lock()
 	t := p.tab
 	p.closed = true
+	if p.permStop != nil {
+		p.permStop()
+	}
 	if p.closing != nil {
 		select {
 		case <-p.closing:

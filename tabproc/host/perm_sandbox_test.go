@@ -26,6 +26,7 @@ func TestTabNotifications(t *testing.T) {
 <button id=b style="display:block;width:300px;height:100px">ask</button>
 <script>
 document.title = "state " + Notification.permission
+document.onmousedown = e => { if (e.clientY > 120) document.title = "now " + Notification.permission }
 b.onclick = () => Notification.requestPermission().then(s => {
   document.title = "perm " + s
   if (s != "granted") return
@@ -93,4 +94,13 @@ b.onclick = () => Notification.requestPermission().then(s => {
 
 	tab.Navigate(srv.URL + "/again")
 	w.until(t, "the stored decision", func(s proto.State, _ *image.RGBA) bool { return s.Title == "state granted" })
+
+	// Blocked in Settings: the open page learns it.
+	mu.Lock()
+	stored = proto.DecisionBlock
+	mu.Unlock()
+	tab.RefreshPermissions()
+	time.Sleep(200 * time.Millisecond)
+	click(tab, 100, 150)
+	w.until(t, "the new decision", func(s proto.State, _ *image.RGBA) bool { return s.Title == "now denied" })
 }

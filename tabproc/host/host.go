@@ -16,10 +16,12 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/helper"
+	"browser/platform/location"
 	"browser/platform/sandbox"
 	"browser/tabproc"
 	"browser/tabproc/broker"
@@ -92,6 +94,14 @@ type Options struct {
 	// closes one (perm.go).
 	OnNotify      func(n Notification, events func(ev uint8))
 	OnNotifyClose func(id uint64)
+	// Location provides positions for the committed site while it is
+	// allowed: LocationDecision is the profile's decision for an origin
+	// (proto.Decision*; precise for an allow), else the user allowed it
+	// for this document. Coarsen makes an approximate position
+	// (location.go).
+	Location         location.Provider
+	LocationDecision func(origin string) (d uint8, precise bool)
+	Coarsen          func(origin string, f location.Fix) (location.Fix, bool)
 	// ProcessNames names the tab process after the site of its
 	// committed page (Linux: top, ps; off by default, as any local
 	// user can read process names).
@@ -133,6 +143,8 @@ type Tab struct {
 	act  activation // pageui.go
 	clip clipState  // clipboard.go
 	perm permState  // perm.go
+	// hidden: SetVisible(false) (no positions, no paste)
+	hidden atomic.Bool
 }
 
 type frameNote struct{ a frames.Announce }
@@ -163,6 +175,8 @@ func Start(o Options) (*Tab, error) {
 	}
 	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
 	t.clip.busy = make(chan struct{}, 1)
+	t.clip.reading = make(chan struct{}, 1)
+	t.perm.streams = make(chan struct{}, maxLocationStreams)
 	// HTTP authentication is answered in the browser: the challenge, the
 	// prompt and the credentials stay here (netload decides which
 	// requests may ask; the broker ends a prompt with its document).
@@ -445,6 +459,7 @@ func (t *Tab) ReadFrame(fn func(img *image.RGBA, changed image.Rectangle)) {
 // SetVisible tells the tab whether it is shown (a hidden page stops
 // animating and painting).
 func (t *Tab) SetVisible(v bool) error {
+	t.hidden.Store(!v)
 	if !v {
 		t.clipReset() // a hidden tab gets no paste (clipboard.go)
 	}
@@ -565,6 +580,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			return
 		}
 		t.permRequest(m, r)
+	case proto.KLocation:
+		t.location(m, r)
 	case proto.KNotify:
 		t.notify(m)
 	case proto.KNotifyClose:

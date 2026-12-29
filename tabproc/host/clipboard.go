@@ -26,6 +26,8 @@ const (
 	// after the user went on (any later key press, a new top-level
 	// document or hiding the tab ends it).
 	pasteWindow = 10 * time.Second
+	// clipWait bounds waiting for the system clipboard before a read.
+	clipWait = 3 * time.Second
 )
 
 var errClipDenied = errors.New("host: clipboard access refused")
@@ -41,6 +43,7 @@ type clipState struct {
 	pending   *string       // the latest accepted copy, not yet written (older ones are replaced)
 	writing   bool          // a goroutine writes pending
 	busy      chan struct{} // one system clipboard call at a time
+	reading   chan struct{} // one read waiting or running
 }
 
 // isPaste reports a paste shortcut as the engine takes them
@@ -126,24 +129,41 @@ func (t *Tab) clipGen() uint64 {
 
 // clipRead answers a KClipRead.
 func (t *Tab) clipRead(r wire.Responder) {
+	select {
+	case t.clip.reading <- struct{}{}:
+	default:
+		r.Error("host: clipboard busy") // another read of the tab waits
+		return
+	}
 	ok, gen := t.mayRead()
 	if t.o.Clipboard == nil || !ok {
+		<-t.clip.reading
 		r.Error(errClipDenied.Error())
 		return
 	}
 	s := r.Stream()
 	if wire.StreamErr(s) != nil {
+		<-t.clip.reading
 		r.Error("too many requests at once")
 		return
 	}
 	go func() {
+		defer func() { <-t.clip.reading }()
 		// The system clipboard may block (another program owns it): on
-		// its own goroutine, one call at a time per tab.
+		// its own goroutine, one call at a time per tab; a copy being
+		// written is waited for, a while.
+		wait := time.NewTimer(clipWait)
+		defer wait.Stop()
 		select {
 		case t.clip.busy <- struct{}{}:
 			defer func() { <-t.clip.busy }()
-		default:
+		case <-wait.C:
 			s.Close(errors.New("host: clipboard busy"))
+			return
+		case <-r.Canceled():
+			s.Close(nil)
+			return
+		case <-t.proc.Done():
 			return
 		}
 		text, err := t.o.Clipboard.ReadClipboard()

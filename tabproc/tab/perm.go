@@ -14,9 +14,9 @@ import (
 	"browser/tabproc/proto"
 )
 
-// permRequest forwards a prompt the engine asks for: notifications and
-// clipboard reading; other permissions are refused in tab processes for
-// now.
+// permRequest forwards a prompt the engine asks for: notifications,
+// clipboard reading and location; other permissions are refused in tab
+// processes for now.
 func (t *tab) permRequest(r engine.PermissionRequest, decide func(engine.PermissionDecision)) {
 	var kind uint8
 	switch {
@@ -24,6 +24,8 @@ func (t *tab) permRequest(r engine.PermissionRequest, decide func(engine.Permiss
 		kind = proto.PermNotifications
 	case r.ClipboardRead:
 		kind = proto.PermClipboardRead
+	case r.Location:
+		kind = proto.PermLocation
 	default:
 		decide(engine.PermissionDecision{})
 		return
@@ -48,7 +50,10 @@ func (t *tab) permRequest(r engine.PermissionRequest, decide func(engine.Permiss
 			decide(engine.PermissionDecision{Dismissed: true})
 			return
 		}
-		decide(engine.PermissionDecision{Allow: res.Allow, Dismissed: res.Dismissed})
+		// For location: allowed for this document (Remember false), and
+		// precise as far as the engine is concerned; the browser decides
+		// what it sends.
+		decide(engine.PermissionDecision{Allow: res.Allow, Dismissed: res.Dismissed, Precise: res.Precise})
 	}()
 }
 
@@ -77,6 +82,7 @@ func (t *tab) permState(s proto.PermState) {
 	engine.ClearNotificationPermissions(nil, "")
 	if t.perm.origin != "" {
 		engine.SetClipboardReadDecision(nil, t.perm.origin, profile.ToggleDefault)
+		engine.SetLocationPermission(nil, t.perm.origin, profile.ToggleDefault, false)
 	}
 	t.perm.origin = s.Origin
 	if s.Origin == "" {
@@ -84,6 +90,8 @@ func (t *tab) permState(s proto.PermState) {
 	}
 	engine.SetNotificationPermission(nil, s.Origin, toggle(s.Notifications))
 	engine.SetClipboardReadDecision(nil, s.Origin, toggle(s.ClipboardRead))
+	// Precise for the engine: the browser coarsens an approximate grant.
+	engine.SetLocationPermission(nil, s.Origin, toggle(s.Location), true)
 }
 
 // notifier shows the page's notifications through the browser.

@@ -8,6 +8,7 @@ package hostiletest
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/helper"
+	"browser/platform/location"
 	"browser/platform/sandbox"
 	"browser/tabproc"
 	"browser/tabproc/broker"
@@ -154,10 +156,36 @@ func (h *hostile) clipRead() string {
 
 // ask asks the browser for notifications for origin: "allow",
 // "refused" or "dismissed".
-func (h *hostile) ask(origin string) string {
+func (h *hostile) ask(origin string) string { return h.askKind(proto.PermNotifications, origin) }
+
+// position reads one record of a position stream: "lat N", "code N" or
+// "error".
+func (h *hostile) position() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	m, err := h.mux.Call(ctx, proto.KPermRequest, proto.PermRequest{Kind: proto.PermNotifications, Origin: origin}.Encode())
+	_, body, err := h.mux.CallStream(ctx, proto.KLocation, proto.LocationStart{}.Encode())
+	if err != nil || body == nil {
+		return "error"
+	}
+	defer body.Close()
+	b := make([]byte, proto.LocationFixSize)
+	if _, err := io.ReadFull(body, b); err != nil {
+		return "error"
+	}
+	f, err := proto.DecodeLocationFix(b)
+	switch {
+	case err != nil:
+		return "error"
+	case f.Code != 0:
+		return fmt.Sprintf("code %d", f.Code)
+	}
+	return fmt.Sprintf("lat %.2f", f.Latitude)
+}
+
+func (h *hostile) askKind(kind uint8, origin string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	m, err := h.mux.Call(ctx, proto.KPermRequest, proto.PermRequest{Kind: kind, Origin: origin}.Encode())
 	if err != nil {
 		return "error"
 	}
@@ -171,6 +199,14 @@ func (h *hostile) ask(origin string) string {
 		return "dismissed"
 	}
 	return "refused"
+}
+
+// fixedLocation reports one position.
+type fixedLocation struct{}
+
+func (fixedLocation) StartLocation(_, _ bool, report func(location.Fix, int)) func() {
+	go report(location.Fix{Latitude: 48.85, Longitude: 2.35, Accuracy: 10, Timestamp: time.Now().UnixMilli()}, 0)
+	return func() {}
 }
 
 func originOf(u string) string {
@@ -238,6 +274,14 @@ func (h *hostile) loop() {
 			h.report("first " + h.clipRead())
 		case strings.HasSuffix(u, "/perm"):
 			h.report("first " + h.ask(originOf(u)))
+		case strings.HasSuffix(u, "/locask"):
+			go func() {
+				before := h.position()
+				a := h.askKind(proto.PermLocation, originOf(u))
+				h.report("loc " + before + "," + a + "," + h.position())
+			}()
+		case strings.HasSuffix(u, "/locnoask"):
+			go func() { h.report("loc " + h.position()) }()
 		case strings.HasSuffix(u, "/clipnotify"):
 			h.mux.Notify(proto.KClipRead, nil)
 		case strings.HasSuffix(u, "/notify"):
@@ -470,7 +514,13 @@ func TestPermissionGates(t *testing.T) {
 			notified = append(notified, n.Origin+" "+n.Title)
 			mu.Unlock()
 		},
-		OnNotifyClose: func(uint64) {},
+		OnNotifyClose:    func(uint64) {},
+		Location:         fixedLocation{},
+		LocationDecision: func(string) (uint8, bool) { return proto.DecisionAsk, false },
+		Coarsen: func(_ string, f location.Fix) (location.Fix, bool) {
+			f.Latitude = 1
+			return f, true
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -493,6 +543,22 @@ func TestPermissionGates(t *testing.T) {
 	if got := next(); got != "asks dismissed,allow,dismissed" {
 		t.Fatalf("answers %q", got)
 	}
+	// The click before a new document allows no prompt there.
+	tab.SendInput(platform.MouseEvent{X: 1, Y: 1, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	tab.Navigate(srv.URL + "/perm")
+	if got := next(); got != "first dismissed" {
+		t.Fatalf("a prompt from the last document's input: %q", got)
+	}
+	// Location: a first prompt needs no input; the grant is for this
+	// document and approximate positions are coarsened by the browser.
+	tab.Navigate(srv.URL + "/locask")
+	if got := next(); got != "loc code 1,allow,lat 1.00" {
+		t.Fatalf("location: %q", got)
+	}
+	tab.Navigate(srv.URL + "/locnoask")
+	if got := next(); got != "loc code 1" {
+		t.Fatalf("a location grant kept for the next document: %q", got)
+	}
 	// An input older than the activation window allows no prompt.
 	tab.SendInput(platform.MouseEvent{X: 1, Y: 1, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
 	time.Sleep(5500 * time.Millisecond)
@@ -503,7 +569,7 @@ func TestPermissionGates(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	if len(asked) != 1 || asked[0] != srv.URL {
+	if len(asked) != 2 || asked[0] != srv.URL || asked[1] != srv.URL { // a notification prompt, then location
 		t.Fatalf("prompts %q", asked)
 	}
 	if len(notified) != 4 {

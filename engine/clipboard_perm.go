@@ -74,6 +74,7 @@ func loadClipPermLocked(ps *profile.PrefStore) clipPermData {
 }
 
 func updateClipPerm(ps *profile.PrefStore, origin string, fn func(r *clipPermRecord)) {
+	defer permissionsChanged(ps)
 	if canonPermOrigin(origin) != origin {
 		return
 	}

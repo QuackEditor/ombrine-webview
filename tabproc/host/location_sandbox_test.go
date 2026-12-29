@@ -1,0 +1,125 @@
+//go:build (linux && !android && !nogpu) || (windows && !nogpu)
+
+package host
+
+import (
+	"fmt"
+	"image"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"browser/netload"
+	"browser/platform/location"
+	"browser/tabproc/proto"
+)
+
+// fakeLocation reports a fixed position each time it is poked.
+type fakeLocation struct {
+	mu      sync.Mutex
+	precise []bool
+	report  func(location.Fix, int)
+}
+
+func (l *fakeLocation) StartLocation(precise, high bool, report func(location.Fix, int)) func() {
+	l.mu.Lock()
+	l.precise = append(l.precise, precise)
+	l.report = report
+	l.mu.Unlock()
+	go report(location.Fix{Latitude: 48.85, Longitude: 2.35, Accuracy: 10, Timestamp: time.Now().UnixMilli()}, 0)
+	return func() {}
+}
+
+func (l *fakeLocation) poke() {
+	l.mu.Lock()
+	r := l.report
+	l.mu.Unlock()
+	if r != nil {
+		r(location.Fix{Latitude: 48.85, Longitude: 2.35, Accuracy: 10, Timestamp: time.Now().UnixMilli()}, 0)
+	}
+}
+
+// The page watches its position: the browser asks (no input needed for
+// a first location prompt), and its approximate grant for this document
+// gets the browser's coarsened positions; a stored precise allow gets
+// the provider's; a block in Settings stops the watch.
+func TestTabLocation(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><title>t</title><script>
+let n = 0
+navigator.geolocation.watchPosition(p => document.title = "pos " + (++n) + " " + p.coords.latitude.toFixed(2),
+  e => document.title = "error " + e.code)
+</script>`))
+	}))
+	defer srv.Close()
+	var mu sync.Mutex
+	decision, precise := uint8(proto.DecisionAsk), false
+	asked := 0
+	loc := &fakeLocation{}
+	w := newWatcher()
+	tab, err := Start(Options{W: 64, H: 64, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		OnPermission: func(q proto.PermRequest, _ <-chan struct{}) proto.PermResult {
+			mu.Lock()
+			defer mu.Unlock()
+			asked++
+			if q.Kind != proto.PermLocation {
+				return proto.PermResult{}
+			}
+			return proto.PermResult{Allow: true} // approximate, this document
+		},
+		PermState: func(string) proto.PermState {
+			mu.Lock()
+			defer mu.Unlock()
+			return proto.PermState{Location: decision}
+		},
+		Location: loc,
+		LocationDecision: func(string) (uint8, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			return decision, precise
+		},
+		Coarsen: func(_ string, f location.Fix) (location.Fix, bool) {
+			f.Latitude, f.Longitude, f.Accuracy = 48.5, 2.5, 5000
+			return f, true
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	title := func() string {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.state.Title
+	}
+	tab.Navigate(srv.URL + "/")
+	w.until(t, "a position", func(s proto.State, _ *image.RGBA) bool { return s.Title != "t" && s.Title != "" })
+	if got := title(); got != "pos 1 48.50" {
+		t.Fatalf("approximate grant: %q, want the coarsened position", got)
+	}
+	loc.mu.Lock()
+	if fmt.Sprint(loc.precise) != "[false]" {
+		t.Fatalf("provider started precise=%v, want approximate", loc.precise)
+	}
+	loc.mu.Unlock()
+
+	// A stored precise allow, on the next document: no prompt.
+	mu.Lock()
+	decision, precise = proto.DecisionAllow, true
+	mu.Unlock()
+	tab.Navigate(srv.URL + "/precise")
+	w.until(t, "a precise position", func(s proto.State, _ *image.RGBA) bool { return s.Title == "pos 1 48.85" })
+	mu.Lock()
+	if asked != 1 {
+		t.Fatalf("%d prompts, want 1", asked)
+	}
+	// Blocked in Settings: the next position ends the watch.
+	decision = proto.DecisionBlock
+	mu.Unlock()
+	loc.poke()
+	w.until(t, "the watch ended", func(s proto.State, _ *image.RGBA) bool { return s.Title == "error 1" })
+}
