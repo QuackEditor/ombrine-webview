@@ -50,15 +50,16 @@ final class MediaCodecs implements MediaServer.Backend {
 
     /**
      * Tracks hardware Surfaces sent by the shell (layerID -> Surface) and
-     * active Surface-mode decoders bound to each layerID. Supplies a 1x1
-     * draining dummy Surface when a SurfaceView is temporarily destroyed
-     * (e.g. background audio playback while Activity is stopped).
+     * active Surface-mode decoders bound to each layerID. Makes the 1x1
+     * draining dummy Surfaces a decoder renders to while its SurfaceView
+     * is destroyed (e.g. background audio playback while the Activity is
+     * stopped). Each decoder gets its own: a Surface takes one producer
+     * at a time, so a shared one fails to connect (EINVAL) as soon as a
+     * second decoder (another tab's video) needs it.
      */
     static final class SurfaceRegistry {
         private final Map<Integer, Surface> surfaces = new HashMap<>();
         private final Map<Integer, Dec> decs = new HashMap<>();
-        private ImageReader dummyReader;
-        private Surface dummySurface;
         private HandlerThread dummyThread;
 
         private final AtomicLong rendered = new AtomicLong();
@@ -111,17 +112,17 @@ final class MediaCodecs implements MediaServer.Backend {
                     try { wait(Math.min(leftMs, 25)); } catch (InterruptedException e) { break; }
                 }
             }
-            return dummySurface();
+            return null;
         }
 
-        synchronized Surface dummySurface() {
-            if (dummySurface != null && dummySurface.isValid()) return dummySurface;
+        /** A new draining 1x1 Surface for one decoder; the caller closes it. */
+        synchronized ImageReader newDummy() {
             if (dummyThread == null) {
                 dummyThread = new HandlerThread("media-dummy");
                 dummyThread.start();
             }
             Handler h = new Handler(dummyThread.getLooper());
-            dummyReader = ImageReader.newInstance(1, 1, ImageFormat.PRIVATE, 2);
+            ImageReader dummyReader = ImageReader.newInstance(1, 1, ImageFormat.PRIVATE, 2);
             dummyReader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override public void onImageAvailable(ImageReader r) {
                     try {
@@ -130,8 +131,7 @@ final class MediaCodecs implements MediaServer.Backend {
                     } catch (RuntimeException ignored) { }
                 }
             }, h);
-            dummySurface = dummyReader.getSurface();
-            return dummySurface;
+            return dummyReader;
         }
 
         void noteRendered() {
@@ -179,11 +179,6 @@ final class MediaCodecs implements MediaServer.Backend {
             }
             surfaces.clear();
             decs.clear();
-            if (dummyReader != null) {
-                try { dummyReader.close(); } catch (RuntimeException ignored) { }
-                dummyReader = null;
-                dummySurface = null;
-            }
             if (dummyThread != null) {
                 dummyThread.quitSafely();
                 dummyThread = null;
@@ -395,6 +390,8 @@ final class MediaCodecs implements MediaServer.Backend {
         private volatile int layerID;
         private boolean configuredSurface;
         private MediaCodec codec;
+        /** this decoder's own draining Surface (SurfaceRegistry.newDummy) */
+        private ImageReader dummy;
         private final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         private MediaFormat outFormat;
         /** ByteBuffer mode: an output buffer that did not fit the last reply (-1: none) */
@@ -447,7 +444,7 @@ final class MediaCodecs implements MediaServer.Backend {
 
         private void startLocked(Surface s) throws Exception {
             boolean surfaceMode = layerID != 0;
-            Surface target = surfaceMode ? (s != null && s.isValid() ? s : registry.dummySurface()) : null;
+            Surface target = surfaceMode ? (s != null && s.isValid() ? s : dummySurface()) : null;
             codec = MediaCodec.createByCodecName(name);
             codec.configure(buildFormat(surfaceMode), target, null, 0);
             configuredSurface = surfaceMode;
@@ -455,11 +452,24 @@ final class MediaCodecs implements MediaServer.Backend {
             outFormat = null;
         }
 
-        void onSurfaceChanged(Surface s) {
-            if (layerID == 0) return;
-            Surface target = (s != null && s.isValid()) ? s : registry.dummySurface();
+        private Surface dummySurface() {
             synchronized (codecOpLock) {
+                if (dummy == null || !dummy.getSurface().isValid()) {
+                    if (dummy != null) {
+                        try { dummy.close(); } catch (RuntimeException ignored) { }
+                        dummy = null;
+                    }
+                    dummy = registry.newDummy();
+                }
+                return dummy.getSurface();
+            }
+        }
+
+        void onSurfaceChanged(Surface s) {
+            synchronized (codecOpLock) {
+                // a decoder closed meanwhile makes no placeholder
                 if (codec == null || layerID == 0 || !configuredSurface) return;
+                Surface target = (s != null && s.isValid()) ? s : dummySurface();
                 try {
                     codec.setOutputSurface(target);
                 } catch (Exception e) {
@@ -772,7 +782,7 @@ final class MediaCodecs implements MediaServer.Backend {
             draining = eosSent = eosSeen = false;
             pts.clear();
             boolean surfaceMode = layerID != 0;
-            Surface target = surfaceMode ? (s != null && s.isValid() ? s : registry.dummySurface()) : null;
+            Surface target = surfaceMode ? (s != null && s.isValid() ? s : dummySurface()) : null;
             try {
                 if (codec != null) {
                     codec.reset();
@@ -1018,6 +1028,10 @@ final class MediaCodecs implements MediaServer.Backend {
             synchronized (codecOpLock) {
                 heldBufs.clear();
                 closeCodecLocked();
+                if (dummy != null) {
+                    try { dummy.close(); } catch (RuntimeException ignored) { }
+                    dummy = null;
+                }
                 codecOpLock.notifyAll();
             }
         }
