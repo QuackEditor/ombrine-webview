@@ -39,5 +39,11 @@
   "aboutombrine.title": {"en": "Ombrine", "de": "Ombrine"},
   "aboutombrine.art_alt": {"en": "Ombrine fish swimming in an ink disc", "de": "Ombrine-Fisch, der in einer Tintenscheibe schwimmt"},
   "aboutombrine.card": {"en": "Ombrine (Argyrosomus regius). Up to 2 m long. Drums to find its friends. This browser is smaller, quieter, and sends no drumming to anyone.", "de": "Ombrine (Argyrosomus regius). Bis zu 2 m lang. Trommelt, um Freunde zu finden. Dieser Browser ist kleiner, leiser und sendet niemandem ein Trommeln."},
-  "aboutombrine.croak": {"en": "Croak", "de": "Trommellaut"}
+  "aboutombrine.croak": {"en": "Croak", "de": "Trommellaut"},
+  "aboutzombo.title": {"en": "Anything is possible", "de": "Alles ist möglich"},
+  "aboutzombo.art_alt": {"en": "Rings spinning forever", "de": "Endlos kreisende Ringe"},
+  "aboutzombo.hello": {"en": "Hello, internet friends.", "de": "Hallo, Internetfreunde."},
+  "aboutzombo.welcome": {"en": "You can do anything in Ombrine.", "de": "Mit Ombrine können Sie alles tun."},
+  "aboutzombo.limit": {"en": "Anything at all. The only limit is yourself.", "de": "Wirklich alles. Die einzige Grenze sind Sie selbst."},
+  "aboutzombo.nod": {"en": "A nod to zombo.com (1999), with a wave to xkcd 3338, “Internet Friends”.", "de": "Eine Anspielung auf zombo.com (1999), mit einem Gruß an xkcd 3338, „Internet Friends“."}
 }

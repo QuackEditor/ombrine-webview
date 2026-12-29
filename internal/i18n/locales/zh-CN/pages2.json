@@ -39,5 +39,11 @@
   "aboutombrine.title": {"en": "Ombrine", "zh-CN": "Ombrine"},
   "aboutombrine.art_alt": {"en": "Ombrine fish swimming in an ink disc", "zh-CN": "在墨色圆盘中游动的 Ombrine 鱼"},
   "aboutombrine.card": {"en": "Ombrine (Argyrosomus regius). Up to 2 m long. Drums to find its friends. This browser is smaller, quieter, and sends no drumming to anyone.", "zh-CN": "Ombrine（Argyrosomus regius）。体长可达2米。靠发出鼓鸣声寻找同伴。这款浏览器更小巧、更安静，也不会向任何人发送鼓鸣声。"},
-  "aboutombrine.croak": {"en": "Croak", "zh-CN": "鼓鸣声"}
+  "aboutombrine.croak": {"en": "Croak", "zh-CN": "鼓鸣声"},
+  "aboutzombo.title": {"en": "Anything is possible", "zh-CN": "一切皆有可能"},
+  "aboutzombo.art_alt": {"en": "Rings spinning forever", "zh-CN": "永不停歇旋转的圆环"},
+  "aboutzombo.hello": {"en": "Hello, internet friends.", "zh-CN": "你好，网友们。"},
+  "aboutzombo.welcome": {"en": "You can do anything in Ombrine.", "zh-CN": "在 Ombrine 中，您可以做任何事。"},
+  "aboutzombo.limit": {"en": "Anything at all. The only limit is yourself.", "zh-CN": "任何事都行。唯一的限制就是您自己。"},
+  "aboutzombo.nod": {"en": "A nod to zombo.com (1999), with a wave to xkcd 3338, “Internet Friends”.", "zh-CN": "致敬 zombo.com（1999），并向 xkcd 3338《Internet Friends》挥手致意。"}
 }
