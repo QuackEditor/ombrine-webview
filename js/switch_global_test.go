@@ -70,3 +70,27 @@ func TestGlobalSwitchFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestGlobalSwitchSymbols(t *testing.T) {
+	p := PrecompileScript("symbols.js", switchGlobalSource, PrecompileOptions{})
+	for _, last := range []string{"A", "B"} {
+		rt := New()
+		mustRun(t, rt, `const A=Symbol("x"), B=Symbol("x"), C=A, D=Symbol(),
+			E=Symbol(), F=Symbol(), G=Symbol(), H=Symbol(), I=Symbol(),
+			J=Symbol(), K=Symbol(), L=`+last)
+		v, err := rt.RunPrecompiled(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fc := v.obj().fn.code
+		index := fc.globalCases[fc.switches[0]]
+		if index == nil || index.symbols == nil || index.mixed != nil {
+			t.Fatal("expected a runtime-local symbol index")
+		}
+		got := mustRun(t, rt, `[A,B,C,I,J,K,L,Symbol("x"),Object(A),1n,null,"x"].map(selectCase).join()`).Export()
+		want := "1,2,1,10,10,11," + map[string]string{"A": "1", "B": "2"}[last] + ",0,0,0,0,0"
+		if got != want {
+			t.Errorf("L=%s: got %v, want %s", last, got, want)
+		}
+	}
+}
