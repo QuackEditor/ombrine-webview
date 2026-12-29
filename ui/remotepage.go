@@ -170,6 +170,7 @@ func (p *remotePage) start() error {
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
 		OnPointerLock: p.cfg.OnPointerLock, OnFullscreen: p.cfg.OnFullscreen,
+		OnMediaSession:   func(s host.MediaSession) { p.mediaSession(gen, s) },                  // remotepage_media.go
 		OnContextMenu:    func(m proto.ContextMenu, o host.Opener) { p.contextMenu(gen, m, o) }, // remotepage_menu.go
 		OnTouchSelection: func(s proto.TouchSelection) { p.touchSelection(gen, s) },
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
@@ -510,6 +511,9 @@ func (p *remotePage) onExit(gen uint64, e host.Exit) {
 	p.mu.Unlock()
 	p.endMenus() // remotepage_menu.go
 	c := p.cfg
+	if c.OnMediaSession != nil {
+		c.OnMediaSession(engine.MediaSession{State: "none"}) // the OS controls go with the process
+	}
 	if c.OnLoading != nil {
 		c.OnLoading(false)
 	}

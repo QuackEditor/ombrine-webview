@@ -14,4 +14,8 @@
     <string name="continue_temporary">Continuar em uma sessão temporária</string>
     <string name="channel_playback">Reprodução de mídia</string>
     <string name="playback_title">O Ombrine está reproduzindo áudio</string>
+    <string name="media_previous">Anterior</string>
+    <string name="media_play">Reproduzir</string>
+    <string name="media_pause">Pausar</string>
+    <string name="media_next">Próximo</string>
 </resources>
