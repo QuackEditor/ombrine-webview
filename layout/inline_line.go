@@ -89,83 +89,56 @@ func trailingHangable(para string, from, to int) int {
 	return to
 }
 
-// finish finalizes one line: trims trailing spaces, orders and positions
-// the parts, computes vertical alignment, applies text-align and emits
-// fragments.
-func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, hasContent bool) {
-	d := lb.d
-	items := d.items
-	para := d.para
-	// 1. trim trailing hangable spaces
+// trimHang takes the hanging white space off the end of a line, at most
+// excess wide, and reports whether it removed any. With keepPreserved it
+// stops at preserved (pre-wrap) spaces and tabs, newlines aside.
+func (lb *lineBreaker) trimHang(parts []part, excess float64, keepPreserved bool) bool {
+	para := lb.d.para
+	trimmed := false
 	for k := len(parts) - 1; k >= 0; k-- {
 		p := &parts[k]
-		it := &items[p.it]
+		it := &lb.d.items[p.it]
 		if it.kind == itClose || it.kind == itFloat || it.kind == itAbs || it.kind == itBR || it.kind == itOpen {
 			continue
 		}
 		if it.kind != itText {
 			break
 		}
-		hang := it.ws == css.WhiteSpaceCollapseCollapse || it.ws == css.WhiteSpaceCollapsePreserveBreaks || (it.ws == css.WhiteSpaceCollapsePreserve && !it.nowrap)
+		preserved := it.ws == css.WhiteSpaceCollapsePreserve
+		hang := it.ws == css.WhiteSpaceCollapseCollapse || it.ws == css.WhiteSpaceCollapsePreserveBreaks || (preserved && !it.nowrap)
 		if !hang {
 			break
 		}
-		for p.to > p.from {
-			if c := para[p.to-1]; c == ' ' || c == '\n' || (it.ws == css.WhiteSpaceCollapsePreserve && c == '\t') {
-				p.to--
-			} else if it.ws != css.WhiteSpaceCollapsePreserve && strings.HasSuffix(para[p.from:p.to], ogham) {
+		for p.to > p.from && excess > eps {
+			c := para[p.to-1]
+			if !preserved && strings.HasSuffix(para[p.from:p.to], ogham) {
 				// CSS Text 3 §4.1.2: a collapsible ogham space mark at
 				// the end of the line goes with the spaces
+				excess -= it.textWidth(p.to-len(ogham), p.to)
 				p.to -= len(ogham)
-			} else {
+				trimmed = true
+				continue
+			}
+			if c != ' ' && c != '\n' && !(preserved && c == '\t') || preserved && keepPreserved && c != '\n' {
 				break
 			}
+			excess -= it.textWidth(p.to-1, p.to)
+			p.to--
+			trimmed = true
 		}
 		if p.to > p.from {
 			break
 		}
 	}
-	// 1b. other space separators (U+3000 and the like) left at the end of
-	// the line hang: drawn, but not counted when aligning the line
-	// (only when the overflow needs it before a forced break in
-	// pre-wrap)
-	hangW, conditional := 0.0, false
-	// the hanging text: from byte hq of part hp to the end of the line;
-	// hpLast is its logically last part
-	hp, hq := -1, 0
-	var hangPartW []float64 // the hanging width in each part
-	for k := len(parts) - 1; k >= 0; k-- {
-		p := &parts[k]
-		it := &items[p.it]
-		if it.kind == itBR {
-			conditional = true
-		}
-		if it.kind == itClose || it.kind == itFloat || it.kind == itAbs || it.kind == itBR || it.kind == itOpen {
-			continue
-		}
-		if it.kind != itText || !hangsSpaces(it) {
-			break
-		}
-		q := trailingHangable(para, p.from, p.to)
-		if q < p.to {
-			w := it.textWidth(q, p.to)
-			hangW += w
-			hp, hq = k, q
-			if hangPartW == nil {
-				hangPartW = make([]float64, len(parts))
-			}
-			hangPartW[k] = w
-		}
-		if it.ws == css.WhiteSpaceCollapsePreserve {
-			conditional = conditional || lastLine
-		} else {
-			conditional = false
-		}
-		if q > p.from {
-			break
-		}
-	}
-	// 2. widths
+	return trimmed
+}
+
+// measure sets the advance of every part of a line that starts x from the
+// content start edge, and returns their sum.
+func (lb *lineBreaker) measure(parts []part, x float64) float64 {
+	d := lb.d
+	items := d.items
+	para := d.para
 	total := 0.0
 	// the run of consecutive parts of one text item being measured
 	runIt, runFrom, runTo, runW := -1, 0, 0, 0.0
@@ -201,16 +174,76 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 	// tab size from the content start edge, skipping a stop closer than
 	// half a space (Blink's Font::TabWidth)
 	if !d.hasBidi {
-		x := left + ind
 		for k := range parts {
 			p := &parts[k]
 			it := &items[p.it]
+			p.tabs = p.tabs[:0]
 			if it.kind == itText && it.ws != css.WhiteSpaceCollapseCollapse && strings.IndexByte(para[p.from:p.to], '\t') >= 0 {
 				total -= p.w
 				p.w = lb.tabWidths(p, it, x)
 				total += p.w
 			}
 			x += p.w
+		}
+	}
+	return total
+}
+
+// finish finalizes one line: trims trailing spaces, orders and positions
+// the parts, computes vertical alignment, applies text-align and emits
+// fragments.
+func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, hasContent bool) {
+	d := lb.d
+	items := d.items
+	para := d.para
+	// 1. trim trailing hangable spaces. Preserved spaces before a forced
+	// break or the end of the block hang only as far as they overflow
+	// (CSS Text 3 §4.1.2), so those are trimmed after measuring.
+	lb.trimHang(parts, math.Inf(1), lastLine)
+	// 2. widths
+	total := lb.measure(parts, left+ind)
+	// (twice at most: measure rounds up, so the first trim can fall just short)
+	for n := 0; n < 2 && lastLine && total > avail+eps && lb.trimHang(parts, total-avail, false); n++ {
+		total = lb.measure(parts, left+ind)
+	}
+	// 2c. what is left at the end of the line, spaces and other space
+	// separators (U+3000 and the like), hangs:
+	// drawn, but not counted when aligning the line
+	// (only when the overflow needs it before a forced break in
+	// pre-wrap)
+	hangW, conditional := 0.0, false
+	// the hanging text: from byte hq of part hp to the end of the line
+	hp, hq := -1, 0
+	var hangPartW []float64 // the hanging width in each part
+	for k := len(parts) - 1; k >= 0; k-- {
+		p := &parts[k]
+		it := &items[p.it]
+		if it.kind == itBR {
+			conditional = true
+		}
+		if it.kind == itClose || it.kind == itFloat || it.kind == itAbs || it.kind == itBR || it.kind == itOpen {
+			continue
+		}
+		if it.kind != itText || !hangsSpaces(it) {
+			break
+		}
+		q := trailingHangable(para, p.from, p.to)
+		if q < p.to {
+			w := it.textWidth(q, p.to)
+			hangW += w
+			hp, hq = k, q
+			if hangPartW == nil {
+				hangPartW = make([]float64, len(parts))
+			}
+			hangPartW[k] = w
+		}
+		if it.ws == css.WhiteSpaceCollapsePreserve {
+			conditional = conditional || lastLine
+		} else {
+			conditional = false
+		}
+		if q > p.from {
+			break
 		}
 	}
 	// 3. visual order

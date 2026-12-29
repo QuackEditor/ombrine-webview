@@ -440,24 +440,19 @@ func (l *lctx) ifcMinMax(root *Box, cbW float64) (float64, float64) {
 		k := b
 		// trim the trailing spaces the line builder hangs (not white-space:
 		// pre ones, which stay in the line's width)
-		kl := k
 		if hangsSpaces(it) {
 			k = trailingHangable(para, a, b)
-			kl = k
-			if it.ws == css.WhiteSpaceCollapsePreserve {
-				// pre-wrap: space separators before a forced break hang
-				// only as far as they overflow, so max-content holds them
-				for kl = b; kl > a && para[kl-1] == ' '; kl-- {
-				}
-			}
 		}
 		tr := it.textWidth(k, b)
 		seg.add(w, tr, k == a)
-		trl := tr
-		if kl != k {
-			trl = it.textWidth(kl, b)
+		// a max-content line ends at a forced break or the end of the
+		// block, where preserved spaces (and space separators) hang only
+		// if they don't fit
+		if it.ws == css.WhiteSpaceCollapsePreserve {
+			line.add(w, 0, false)
+		} else {
+			line.add(w, tr, k == a)
 		}
-		line.add(w, trl, kl == a)
 	}
 	addText = func(it *inlineItem, a, b int) {
 		cs := it.style
