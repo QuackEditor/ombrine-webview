@@ -2204,7 +2204,13 @@ func (w *Window) installMedia() {
 	})
 	me.Method("canPlayType", 1, func(c *Call) js.Value { c.Need(1); return Str(w.canPlayTypeHere(c.Str(0))) })
 	me.PromiseMethod("play", 0, func(c *Call) js.Value { return m(c).play() })
-	me.Method("pause", 0, func(c *Call) js.Value { m(c).pause(); return js.Undefined })
+	me.Method("pause", 0, func(c *Call) js.Value {
+		x := m(c)
+		if !x.keepYouTubePlaying() {
+			x.pause()
+		}
+		return js.Undefined
+	})
 	me.Getter("sinkId", func(c *Call) js.Value { return Str(w.mediaSinkID(c.Node())) })
 	me.PromiseMethod("setSinkId", 1, func(c *Call) js.Value {
 		// device check and its limits: webaudio_sink.go

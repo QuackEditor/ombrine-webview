@@ -396,6 +396,8 @@ func (w *Window) MediaSessionAction(action string) bool {
 		return false
 	}
 	defer w.guard("MediaSessionAction", w.depth)
+	w.mediaActionDepth++
+	defer func() { w.mediaActionDepth-- }()
 	d := w.rt.NewObject()
 	_ = d.Set(w.rt, "action", Str(action))
 	if _, err := w.rt.Call(h, js.Undefined, d.Value()); err != nil {

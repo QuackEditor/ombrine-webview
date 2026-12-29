@@ -229,6 +229,9 @@ type Window struct {
 	cloneables   []cloneable                             // structured cloning of platform objects (RegisterCloneable)
 	cloneH       *js.Object
 
+	youtubeBackground bool // youtube_background.go: script-visible visibility only
+	mediaActionDepth  int  // trusted input / Media Session handler scope
+
 	elementHooks     func(n *dom.Node) js.HostHooks // exotic element wrappers (forms, ...)
 	hidden           bool
 	media            *mediaState        // media elements (media.go)
@@ -331,6 +334,7 @@ type rejection struct {
 // whose global object is the window.
 func NewWindow(h Host, opts Options) *Window {
 	w := newWindowCore(h, opts)
+	w.youtubeBackground = youtubeBackgroundURL(w.docURL())
 	// Bind inspection to this particular window. Workers and worklets
 	// inherit Options.NetContext, never the document's inspection tag.
 	if host, ok := h.(interface {

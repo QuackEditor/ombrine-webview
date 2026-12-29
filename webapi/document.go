@@ -385,13 +385,17 @@ func (w *Window) installDocument() {
 	})
 	d.Method("queryCommandState", 1, func(c *Call) js.Value { return Bool(false) })
 	d.Method("queryCommandValue", 1, func(c *Call) js.Value { return Str("") })
-	d.Getter("visibilityState", func(c *Call) js.Value {
-		if w.hidden {
-			return Str("hidden")
-		}
-		return Str("visible")
-	})
-	d.Getter("hidden", func(c *Call) js.Value { return Bool(w.hidden) })
+	for _, name := range []string{"visibilityState", "webkitVisibilityState"} {
+		d.Getter(name, func(c *Call) js.Value {
+			if w.scriptHidden() {
+				return Str("hidden")
+			}
+			return Str("visible")
+		})
+	}
+	for _, name := range []string{"hidden", "webkitHidden"} {
+		d.Getter(name, func(c *Call) js.Value { return Bool(w.scriptHidden()) })
+	}
 	d.Method("elementFromPoint", 2, func(c *Call) js.Value {
 		c.Need(2)
 		return w.Wrap(w.elementFromPoint(c.Num(0), c.Num(1)))

@@ -53,6 +53,15 @@ disables it). When it fires, the script gets the console warning
 available. `MaxWorkers`, `WorkerMemoryLimit` and `WorkerTimeLimit`
 configure dedicated workers (see Messaging and workers).
 
+YouTube background playback (`youtube_background.go`) is a native,
+per-document compatibility policy for HTTP(S) `youtube.com` and
+`youtube-nocookie.com` hosts and their subdomains, including Music and
+embedded players. Scripts see a visible document and do not receive
+background visibility/blur events. Automatic script pauses of a playing
+background element are ignored; native controls and trusted input or
+Media Session handlers still pause it. Real visibility, timer throttling,
+autoplay permission and navigation/cache cleanup keep their normal policy.
+
 ### Host
 
 The interface is defined in `host.go`. Optional extensions are discovered

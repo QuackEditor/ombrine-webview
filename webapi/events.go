@@ -204,6 +204,17 @@ func (w *Window) TargetValue(t dom.EventTarget) js.Value {
 func (w *Window) DispatchEvent(target *dom.Node, ev *dom.Event) (notCanceled bool) {
 	notCanceled = true
 	defer w.guard("DispatchEvent", w.depth)
+	var eventTarget dom.EventTarget = w
+	if target != nil {
+		eventTarget = target
+	}
+	if w.suppressYouTubeBackgroundEvent(eventTarget, ev.Type) {
+		return true
+	}
+	if w.youtubeBackground && mediaUserInputEvent(ev.Type) {
+		w.mediaActionDepth++
+		defer func() { w.mediaActionDepth-- }()
+	}
 	ev.IsTrusted = true
 	if ev.TimeStamp == 0 {
 		ev.TimeStamp = w.nowMS()
@@ -245,6 +256,13 @@ func uiEventComposed(ev *dom.Event) bool {
 // JS-only target).
 func (w *Window) DispatchTo(t dom.EventTarget, ev *dom.Event) bool {
 	defer w.guard("DispatchTo", w.depth)
+	if w.suppressYouTubeBackgroundEvent(t, ev.Type) {
+		return true
+	}
+	if w.youtubeBackground && mediaUserInputEvent(ev.Type) {
+		w.mediaActionDepth++
+		defer func() { w.mediaActionDepth-- }()
+	}
 	ev.IsTrusted = true
 	if ev.TimeStamp == 0 {
 		ev.TimeStamp = w.nowMS()

@@ -24,6 +24,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- YouTube and YouTube Music keep playing when their tab or the browser
+  goes into the background. Manual pause and playback controls still
+  work, and background rendering and timer throttling stay in effect.
 - A table inside a grid now fills its column instead of shrinking to
   its content, and an `inline-grid` of icons or boxes without text sits
   on the text line instead of resting on its bottom edge. Contributed
