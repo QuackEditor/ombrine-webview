@@ -856,6 +856,9 @@ func (n *Net) OpaqueClient(parent, id DocID, sandbox bool, claimed string) (DocI
 	if id != 0 {
 		return id, n.Docs.makeOpaque(id, sandbox)
 	}
+	if parent == 0 {
+		return 0, ErrDenied // a tab has one top-level record
+	}
 	u := &url.URL{Scheme: "about", Opaque: "blank"}
 	if c, err := url.Parse(claimed); err == nil && claimed != "" {
 		switch strings.ToLower(c.Scheme) {

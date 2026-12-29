@@ -30,6 +30,7 @@ import (
 type docState struct {
 	client      uint64
 	frameClient uint64 // broker-issued ID; never inherited by blank documents
+	opaqueAsked bool   // opaqueClient ran (responseClient runs twice per frame)
 
 	certificateChain netload.CertificateChain
 	disabledRoot     bool
@@ -494,8 +495,8 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	if ds.org.IsZero() {
 		ds.org = origin.NewOpaque()
 	}
-	if !ds.org.IsOpaque() && creator != nil && (aboutName(u) == "blank" || aboutName(u) == "srcdoc") {
-		ds.client = creator.client
+	if creator != nil && (aboutName(u) == "blank" || aboutName(u) == "srcdoc") && (!ds.org.IsOpaque() || ds.org.SameOrigin(creator.org)) {
+		ds.client = creator.client // also an opaque creator's own record: the same origin
 	}
 	if clientNext != 0 && !ds.org.IsOpaque() && aboutName(u) != "blank" && aboutName(u) != "srcdoc" {
 		ds.client = clientNext // as responseClient, which runs after
@@ -829,8 +830,8 @@ func (ds *docState) responseClient(resp *netload.Response) {
 	if resp == nil {
 		return
 	}
-	if ds.parent != nil {
-		ds.frameClient = resp.Client
+	if ds.parent != nil && !ds.opaqueAsked {
+		ds.frameClient = resp.Client // (a second pass keeps the opaque record opaqueClient got)
 	}
 	if !ds.org.IsOpaque() && aboutName(ds.url) != "blank" && aboutName(ds.url) != "srcdoc" {
 		ds.client = resp.Client
@@ -845,9 +846,10 @@ func (ds *docState) responseClient(resp *netload.Response) {
 // record its response came with (a data: page has the tab's own).
 func (ds *docState) opaqueClient(id uint64) {
 	f := ds.p.cfg.OpaqueClient
-	if f == nil || !ds.org.IsOpaque() || ds.parent == nil && id == 0 || ds.client != 0 {
-		return // (an opaque document's client is only ever its own record)
+	if f == nil || !ds.org.IsOpaque() || ds.parent == nil && id == 0 || ds.client != 0 || ds.opaqueAsked {
+		return // (an opaque document's client is only ever its own record or its creator's; asked once)
 	}
+	ds.opaqueAsked = true
 	var parent uint64
 	if ds.parent != nil {
 		parent = ds.parent.client

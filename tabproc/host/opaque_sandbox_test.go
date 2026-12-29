@@ -81,6 +81,7 @@ func TestTabOpaqueFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.until(t, "the page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "top" })
+	wait("/top.png", "/sb.png", "/data.png", "/data2.png") // the first load done
 	// a second load: the cookie set by the first goes with same-site requests
 	mu.Lock()
 	clear(hits)
@@ -90,12 +91,22 @@ func TestTabOpaqueFrames(t *testing.T) {
 	}
 	wait("/top.png", "/sb.png", "/data.png", "/data2.png")
 	mu.Lock()
-	if hits["/top.png"] == "" || hits["/sb.png"] != "" {
-		t.Errorf("cookies: page %q, sandboxed frame %q", hits["/top.png"], hits["/sb.png"])
+	if hits["/top.png"] == "" {
+		t.Error("the page's image went without its cookie")
+	}
+	for _, p := range []string{"/sb.png", "/data.png", "/data2.png"} {
+		if hits[p] != "" {
+			t.Errorf("%s went with cookie %q", p, hits[p])
+		}
 	}
 	mu.Unlock()
 	if err := tab.Navigate(srv.URL + "/csp"); err != nil {
 		t.Fatal(err)
 	}
 	wait("/csp.png")
+	mu.Lock()
+	if c := hits["/csp.png"]; c != "" {
+		t.Errorf("the CSP-sandboxed page's image went with cookie %q", c)
+	}
+	mu.Unlock()
 }
