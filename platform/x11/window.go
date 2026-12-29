@@ -697,9 +697,9 @@ func (w *Window) handle(ev [32]byte) {
 		state := le.Uint16(ev[28:])
 		x, y := i16at(ev[24:]), i16at(ev[26:])
 		mods := w.keymap().mods(state)
-		w.smooth.pointer(true, x, y, mods)
+		w.scrollPointer(true, x, y, mods)
 		if detail >= 4 && detail <= 7 {
-			if code == evButtonPress && !w.smooth.emulated(le.Uint32(ev[4:])) {
+			if code == evButtonPress && !w.smooth.emulated(le.Uint32(ev[4:]), detail) {
 				we := ptypes.WheelEvent{X: x, Y: y, DeltaMode: ptypes.DeltaPixel, Mods: mods}
 				switch detail {
 				case 4:
@@ -742,7 +742,7 @@ func (w *Window) handle(ev [32]byte) {
 		}
 		state := le.Uint16(ev[28:])
 		x, y, mods := i16at(ev[24:]), i16at(ev[26:]), w.keymap().mods(state)
-		w.smooth.pointer(true, x, y, mods)
+		w.scrollPointer(true, x, y, mods)
 		if dx, dy, lx, ly, ok := w.lockedMotion(x, y, le.Uint16(ev[2:])); ok { // pointerlock.go
 			if dx != 0 || dy != 0 {
 				w.emit(ptypes.MouseEvent{X: lx, Y: ly, DX: float64(dx), DY: float64(dy),
@@ -759,7 +759,7 @@ func (w *Window) handle(ev [32]byte) {
 		state := le.Uint16(ev[28:])
 		// Also for grabs: raw scrolling goes on while another client has
 		// the pointer.
-		w.smooth.pointer(code == evEnterNotify, i16at(ev[24:]), i16at(ev[26:]), w.keymap().mods(state))
+		w.scrollPointer(code == evEnterNotify, i16at(ev[24:]), i16at(ev[26:]), w.keymap().mods(state))
 		if ev[30] != 0 /* mode Normal */ {
 			return
 		}

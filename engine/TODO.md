@@ -1666,14 +1666,11 @@ own animations), unchanged.
 - Fallback reasons are now counted: tileStats.fallback, layout Tree.SplitFailure, public
   Doc.ScrollStats (tiled/direct frames, fallback reasons, declined wheel reasons, checkerboard
   frames, animations); perfbench writes a `scroll-stats:` line to each ours run's stderr log.
-- Smooth wheel scrolling on the compositor (scrollAnim, Chromium's curve and inverse-delta
-  duration, retargeting keeps the speed; Config.NoSmoothScroll, prefers-reduced-motion; deltas
-  under 40 px jump). Left: wheel scrolls the loop makes itself (declined wheel events, nested
-  scrollers) still jump; scrollTo/scrollBy/scrollIntoView({behavior:'smooth'}) are instant
-  (webapi/scrollintoview.go; an engine smooth-scroll entry point driving the same scrollAnim
-  from the loop would serve both: wanted); the platform backends do not say whether a wheel
-  delta is precise (touchpad) — the 40 px threshold stands in (ptypes.WheelEvent needs a
-  Precise flag: platform TODO).
+- The compositor animates mouse wheel notches with Chromium's curve when
+  enabled. Precise pixel streams without native phases follow a fractional
+  target on both the compositor and the loop. Reduced motion and
+  Config.NoSmoothScroll disable both animations. Native gesture phases
+  track directly. Left: notched wheel scrolling on the loop still jumps.
 - Checkerboarding on fast threaded scrolls: bands ahead now grow with the scroll speed
   (prepaintAhead: what 0.4 s of the scroll covers, up to 12 bands; at least 2 prepainted per
   frame while fast). Not measured on booking/decathlon/zalando yet.
@@ -1770,8 +1767,8 @@ own animations), unchanged.
   backdrop groups go into layers above what they overlap; the backdrops are applied over the
   layers below before compositing their layer (also by the compositor, moved with the scroll).
 - Fractional offsets: renderStep paints at the offset snapped to whole device pixels (hit testing and
-  script keep the exact one); a compositor wheel from a fractional offset lands on the nearest
-  device pixel instead of declining. TestCompositorFractionalOffset.
+  script keep the exact one). Precise wheel input retains the exact offset across commits.
+  TestCompositorFractionalOffset, TestPreciseWheelScroll.
 - Viewport horizontal scrollbar: captured with the viewport layer (it does not depend on the
   vertical offset) instead of declining "scrollbar". TestCompositorHorizontalBar.
 - Low-resolution fill (lowres.go): an idle page paints 1/4-scale bands of the whole document (16 MB

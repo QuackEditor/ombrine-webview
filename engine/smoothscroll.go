@@ -13,7 +13,7 @@ import (
 // Programmatic CSSOM View smooth scrolling (scroll-behavior: smooth and
 // {behavior: "smooth"} on scroll/scrollTo/scrollBy/scrollIntoView,
 // scrollTop/scrollLeft setters, fragment navigation and same-document
-// history traversal) and scrollend event delivery.
+// history traversal), precision wheel scrolling and scrollend delivery.
 //
 // Each active smooth scroll is keyed by its scroll container node (nil
 // for the document's viewport) in docState.smoothScrolls. When no smooth
@@ -23,8 +23,8 @@ import (
 // animations in one document against hostile scripts.
 const maxSmoothScrollsPerDoc = 256
 
-// progScrollAnim is a running programmatic 2D smooth scroll of one
-// scrolling box (viewport or element).
+// progScrollAnim is a running 2D smooth scroll of one scrolling box
+// (viewport or element) on the event loop.
 type progScrollAnim struct {
 	fromX, fromY   float64
 	toX, toY       float64
@@ -32,6 +32,7 @@ type progScrollAnim struct {
 	dur            time.Duration
 	slopeX, slopeY float64
 	moved          bool
+	continuous     bool // precision wheel input, retargeted between frames
 }
 
 // progSmoothDuration returns Chromium's DELTA_BASED smooth-scroll
@@ -53,6 +54,11 @@ func evalScrollCurve(slope, t float64) float64 {
 }
 
 func (a *progScrollAnim) at(now time.Time) (x, y float64, done bool) {
+	if a.continuous {
+		x = followScroll(a.fromX, a.toX, now.Sub(a.start))
+		y = followScroll(a.fromY, a.toY, now.Sub(a.start))
+		return x, y, x == a.toX && y == a.toY
+	}
 	t := float64(now.Sub(a.start)) / float64(a.dur)
 	if !(t < 1) || a.dur <= 0 {
 		return a.toX, a.toY, true
@@ -205,7 +211,7 @@ func (ds *docState) scrollViewportOpts(x, y float64, hasX, hasY, rel bool, b web
 		ds.applyViewportScroll(t, tx, ty, true, moved)
 		return ds.scrollX, ds.scrollY
 	}
-	rx, ry := ds.startSmoothScroll(nil, ox, oy, tx, ty)
+	rx, ry := ds.startSmoothScroll(nil, ox, oy, tx, ty, false)
 	if compEnd {
 		if a := ds.smoothScrolls[nil]; a != nil {
 			a.moved = true
@@ -260,19 +266,35 @@ func (ds *docState) scrollElementOpts(n *dom.Node, x, y float64, hasX, hasY, rel
 		ds.applyElementScroll(t, n, tx, ty, true, moved)
 		return t.ScrollPosition(n)
 	}
-	return ds.startSmoothScroll(n, ox, oy, tx, ty)
+	return ds.startSmoothScroll(n, ox, oy, tx, ty, false)
 }
 
-// startSmoothScroll starts or retargets a programmatic smooth scroll on
+// followWheel uses the loop's existing animation clock for horizontal
+// motion, nested scrollers and other gestures the compositor declined.
+func (ds *docState) followWheel(n *dom.Node, x, y, dx, dy, maxX, maxY float64) bool {
+	if a := ds.smoothScrolls[n]; a != nil && a.continuous {
+		a.toX = clampScrollAxis(a.toX+dx, maxX)
+		a.toY = clampScrollAxis(a.toY+dy, maxY)
+		return true
+	}
+	tx, ty := clampScrollAxis(x+dx, maxX), clampScrollAxis(y+dy, maxY)
+	if tx == x && ty == y {
+		return false
+	}
+	ds.startSmoothScroll(n, x, y, tx, ty, true)
+	return true
+}
+
+// startSmoothScroll starts or retargets a smooth scroll on
 // n (nil: viewport) from (ox, oy) to clamped target (tx, ty).
-func (ds *docState) startSmoothScroll(n *dom.Node, ox, oy, tx, ty float64) (float64, float64) {
+func (ds *docState) startSmoothScroll(n *dom.Node, ox, oy, tx, ty float64, continuous bool) (float64, float64) {
 	cur := ds.smoothScrolls[n]
 	// A repeat smooth scroll to the same destination is a no-op so it
 	// does not reset an ongoing smooth scroll's curve.
-	if cur != nil && math.Abs(cur.toX-tx) < 0.5 && math.Abs(cur.toY-ty) < 0.5 {
+	if cur != nil && !cur.continuous && !continuous && math.Abs(cur.toX-tx) < 0.5 && math.Abs(cur.toY-ty) < 0.5 {
 		return cur.toX, cur.toY
 	}
-	if math.Abs(tx-ox) < 1e-6 && math.Abs(ty-oy) < 1e-6 {
+	if !continuous && math.Abs(tx-ox) < 1e-6 && math.Abs(ty-oy) < 1e-6 {
 		if cur != nil {
 			ds.cancelSmoothScroll(n, true)
 		}
@@ -280,12 +302,17 @@ func (ds *docState) startSmoothScroll(n *dom.Node, ox, oy, tx, ty float64) (floa
 	}
 	if n == nil && ds.parent == nil {
 		ds.p.comp.cancelAnim()
+		if continuous {
+			ds.p.comp.invalidate() // keep both axes on this clock for the gesture
+		}
 	}
 	now := time.Now()
 	dur := progSmoothDuration(tx-ox, ty-oy)
 	var sx, sy float64
 	var moved bool
-	if cur != nil {
+	if continuous {
+		now = now.Add(-time.Second / 60)
+	} else if cur != nil && !cur.continuous {
 		vx, vy := cur.velocity(now)
 		slopeFor := func(v, delta float64) float64 {
 			if delta == 0 || (v > 0) != (delta > 0) {
@@ -317,14 +344,15 @@ func (ds *docState) startSmoothScroll(n *dom.Node, ox, oy, tx, ty float64) (floa
 		toX: tx, toY: ty,
 		start: now, dur: dur,
 		slopeX: sx, slopeY: sy,
-		moved: moved,
+		moved:      moved,
+		continuous: continuous,
 	}
 	// A new scroll supersedes any pending scrollend on this target.
 	delete(ds.in.scrollEndEvents, n)
 	return tx, ty
 }
 
-// cancelSmoothScroll aborts any programmatic smooth scroll on n (nil:
+// cancelSmoothScroll aborts any loop-driven smooth scroll on n (nil:
 // viewport). It reports whether an aborted animation had already moved
 // the scroll position; if fireEndIfMoved is true and it had moved, a
 // scrollend event is queued.
@@ -368,7 +396,7 @@ func (ds *docState) hasSmoothScrolls() bool {
 	return len(ds.smoothScrolls) > 0
 }
 
-// advanceSmoothScrolls advances all running programmatic smooth scrolls
+// advanceSmoothScrolls advances all running loop-driven smooth scrolls
 // of ds to time now (called at the start of each rendering step, before
 // scroll / scrollend events and animation frame callbacks).
 func (ds *docState) advanceSmoothScrolls(now time.Time) {
@@ -397,7 +425,10 @@ func (ds *docState) advanceSmoothScrolls(now time.Time) {
 			continue
 		}
 		x, y, done := a.at(now)
-		if !done && n == nil && ds.parent == nil {
+		if a.continuous {
+			a.fromX, a.fromY, a.start = x, y, now
+			ds.noteUserScroll(n)
+		} else if !done && n == nil && ds.parent == nil {
 			// Snap intermediate viewport frames to whole device pixels so
 			// the tile cache composites bands instead of repainting whole
 			// frames; clamp to [from, to] so fractional endpoints never
@@ -418,12 +449,6 @@ func (ds *docState) advanceSmoothScrolls(now time.Time) {
 			} else if !done && math.Abs(ds.scrollX-clampedToX) < 1e-6 && math.Abs(ds.scrollY-clampedToY) < 1e-6 {
 				done = true
 			}
-			if done {
-				delete(ds.smoothScrolls, n)
-				if a.moved {
-					ds.pendingScrollEnd(nil)
-				}
-			}
 		} else {
 			if !t.IsScrollContainer(n) && !(n.IsHTMLElement("select") && isListBox(n)) {
 				delete(ds.smoothScrolls, n)
@@ -440,10 +465,13 @@ func (ds *docState) advanceSmoothScrolls(now time.Time) {
 			} else if !done && math.Abs(nx-clampedToX) < 1e-6 && math.Abs(ny-clampedToY) < 1e-6 {
 				done = true
 			}
-			if done {
-				delete(ds.smoothScrolls, n)
-				if a.moved {
-					ds.pendingScrollEnd(n)
+		}
+		if done {
+			delete(ds.smoothScrolls, n)
+			if a.moved {
+				ds.pendingScrollEnd(n)
+				if a.continuous {
+					ds.tagScrollEnd(n, scrollWheel)
 				}
 			}
 		}
@@ -472,6 +500,7 @@ type scrollInput uint8
 const (
 	scrollTouch scrollInput = iota + 1
 	scrollWheel
+	scrollTrackpad
 	scrollKeyboard
 )
 
