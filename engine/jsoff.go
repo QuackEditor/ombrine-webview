@@ -235,6 +235,10 @@ var jsoffSettingsTmpl = lazyTemplate(func() *htmltemplate.Template {
 })
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "jsoff", Title: "Pages with JavaScript blocked", TitleMsg: i18n.M("settings.section.jsoff", "Pages with JavaScript blocked"), Group: "Privacy and security", Order: 210,
 		Render: func(c *SettingsContext) htmltemplate.HTML {
 			var buf bytes.Buffer

@@ -88,11 +88,18 @@ type ipCtx struct {
 // channelPages are the internal pages whose actions go through the
 // channel. Each builds its page for q (the view parameters merged with
 // the submitted form values for an action).
-var channelPages = map[string]func(p *Page, q url.Values, ic *ipCtx) string{
-	"history":   (*Page).historyPage,
-	"bookmarks": (*Page).bookmarksPage,
-	"settings":  (*Page).settingsPage,
-	"downloads": (*Page).downloadsPage, // downloadspage.go
+var channelPages = browserChannels()
+
+func browserChannels() map[string]func(*Page, url.Values, *ipCtx) string {
+	if embeddedBuild {
+		return nil
+	}
+	return map[string]func(*Page, url.Values, *ipCtx) string{
+		"history":   (*Page).historyPage,
+		"bookmarks": (*Page).bookmarksPage,
+		"settings":  (*Page).settingsPage,
+		"downloads": (*Page).downloadsPage, // downloadspage.go
+	}
 }
 
 // viewKeys are the URL query parameters of each page's view.
@@ -120,6 +127,10 @@ type internalDoc struct {
 // newInternalDoc returns the channel state for a top-level document at u,
 // nil if u is not a channel page.
 func newInternalDoc(u *url.URL) *internalDoc {
+	if embeddedBuild {
+		return nil
+	}
+
 	name := aboutName(u)
 	if channelPages[name] == nil {
 		return nil
@@ -141,6 +152,10 @@ const maxChannelEntries = 4096
 // or view form, or another target); true when the channel took it, done
 // or refused.
 func (ds *docState) ipageSubmit(form, submitter *dom.Node) bool {
+	if embeddedBuild {
+		return false
+	}
+
 	if !ds.channelOK() {
 		return false
 	}
@@ -246,6 +261,10 @@ func (ds *docState) guardOK() bool {
 // capturing change listener on the document (an engine Go listener:
 // nullWindow calls only those) and the live refresh of about:downloads.
 func (ds *docState) ipageInit() {
+	if embeddedBuild {
+		return
+	}
+
 	ds.doc.Node.AddEventListener("change", &dom.Listener{Type: "change", Capture: true, Callback: func(ev *dom.Event) {
 		if ev.IsTrusted {
 			ds.ipageChange(ev)
@@ -304,6 +323,10 @@ func (ds *docState) ipageChange(ev *dom.Event) {
 // ipageEvent runs after every trusted event dispatched by the engine in
 // an internal page document: Escape cancels an open dialog.
 func (ds *docState) ipageEvent(target *dom.Node, ev *dom.Event, key string) {
+	if embeddedBuild {
+		return
+	}
+
 	if target == nil || !ds.channelOK() {
 		return
 	}
@@ -352,6 +375,10 @@ func (ds *docState) ipageEvent(target *dom.Node, ev *dom.Event, key string) {
 // ipageFragment runs after a same-document fragment navigation of an
 // internal page (about:settings#clear-data opens its dialog).
 func (ds *docState) ipageFragment() {
+	if embeddedBuild {
+		return
+	}
+
 	if !ds.channelOK() || ds.ipage.name != "settings" {
 		return
 	}

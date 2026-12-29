@@ -38,6 +38,10 @@ type threatListView struct {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "threat-protection", Title: "Phishing and malware protection", TitleMsg: i18n.M("settings.section.threat_protection", "Phishing and malware protection"),
 		Group: SettingsGroupPrivacy, Order: 245, Keywords: "phishing malware safe browsing scam deceptive dangerous lookalike",
 		Render: renderThreatSettings, Action: threatSettingsAction})

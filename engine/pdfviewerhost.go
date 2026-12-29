@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 // PDFViewerEnabled implements webapi.PDFViewerHost: a navigation to a PDF

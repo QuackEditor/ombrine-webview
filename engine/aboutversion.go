@@ -23,6 +23,10 @@ import (
 // state. The old-build note is computed offline.
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["version"] = (*Page).versionPage
 	viewKeys["version"] = map[string]bool{}
 }

@@ -29,6 +29,10 @@ var aboutSettingsTemplates = lazyTemplate(func() *htmltemplate.Template {
 })
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "profile", Title: "Your profile", TitleMsg: i18n.M("settings.section.profile", "Your profile"), Group: SettingsGroupYou, Order: 10,
 		Keywords: "profile data folder",
 		Render: func(c *SettingsContext) htmltemplate.HTML {

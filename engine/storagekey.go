@@ -56,6 +56,10 @@ type storageBucket interface {
 // without one, or under an opaque top-level origin, it is a per-page
 // memory bucket. Called on the loop goroutine.
 func (h *host) StorageBucket() storageBucket {
+	if embeddedBuild {
+		return nil
+	}
+
 	key, memKey, ok := h.storageKey()
 	if !ok {
 		return nil

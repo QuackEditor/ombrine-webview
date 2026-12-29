@@ -66,6 +66,10 @@ var archiveSandbox = sandboxFlags{on: true, popups: true, popupsEscape: true}
 // isMHTMLFile reports a navigation response that is an MHTML archive read
 // from a local file.
 func isMHTMLFile(resp *netload.Response) bool {
+	if embeddedBuild {
+		return false
+	}
+
 	if resp == nil || resp.URL == nil || !strings.EqualFold(resp.URL.Scheme, "file") {
 		return false
 	}
@@ -83,6 +87,10 @@ func isMHTMLFile(resp *netload.Response) bool {
 // openArchive parses the archive of a navigation response (nil when it is
 // not a usable archive: the document then shows an error page).
 func openArchive(resp *netload.Response) *docArchive {
+	if embeddedBuild {
+		return nil
+	}
+
 	a, err := pagesave.ParseMHTML(resp.Body, pagesave.Limits{})
 	if err != nil {
 		return nil

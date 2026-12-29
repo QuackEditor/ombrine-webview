@@ -55,6 +55,10 @@ func (l *Loader) releaseTransport(class netClass) *http.Transport {
 // a fresh, unpooled connection with no TLS resumption state, bypassing page
 // identity, cache, cookies, auth and response side effects.
 func (l *Loader) ReleaseData(ctx context.Context, signature bool) ([]byte, error) {
+	if embeddedBuild {
+		return nil, ErrBlockedByClient
+	}
+
 	l.init()
 	ctx, _ = withDialInfo(ctx)
 	u := releaseURL

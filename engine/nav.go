@@ -321,7 +321,7 @@ func (p *Page) install(ds *docState) {
 
 // navigate starts a navigation (loop goroutine).
 func (p *Page) navigate(req navRequest) {
-	if p.cfg.Embedded != nil {
+	if embeddedBuild || p.cfg.Embedded != nil {
 		return
 	}
 	navStart := time.Now() // the new document's time origin (perftiming.go)

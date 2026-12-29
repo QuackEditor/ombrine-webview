@@ -20,6 +20,10 @@ import (
 // channel (internalchannel.go).
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["blocked"] = (*Page).blockedPage
 	viewKeys["blocked"] = map[string]bool{"page": true, "show": true}
 	RegisterSettingsSection(SettingsSection{ID: "my-filters", Title: "My filters", TitleMsg: i18n.M("settings.section.my_filters", "My filters"), Group: "Privacy and security", Order: 255,

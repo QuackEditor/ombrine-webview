@@ -236,7 +236,7 @@ func doFetch(ctx context.Context, r *netRequest) (*netResponse, error) {
 	if r.loader == nil {
 		return nil, &netError{msg: "no network loader"}
 	}
-	if r.sw != nil {
+	if !embeddedBuild && r.sw != nil {
 		// a controlled client's request goes to its service worker
 		// first (sw_fetch.go); handled false: the network
 		if resp, handled, err := r.sw.interceptFetch(ctx, r); handled {

@@ -698,7 +698,9 @@ func validSizeCondition(v []css.ComponentValue, depth int) bool {
 func imageTypeSupported(t string) bool {
 	t = strings.ToLower(strings.TrimSpace(t))
 	switch t {
-	case "", "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/avif", "image/bmp", "image/x-icon",
+	case "image/avif":
+		return !embeddedBuild
+	case "", "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp", "image/x-icon",
 		"image/vnd.microsoft.icon", "image/svg+xml", "image/apng":
 		return true
 	}

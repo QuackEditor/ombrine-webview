@@ -72,6 +72,10 @@ func lookupSettingsSubPage(id string) (SettingsSubPage, bool) {
 var settingsSubViewKeys = []string{"q", "sort", "n"}
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	viewKeys["settings"]["page"] = true
 	for _, k := range settingsSubViewKeys {
 		viewKeys["settings"][k] = true

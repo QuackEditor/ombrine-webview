@@ -488,6 +488,10 @@ type Loader struct {
 // store (built-in preload list, memory only). Use package profile for
 // persistent state.
 func NewLoader() *Loader {
+	if embeddedBuild {
+		return &Loader{}
+	}
+
 	return &Loader{Jar: NewCookieJar(), Cache: NewCache(0), HSTS: NewHSTS()}
 }
 
@@ -513,6 +517,10 @@ func NewTransport() *http.Transport {
 }
 
 func (l *Loader) init() {
+	if embeddedBuild {
+		return
+	}
+
 	l.once.Do(func() {
 		noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		if l.Client != nil {
@@ -581,8 +589,20 @@ func (l *Loader) fileAllowed(req *Request) bool {
 	return strings.EqualFold(req.Initiator.Scheme, "file") && req.Dest != DestEmpty
 }
 
+// Offline is true in the embedded renderer. Refuse external schemes
+// before running any network policy, DNS, authentication or transport code.
+const Offline = embeddedBuild
+
+func LocalScheme(scheme string) bool {
+	return scheme == "data" || scheme == "blob" || scheme == "about"
+}
+
 // Fetch loads req. It is safe for concurrent use; cancel ctx to abort.
 func (l *Loader) Fetch(ctx context.Context, req Request) (*Response, error) {
+	if embeddedBuild {
+		return l.fetch(ctx, req)
+	}
+
 	if l.Remote != nil && remoteURL(req.URL) {
 		return l.Remote.Fetch(ctx, &req)
 	}
@@ -615,6 +635,11 @@ func (l *Loader) fetch(ctx context.Context, req Request) (*Response, error) {
 		timeout = DefaultTimeout
 	}
 	scheme := strings.ToLower(req.URL.Scheme)
+	// Embedded pages may only consume in-memory resources. No remote
+	// delegation, filesystem handlers, or arbitrary registered schemes.
+	if Offline && !LocalScheme(scheme) {
+		return nil, ErrBlockedByClient
+	}
 	var cancel context.CancelFunc
 	var ft *fetchTimer // a navigation stream may become a download (download.go)
 	parent := ctx      // without the fetch timeout (HTTP authentication prompts)
@@ -633,6 +658,9 @@ func (l *Loader) fetch(ctx context.Context, req Request) (*Response, error) {
 	limit := l.bodyLimit(&req)
 	switch scheme {
 	case "http", "https":
+		if embeddedBuild {
+			return nil, ErrBlockedByClient
+		}
 		l.authBegin(parent, &req) // httpauth_fetch.go
 		resp, err := l.fetchHTTP(ctx, &req, limit)
 		if err == nil && req.auth.pending != nil {
@@ -670,7 +698,7 @@ func (l *Loader) fetch(ctx context.Context, req Request) (*Response, error) {
 		// rewrite it except for the unknown types.
 		return resp, nil
 	case "file":
-		if l.strictEgress() {
+		if embeddedBuild || l.strictEgress() {
 			return nil, fmt.Errorf("%w (strict egress)", ErrFileNotAllowed)
 		}
 		if !l.fileAllowed(&req) {

@@ -77,6 +77,10 @@ func (ds *docState) storageAccessURLs() (own, top *url.URL) {
 }
 
 func (ds *docState) cookieJar() *netload.CookieJar {
+	if embeddedBuild {
+		return nil
+	}
+
 	if ds.p.loader == nil {
 		return nil
 	}

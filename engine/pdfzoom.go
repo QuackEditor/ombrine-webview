@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 import (
@@ -103,37 +105,6 @@ func (p *Page) effectiveDPR() float64 {
 		return p.displayDPR
 	}
 	return p.pageDPR
-}
-
-// applyEffectiveDPR switches p.dpr (or the mobile viewport's base DPR)
-// to effectiveDPR() if it differs (loop goroutine).
-func (p *Page) applyEffectiveDPR() {
-	if p.responsive.owner != nil {
-		p.fitResponsive()
-		return
-	}
-	dpr := p.effectiveDPR()
-	if !(dpr > 0) {
-		return
-	}
-	if p.vv.on {
-		p.vv.mu.Lock()
-		same := math.Abs(p.vv.baseDPR-dpr) < 1e-9
-		p.vv.mu.Unlock()
-		if !same {
-			p.vvSetBase(dpr)
-		}
-		return
-	}
-	if math.Abs(p.dpr-dpr) < 1e-9 {
-		return
-	}
-	p.dpr = dpr
-	p.comp.invalidate()
-	if p.cur != nil {
-		p.cur.viewportChanged()
-	}
-	p.invalidate()
 }
 
 // pdfEnterTop registers a newly opened top-level PDF viewer and puts

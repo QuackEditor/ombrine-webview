@@ -20,6 +20,10 @@ import (
 )
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["passkeys"] = (*Page).passkeysPage
 	viewKeys["passkeys"] = map[string]bool{"q": true}
 }
