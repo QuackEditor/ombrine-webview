@@ -76,7 +76,9 @@ func (p *painter) paintBorder(cs *css.ComputedStyle, g boxGeom) {
 			clip := sideClip(g, i)
 			// Clip matching solid sides together. Separate antialiased
 			// clips would leave hairline seams where their diagonals meet.
-			if s.style == css.BorderStyleSolid {
+			// Vector sinks such as textgrid need a separate bounding box
+			// for each side to distinguish borders from background fills.
+			if s.style == css.BorderStyleSolid && p.c.VectorSink() == nil {
 				for j := i + 1; j < len(sides); j++ {
 					if sides[j].style == s.style && sides[j].color == s.color && sides[j].visible() {
 						clip.Append(sideClip(g, j), geom.Identity)
