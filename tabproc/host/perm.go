@@ -178,11 +178,14 @@ func (t *Tab) permRequest(m wire.Msg, r wire.Responder) {
 	t.perm.mu.Unlock()
 	q.Origin = top.Origin
 	go func() {
-		defer func() {
+		// Not busy before the reply: the tab may ask again as soon as
+		// it has it (a prompt withdrawn while hidden asks when shown).
+		idle := sync.OnceFunc(func() {
 			t.perm.mu.Lock()
 			t.perm.busy = false
 			t.perm.mu.Unlock()
-		}()
+		})
+		defer idle()
 		cancel := make(chan struct{})
 		stop := make(chan struct{})
 		defer close(stop)
@@ -225,6 +228,7 @@ func (t *Tab) permRequest(m wire.Msg, r wire.Responder) {
 			// decisions on commits.
 			res.Precise, res.Remember = res.Allow, false
 		}
+		idle()
 		r.Reply(proto.KPermRequest, res.Encode())
 	}()
 }

@@ -283,11 +283,12 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 	gone, gen := t.perm.cancel, t.perm.gen
 	t.perm.mu.Unlock()
 	go func() {
-		defer func() {
+		idle := sync.OnceFunc(func() { // before the reply, as in permRequest
 			t.perm.mu.Lock()
 			t.perm.busy = false
 			t.perm.mu.Unlock()
-		}()
+		})
+		defer idle()
 		cancel := make(chan struct{})
 		stop := make(chan struct{})
 		defer close(stop)
@@ -395,6 +396,7 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 			}
 		}
 		t.capt.mu.Unlock()
+		idle()
 		r.Reply(proto.KCapturePrompt, res.Encode())
 	}()
 }

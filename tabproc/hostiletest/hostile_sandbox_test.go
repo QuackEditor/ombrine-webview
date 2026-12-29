@@ -335,7 +335,11 @@ func (h *hostile) fetch(q broker.NetRequest) (uint64, error) {
 	if _, err := io.ReadFull(body, n[:]); err != nil {
 		return 0, err
 	}
-	hb := make([]byte, binary.LittleEndian.Uint32(n[:]))
+	hl := binary.LittleEndian.Uint32(n[:]) &^ proto.HeadWithPerms // a PermState may follow: discarded below
+	if hl > proto.MaxHeadBytes {
+		return 0, proto.ErrBad
+	}
+	hb := make([]byte, hl)
 	if _, err := io.ReadFull(body, hb); err != nil {
 		return 0, err
 	}
