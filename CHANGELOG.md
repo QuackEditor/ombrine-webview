@@ -16,6 +16,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with pointer constraints), Windows and macOS.
 - `word-break: keep-hangul`: Korean wraps only at spaces, while
   Chinese and Japanese characters still wrap anywhere.
+- NetAPI compromised domains, another opt-in list in Settings ›
+  Privacy and security › Phishing and malware protection: phishing and
+  malware sites seen in the last 48 hours. Off until you turn it on.
+  Contributed by [@slavaolesik](https://github.com/slavaolesik) in
+  [#25](https://github.com/ombrine/ombrine/pull/25).
 
 ### Fixed
 
