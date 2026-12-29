@@ -420,6 +420,7 @@ func run(cfg Config, started func(*Browser)) error {
 	for _, t := range b.tabs {
 		b.app.visits.close(t)
 	}
+	b.closeMediaControls() // mediacontrols.go
 	err := win.Close()
 	b.windowDone(err) // windows.go: the first window waits for the others
 	b.agentRunDone()

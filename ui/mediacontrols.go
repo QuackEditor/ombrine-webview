@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"io"
 	"math"
 	"net/url"
 	"slices"
 
 	"browser/engine"
 	"browser/internal/i18n"
+	"browser/platform"
 	"browser/platform/osmedia"
 )
 
@@ -27,7 +29,9 @@ type mediaControls struct {
 	seq      uint64
 	shown    *tab // whose session the controls show
 	last     *osmedia.Session
-	handler  bool // the window's action handler is set
+	handler  bool             // the window's action handler is set
+	ctl      osmedia.Controls // platform.MediaControls(b.win), once looked up
+	looked   bool
 }
 
 // mediaHooks adds the media session callback of t's page.
@@ -68,11 +72,15 @@ func (b *Browser) mediaSessionChanged(t *tab, gen uint64, s engine.MediaSession)
 // publishMedia shows the session of the tab that started playing last
 // (a playing one first), or removes the controls.
 func (b *Browser) publishMedia() {
-	ctl, ok := b.win.(osmedia.Controls)
-	if !ok {
+	mc := &b.mediaCtl
+	if !mc.looked {
+		mc.looked = true
+		mc.ctl = platform.MediaControls(b.win)
+	}
+	ctl := mc.ctl
+	if ctl == nil {
 		return
 	}
-	mc := &b.mediaCtl
 	if !mc.handler {
 		mc.handler = true
 		ctl.SetMediaActionHandler(func(action string, seekTime float64) {
@@ -170,5 +178,17 @@ func (b *Browser) mediaTabGone(t *tab) {
 			b.publishMedia()
 			return
 		}
+	}
+}
+
+// closeMediaControls releases the window's media controls (the MPRIS
+// player's bus name) when the window closes.
+func (b *Browser) closeMediaControls() {
+	ctl := b.mediaCtl.ctl
+	if w, ok := ctl.(platform.Window); ok && w == b.win {
+		return // the window's own (Android): win.Close
+	}
+	if c, ok := ctl.(io.Closer); ok {
+		c.Close()
 	}
 }
