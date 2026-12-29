@@ -168,6 +168,7 @@ type Tab struct {
 	// permSeq numbers the PermStates sent (under stateMu).
 	permSeq uint64
 	fs      pointerLock // fullscreen (pointerlock.go)
+	touch   touchState  // touch.go
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -561,6 +562,13 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			}
 		}
 		t.stateMu.Unlock()
+	case proto.KTouchAck:
+		a, err := proto.DecodeTouchAck(m.Payload)
+		if err != nil {
+			t.fail(fmt.Errorf("host: bad touch answer: %w", err))
+			return
+		}
+		t.touchAck(a) // touch.go
 	case proto.KFind:
 		f, err := proto.DecodeFind(m.Payload)
 		if err != nil {

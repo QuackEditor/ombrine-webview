@@ -85,10 +85,6 @@ func (p *remotePage) SelectInspectedElement(id string, target *engine.Page, gene
 
 func (p *remotePage) SelectSheetDone(id uint64, picked []int) {}
 
-func (p *remotePage) SendTouch(ev platform.TouchEvent, panning bool) (r0 <-chan engine.TouchAck) {
-	return
-}
-
 func (p *remotePage) SessionHistoryNow() (entries []engine.SessionEntry, current int) { return }
 
 func (p *remotePage) SetAccessibility(m *a11y.Mirror) {}
@@ -113,8 +109,6 @@ func (p *remotePage) StopOutOfMemory() {}
 
 func (p *remotePage) StopScript() {}
 
-func (p *remotePage) Tap(x, y int, mods platform.Mods) {}
-
 func (p *remotePage) ToggleReader() {}
 
 func (p *remotePage) TouchLongPress(x, y int, mods platform.Mods) (r0 <-chan engine.TouchPress) {
@@ -122,8 +116,6 @@ func (p *remotePage) TouchLongPress(x, y int, mods platform.Mods) (r0 <-chan eng
 }
 
 func (p *remotePage) TouchPanImmediate() (r0 bool) { return }
-
-func (p *remotePage) TouchScroll(x, y int, dx, dy float64) {}
 
 func (p *remotePage) TouchSelectionClear(collapse bool) {}
 

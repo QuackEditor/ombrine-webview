@@ -60,9 +60,7 @@ func isModifierKey(k string) bool {
 
 func (t *Tab) noteInput(ev platform.Event) {
 	if isActivation(ev) {
-		t.act.mu.Lock()
-		t.act.last, t.act.consumed = time.Now(), false
-		t.act.mu.Unlock()
+		t.activated() // touch.go
 	}
 }
 

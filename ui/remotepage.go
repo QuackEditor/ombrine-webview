@@ -728,7 +728,6 @@ func (p *remotePage) SendZoomWheel(_ platform.WheelEvent, done func(canceled boo
 	go done(false)
 }
 func (p *remotePage) SelectedText(_ int, fn func(string))            { go fn("") }
-func (p *remotePage) HoldTouchScroll() func()                        { return func() {} }
 func (p *remotePage) PickerUnzap(fn func(bool))                      { go fn(false) }
 func (p *remotePage) PickerZap(_, _ int, fn func(bool))              { go fn(false) }
 func (p *remotePage) PickerHover(_, _ int, fn func(engine.PickInfo)) { go fn(engine.PickInfo{}) }
@@ -744,3 +743,42 @@ func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
 }
 
 var _ Page = (*remotePage)(nil)
+
+// Touch input (tabproc/host touch.go): raw touch events with the page's
+// answers, taps, pans and flings. Long press, the touch selection and
+// pinch zoom are not forwarded yet.
+
+func (p *remotePage) SendTouch(ev platform.TouchEvent, panning bool) <-chan engine.TouchAck {
+	out := make(chan engine.TouchAck, 1)
+	t := p.current()
+	if t == nil || p.isCrashed() {
+		out <- engine.TouchAck{Dropped: true}
+		return out
+	}
+	in := t.SendTouch(ev, panning)
+	go func() {
+		a := <-in // always answered (host.Tab.SendTouch)
+		out <- engine.TouchAck{Prevented: a.Prevented, Allow: engine.TouchAllow(a.Allow), Dropped: a.Dropped, PullRefresh: a.PullRefresh}
+	}()
+	return out
+}
+
+func (p *remotePage) Tap(x, y int, mods platform.Mods) {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.Tap(x, y, mods)
+	}
+}
+
+// TouchScroll is called from the fling goroutine too.
+func (p *remotePage) TouchScroll(x, y int, dx, dy float64) {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.TouchScroll(x, y, dx, dy)
+	}
+}
+
+func (p *remotePage) HoldTouchScroll() func() {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		return t.HoldTouchScroll()
+	}
+	return func() {}
+}

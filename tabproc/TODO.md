@@ -51,9 +51,13 @@
   com_apple_MobileAsset_Font*`, downloadable CJK faces) needs a listing
   of AssetsV2, which the tab's profile denies: tabs miss those fonts.
   Pass the expanded directories to the tab instead (as for user fonts).
-- Android: touch input (SendTouch, TouchScroll, long press, the touch
-  selection) is not forwarded to tab processes (ui/remotepage_stubs.go):
-  pages in a tab process cannot be scrolled or tapped on a phone yet.
+- Touch input: taps, pans, flings and raw touch events with their
+  answers are forwarded (host/touch.go). Still stubs
+  (ui/remotepage_stubs.go): long press (it opens the context menu or a
+  touch selection, both absent from tab processes), the touch selection
+  handles and commands, pinch and double-tap zoom (PageScale,
+  PinchZoom, DoubleTapZoom), TouchPanImmediate (false: a pan always waits
+  for the page's answer).
 - Audio output: tab processes cannot reach the system's sound service
   (on macOS, CoreAudio crashed the tab with SIGBUS, issue #33). Stopgap:
   the tab disables audio output at start-up and pages play silently

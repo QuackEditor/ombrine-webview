@@ -100,6 +100,7 @@ type tab struct {
 	seq       uint64
 	top       uint64 // the browser's ID of the current top-level document
 	topLocal  bool   // top is the opaque record of a local document (data:, about:blank)
+	holds     []func() // HoldTouchScroll releases, oldest first (touch.go)
 }
 
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
@@ -152,10 +153,16 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			p.Navigate(nv.URL)
 		}
 	case proto.KInput:
-		ev, err := proto.DecodeInput(m.Payload)
 		t.mu.Lock()
 		p := t.page
 		t.mu.Unlock()
+		if proto.IsTouchInput(m.Payload) {
+			if in, err := proto.DecodeTouchInput(m.Payload); err == nil && p != nil {
+				t.touch(p, in) // touch.go
+			}
+			break
+		}
+		ev, err := proto.DecodeInput(m.Payload)
 		if err == nil && p != nil {
 			p.SendInput(ev)
 		}

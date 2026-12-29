@@ -62,6 +62,7 @@ const (
 	KCaptureSelf           // notify (tab to parent): one byte, 1 = the page captures this tab ("this tab" in the prompt)
 	KStopSelfCapture       // notify (parent to tab): empty; Stop in the indicators: end the page's capture of this tab
 	KLocation              // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
+	KTouchAck              // notify (tab to parent): TouchAck, the page's answer to a touch event sent by EncodeTouch
 )
 
 // Command ops (KCommand).
@@ -410,6 +411,11 @@ const (
 	inMouse = 1 + iota
 	inWheel
 	inKey
+	// touch.go
+	inTouch       // a raw touch event, numbered: the tab answers with KTouchAck
+	inTap         // a tap the browser recognised
+	inTouchScroll // a pan or fling step
+	inTouchHold   // HoldTouchScroll: 1 hold, 0 release
 )
 
 const maxKeyText = 256
