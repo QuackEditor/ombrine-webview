@@ -35,6 +35,10 @@ func Main(c *sandbox.Child) {
 	// the tab's document (the address bar, the authority of its
 	// requests) would lag. Every history step goes through the browser.
 	engine.SetBFCacheMode(nil, engine.BFCacheOff)
+	// No audio output: the sandbox denies the system's audio services
+	// (CoreAudio crashed the process on macOS, #33), so media plays
+	// silently until the browser plays the tab's sound (TODO.md).
+	platform.DisableAudioOutput()
 	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{}), muxReady: make(chan struct{}), names: make(chan string, 1)}
 	// One worker: navigations and input events must keep their order,
 	// and every handler here returns at once.
