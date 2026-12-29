@@ -726,24 +726,6 @@ func (w *Window) imageSource(c *Call, i int) imgSrc {
 	return imgSrc{}
 }
 
-// videoImageSource is a <video>'s current frame (w.VideoFrame: the
-// decoder's or a live MediaStream's), nothing before HAVE_CURRENT_DATA.
-// A MediaStream is origin-clean (camera, screen, WebRTC); a resource load
-// is clean when it is CORS-same-origin (mediaProv).
-func (w *Window) videoImageSource(n *dom.Node) imgSrc {
-	m, ok := n.UserData(fkMediaEl).(*mediaEl)
-	if !ok || m.w != w || m.readyState < haveCurrentData {
-		return imgSrc{}
-	}
-	w.noteVideoPixelRead(n)
-	img, _ := w.VideoFrame(n)
-	if img == nil || img.Bounds().Empty() {
-		return imgSrc{}
-	}
-	clean := m.srcIsMediaStream() || (m.prov != nil && m.prov.clean.Load())
-	return imgSrc{img: img, clean: clean}
-}
-
 // surfaceImage returns a canvas' bitmap as an image source.
 func (w *Window) surfaceImage(c *Call, s *surface) imgSrc {
 	if s.phLink != nil { // a placeholder: its latest committed frame (offscreen_xfer.go)

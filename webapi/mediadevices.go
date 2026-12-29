@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // navigator.mediaDevices (Media Capture and Streams, Screen Capture;
@@ -271,17 +273,6 @@ func (w *Window) settleCapture(res CaptureResult, resolve, reject func(js.Value)
 		return
 	}
 	resolve(w.newStreamValue(res.Tracks))
-}
-
-// callCallback calls a legacy success/error callback, reporting
-// exceptions.
-func (w *Window) callCallback(fn *js.Object, v js.Value) {
-	if fn == nil {
-		return
-	}
-	if _, err := w.rt.Call(fn.Value(), js.Undefined, v); err != nil {
-		w.reportException(err)
-	}
 }
 
 func (w *Window) getDisplayMedia(c *Call) js.Value {

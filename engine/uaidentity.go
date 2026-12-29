@@ -599,3 +599,20 @@ func init() {
 		KeywordsMsg: i18n.M("uaid.keywords", "browser identity compatibility broken site"),
 		Render:      renderUAIdentitySettings, Action: uaIDSettingsAction})
 }
+
+// hwvSiteInput turns what the user typed ("www.example.com",
+// "https://example.com/x") into a site key ("" if invalid).
+func hwvSiteInput(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 1024 {
+		return ""
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	return canonGPUSite(profile.SiteKey(u))
+}

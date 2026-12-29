@@ -1984,3 +1984,16 @@ behavior and the design that remains planned.
 width search. `layout/inline_pretty.go` reconsiders up to the last four
 lines to avoid a short final piece. Work is bounded; this does not promise
 identical line breaks to another engine.
+
+## Quack extension renderer
+
+The `quack` Go build tag selects the embedded engine used by Quack's
+extension helper. It excludes media playback, codecs, capture, Web Audio,
+WebRTC and their browser settings. The hooks in `engine/quack.go` and
+`webapi/quack.go` keep shared DOM and input paths independent of these
+packages. The build also skips optional device and permission APIs.
+Build the standalone browser without the tag.
+
+After merging upstream, run `go build -tags quack ./engine` and check that
+`go list -tags quack -deps ./engine` contains no browser/media or browser/rtc
+packages. Quack tests the exposed JavaScript APIs in its renderer process.

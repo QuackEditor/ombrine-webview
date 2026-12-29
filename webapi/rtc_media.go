@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebRTC bindings: the bridge to the MediaStream bindings.

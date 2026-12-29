@@ -51,13 +51,3 @@ func mediaUserInputEvent(typ string) bool {
 	}
 	return false
 }
-
-// Only the script binding uses this guard. Native controls, audio-focus
-// loss, source changes, errors, ending, freezing and closing still stop
-// the player normally. A user's Media Session action or trusted input
-// handler may also pause through the script binding while hidden.
-func (m *mediaEl) keepYouTubePlaying() bool {
-	w := m.w
-	return w.youtubeBackground && w.hidden && w.mediaActionDepth == 0 &&
-		!m.paused && m.player != nil && !m.endedPlayback() && !w.frozenNow()
-}

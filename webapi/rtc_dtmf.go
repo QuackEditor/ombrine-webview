@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebRTC bindings: RTCDTMFSender (webrtc-pc section 7): the tone buffer,

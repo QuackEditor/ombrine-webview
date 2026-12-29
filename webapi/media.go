@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // HTMLMediaElement (HTMLVideoElement, HTMLAudioElement): the load and
@@ -2370,3 +2372,82 @@ func (m *mediaEl) runRVFC(st pipeline.State) {
 func (w *Window) mediaQueryMatches(q string) bool {
 	return css.ParseMediaQueryList(q).Matches(w.mediaEnv())
 }
+
+// DiscardMedia reads the selected resource without creating a player.
+func (w *Window) DiscardMedia(n *dom.Node) (string, float64) {
+	m, _ := n.UserData(fkMediaEl).(*mediaEl)
+	if m == nil || m.w != w || m.err != nil || len(m.currentSrc) > 2048 ||
+		(!strings.HasPrefix(m.currentSrc, "https://") && !strings.HasPrefix(m.currentSrc, "http://")) {
+		return "", 0
+	}
+	t := m.position()
+	if m.readyState == haveNothing {
+		t = m.defStartPos
+		// A deferred resource may be discarded again before Play.
+		if seek := m.discardSeek; seek != nil && m.currentSrc == seek.src {
+			t = seek.position
+		}
+	}
+	if math.IsNaN(t) || t < 0 || t > 1e9 {
+		return "", 0
+	}
+	return m.currentSrc, t
+}
+
+type discardSeek struct {
+	src      string
+	position float64
+}
+
+// RestoreDiscardMedia may run before resource selection. Tie the seek to
+// this load and check currentSrc when metadata arrives, after any fallback.
+func (w *Window) RestoreDiscardMedia(n *dom.Node, src string, t float64) {
+	if !isMediaNode(n) || src == "" || len(src) > 2048 || !(t > 0 && t <= 1e9) {
+		return
+	}
+	m, _ := n.UserData(fkMediaEl).(*mediaEl)
+	if m == nil || m.w != w || !m.paused || m.err != nil || m.seeking || m.defStartPos != 0 {
+		return
+	}
+	if m.readyState == haveNothing {
+		m.discardSeek = &discardSeek{src, t}
+	} else if m.currentSrc == src && m.position() == 0 {
+		w.MediaCommand(n, "seek", t)
+	}
+}
+
+// Only the script binding uses this guard. Native controls, audio-focus
+// loss, source changes, errors, ending, freezing and closing still stop
+// the player normally. A user's Media Session action or trusted input
+// handler may also pause through the script binding while hidden.
+func (m *mediaEl) keepYouTubePlaying() bool {
+	w := m.w
+	return w.youtubeBackground && w.hidden && w.mediaActionDepth == 0 &&
+		!m.paused && m.player != nil && !m.endedPlayback() && !w.frozenNow()
+}
+
+// videoImageSource is a <video>'s current frame (w.VideoFrame: the
+// decoder's or a live MediaStream's), nothing before HAVE_CURRENT_DATA.
+// A MediaStream is origin-clean (camera, screen, WebRTC); a resource load
+// is clean when it is CORS-same-origin (mediaProv).
+func (w *Window) videoImageSource(n *dom.Node) imgSrc {
+	m, ok := n.UserData(fkMediaEl).(*mediaEl)
+	if !ok || m.w != w || m.readyState < haveCurrentData {
+		return imgSrc{}
+	}
+	w.noteVideoPixelRead(n)
+	img, _ := w.VideoFrame(n)
+	if img == nil || img.Bounds().Empty() {
+		return imgSrc{}
+	}
+	clean := m.srcIsMediaStream() || (m.prov != nil && m.prov.clean.Load())
+	return imgSrc{img: img, clean: clean}
+}
+
+func (w *Window) resumeLazyMedia(el *dom.Node) {
+	if m, ok := el.UserData(fkMediaEl).(*mediaEl); ok && m.w == w && !m.lazyLoading() {
+		m.resumeLazy()
+	}
+}
+
+const embeddedBuild = false

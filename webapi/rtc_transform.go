@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebRTC Encoded Transform (videoconferencing M4; Discord's DAVE, Jitsi

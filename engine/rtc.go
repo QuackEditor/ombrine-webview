@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 import (
@@ -311,11 +313,6 @@ type mediaSiteRow struct {
 	ID, Origin, Camera, Microphone, Location, Embargo string
 }
 
-type optLV struct {
-	V, L string
-	Sel  bool
-}
-
 func renderMediaSettings(c *SettingsContext) htmltemplate.HTML {
 	var ps *profile.PrefStore
 	if c.Prefs != nil {
@@ -460,3 +457,5 @@ func BrowserRTCEnv(prof *profile.Profile, u *url.URL, origin, top string, space 
 	}
 	return &pc.Env{Net: n, Clock: rtc.SystemClock, Policy: policy, Limits: rtc.DefaultLimits(), MDNS: rtcMDNS(n), Budget: rtc.NewBudget(processRTCBudget(), rtc.PageCaps(rtc.DefaultLimits()))}
 }
+
+func (p *Page) rtcEnabled() bool { return p.rtcPrefs().Enabled }

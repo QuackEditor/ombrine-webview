@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // AudioWorklet: Worklet, AudioWorklet, AudioWorkletNode, AudioParamMap

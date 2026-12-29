@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebRTC bindings (videoconferencing design, seat 13 API-INTEROP): the
