@@ -1,0 +1,251 @@
+{
+ "comment": "WPT expectations for html/webappapis/ (cmd/wpt -update). Tests not listed are expected to pass; status is the expected harness status when not OK/PASS; fail lists subtests expected not to pass; with fail_others, every subtest not in pass is expected not to pass.",
+ "wpt_commit": "3c4f8d14b68d3648f8dd44f8d304eb4cef318419",
+ "tests": {
+  "/html/webappapis/dynamic-markup-insertion/document-write/032.html": {
+   "fail": [
+    "document.write"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/047.html": {
+   "status": "TIMEOUT"
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/contentType.window.html": {
+   "status": "TIMEOUT",
+   "fail": [
+    "document.write(): image document",
+    "document.write(): text document"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/iframe_005.html": {
+   "fail": [
+    "document.write external script into iframe write back into parent"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/iframe_006.html": {
+   "fail": [
+    "document.write external script into iframe write back into parent"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/iframe_010.html": {
+   "fail": [
+    "document.write plaintext"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/mutation-observer.html": {
+   "fail": [
+    "Mutation observer for async script element",
+    "Mutation observer for classic script element"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/script_005.html": {
+   "fail": [
+    "document.write external script"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/script_006.html": {
+   "fail": [
+    "document.write external script followed by internal script"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/script_010.html": {
+   "fail": [
+    "document.write external script tokenizer order"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/script_011.html": {
+   "fail": [
+    "document.write external script that document.writes external script"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/script_012.html": {
+   "fail": [
+    "document.write external script tokenizer order"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/document-write/write-active-document.html": {
+   "fail": [
+    "document.write only writes to active documents"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/Document-parseHTMLUnsafe-url-moretests.html": {
+   "fail": [
+    "Child window after navigation"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/html-unsafe-methods/setHTMLUnsafe-runScripts.html": {
+   "status": "TIMEOUT",
+   "fail": [
+    "Element: runScripts is ignored when not \"Unsafe\" (setHTML).",
+    "Element: runScripts order of operations with custom element callbacks",
+    "Element: setHTMLUnsafe with runScripts \u0026 no shadowdom.",
+    "Element: setHTMLUnsafe with script inside declarative shadow DOM.",
+    "ShadowRoot: runScripts is ignored when not \"Unsafe\" (setHTML).",
+    "ShadowRoot: runScripts order of operations with custom element callbacks",
+    "ShadowRoot: setHTMLUnsafe with runScripts \u0026 no shadowdom.",
+    "ShadowRoot: setHTMLUnsafe with script inside declarative shadow DOM."
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/006.html": {
+   "fail": [
+    "Cancelling error after document.open"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/aborted-parser.window.html": {
+   "fail": [
+    "async document.open() after parser is aborted"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/active.window.html": {
+   "fail": [
+    "document.open() removes the document's children (active but not fully active document)",
+    "document.open() removes the document's children (non-active document with an associated Window object; frame is removed)",
+    "document.open() removes the document's children (non-active document with an associated Window object; navigated away)",
+    "document.open() removes the document's children (non-active document without an associated Window object; DOMParser)",
+    "document.open() removes the document's children (non-active document without an associated Window object; XMLHttpRequest)",
+    "document.open() removes the document's children (non-active document without an associated Window object; createHTMLDocument)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-exception-vs-return-origin.sub.window.html": {
+   "status": "TIMEOUT",
+   "fail": [
+    "document.open should throw a SecurityError with cross-origin document even when the ignore-opens-during-unload counter is greater than 0 (during beforeunload event)",
+    "document.open should throw a SecurityError with cross-origin document even when the ignore-opens-during-unload counter is greater than 0 (during pagehide event)",
+    "document.open should throw a SecurityError with cross-origin document even when the ignore-opens-during-unload counter is greater than 0 (during unload event)",
+    "document.open should throw an InvalidStateError with XML document even if it is cross-origin"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-exception-vs-return-xml.window.html": {
+   "status": "TIMEOUT"
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-ignore-opens-during-unload.window.html": {
+   "status": "TIMEOUT",
+   "fail": [
+    "document.open bailout should not have any side effects (ignore-opens-during-unload is greater than 0 during pagehide event)",
+    "document.open bailout should not have any side effects (ignore-opens-during-unload is greater than 0 during unload event)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/bailout-side-effects-same-origin-domain.sub.window.html": {
+   "fail": [
+    "document.open bailout should not have any side effects (same origin-domain (but not same origin) document)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/custom-element.window.html": {
+   "fail": [
+    "document.open() is forbidden in custom element constructor when creating element from parser"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/document.open-02.html": {
+   "fail": [
+    "document.open should throw when it has no window and is called with three arguments"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/event-listeners.window.html": {
+   "fail_others": true,
+   "pass": [
+    "Custom event listeners are NOT to be removed from Window for a Window-less document (DOMParser)",
+    "Custom event listeners are NOT to be removed from Window for a Window-less document (XMLHttpRequest)",
+    "Custom event listeners are NOT to be removed from Window for a Window-less document (createHTMLDocument)",
+    "Standard event listeners are NOT to be removed from Window for a Window-less document (DOMParser)",
+    "Standard event listeners are NOT to be removed from Window for a Window-less document (XMLHttpRequest)",
+    "Standard event listeners are NOT to be removed from Window for a Window-less document (createHTMLDocument)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/history.window.html": {
+   "status": "TIMEOUT"
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/ignore-opens-during-unload.window.html": {
+   "status": "TIMEOUT",
+   "fail": [
+    "document.open should bail out when ignore-opens-during-unload is greater than 0 during beforeunload event (in top-level browsing context)",
+    "document.open should bail out when ignore-opens-during-unload is greater than 0 during pagehide event (in top-level browsing context)",
+    "document.open should bail out when ignore-opens-during-unload is greater than 0 during pagehide event (open(parent) while unloading child only)",
+    "document.open should bail out when ignore-opens-during-unload is greater than 0 during pagehide event (open(parent) while unloading parent and child)",
+    "document.open should bail out when ignore-opens-during-unload is greater than 0 during unload event (in top-level browsing context)",
+    "document.open should bail out when ignore-opens-during-unload is greater than 0 during unload event (open(parent) while unloading child only)",
+    "document.open should bail out when ignore-opens-during-unload is greater than 0 during unload event (open(parent) while unloading parent and child)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/location-set-and-document-open.html": {
+   "fail": [
+    "Location sets should cancel current navigation and prevent later document.open() from doing anything"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/no-new-global.window.html": {
+   "fail": [
+    "WindowProxy maintains its prototype and properties through open()"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/open-with-defer-script-during-initial-about-blank-load.html": {
+   "fail": [
+    "document.open() with a deferred script during the initial about:blank load event must not crash or refire load"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/origin-check-in-document-open-same-origin-domain.sub.html": {
+   "fail": [
+    "It should not be possible to implicitly open same origin-domain (but not same origin) documents.",
+    "It should not be possible to open same origin-domain (but not same origin) documents."
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/quirks.window.html": {
+   "fail": [
+    "document.open() sets document to no-quirks mode (write new doctype)",
+    "document.open() sets document to no-quirks mode (write no doctype)",
+    "document.open() sets document to no-quirks mode (write old doctype)",
+    "document.open() sets document to no-quirks mode, not limited-quirks mode"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/reload.window.html": {
+   "status": "ERROR",
+   "fail": [
+    "Reloading a document.open()'d page should reload the URL of the entry realm's responsible document"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/remove-initial-about-blankness.window.html": {
+   "fail": [
+    "Double-check: without document.open(), Window reuse indeed happens"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/tasks.window.html": {
+   "fail": [
+    "document.open() and tasks (window message)",
+    "tasks without document.open() (window message)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/type-argument-plaintext.window.html": {
+   "fail": [
+    "document.open() on plaintext document with type set to: \u0000 (type argument is supposed to be ignored)",
+    "document.open() on plaintext document with type set to: @ FD ; (type argument is supposed to be ignored)",
+    "document.open() on plaintext document with type set to: NOBODY (type argument is supposed to be ignored)",
+    "document.open() on plaintext document with type set to: application/octet-stream (type argument is supposed to be ignored)",
+    "document.open() on plaintext document with type set to: it does not matter, you see \f (type argument is supposed to be ignored)",
+    "document.open() on plaintext document with type set to: replace (type argument is supposed to be ignored)",
+    "document.open() on plaintext document with type set to: text/plain (type argument is supposed to be ignored)",
+    "document.open() on plaintext document with type set to: text/xml (type argument is supposed to be ignored)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-entry-document-sync-call.window.html": {
+   "fail": [
+    "document.open() changes document's URL to the entry global object's associate document's (sync call)",
+    "document.write() changes document's URL to the entry global object's associate document's (sync call)",
+    "document.writeln() changes document's URL to the entry global object's associate document's (sync call)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-entry-document.window.html": {
+   "fail": [
+    "document.open() changes document's URL to the entry settings object's responsible document's (through timeouts)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url-fragment.window.html": {
+   "fail": [
+    "document.open() and document's URL containing a fragment (entry is not relevant)"
+   ]
+  },
+  "/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/url.window.html": {
+   "fail": [
+    "document.open() changes document's URL (fully active document)",
+    "document.open() does not change document's URL (active but not fully active document)"
+   ]
+  }
+ }
+}

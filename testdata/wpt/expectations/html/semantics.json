@@ -3818,51 +3818,6 @@
     " scheduler: adding async attribute at runtime"
    ]
   },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-defer-import.html": {
-   "fail": [
-    " scheduler: stylesheets blocking defer scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-defer-noimport.html": {
-   "fail": [
-    " scheduler: stylesheets blocking defer scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-external-import.html": {
-   "fail": [
-    " scheduler: stylesheets blocking external parser-blocking scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-external-module-import.html": {
-   "fail": [
-    " scheduler: stylesheets blocking external module scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-external-module-noimport.html": {
-   "fail": [
-    " scheduler: stylesheets blocking external module scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-import-xhtml.xhtml": {
-   "fail": [
-    "Stylesheet in XHTML HEAD with @import blocking scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-import.html": {
-   "fail": [
-    " scheduler: stylesheets blocking scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-module-import.html": {
-   "fail": [
-    " scheduler: stylesheets blocking module scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/106-module-noimport.html": {
-   "fail": [
-    " scheduler: stylesheets blocking module scripts"
-   ]
-  },
   "/html/semantics/scripting-1/the-script-element/execution-timing/108.html": {
    "fail": [
     " scheduler: javascript URL in iframe"
@@ -4012,16 +3967,6 @@
     "for='window' event='load' parser inserted does not execute",
     "for='window' event='onpageshow' dom inserted does not execute",
     "for='window' event='onpageshow' parser inserted does not execute"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/150-import-xhtml.xhtml": {
-   "fail": [
-    "Stylesheet in XHTML BODY with @import blocking scripts"
-   ]
-  },
-  "/html/semantics/scripting-1/the-script-element/execution-timing/150-import.html": {
-   "fail": [
-    "Stylesheet in BODY with @import blocking scripts"
    ]
   },
   "/html/semantics/scripting-1/the-script-element/fetch-src/whitespace-with-base-module.html": {

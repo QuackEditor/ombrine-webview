@@ -53,9 +53,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   together with its accents.
 - Scripts that a page defers, module scripts included, wait up to 10
   seconds for its style sheets and the ones those import, so start-up
-  code measures the styled page.
+  code measures the styled page. A style sheet whose link loses its
+  address, or whose media stop matching, no longer holds them.
+  Contributed by [@drewwells](https://github.com/drewwells) in
+  [#28](https://github.com/ombrine/ombrine/pull/28).
 - A page's pending deferred scripts no longer run in content that
   `document.open()` or `document.write()` put in its place.
+  Contributed by [@drewwells](https://github.com/drewwells) in
+  [#28](https://github.com/ombrine/ombrine/pull/28).
 - `text-transform: uppercase` and `lowercase` follow the page's
   language and Unicode's full case rules: ß becomes SS, a final Greek
   sigma becomes ς, and Turkish text keeps its dotted and dotless i.

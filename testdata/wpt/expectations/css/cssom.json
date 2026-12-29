@@ -143,13 +143,6 @@
     "cssRules tests (sync: true)"
    ]
   },
-  "/css/cssom/CSSStyleSheet-constructable-replace-on-regular-sheet.html": {
-   "fail": [
-    "CSSStyleSheet.replace returns a rejected promise for non-constructed sheets",
-    "CSSStyleSheet.replace returns a rejected promise for non-constructed sheets that have no associated document",
-    "CSSStyleSheet.replaceSync throws NotAllowedError for non-constructed sheets"
-   ]
-  },
   "/css/cssom/CSSStyleSheet-constructable.html": {
    "fail": [
     "Adopting a shadow host will empty adoptedStyleSheets if adopting to a different document",
@@ -380,8 +373,7 @@
   },
   "/css/cssom/cssimportrule.html": {
    "fail": [
-    "CSSImportRule.styleSheet is null for a false supports condition",
-    "Values of CSSImportRule attributes"
+    "CSSImportRule.styleSheet is null for a false supports condition"
    ]
   },
   "/css/cssom/cssom-fontfacerule-constructors.html": {
@@ -984,7 +976,6 @@
   },
   "/css/cssom/style-sheet-interfaces-001.html": {
    "fail": [
-    "StyleSheet_property_values",
     "disabled attribute getter/setter"
    ]
   },
