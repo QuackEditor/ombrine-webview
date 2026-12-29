@@ -246,7 +246,7 @@ func Start(o Options) (*Tab, error) {
 	t.setLayout(l, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), readyTimeout)
 	defer cancel()
-	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l}
+	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName()}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)

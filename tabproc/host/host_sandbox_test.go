@@ -652,3 +652,28 @@ func TestLocalPagesAndViewSource(t *testing.T) {
 		t.Fatalf("view-source did not load: at %q", tab.URL())
 	}
 }
+
+// The tab's Date and Intl use the browser's time zone, not the
+// sandbox's UTC.
+func TestTabTimeZone(t *testing.T) {
+	skipUnavailable(t)
+	t.Setenv("TZ", "Asia/Tokyo")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<script>document.title = "tz " + new Date(0).getTimezoneOffset() + " " + Intl.DateTimeFormat().resolvedOptions().timeZone</script>`))
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	tab, err := Start(Options{W: 64, H: 64, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL)
+	w.until(t, "the zone", func(s proto.State, _ *image.RGBA) bool { return strings.HasPrefix(s.Title, "tz ") })
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.state.Title != "tz -540 Asia/Tokyo" {
+		t.Fatalf("%q", w.state.Title)
+	}
+}

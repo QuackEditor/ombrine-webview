@@ -211,7 +211,12 @@ type Init struct {
 	DPR       float64
 	Scripting bool
 	Layout    frames.Layout
+	// Zone is the browser's IANA time zone name ("" keeps the tab's).
+	Zone string
 }
+
+// MaxZone bounds a time zone name.
+const MaxZone = 64
 
 func validSize(w, h int, dpr float64) bool {
 	return w > 0 && h > 0 && w <= 16384 && h <= 16384 && dpr >= 0.25 && dpr <= 8
@@ -223,14 +228,15 @@ func (m Init) Encode() []byte {
 	w.U32(uint32(m.H))
 	w.F64(m.DPR)
 	w.Bool(m.Scripting)
-	m.Layout.Encode(&w)
+	w.Str(clip(m.Zone, MaxZone))
+	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
 }
 
 // DecodeInit checks the layout against the shared memory size.
 func DecodeInit(b []byte, shm int64) (Init, error) {
 	r := wire.NewReader(b)
-	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool()}
+	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone)}
 	l, err := frames.DecodeLayout(r, shm)
 	if err != nil || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H {
 		return Init{}, ErrBad

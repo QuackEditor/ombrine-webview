@@ -253,6 +253,7 @@ func (t *tab) start(in proto.Init) error {
 	if t.page != nil {
 		return errors.New("tab: already started")
 	}
+	setZone(in.Zone) // zone.go: before the page's first Date
 	t.producer = frames.NewProducer(t.shm, in.Layout)
 	loader := &netload.Loader{Remote: &remote{t: t}}
 	t.page = engine.NewPage(engine.Config{
