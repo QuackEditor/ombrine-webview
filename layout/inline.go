@@ -1372,7 +1372,10 @@ func (l *lctx) runLines(root *Box, f *bfc, bx, by, cbH float64, first ...*css.Co
 	d := root.ifc
 	lb := &lineBreaker{l: l, root: root, d: d, f: f, bx: bx, by: by, cx: root.contentX(), cy: root.contentY(), cw: root.contentW(), cbH: cbH, first: true, fresh: !d.aliased}
 	if !holdsFirstLine(root) {
+		// the inline content after a block-level box: its first line
+		// follows the line the box ended (text-indent: each-line)
 		lb.first = false
+		lb.afterBreak = true
 	}
 	l.clampStartIFC(root)
 	lb.strut = l.font(root.Style)
@@ -1509,6 +1512,7 @@ func (lb *lineBreaker) run() {
 				off = items[i].start
 			}
 			lb.first = false
+			lb.afterBreak = true
 			continue
 		}
 		left, right := lb.lineSpace(lb.y, lb.strutH)

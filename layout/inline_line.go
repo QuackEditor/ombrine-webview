@@ -906,6 +906,12 @@ func bidiOrder(parts []part, items []inlineItem, rtl bool) []int {
 			if it.kind == itClose && hasPrev[k] {
 				lv = prevLv[k]
 			}
+			if it.kind == itAbs && (!hasPrev[k] || prevLv[k]%2 != lv%2) {
+				// a static position placeholder is a neutral (UAX #9
+				// N1, N2): the paragraph's direction at the line start or
+				// between runs of opposite directions
+				lv = baseLevel
+			}
 		}
 		levels[k] = lv
 		if lv > maxL {

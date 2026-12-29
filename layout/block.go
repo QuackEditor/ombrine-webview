@@ -312,12 +312,21 @@ func (l *lctx) layoutFlowChildren(b *Box, f *bfc, bx, by, cbH float64, topCollap
 			}
 		}
 	}
+	seenInFlow := false
 	for ci, c := range b.Kids {
 		c.lastCBW = cw
 		if c.abspos {
 			sx, sy := cx, cy+y
+			// an inline-level box before any in-flow content would have
+			// started the first line: text-indent moves it
+			ind := 0.0
+			if !seenInFlow && c.Style.OriginalDisplayInline() && !b.Style.TextIndent.Hanging {
+				ind, _ = fc.Length(b.Style.TextIndent.Length, cw)
+			}
 			if b.Style.Direction == css.DirectionRtl {
-				sx = cx + cw // inline-start edge
+				sx = cx + cw - ind // inline-start edge
+			} else {
+				sx += ind
 			}
 			if !atTop {
 				sy += pending.val()
@@ -334,6 +343,7 @@ func (l *lctx) layoutFlowChildren(b *Box, f *bfc, bx, by, cbH float64, topCollap
 			l.layoutFloat(c, f, bx, by, cx, cw, minY, cbH)
 			continue
 		}
+		seenInFlow = true
 		cw := cw
 		if b.mc() != nil && c.Style.ColumnSpan == css.ColumnSpanAll {
 			cw = b.mc().full // column-span: all spans the container's full width
