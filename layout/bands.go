@@ -1562,6 +1562,11 @@ func (t *Tree) volatileSig(it *ditem, gen int) uint64 {
 		h.ws(a.Name)
 		h.ws(a.Value)
 	}
+	if r.kind == replRange && t.r != nil && b.Style.Appearance == css.AppearanceNone {
+		h.wu(t.styleHash(t.r.PseudoBox(n, css.PseudoSliderTrack)))
+		h.wu(t.styleHash(t.r.PseudoBox(n, css.PseudoSliderThumb)))
+		h.ws(n.Value())
+	}
 	if r.isPlace && t.r != nil {
 		if ps := t.r.PseudoStyle(n, css.PseudoPlaceholder); ps != nil {
 			writeColor(&h, ps.Color)

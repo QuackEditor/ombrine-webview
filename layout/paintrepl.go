@@ -614,6 +614,47 @@ func attrFloat(b *Box, name string, def float64) float64 {
 	return f
 }
 
+// RangeThumbWidth keeps pointer-to-value conversion in sync with paint.
+func (t *Tree) RangeThumbWidth(n *dom.Node, width float64) float64 {
+	if t.r != nil && t.r.Style(n).Appearance == css.AppearanceNone {
+		return rangeThumbWidth(t.r.PseudoBox(n, css.PseudoSliderThumb), width)
+	}
+	return 16
+}
+
+func rangeThumbWidth(ps *css.ComputedStyle, width float64) float64 {
+	if ps == nil {
+		return 16
+	}
+	return math.Max(0, fc.LengthOr(ps.Width, width, 16))
+}
+
+// paintSliderParts returns whether a custom thumb replaces the native one.
+func (p *painter) paintSliderParts(b *Box, r geom.Rect, fraction float64) bool {
+	if p.t.r == nil {
+		return false
+	}
+	track := p.t.r.PseudoBox(b.Node, css.PseudoSliderTrack)
+	cy := r.Min.Y + r.H()/2
+	h := r.H()
+	if track != nil {
+		h = fc.LengthOr(track.Height, r.H(), h)
+		p.paintPart(b, track, geom.RectXYWH(r.Min.X, cy-h/2, r.W(), h))
+	}
+	thumb := p.t.r.PseudoBox(b.Node, css.PseudoSliderThumb)
+	if thumb == nil {
+		return false
+	}
+	w := rangeThumbWidth(thumb, r.W())
+	th := fc.LengthOr(thumb.Height, r.H(), 16)
+	y := cy - th/2
+	if track != nil {
+		y = cy - h/2 + fc.LengthOr(thumb.MarginTop, r.W(), 0)
+	}
+	p.paintPart(b, thumb, geom.RectXYWH(r.Min.X+(r.W()-w)*fraction, y, w, th))
+	return true
+}
+
 func (p *painter) paintRange(b *Box, r geom.Rect) {
 	mn := attrFloat(b, "min", 0)
 	mx := attrFloat(b, "max", 100)
@@ -636,9 +677,10 @@ func (p *painter) paintRange(b *Box, r geom.Rect) {
 	accent := pal.accentOf(b.Style)
 	tx := r.Min.X + 8 + (r.W()-16)*t
 	if b.Style.Appearance == css.AppearanceNone {
-		// appearance: none removes the native track (the element's own
-		// background shows instead); the thumb keeps its default
-		// appearance, as ::-webkit-slider-thumb styles are not supported
+		if p.paintSliderParts(b, r, t) {
+			return
+		}
+		// Without a thumb rule the native thumb remains visible.
 		path := gfx.NewPath()
 		path.Circle(tx, cy, 8)
 		p.c.Fill(path, gfx.NonZero, solid(accent))

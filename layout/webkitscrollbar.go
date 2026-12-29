@@ -274,14 +274,16 @@ func (p *painter) customBar(b *Box, sp *sbParts, bar geom.Rect, vertical bool, c
 	p.paintPart(b, th, r)
 }
 
-// paintPart paints a scrollbar part styled ps in r like a box: its
-// background and border (the box b provides background images).
+// paintPart paints a scrollbar or slider part styled ps in r.
+// The originating box b provides background images.
 func (p *painter) paintPart(b *Box, ps *css.ComputedStyle, r geom.Rect) {
 	if ps == nil || r.Empty() || ps.Visibility != css.VisibilityVisible || ps.Display.IsNone() {
 		return
 	}
 	g := makeGeom(ps, r, fc.Border(ps), fc.Edges{})
+	p.paintOuterShadows(ps, g)
 	p.paintBackground(b, ps, g, g, nil)
+	p.paintInsetShadows(ps, g)
 	p.paintBorder(ps, g)
 }
 
