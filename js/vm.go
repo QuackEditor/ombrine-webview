@@ -1205,7 +1205,14 @@ outer:
 				goto called
 			case opSub:
 				if a, b := stack[sp-2], stack[sp-1]; a.kind == KindNumber && b.kind == KindNumber {
-					stack[sp-2].num = a.num - b.num
+					x := a.num - b.num
+					// A numeric difference raised to a literal 2 needs no second
+					// dispatch or coercion. Preserve individual debugger steps.
+					if pc+3 < len(insns) && insns[pc+1] == opInt && insns[pc+2] == 2 && insns[pc+3] == opExp && !rt.dispatchHook {
+						x *= x
+						pc += 3
+					}
+					stack[sp-2].num = x
 					sp--
 					pc++
 					continue

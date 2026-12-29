@@ -27,3 +27,26 @@ catch (e) { if (!(e instanceof TypeError)) throw e; }
 		t.Fatalf("power result %v, error %v", v, err)
 	}
 }
+
+func TestSquaredDifference(t *testing.T) {
+	rt := New()
+	v, err := rt.RunScript("distance.js", `
+ function distance(x,y){ return (x-y)**2 }
+ function cube(x,y){ return (x-y)**3 }
+ function sum(x,y){ return (x-y)+2 }
+ let nums=[0,-0,NaN,Infinity,-Infinity,-2,1.5,1e-160,1e200];
+ for (const x of nums) for (const y of nums) {
+   const d=x-y;
+   if (!Object.is(distance(x,y),d*d)) throw "square";
+   if (!Object.is(cube(x,y),Math.pow(d,3))) throw "cube";
+   if (!Object.is(sum(x,y),d+2)) throw "sum";
+ }
+ let seen="";
+ const x={valueOf(){seen+="x";return 2}},y={valueOf(){seen+="y";return 5}};
+ if(distance(x,y)!==9 || seen!=="xy") throw "coercion";
+ try {distance(3n,2n);throw "expected mixed power error"} catch(e){if(!(e instanceof TypeError))throw e}
+ "ok"`)
+	if err != nil || rt.ToGoString(v) != "ok" {
+		t.Fatalf("squared difference got %v, error %v", v, err)
+	}
+}
