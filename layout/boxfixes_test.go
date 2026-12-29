@@ -41,6 +41,32 @@ func TestGridStretchesFormControlsAndRatioBoxes(t *testing.T) {
 	p.expect("v", 0, 28, 200, 100)
 }
 
+func TestAbsposFormControlInsets(t *testing.T) {
+	p := layoutHTML(t, reset+`<style>
+label { display:flex; align-items:center; position:relative; width:200px; min-height:44px; border:1px solid }
+select { position:absolute; inset:0; width:100%; appearance:none; padding:0 36px 0 42px; border:none; font:inherit }
+</style>
+<label><select id=s><option>All collections</option></select></label>
+<div style="position:relative;width:200px;height:80px">
+  <input id=i style="position:absolute;inset:3px 4px 5px 6px;margin:7px;max-height:40px">
+  <select id=fixed style="height:30px;margin-block:auto"><option>Editor</option></select>
+  <select id=single style="bottom:auto"><option>Featured</option></select>
+  <select id=start style="align-self:start"><option>Featured</option></select>
+  <canvas id=c width=60 height=30 style="position:absolute;inset:0"></canvas>
+</div>`, 800, 600)
+	p.expect("s", 1, 1, 200, 44)
+	if n, _ := p.tr.HitTest(100, 42); n != p.doc.GetElementByID("s") {
+		t.Error("bottom of the field should hit the select")
+	}
+	p.expect("i", 13, 56, 176, 46) // max-height applies to the content box
+	p.expect("fixed", 0, 71, 200, 30)
+	if h := p.box("single").H(); h <= 0 || h >= 44 {
+		t.Errorf("select with only top set should keep its natural height, got %v", h)
+	}
+	p.expect("start", 0, 46, 200, p.box("single").H())
+	p.expect("c", 0, 46, 60, 30)
+}
+
 func TestAbsposStaticPositions(t *testing.T) {
 	p := layoutHTML(t, reset+`<div style="display:flex;position:relative;width:300px;height:50px;justify-content:center;align-items:center"><div style="width:50px;height:20px"></div><div id=a style="position:absolute;width:10px;height:10px"></div></div>
 <div dir=rtl style="position:relative;width:300px;height:50px"><div id=r style="position:absolute;width:40px;height:10px"></div></div>

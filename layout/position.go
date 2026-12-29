@@ -295,6 +295,20 @@ func (l *lctx) layoutAbsBox(c *Box, cb *Box, ap *anchorPlace) {
 		return math.Max(lo, math.Min(v, hi-sz))
 	}
 
+	// Form controls are painted as replaced boxes, but an auto-sized
+	// control stretches between opposing insets like a normal box. Keep
+	// the intrinsic sizing path for other alignments and ratio sizing.
+	stretchControl := func(size css.Length, self css.Alignment) bool {
+		if !size.IsAuto() || cs.AspectRatio.Ratio > 0 || !isControl(c.repl.kind) {
+			return false
+		}
+		switch self.Keyword {
+		case css.AlignKeywordAuto, css.AlignKeywordNormal, css.AlignKeywordStretch:
+			return true
+		}
+		return false
+	}
+
 	// horizontal
 	var w float64
 	specW, okW := l.specW(c, cbW)
@@ -309,7 +323,7 @@ func (l *lctx) layoutAbsBox(c *Box, cb *Box, ap *anchorPlace) {
 		}
 		specW, okW = math.Max(a, c.border.H()+c.padding.H()), true
 	}
-	if c.kind == kindReplaced {
+	if c.kind == kindReplaced && !(okL && okR && stretchControl(cs.Width, cs.JustifySelf)) {
 		w, _ = l.replacedSize(c, cbW, cbH)
 		okW = true
 		specW = w
@@ -433,9 +447,8 @@ func (l *lctx) layoutAbsBox(c *Box, cb *Box, ap *anchorPlace) {
 
 	// vertical: lay out content first when the height depends on it
 	forced := -1.0
-	specH, okH := l.specH(c, cbH)
-	if c.kind == kindReplaced {
-		_, specH = l.replacedSize(c, cbW, cbH)
+	_, okH := l.specH(c, cbH)
+	if c.kind == kindReplaced && !(okT && okB && stretchControl(cs.Height, cs.AlignSelf)) {
 		okH = true
 	}
 	mv := c.margin.V()
@@ -471,9 +484,6 @@ func (l *lctx) layoutAbsBox(c *Box, cb *Box, ap *anchorPlace) {
 		}
 	}
 	h := c.H
-	if okH {
-		_ = specH
-	}
 	switch {
 	case !okT && !okB:
 		top = sy
