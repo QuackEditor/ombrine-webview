@@ -1142,7 +1142,7 @@ func (vm *vm) putPropSlow(o *Object, k PropertyKey, v Value, ic *propIC, strict 
 			if len(o.slots) == cap(o.slots) {
 				rt.alloc(len(o.slots)*32 + 64)
 			}
-			o.slots = append(o.slots, v)
+			o.appendSlot(v)
 			return nil
 		}
 		if pc := ic.poly; pc != nil {
@@ -1160,7 +1160,7 @@ func (vm *vm) putPropSlow(o *Object, k PropertyKey, v Value, ic *propIC, strict 
 					if len(o.slots) == cap(o.slots) {
 						rt.alloc(len(o.slots)*32 + 64)
 					}
-					o.slots = append(o.slots, v)
+					o.appendSlot(v)
 					return nil
 				}
 			}

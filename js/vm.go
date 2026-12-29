@@ -2566,7 +2566,7 @@ redispatch:
 			// cached transition of a literal's shape (non-dict, so the
 			// key is known to be absent and the result is the same)
 			o.shape = ic.hshape
-			o.slots = append(o.slots, v)
+			o.appendSlot(v)
 			pc += 3
 			goto out
 		}
