@@ -78,7 +78,10 @@ final class Presenter {
     }
 
     private ImageWriter newWriter() {
-        return ImageWriter.newInstance(surface, 3, PixelFormat.RGBA_8888);
+        // draw holds only one dequeued image at a time. ImageWriter also
+        // uses maxImages to size the native queue (plus the consumer's
+        // minimum), so a larger allowance adds buffering and scroll lag.
+        return ImageWriter.newInstance(surface, 1, PixelFormat.RGBA_8888);
     }
 
     private void closeWriter() {

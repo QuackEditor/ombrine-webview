@@ -450,6 +450,9 @@ against poppler's `pdftotext`.
 
 ## Speed benchmarks
 
+For physical-device frame timing and queue depth, see
+[Android presentation latency](android-presentation.md).
+
 `cmd/perfbench` compares Ombrine's speed with Chromium's on recorded
 copies of real sites, on multi-step scenarios and on public benchmarks.
 Both browsers get the same bytes from a local replay server, so runs are
