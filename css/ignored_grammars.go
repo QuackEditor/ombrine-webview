@@ -238,34 +238,6 @@ func pageP(p *vcur) (any, bool) {
 	return n, ok
 }
 
-// position-visibility: always | [ anchors-valid || anchors-visible ||
-// no-overflow ], serialized in that order.
-func positionVisibilityP(p *vcur) (any, bool) {
-	ks, ok := keywordsOnly(p, 3)
-	if !ok {
-		return nil, false
-	}
-	if len(ks) == 1 && ks[0] == "always" {
-		return "always", true
-	}
-	order := []string{"anchors-valid", "anchors-visible", "no-overflow"}
-	seen := make([]bool, len(order))
-	for _, k := range ks {
-		i := indexOf(order, k)
-		if i < 0 || seen[i] {
-			return nil, false
-		}
-		seen[i] = true
-	}
-	var out []string
-	for i, k := range order {
-		if seen[i] {
-			out = append(out, k)
-		}
-	}
-	return strings.Join(out, " "), true
-}
-
 // text-autospace: normal | auto | no-autospace |
 // [ ideograph-alpha || ideograph-numeric || punctuation ] || [ insert | replace ]
 func textAutospaceP(p *vcur) (any, bool) {
