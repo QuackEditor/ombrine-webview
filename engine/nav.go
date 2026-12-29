@@ -286,7 +286,11 @@ func (p *Page) loadBlank() {
 	p.install(ds)
 	p.hist = []*histEntry{{url: u, docGen: ds.gen, initial: true}}
 	p.histIdx = 0
-	ds.loadString("", u)
+	src := ""
+	if embedded := p.cfg.Embedded; embedded != nil {
+		src = embedded.HTML
+	}
+	ds.loadString(src, u)
 	p.notifyHistory()
 }
 
@@ -317,6 +321,9 @@ func (p *Page) install(ds *docState) {
 
 // navigate starts a navigation (loop goroutine).
 func (p *Page) navigate(req navRequest) {
+	if p.cfg.Embedded != nil {
+		return
+	}
 	navStart := time.Now() // the new document's time origin (perftiming.go)
 	raw := req.url
 	if req.userTyped {

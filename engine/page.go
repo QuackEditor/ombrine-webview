@@ -47,6 +47,10 @@ type Sandbox struct {
 // page's event-loop goroutine; they must not block for long and must not
 // call back into the Page synchronously (posting is fine).
 type Config struct {
+	// Embedded loads an in-memory document instead of the initial blank
+	// page. The caller must separately restrict subresource loads and I/O.
+	Embedded *EmbeddedDocument
+
 	// Width and Height are the viewport size in device pixels.
 	Width, Height int
 	// DPR is the device pixel ratio / zoom factor (default 1).
@@ -616,6 +620,17 @@ type Page struct {
 	// damage-tracked direct path). Atomic: tests set it while the page
 	// loop paints.
 	directPaint atomic.Bool
+}
+
+// EmbeddedDocument supplies the initial HTML for a single-document view.
+// Top-level navigation and dedicated workers are disabled. The main
+// window can send strings via window.postHostMessage. Message runs on
+// the page loop and must return promptly. Treat all messages as untrusted.
+type EmbeddedDocument struct {
+	HTML             string
+	Message          func(string)
+	MemoryLimit      int64
+	StorageNamespace string
 }
 
 // NewPage creates a page showing about:blank and starts its event loop.
