@@ -150,6 +150,9 @@ type Config struct {
 	// when layout.ScrollbarSize was zeroed for the process (oracle cases
 	// about scrollbars; layout.Viewport.ClassicScrollbars).
 	ClassicScrollbars bool
+	// OverlayScrollbars leaves viewport and element scrollbars to the
+	// embedder via OnScrollIndicator, keeping desktop viewport sizing.
+	OverlayScrollbars bool
 	// NoScrollbars hides the viewport's scrollbars (no classic scrollbar
 	// gutter in layout and no viewport scrollbar painted), as in Chromium
 	// headless screenshots.

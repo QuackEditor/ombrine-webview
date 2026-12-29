@@ -133,6 +133,10 @@ func (ds *docState) applyElementScroll(t *layout.Tree, n *dom.Node, x, y float64
 		}
 		return
 	}
+	if ds.p.cfg.OverlayScrollbars {
+		// Include thumb drags and animated or scripted element scrolls.
+		ds.noteUserScroll(n)
+	}
 	ds.elemScroll[n] = [2]float64{nx, ny}
 	ds.elemScrollGen++
 	ds.pendingScroll(n)
