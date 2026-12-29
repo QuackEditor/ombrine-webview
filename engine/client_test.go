@@ -148,3 +148,48 @@ func TestOpaqueFrameClient(t *testing.T) {
 		t.Fatalf("revoked %v, want [41]", gone)
 	}
 }
+
+// A data: frame that navigates itself to about:blank passes its record
+// to the new document (same opaque origin, same client) instead of
+// revoking it first; removing the frame then revokes it.
+func TestSelfBlankKeepsRecord(t *testing.T) {
+	live := map[uint64]bool{}
+	next := uint64(100)
+	tp := newWebPage(t, func(c *Config) {
+		c.OpaqueClient = func(parent, id uint64, sandbox bool, u string) uint64 {
+			if id != 0 {
+				return id
+			}
+			next++
+			live[next] = true
+			return next
+		}
+		c.OnFrameGone = func(id uint64) { delete(live, id) }
+	})
+	srv := newServer(t, map[string]string{"/": `<iframe src="data:text/html,hello"></iframe>`})
+	tp.load(srv.URL + "/")
+	tp.waitFor("the data: frame", func(d *Doc) bool {
+		c := childDoc(d)
+		return c != nil && c.url.Scheme == "data" && c.client != 0
+	})
+	var owned uint64
+	tp.do(func(d *Doc) {
+		c := childDoc(d)
+		owned = c.client
+		c.navigate(navRequest{url: "about:blank", source: c})
+	})
+	tp.waitFor("the blank document", func(d *Doc) bool {
+		c := childDoc(d)
+		return c != nil && aboutName(c.url) == "blank"
+	})
+	tp.do(func(d *Doc) {
+		c := childDoc(d)
+		if c.client != owned || c.frameClient != owned || !live[owned] {
+			t.Errorf("blank: client %d frame %d (owned %d, live %v)", c.client, c.frameClient, owned, live[owned])
+		}
+		for _, f := range d.Document().GetElementsByTagName("iframe") {
+			f.Remove()
+		}
+	})
+	tp.waitFor("the record revoked", func(d *Doc) bool { return !live[owned] })
+}

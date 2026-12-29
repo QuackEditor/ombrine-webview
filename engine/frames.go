@@ -518,6 +518,13 @@ func (ds *docState) commitFrame(el *dom.Node, nav *frameNav, sb sandboxFlags, re
 		coiNext, err = ds.coiFrameCheck(resp, u) // COEP of the parent, CORP for navigation (coi.go)
 	}
 	focused := ds.p.focusDoc == old
+	// A frame navigating itself to about:blank or srcdoc: the new
+	// document inherits its client, so the record passes to it instead
+	// of being revoked with the old one (it is revoked below if not).
+	var kept uint64
+	if old != nil && req.source == old && old.frameClient != 0 && (req.srcdoc != nil || u.Scheme == "about") {
+		kept, old.frameClient = old.frameClient, 0
+	}
 	old.unload()
 	if old.blockingParent {
 		old.blockingParent = false
@@ -542,6 +549,13 @@ func (ds *docState) commitFrame(el *dom.Node, nav *frameNav, sb sandboxFlags, re
 		ds.p.clientNext = resp.Client
 	}
 	child := ds.p.newDocIn(u, ds, el, sb, creator, err != nil)
+	if kept != 0 {
+		if child.client == kept {
+			child.frameClient, child.frameKept = kept, true
+		} else if ds.p.cfg.OnFrameGone != nil {
+			ds.p.cfg.OnFrameGone(kept)
+		}
+	}
 	child.responseClient(resp)
 	child.carryActivation(ds.frames[el]) // autoplay after a same-origin navigation (activation.go)
 	child.refCommit(&req, resp, err)     // referrer policy, document.referrer (referrer.go)

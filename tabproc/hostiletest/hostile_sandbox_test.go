@@ -408,6 +408,19 @@ func (h *hostile) loop() {
 		case strings.HasSuffix(u, "/fs"):
 			h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
 			h.report("fs sent")
+		case strings.HasSuffix(u, "/relabel"):
+			// The top-level record made opaque, then fullscreen as
+			// "null" after the test's click: the notice must still name
+			// the site.
+			if _, err := h.mux.Call(context.Background(), proto.KOpaqueClient, proto.OpaqueClient{ID: client}.Encode()); err != nil {
+				h.report("relabel refused")
+				break
+			}
+			h.report("relabel ready")
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: "null"}.Encode())
+			}()
 		case strings.HasSuffix(u, "/fs2"):
 			h.report("fs2 ready")
 			go func() {
@@ -1377,5 +1390,45 @@ func TestAudioDrainFlood(t *testing.T) {
 	case <-tab.Done():
 	case <-time.After(20 * time.Second):
 		t.Fatal("a tab sending an audio control as a notification kept running")
+	}
+}
+
+// A tab that makes its own top-level record opaque (KOpaqueClient) and
+// asks fullscreen as "null" gets it named with its site: the notice
+// follows the URL the browser committed, which the tab cannot change.
+func TestFullscreenRelabelledTop(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	got := make(chan string, 4)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnFullscreen: func(on bool, origin string) {
+			if on {
+				got <- origin
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/relabel")
+	select {
+	case s := <-titles:
+		if s != "relabel ready" {
+			t.Fatalf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	select {
+	case o := <-got:
+		if o != srv.URL {
+			t.Errorf("fullscreen named %q, want %q", o, srv.URL)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no fullscreen")
 	}
 }

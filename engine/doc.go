@@ -31,6 +31,7 @@ type docState struct {
 	client      uint64
 	frameClient uint64 // broker-issued ID; never inherited by blank documents
 	opaqueAsked bool   // opaqueClient ran (responseClient runs twice per frame)
+	frameKept   bool   // frameClient is not the response's: an opaque record, or one passed on (commitFrame)
 
 	certificateChain netload.CertificateChain
 	disabledRoot     bool
@@ -830,7 +831,7 @@ func (ds *docState) responseClient(resp *netload.Response) {
 	if resp == nil {
 		return
 	}
-	if ds.parent != nil && !ds.opaqueAsked {
+	if ds.parent != nil && !ds.frameKept {
 		ds.frameClient = resp.Client // (a second pass keeps the opaque record opaqueClient got)
 	}
 	if !ds.org.IsOpaque() && aboutName(ds.url) != "blank" && aboutName(ds.url) != "srcdoc" {
@@ -861,7 +862,7 @@ func (ds *docState) opaqueClient(id uint64) {
 	if c := f(parent, id, sandbox, ds.url.String()); c != 0 {
 		ds.client = c
 		if ds.parent != nil {
-			ds.frameClient = c
+			ds.frameClient, ds.frameKept = c, true
 		}
 	}
 }

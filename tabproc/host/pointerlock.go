@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"browser/internal/origin"
 	"browser/tabproc/broker"
 	"browser/tabproc/proto"
 	"browser/tabproc/wire"
@@ -204,9 +205,15 @@ func (t *Tab) fullscreenMsg(m wire.Msg) {
 	if !ok {
 		return
 	}
+	top, ok := t.net.Docs.Top()
+	if ok && q.On && docOrigin(top) == q.Origin {
+		// The notice names the site of the URL the browser committed: a
+		// tab can make its record opaque (OpaqueClient), not change it.
+		q.Origin = noticeOrigin(top)
+	}
 	t.grant(&t.fs, q, t.o.OnFullscreen, func() bool {
-		top, ok := t.net.Docs.Top()
-		return ok && docOrigin(top) == q.Origin && !t.fs.reentryBlocked()
+		top2, ok2 := t.net.Docs.Top()
+		return ok && ok2 && top2.ID == top.ID && noticeOrigin(top2) == q.Origin && !t.fs.reentryBlocked()
 	}, func() { t.notifyFullscreen(false) })
 }
 
@@ -218,6 +225,19 @@ func docOrigin(d broker.Doc) string {
 		return "null"
 	}
 	return d.Origin
+}
+
+// noticeOrigin is the site the browser's notices name for a document:
+// that of its committed http(s) URL even when the document is opaque
+// (a CSP-sandboxed page; a record a tab made opaque), "null" for a
+// local one (data:, about:blank).
+func noticeOrigin(d broker.Doc) string {
+	if d.URL != nil && (d.URL.Scheme == "http" || d.URL.Scheme == "https") {
+		if o := origin.FromURL(d.URL); !o.IsOpaque() {
+			return o.Serialize()
+		}
+	}
+	return docOrigin(d)
 }
 
 // endPointerLock and endFullscreen end the states on a commit, or for
