@@ -471,6 +471,7 @@ func (ds *docState) imageArrived(e *imgEntry) {
 		return
 	}
 	if e.svg == nil && ds.tree != nil {
+		ds.recheckBgUsers(e, true)
 		if r, ok := ds.bgAnimRect(e); ok {
 			ds.addAnimRect(r)
 			// layout reads some of them too (list markers, generated
@@ -1023,15 +1024,8 @@ func (pr provider) Image(n *dom.Node, u string) (image.Image, bool) {
 		// Nested SVG images have no embedding node here. The cached
 		// SVG raster must be discarded even if CSS also uses this URL.
 		e.bgMany, e.bgNodes = true, nil
-	} else if !e.bgMany && !e.bgNodes[n] {
-		if len(e.bgNodes) >= maxBgNodes {
-			e.bgMany, e.bgNodes = true, nil
-		} else {
-			if e.bgNodes == nil {
-				e.bgNodes = map[*dom.Node]bool{}
-			}
-			e.bgNodes[n] = true
-		}
+	} else {
+		e.noteBgNode(n)
 	}
 	if e.state == imgOK && e.img != nil {
 		ds.useImage(e) // a discarded bitmap is decoded again when painted
