@@ -13,14 +13,17 @@ func TestSearchCodec(t *testing.T) {
 	if err != nil || got != q {
 		t.Fatalf("%+v %v", got, err)
 	}
-	for _, bad := range []SearchReq{{}, {Q: " x"}, {Q: "x", Offset: "3a"}, {Q: strings.Repeat("x", 2049)}, {Q: "x", Offset: "1234567"}} {
+	if _, err := DecodeSearchReq(SearchReq{}.Encode()); err != nil {
+		t.Error("empty terms refused")
+	}
+	for _, bad := range []SearchReq{{Q: " x"}, {Q: "x", Offset: "3a"}, {Q: strings.Repeat("x", 2049)}, {Q: "x", Offset: "1234567"}} {
 		if _, err := DecodeSearchReq(bad.Encode()); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	h := SearchHead{Status: 200, Local: 7, ContentType: "text/html"}.Encode()
+	h := SearchHead{Status: 200, ContentType: "text/html"}.Encode()
 	got2, n, err := DecodeSearchHead([SearchHeadLen]byte(h[:SearchHeadLen]))
-	if err != nil || got2.Status != 200 || got2.Local != 7 || n != 9 || string(h[SearchHeadLen:]) != "text/html" {
+	if err != nil || got2.Status != 200 || n != 9 || string(h[SearchHeadLen:]) != "text/html" {
 		t.Errorf("%+v %d %v", got2, n, err)
 	}
 	if _, _, err := DecodeSearchHead([SearchHeadLen]byte{}); err == nil {

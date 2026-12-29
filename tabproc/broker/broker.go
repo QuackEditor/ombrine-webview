@@ -364,8 +364,32 @@ func (n *Net) nextNav() uint64 {
 // tab makes without the network (data:, about:blank): the previous
 // document's authority ends there, as do older navigation tokens and
 // running top-level fetches. It returns the document's ID.
-func (n *Net) CommitLocal() (DocID, error) {
+func (n *Net) CommitLocal() (DocID, error) { return n.commitLocal(0) }
+
+// NavGen returns the top-level navigation generation: it changes with
+// each navigation the browser asks for, each top-level fetch and each
+// local commit.
+func (n *Net) NavGen() uint64 {
 	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.navGen
+}
+
+// CommitLocalAt is CommitLocal only while no navigation began since
+// generation gen (NavGen): ErrDenied after one.
+func (n *Net) CommitLocalAt(gen uint64) (DocID, error) {
+	if gen == 0 {
+		return 0, ErrDenied
+	}
+	return n.commitLocal(gen)
+}
+
+func (n *Net) commitLocal(gen uint64) (DocID, error) {
+	n.mu.Lock()
+	if gen != 0 && gen != n.navGen {
+		n.mu.Unlock()
+		return 0, ErrDenied
+	}
 	clear(n.tokens)
 	n.nextNav()
 	n.histUntil, n.sourceView = time.Time{}, nil // a history grant ends here too

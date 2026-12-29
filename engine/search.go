@@ -58,6 +58,9 @@ func (p *Page) fetchSearch(nav *pendingNav) {
 	q, offset := searchQuery(nav.u)
 	var body string
 	if q == "" {
+		if f := p.cfg.SearchFetch; f != nil {
+			f(nav.ctx, "", "") // with tab processes: the page's record (a history step back to it)
+		}
 		body = searchPageHTML("", nil, "", "")
 	} else {
 		results, more, ferr := searchDDG(nav.ctx, p.loader, p.cfg.SearchFetch, q, offset)

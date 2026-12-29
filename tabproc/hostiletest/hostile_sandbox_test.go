@@ -409,6 +409,18 @@ func (h *hostile) loop() {
 		case strings.HasSuffix(u, "/fs"):
 			h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
 			h.report("fs sent")
+		case strings.HasSuffix(u, "/after"):
+			// After the user's Back, a newer navigation: an old search
+			// step must not commit over it.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, body, err := h.mux.CallStream(ctx, proto.KSearch, proto.SearchReq{Q: "late"}.Encode())
+			res := "denied"
+			if err == nil && body != nil {
+				res = "allowed"
+				body.Close()
+			}
+			cancel()
+			h.report("after " + res)
 		case strings.HasSuffix(u, "/search"):
 			// A search of its own choosing, from a web page.
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1475,5 +1487,37 @@ func TestSearchNotGranted(t *testing.T) {
 	}
 	if e := tab.Exit(); e.Reason != host.ExitRunning {
 		t.Fatalf("exit %+v", e)
+	}
+}
+
+// The user's Back lets a search page of the tab's history fetch again,
+// but not after a newer navigation: the stale step commits nothing.
+func TestSearchStaleHistoryStep(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), SearchEndpoint: srv.URL + "/html/",
+		OnState: func(s proto.State) { titles <- s.Title }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	if err := tab.Navigate("about:search?q=x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.Command(proto.Command{Op: proto.CmdBack}); err != nil {
+		t.Fatal(err)
+	}
+	tab.Navigate(srv.URL + "/after") // newer than the Back
+	select {
+	case s := <-titles:
+		if s != "after denied" {
+			t.Errorf("%q", s)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	if tab.OnSearchPage() {
+		t.Error("the stale step committed a search page")
 	}
 }

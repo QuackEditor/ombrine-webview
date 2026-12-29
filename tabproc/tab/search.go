@@ -8,6 +8,7 @@ import (
 
 	"browser/netload"
 	"browser/tabproc/proto"
+	"browser/tabproc/wire"
 )
 
 // searchFetch asks the browser for about:search's results
@@ -30,13 +31,6 @@ func (t *tab) searchFetch(ctx context.Context, q, offset string) (*netload.Respo
 	if err != nil {
 		return nil, err
 	}
-	if h.Local != 0 {
-		// The browser's new record for a search page a history step
-		// returned to: this document's requests go with it.
-		t.mu.Lock()
-		t.top, t.topLocal = h.Local, true
-		t.mu.Unlock()
-	}
 	status := h.Status
 	ct := make([]byte, n)
 	if _, err := io.ReadFull(body, ct); err != nil {
@@ -50,4 +44,19 @@ func (t *tab) searchFetch(ctx context.Context, q, offset string) (*netload.Respo
 		return nil, errors.New("tab: search results too large")
 	}
 	return &netload.Response{Status: int(status), Header: http.Header{"Content-Type": {string(ct)}}, Body: b}, nil
+}
+
+// searchLocal takes the browser's new local record for a search page a
+// history step returned to (KSearchLocal): this document's requests go
+// with it from now on.
+func (t *tab) searchLocal(b []byte) error {
+	r := wire.NewReader(b)
+	id := r.U64()
+	if r.Done() != nil || id == 0 {
+		return errors.New("tab: bad search record")
+	}
+	t.mu.Lock()
+	t.top, t.topLocal = id, true
+	t.mu.Unlock()
+	return nil
 }

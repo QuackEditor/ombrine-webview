@@ -36,9 +36,16 @@ type searchState struct {
 	left     int
 	ever     bool      // a search page was committed in this tab
 	histTill time.Time // the user's history step may return to one
+	histNav  uint64    // while no navigation began since (broker.Net.NavGen)
 	gen      uint64    // of the request in flight
 	cancel   context.CancelFunc
+	running  int // requests still answering (at most maxSearchRunning)
 }
+
+// maxSearchRunning bounds the requests a tab keeps answering: one
+// replaced (its stream may wait for credit a tab does not return) and
+// one new.
+const maxSearchRunning = 2
 
 // grantSearch allows about:search's requests to the local document
 // doc (0: none, another page), and ends one in flight.
@@ -66,9 +73,10 @@ func (s *searchState) endLocked() {
 // again (the tab's engine returns to it without the browser's
 // Navigate). It gets a new local record, as Navigate gives one.
 func (t *Tab) searchHistory() {
+	gen := t.net.NavGen()
 	t.search.mu.Lock()
 	if t.search.ever {
-		t.search.histTill = time.Now().Add(searchHistoryWindow)
+		t.search.histTill, t.search.histNav = time.Now().Add(searchHistoryWindow), gen
 	}
 	t.search.mu.Unlock()
 }
@@ -86,24 +94,30 @@ func (t *Tab) searchMsg(m wire.Msg, r wire.Responder) error {
 	t.search.mu.Lock()
 	granted := ok && t.search.doc != 0 && top.ID == t.search.doc
 	step := !granted && t.search.ever && time.Now().Before(t.search.histTill)
+	histNav := t.search.histNav
 	if step {
 		t.search.histTill = time.Time{} // one step, one page
 	}
 	t.search.mu.Unlock()
-	var local broker.DocID
 	if step {
 		// A history step back to a search page: a new local record
-		// for it (the tab takes it as its top-level record).
-		if local, err = t.net.CommitLocal(); err != nil {
-			r.Error(err.Error())
+		// for it, unless a navigation began since the user's step. The
+		// tab takes it as its top-level record (a notification: it
+		// arrives whatever becomes of this request).
+		local, err := t.net.CommitLocalAt(histNav)
+		if err != nil {
+			r.Error("search not allowed")
 			return nil
 		}
 		t.grantSearch(local)
+		var w wire.Writer
+		w.U64(uint64(local))
+		t.mux.Notify(proto.KSearchLocal, w.Out())
 		top, ok = t.net.Docs.Top()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
 	t.search.mu.Lock()
-	allowed := ok && t.search.doc != 0 && top.ID == t.search.doc && t.search.left > 0
+	allowed := ok && t.search.doc != 0 && top.ID == t.search.doc && t.search.left > 0 && t.search.running < maxSearchRunning
 	var gen uint64
 	if allowed {
 		// A new request replaces the one in flight (a new search from
@@ -111,6 +125,7 @@ func (t *Tab) searchMsg(m wire.Msg, r wire.Responder) error {
 		t.search.left--
 		t.search.endLocked()
 		t.search.cancel, gen = cancel, t.search.gen
+		t.search.running++
 	}
 	t.search.mu.Unlock()
 	if !allowed {
@@ -135,6 +150,13 @@ func (t *Tab) searchMsg(m wire.Msg, r wire.Responder) error {
 			case <-ctx.Done():
 			}
 		}()
+		if q.Q == "" {
+			// The page without results: nothing to fetch.
+			if _, err := s.Write(proto.SearchHead{Status: 204}.Encode()); err == nil {
+				s.Close(nil)
+			}
+			return
+		}
 		resp, err := t.fetchSearch(ctx, q)
 		if err != nil {
 			s.Close(err)
@@ -144,7 +166,7 @@ func (t *Tab) searchMsg(m wire.Msg, r wire.Responder) error {
 			s.Close(errors.New("host: search results too large"))
 			return
 		}
-		if _, err := s.Write(proto.SearchHead{Status: uint16(resp.Status), ContentType: resp.ContentTypeHeader(), Local: uint64(local)}.Encode()); err != nil {
+		if _, err := s.Write(proto.SearchHead{Status: uint16(resp.Status), ContentType: resp.ContentTypeHeader()}.Encode()); err != nil {
 			return
 		}
 		if len(resp.Body) > 0 {
@@ -172,6 +194,7 @@ func (t *Tab) searchDone(gen uint64) {
 	if t.search.gen == gen {
 		t.search.cancel = nil
 	}
+	t.search.running--
 	t.search.mu.Unlock()
 }
 

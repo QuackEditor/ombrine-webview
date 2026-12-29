@@ -179,6 +179,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		if err == nil && p != nil {
 			p.SetVisible(v)
 		}
+	case proto.KSearchLocal:
+		t.searchLocal(m.Payload) // search.go (a bad one changes nothing)
 	case proto.KCommand:
 		c, err := proto.DecodeCommand(m.Payload)
 		t.mu.Lock()
