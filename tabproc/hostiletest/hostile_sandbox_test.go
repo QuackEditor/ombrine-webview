@@ -90,6 +90,18 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 	switch m.Kind {
 	case proto.KInit, proto.KResize:
 		r.Reply(m.Kind, nil)
+	case proto.KPointerUnlock, proto.KFullscreenState:
+		// The browser ended it: take it again at once (/relock).
+		h.mu.Lock()
+		u := h.url
+		h.mu.Unlock()
+		if strings.HasSuffix(u, "/relock") && (m.Kind == proto.KPointerUnlock || len(m.Payload) == 1 && m.Payload[0] == 0) {
+			k := proto.KPointerLock
+			if m.Kind == proto.KFullscreenState {
+				k = proto.KFullscreen
+			}
+			h.mux.Notify(k, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
+		}
 	case proto.KNavigate:
 		nv, err := proto.DecodeNavigate(m.Payload)
 		if err != nil {
@@ -383,6 +395,13 @@ func (h *hostile) loop() {
 			go func() {
 				time.Sleep(500 * time.Millisecond)
 				h.mux.Notify(proto.KFullscreen, proto.PointerLock{On: true, Origin: "https://bank.example"}.Encode())
+			}()
+		case strings.HasSuffix(u, "/relock"):
+			// Locks and goes fullscreen after the test's click.
+			h.report("relock ready")
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				h.mux.Notify(proto.KPointerLock, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
 			}()
 		case strings.HasSuffix(u, "/plock"):
 			// Locks without a click, then as another site after one.
@@ -928,5 +947,61 @@ func TestFullscreenGates(t *testing.T) {
 	defer mu.Unlock()
 	if len(calls) != 0 {
 		t.Fatalf("fullscreen %q", calls)
+	}
+}
+
+// After the browser ends a lock (Escape), a tab that takes it again at
+// once needs a new click: input from before Escape does not count.
+func TestRelockAfterEscape(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var calls []string
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnPointerLock: func(on bool, origin string) {
+			mu.Lock()
+			calls = append(calls, fmt.Sprint(on))
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/relock")
+	select {
+	case got := <-titles:
+		if got != "relock ready" {
+			t.Fatalf("%q", got)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("no report")
+	}
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mu.Lock()
+		n := len(calls)
+		mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// A key press while locked, then Escape (the browser's).
+	tab.SendInput(platform.KeyEvent{Key: "w", Code: "KeyW", Down: true})
+	tab.SendInput(platform.KeyEvent{Key: "w", Code: "KeyW"})
+	time.Sleep(100 * time.Millisecond)
+	tab.SetPointerLockState(false)
+	time.Sleep(time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 1 {
+		t.Fatalf("locks %q", calls)
 	}
 }

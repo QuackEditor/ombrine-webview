@@ -244,8 +244,8 @@ func Start(o Options) (*Tab, error) {
 		e.Reason, e.Err = t.reason, t.err
 		t.exit = e
 		t.errMu.Unlock()
-		t.endPointerLock(false) // a lock of the ended tab (pointerlock.go)
-		t.endFullscreen()
+		t.endPointerLock(true) // the ended tab's lock and fullscreen, for good (pointerlock.go)
+		t.endFullscreen(true)
 		if e.Reason != ExitClosed && o.OnExit != nil {
 			o.OnExit(e)
 		}

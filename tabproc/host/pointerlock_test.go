@@ -1,0 +1,44 @@
+package host
+
+import (
+	"testing"
+	"time"
+
+	"browser/tabproc/proto"
+)
+
+// The UI hears a grant and an end in the order they happened: an end
+// (a commit, the tab's exit) racing with a grant being published waits
+// for it, and after the exit no grant is made.
+func TestLockGrantEndOrder(t *testing.T) {
+	tab := &Tab{}
+	tab.act.last = time.Now()
+	var order []bool
+	in, release := make(chan struct{}), make(chan struct{})
+	publish := func(on bool, _ string) {
+		if on {
+			close(in)
+			<-release
+		}
+		order = append(order, on) // under the state's lock
+	}
+	refused := 0
+	allowed := func() bool { return true }
+	go tab.grant(&tab.pl, proto.PointerLock{On: true, Origin: "https://a.example"}, publish, allowed, func() {})
+	<-in
+	done := make(chan struct{})
+	go func() {
+		tab.pl.end(publish, true)
+		close(done)
+	}()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	<-done
+	tab.act.mu.Lock()
+	tab.act.last, tab.act.consumed = time.Now(), false
+	tab.act.mu.Unlock()
+	tab.grant(&tab.pl, proto.PointerLock{On: true, Origin: "https://a.example"}, publish, allowed, func() { refused++ })
+	if len(order) != 2 || !order[0] || order[1] || refused != 1 {
+		t.Fatalf("order %v, refused %d", order, refused)
+	}
+}
