@@ -179,7 +179,13 @@ func (t *Tab) locationStream(s wire.StreamWriter, r wire.Responder, top broker.D
 		s.Close(err)
 	}
 	for {
+		// Subscribe, then check: a change between the admission (or
+		// the last check) and this wait is never missed.
 		changes := t.permChanges()
+		if p, ok := t.locationAllowed(top.ID, top.Origin); !ok || p != precise {
+			finish(errLocationDenied)
+			return
+		}
 		var rep report
 		select {
 		case rep = <-latest:
@@ -195,12 +201,8 @@ func (t *Tab) locationStream(s wire.StreamWriter, r wire.Responder, top broker.D
 			t.fail(errors.New("host: tab stopped reading positions"))
 			return
 		case <-changes:
-			// A new document or a decision changed in Settings: stop
-			// at once if no longer allowed as before.
-			if p, ok := t.locationAllowed(top.ID, top.Origin); !ok || p != precise {
-				finish(errLocationDenied)
-				return
-			}
+			// A new document or a decision changed in Settings: the
+			// loop checks again, and stops at once if no longer allowed.
 			continue
 		case <-r.Canceled():
 			finish(nil)

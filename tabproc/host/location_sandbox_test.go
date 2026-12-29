@@ -188,3 +188,57 @@ navigator.geolocation.getCurrentPosition(p => document.title = "pos " + p.coords
 	answer <- proto.PermResult{Allow: true, Precise: true}
 	w.until(t, "a position", func(s proto.State, _ *image.RGBA) bool { return s.Title == "pos 48.85" })
 }
+
+// silentLocation pauses while starting and never reports.
+type silentLocation struct{ entered, release, stopped chan struct{} }
+
+func (p *silentLocation) StartLocation(bool, bool, func(location.Fix, int)) func() {
+	close(p.entered)
+	<-p.release
+	return func() { close(p.stopped) }
+}
+
+// A block while the provider starts stops it at once, though it never
+// reports (a change before the stream waits is not missed).
+func TestTabLocationRevokedWhileStarting(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<script>setTimeout(() => navigator.geolocation.watchPosition(() => {}, () => {}), 200)</script>`))
+	}))
+	defer srv.Close()
+	p := &silentLocation{make(chan struct{}), make(chan struct{}), make(chan struct{})}
+	var mu sync.Mutex
+	blocked := false
+	tab, err := Start(Options{W: 64, H: 64, Scripting: true, Loader: netload.NewLoader(), Location: p,
+		LocationDecision: func(string) (uint8, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			if blocked {
+				return proto.DecisionBlock, false
+			}
+			return proto.DecisionAllow, true
+		},
+		PermState: func(string) proto.PermState { return proto.PermState{Location: proto.DecisionAllow} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL)
+	select {
+	case <-p.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the provider did not start")
+	}
+	mu.Lock()
+	blocked = true
+	mu.Unlock()
+	tab.RefreshPermissions()
+	close(p.release)
+	select {
+	case <-p.stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a revoked provider stays on")
+	}
+}
