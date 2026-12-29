@@ -165,6 +165,14 @@ type Config struct {
 	// OnFrameGone reports the broker document of a discarded frame.
 	// Called on the page loop; used by tabproc to withdraw its authority.
 	OnFrameGone func(client uint64)
+	// OpaqueClient, when set, gives a document the engine made opaque
+	// its own opaque broker record: id, the record its response came
+	// with, loses its origin (the same ID comes back); with id 0, a new
+	// record under the parent's (a frame nothing was fetched for).
+	// sandbox: the opacity passes to its frames. 0: none (its requests
+	// then go without a client). Called on the page loop; may block
+	// briefly (tabproc asks the browser).
+	OpaqueClient func(parent, id uint64, sandbox bool, url string) uint64
 	// OnSecurity, called right before every OnURL with the same URL,
 	// reports the security state of what the address bar shows: an
 	// error page instead of the site's document (no padlock), a TLS or

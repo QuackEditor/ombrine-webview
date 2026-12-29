@@ -610,6 +610,20 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			return
 		}
 		t.touchSelection(s) // menu.go
+	case proto.KOpaqueClient:
+		o, err := proto.DecodeOpaqueClient(m.Payload)
+		if err != nil || m.ID == 0 {
+			t.fail(errors.New("host: bad opaque client"))
+			return
+		}
+		id, err := t.net.OpaqueClient(broker.DocID(o.Parent), broker.DocID(o.ID), o.Sandbox, o.URL)
+		if err != nil {
+			r.Error(err.Error())
+			return
+		}
+		var w wire.Writer
+		w.U64(uint64(id))
+		r.Reply(proto.KOpaqueClient, w.Out())
 	case proto.KLongPressAck:
 		a, err := proto.DecodeLongPressAck(m.Payload)
 		if err != nil {

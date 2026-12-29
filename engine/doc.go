@@ -835,7 +835,33 @@ func (ds *docState) responseClient(resp *netload.Response) {
 	if !ds.org.IsOpaque() && aboutName(ds.url) != "blank" && aboutName(ds.url) != "srcdoc" {
 		ds.client = resp.Client
 	}
+	ds.opaqueClient(resp.Client)
 	ds.ctx = netload.WithClient(ds.ctx, ds.client)
+}
+
+// opaqueClient gives an opaque document its own opaque broker record
+// (Config.OpaqueClient): its subresources load with no origin's
+// authority, instead of not at all. A top-level document needs the
+// record its response came with (a data: page has the tab's own).
+func (ds *docState) opaqueClient(id uint64) {
+	f := ds.p.cfg.OpaqueClient
+	if f == nil || !ds.org.IsOpaque() || ds.parent == nil && id == 0 || ds.client != 0 {
+		return // (an opaque document's client is only ever its own record)
+	}
+	var parent uint64
+	if ds.parent != nil {
+		parent = ds.parent.client
+		if parent == 0 && id == 0 && ds.parent.parent != nil {
+			return // under a frame with no record of its own
+		}
+	}
+	sandbox := ds.sandbox.on && !ds.sandbox.sameOrigin
+	if c := f(parent, id, sandbox, ds.url.String()); c != 0 {
+		ds.client = c
+		if ds.parent != nil {
+			ds.frameClient = c
+		}
+	}
 }
 
 func (ds *docState) loadResponse(resp *netload.Response) {

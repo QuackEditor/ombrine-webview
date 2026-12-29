@@ -256,6 +256,19 @@ cannot reach other tabs, other profiles or documents it does not host.
   once; more wait. A download or new tab from a document the browser
   cannot place (an `about:blank` or `srcdoc` frame) goes with an opaque
   origin, never the top-level document's.
+- A document the engine makes opaque (a frame sandboxed without
+  `allow-same-origin`, a `data:` frame, a CSP-sandboxed page) asks the
+  browser for an opaque record (`KOpaqueClient`): its own record loses
+  its origin in place, or, for a frame the browser fetched nothing
+  for, a new opaque record goes under its parent (with a `data:`,
+  `about:` or `blob:` URL, never a network one the tab claims). Its
+  requests then go with an opaque initiator, no referrer, no
+  credentials and a cross-site cookie context, and with the address
+  space of the nearest recorded network document (its own, or its
+  creator's), as a browser keeps a sandboxed document's. A sandbox
+  passes to the record's frames; a `data:` record's frames keep their
+  own origins. The request can only lower authority, so a tab gains
+  nothing by sending it.
 - WebSocket, WebTransport, DNS prefetch, preconnect and WebRTC network
   traffic go through the broker the same way.
 

@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"time"
 
 	"browser/download"
 	"browser/engine"
@@ -316,10 +317,11 @@ func (t *tab) start(in proto.Init) error {
 			t.mu.Unlock()
 			t.poke()
 		},
-		OnFrameGone: func(id uint64) { t.mux.Notify(proto.KFrameGone, proto.EncodeFrameGone(id)) },
-		OnTitle:     func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
-		OnURL:       func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
-		OnLoading:   func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnFrameGone:  func(id uint64) { t.mux.Notify(proto.KFrameGone, proto.EncodeFrameGone(id)) },
+		OpaqueClient: t.opaqueClient,
+		OnTitle:      func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
+		OnURL:        func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
+		OnLoading:    func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
 		OnHistory: func(back, fwd bool) {
 			t.setState(func(st *proto.State) { st.CanBack, st.CanForward = back, fwd })
 		},
@@ -579,4 +581,33 @@ func credentials(c netload.CredentialsMode) string {
 		return "same-origin"
 	}
 	return "include"
+}
+
+// opaqueClient asks the browser for an opaque record of a document the
+// engine made opaque (engine.Config.OpaqueClient). A frame of a local
+// top-level document (data:, about:blank: no ID in the engine) goes
+// under that document's record.
+func (t *tab) opaqueClient(parent, id uint64, sandbox bool, u string) uint64 {
+	if parent == 0 && id == 0 {
+		t.mu.Lock()
+		if t.topLocal {
+			parent = t.top
+		}
+		t.mu.Unlock()
+		if parent == 0 {
+			return 0
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	v, err := t.mux.Call(ctx, proto.KOpaqueClient, proto.OpaqueClient{Parent: parent, ID: id, Sandbox: sandbox, URL: u}.Encode())
+	if err != nil {
+		return 0
+	}
+	r := wire.NewReader(v.Payload)
+	c := r.U64()
+	if r.Done() != nil {
+		return 0
+	}
+	return c
 }
