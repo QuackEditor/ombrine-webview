@@ -291,6 +291,7 @@ func (h *hostile) captureProbe(own string) string {
 	if err != nil || len(ds) == 0 {
 		return "no devices"
 	}
+	h.mux.Notify(proto.KCaptureBlocked, []byte{1, 1}) // no block is stored: not shown
 	var out []string
 	cam := ""
 	for _, d := range ds {
@@ -793,8 +794,14 @@ func TestCaptureGates(t *testing.T) {
 	titles := make(chan string, 8)
 	var mu sync.Mutex
 	var prompted []string
+	var blockedShown bool
 	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
-		OnState:         func(s proto.State) { titles <- s.Title },
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnCaptureState: func(l host.CaptureLive) {
+			mu.Lock()
+			blockedShown = blockedShown || l.CameraBlocked || l.MicrophoneBlocked
+			mu.Unlock()
+		},
 		Capture:         set,
 		CaptureDecision: func(string) (uint8, uint8) { return proto.DecisionAsk, proto.DecisionAsk },
 		OnCapturePrompt: func(p host.CapturePrompt, _ <-chan struct{}) host.CaptureChoice {
@@ -831,8 +838,8 @@ func TestCaptureGates(t *testing.T) {
 		t.Fatalf("a grant kept for the next document: %q", got)
 	}
 	mu.Lock()
-	if len(prompted) != 1 || prompted[0] != srv.URL {
-		t.Fatalf("prompts %q", prompted)
+	if len(prompted) != 1 || prompted[0] != srv.URL || blockedShown {
+		t.Fatalf("prompts %q, blocked shown %v", prompted, blockedShown)
 	}
 	mu.Unlock()
 

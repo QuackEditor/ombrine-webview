@@ -63,7 +63,11 @@ type CaptureChoice struct {
 type CaptureLive struct {
 	Camera, Microphone, Screen bool
 	Surface                    string // "monitor" or "window" while Screen
-	Origin                     string
+	// CameraBlocked, MicrophoneBlocked: a request of this document was
+	// refused by a block (stored, or chosen in the browser's prompt):
+	// the address bar offers to undo it.
+	CameraBlocked, MicrophoneBlocked bool
+	Origin                           string
 }
 
 type displayGrant struct {
@@ -105,7 +109,10 @@ type captState struct {
 	// away from allow ends that kind's grant (as in one process).
 	seenDoc          broker.DocID
 	seenCam, seenMic uint8
-	streams          chan struct{} // stream slots of capture sessions
+	// blocked: a request of blockedDoc was refused by a block.
+	blockedDoc             broker.DocID
+	blockedCam, blockedMic bool
+	streams                chan struct{} // stream slots of capture sessions
 }
 
 func newHandle() string {
@@ -381,6 +388,9 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 			if g.doc != top.ID {
 				*g = captureGrant{doc: top.ID}
 			}
+			if !c.Allow && !canceled && !c.Dismissed && !q.Display {
+				t.noteBlockedLocked(top.ID, q.Camera, q.Microphone)
+			}
 			if !c.Allow && !canceled {
 				if t.capt.asked == nil {
 					t.capt.asked = map[platform.DeviceKind]broker.DocID{}
@@ -421,6 +431,7 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 			}
 		}
 		t.capt.mu.Unlock()
+		t.captureChanged(top.Origin) // the blocked state
 		idle()
 		r.Reply(proto.KCapturePrompt, res.Encode())
 	}()
@@ -556,7 +567,10 @@ func (t *Tab) captureChanged(origin string) {
 			}
 		}
 	}
-	if l.Camera || l.Microphone || l.Screen {
+	if top, ok := t.topSite(); ok && t.capt.blockedDoc == top.ID {
+		l.CameraBlocked, l.MicrophoneBlocked = t.capt.blockedCam, t.capt.blockedMic
+	}
+	if l.Camera || l.Microphone || l.Screen || l.CameraBlocked || l.MicrophoneBlocked {
 		l.Origin = origin
 	}
 	changed := l != t.capt.live
@@ -610,6 +624,7 @@ func (t *Tab) captureCommitted() {
 	t.capt.mediaEpoch++
 	t.capt.displayEpoch++
 	t.capt.seenDoc, t.capt.seenCam, t.capt.seenMic = top.ID, cam, mic
+	t.capt.blockedDoc, t.capt.blockedCam, t.capt.blockedMic = 0, false, false
 	var closing []*session
 	for s := range t.capt.sessions {
 		closing = append(closing, s)
@@ -630,7 +645,17 @@ func (t *Tab) captureRefresh() {
 	}
 	cam, mic := t.o.CaptureDecision(top.Origin)
 	t.capt.mu.Lock()
+	defer t.captureChanged(top.Origin) // after the unlock below: the blocked state
 	defer t.capt.mu.Unlock()
+	if t.capt.seenDoc == top.ID && t.capt.blockedDoc == top.ID {
+		// A block lifted (or changed) for that kind: no longer shown.
+		if cam != t.capt.seenCam && cam != proto.DecisionBlock {
+			t.capt.blockedCam = false
+		}
+		if mic != t.capt.seenMic && mic != proto.DecisionBlock {
+			t.capt.blockedMic = false
+		}
+	}
 	if t.capt.seenDoc == top.ID && t.capt.grant.doc == top.ID {
 		if cam != t.capt.seenCam && cam != proto.DecisionAllow {
 			t.capt.grant.camera = false
@@ -640,6 +665,39 @@ func (t *Tab) captureRefresh() {
 		}
 	}
 	t.capt.seenDoc, t.capt.seenCam, t.capt.seenMic = top.ID, cam, mic
+}
+
+// noteBlockedLocked records a refusal by a block for doc (capt.mu held).
+func (t *Tab) noteBlockedLocked(doc broker.DocID, cam, mic bool) {
+	if t.capt.blockedDoc != doc {
+		t.capt.blockedDoc, t.capt.blockedCam, t.capt.blockedMic = doc, false, false
+	}
+	t.capt.blockedCam = t.capt.blockedCam || cam
+	t.capt.blockedMic = t.capt.blockedMic || mic
+}
+
+// captureBlocked handles a KCaptureBlocked: the tab's engine refused a
+// request by the stored block it was told of; shown only for kinds the
+// profile does block for the committed site.
+func (t *Tab) captureBlocked(m wire.Msg) {
+	if m.ID != 0 || len(m.Payload) != 2 || m.Payload[0] > 1 || m.Payload[1] > 1 {
+		t.fail(errors.New("host: bad capture block report"))
+		return
+	}
+	top, ok := t.topSite()
+	if !ok || t.o.CaptureDecision == nil {
+		return
+	}
+	cam, mic := t.o.CaptureDecision(top.Origin)
+	c := m.Payload[0] == 1 && cam == proto.DecisionBlock
+	mc := m.Payload[1] == 1 && mic == proto.DecisionBlock
+	if !c && !mc {
+		return
+	}
+	t.capt.mu.Lock()
+	t.noteBlockedLocked(top.ID, c, mc)
+	t.capt.mu.Unlock()
+	t.captureChanged(top.Origin)
 }
 
 // watchSession closes s when its document may no longer use it: a new

@@ -7,6 +7,7 @@ package tab
 // "the system's picker" here: the browser's prompt chose the source.
 
 import (
+	"browser/engine"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -29,7 +30,8 @@ type remoteCapture struct {
 	mu       sync.Mutex
 	watchers map[int]func()
 	next     int
-	watching bool // the browser was told to watch
+	watching bool    // the browser was told to watch
+	blocked  [2]byte // the last blocked state reported
 }
 
 func streamErr(err error) error {
@@ -386,4 +388,24 @@ func (a *remoteAudio) Close() error {
 	a.cond.Broadcast()
 	a.mu.Unlock()
 	return nil
+}
+
+// captureState is the engine's OnCaptureState: the browser counts the
+// open devices itself; the tab only reports a refusal by a stored block
+// (the browser checks the block), once per change.
+func (t *tab) captureState(s engine.CaptureState) {
+	b := [2]byte{}
+	if s.CameraBlocked {
+		b[0] = 1
+	}
+	if s.MicrophoneBlocked {
+		b[1] = 1
+	}
+	t.capture.mu.Lock()
+	changed := b != t.capture.blocked
+	t.capture.blocked = b
+	t.capture.mu.Unlock()
+	if changed && b != [2]byte{} {
+		t.mux.Notify(proto.KCaptureBlocked, b[:])
+	}
 }

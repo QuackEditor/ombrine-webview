@@ -279,6 +279,7 @@ func (t *tab) start(in proto.Init) error {
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
+		OnCaptureState: t.captureState, // capture.go: the blocked state
 		OnFrame: func(*image.RGBA, image.Rectangle) {
 			t.mu.Lock()
 			t.dirty = true

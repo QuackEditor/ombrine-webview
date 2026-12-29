@@ -202,7 +202,14 @@ func (p *remotePage) title() string {
 // onCaptureState: the devices the browser opened for the tab
 // (host.Options.OnCaptureState), for the indicators.
 func (p *remotePage) onCaptureState(l host.CaptureLive) {
-	s := engine.CaptureState{Camera: l.Camera, Microphone: l.Microphone, Screen: l.Screen, Surface: l.Surface, Origin: l.Origin}
+	s := engine.CaptureState{Camera: l.Camera, Microphone: l.Microphone, Screen: l.Screen, Surface: l.Surface,
+		CameraBlocked: l.CameraBlocked, MicrophoneBlocked: l.MicrophoneBlocked}
+	if l.Camera || l.Microphone || l.Screen {
+		s.Origin = l.Origin
+	}
+	if l.CameraBlocked || l.MicrophoneBlocked {
+		s.BlockedOrigin = l.Origin
+	}
 	p.mu.Lock()
 	p.capture = s
 	p.mu.Unlock()

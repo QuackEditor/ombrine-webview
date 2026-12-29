@@ -76,12 +76,17 @@ type capRig struct {
 
 func startCapRig(t *testing.T, page string, choose func(CapturePrompt) CaptureChoice, slow bool) (*capRig, string) {
 	t.Helper()
+	return startCapRigWith(t, page, choose, slow, proto.DecisionAsk)
+}
+
+func startCapRigWith(t *testing.T, page string, choose func(CapturePrompt) CaptureChoice, slow bool, cam uint8) (*capRig, string) {
+	t.Helper()
 	skipUnavailable(t)
 	fake, err := headless.NewCaptureSet(headless.CaptureOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig := &capRig{w: newWatcher(), set: &twoCameras{CaptureSet: fake}, cam: proto.DecisionAsk}
+	rig := &capRig{w: newWatcher(), set: &twoCameras{CaptureSet: fake}, cam: cam}
 	if slow {
 		rig.set.opening, rig.set.release = make(chan struct{}, 1), make(chan struct{})
 	}
@@ -92,6 +97,11 @@ func startCapRig(t *testing.T, page string, choose func(CapturePrompt) CaptureCh
 	t.Cleanup(srv.Close)
 	rig.tab, err = Start(Options{W: 160, H: 120, Scripting: true, Loader: netload.NewLoader(), OnFrame: rig.w.onFrame, OnState: rig.w.onState,
 		Capture: rig.set,
+		PermState: func(string) proto.PermState {
+			rig.mu.Lock()
+			defer rig.mu.Unlock()
+			return proto.PermState{Camera: rig.cam}
+		},
 		CaptureDecision: func(string) (uint8, uint8) {
 			rig.mu.Lock()
 			defer rig.mu.Unlock()
@@ -286,4 +296,58 @@ document.title = "listening"`, func(CapturePrompt) CaptureChoice { return Captur
 		rig.set.Plug(headless.FakeMicID)
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// A request refused by a stored block shows the blocked state (the
+// tab's engine refused it); lifting the block clears it. A "Block"
+// chosen in the prompt shows it too.
+func TestTabCaptureBlocked(t *testing.T) {
+	page := `
+let n = 0
+function ask() { n++; navigator.mediaDevices.getUserMedia({video: true}).then(() => document.title = n + " live", e => document.title = n + " " + e.name) }
+ask()
+b.onclick = ask`
+	rig, origin := startCapRigBlocked(t, page)
+	if got := rig.waitTitle(t, "the refusal", func(s string) bool { return s != "t" && s != "" }); got != "1 NotAllowedError" {
+		t.Fatalf("%q", got)
+	}
+	waitLive := func(what string, ok func(CaptureLive) bool) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for !ok(rig.lastLive()) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %+v", what, rig.lastLive())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitLive("blocked", func(l CaptureLive) bool { return l.CameraBlocked && !l.MicrophoneBlocked && l.Origin == origin })
+	rig.mu.Lock()
+	if len(rig.asks) != 0 {
+		t.Fatalf("a stored block prompted: %+v", rig.asks)
+	}
+	rig.mu.Unlock()
+	rig.mu.Lock()
+	rig.cam = proto.DecisionAllow // the address bar's "allow"
+	rig.mu.Unlock()
+	rig.tab.RefreshPermissions()
+	waitLive("lifted", func(l CaptureLive) bool { return !l.CameraBlocked })
+	rig.mu.Lock()
+	rig.cam = proto.DecisionAsk
+	rig.mu.Unlock()
+	rig.tab.RefreshPermissions()
+	time.Sleep(50 * time.Millisecond)
+	click(rig.tab, 80, 50) // asks; the prompt answers Block
+	if got := rig.waitTitle(t, "the refusal", not("1 NotAllowedError")); got != "2 NotAllowedError" {
+		t.Fatalf("%q", got)
+	}
+	waitLive("blocked in the prompt", func(l CaptureLive) bool { return l.CameraBlocked })
+}
+
+// startCapRigBlocked: the camera is blocked for the site from the start.
+func startCapRigBlocked(t *testing.T, page string) (*capRig, string) {
+	var rig *capRig
+	var origin string
+	rig, origin = startCapRigWith(t, page, func(CapturePrompt) CaptureChoice { return CaptureChoice{} }, false, proto.DecisionBlock)
+	return rig, origin
 }

@@ -45,5 +45,3 @@
 - Device IDs a page sees (engine's per-origin hashing) use the tab's
   in-memory salt: they change when the tab process restarts. The
   browser could hand stable per-origin handles instead.
-- The engine's "blocked camera" address bar state (CameraBlocked) is
-  not reported for tab processes.
