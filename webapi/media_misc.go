@@ -55,6 +55,9 @@ type mediaSessionState struct {
 	hasPos         bool
 	dur, pos, rate float64
 	posAt          time.Time
+	// posPlaying: the state was "playing" when the position was last
+	// computed (MediaSession), so the time since posAt counts
+	posPlaying bool
 }
 
 type mediaMetadata struct {
@@ -476,7 +479,9 @@ func (w *Window) MediaSession() MediaSessionInfo {
 	case hasMeta && st.state != "none":
 		info.State = st.state // a page playing by other means (Web Audio)
 	default:
-		info.State = "none"
+		if st != nil {
+			st.foldPos(false) // the time stopped does not count
+		}
 		return MediaSessionInfo{State: "none"}
 	}
 	if st != nil && hasMeta && st.state != "none" {
@@ -499,12 +504,9 @@ func (w *Window) MediaSession() MediaSessionInfo {
 	slices.SortFunc(info.Actions, func(a, b string) int { return slices.Index(sessionActions, a) - slices.Index(sessionActions, b) })
 	switch {
 	case st != nil && st.hasPos:
+		st.foldPos(info.State == "playing")
 		info.HasPosition, info.Duration, info.Rate = true, st.dur, st.rate
-		info.Position = st.pos
-		if info.State == "playing" {
-			info.Position += time.Since(st.posAt).Seconds() * st.rate
-		}
-		info.Position = math.Max(0, math.Min(info.Position, info.Duration))
+		info.Position = math.Max(0, math.Min(st.pos, info.Duration))
 	case m != nil && !math.IsNaN(m.duration) && !math.IsInf(m.duration, 0) && m.duration > 0:
 		info.HasPosition, info.Duration, info.Rate = true, m.duration, m.rate
 		info.Position = math.Max(0, math.Min(m.position(), m.duration))
@@ -544,6 +546,19 @@ func clip(s string, n int) string {
 // default action to the active media element).
 func (w *Window) MediaSessionAction(action string) bool {
 	return w.MediaSessionActionAt(action, math.NaN())
+}
+
+// foldPos brings the setPositionState position to now and records
+// whether it advances from here: a page that sets the position once
+// and changes state later (a pause) keeps the time played since, while
+// the time paused or with no session does not count. MediaSession
+// calls it on every computation.
+func (st *mediaSessionState) foldPos(playing bool) {
+	now := time.Now()
+	if st.hasPos && st.posPlaying {
+		st.pos = math.Max(0, math.Min(st.pos+now.Sub(st.posAt).Seconds()*st.rate, st.dur))
+	}
+	st.posAt, st.posPlaying = now, playing
 }
 
 // HasMediaSessionHandler reports whether the page set a Media Session

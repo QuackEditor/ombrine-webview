@@ -78,3 +78,40 @@ for (const st of [{duration: 10, position: NaN}, {duration: 10, playbackRate: In
 		t.Errorf("rate out of range: %+v", s)
 	}
 }
+
+// A page that sets the position once and pauses later: the controls
+// keep the time it played, not the position setPositionState gave.
+func TestMediaSessionPositionAtPause(t *testing.T) {
+	e := webapitest.New(t, `<body></body>`, webapitest.Options{URL: "https://example.test/"})
+	t.Cleanup(e.W.Close)
+	e.Run(`navigator.mediaSession.metadata = new MediaMetadata({title: "Song"});
+navigator.mediaSession.playbackState = "playing";
+navigator.mediaSession.setPositionState({duration: 100, position: 10, playbackRate: 2});`)
+	if s := e.W.MediaSession(); s.State != "playing" || s.Position < 10 || s.Position > 11 {
+		t.Fatalf("playing: %+v", s)
+	}
+	time.Sleep(300 * time.Millisecond)
+	e.Run(`navigator.mediaSession.playbackState = "paused"`)
+	s := e.W.MediaSession()
+	if s.State != "paused" || s.Position < 10.5 || s.Position > 12 || s.Rate != 0 {
+		t.Fatalf("paused: %+v", s)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if s2 := e.W.MediaSession(); s2.Position != s.Position {
+		t.Errorf("paused position moved: %v then %v", s.Position, s2.Position)
+	}
+	// playing, then no session for a while, then paused: only the
+	// time played counts
+	e.Run(`navigator.mediaSession.setPositionState({duration: 100, position: 10, playbackRate: 1});
+navigator.mediaSession.playbackState = "playing";`)
+	e.W.MediaSession()
+	e.Run(`navigator.mediaSession.playbackState = "none"`)
+	if s := e.W.MediaSession(); s.State != "none" {
+		t.Fatalf("none: %+v", s)
+	}
+	time.Sleep(400 * time.Millisecond)
+	e.Run(`navigator.mediaSession.playbackState = "paused"`)
+	if s := e.W.MediaSession(); s.Position < 10 || s.Position > 10.2 {
+		t.Errorf("after none: %+v", s)
+	}
+}
