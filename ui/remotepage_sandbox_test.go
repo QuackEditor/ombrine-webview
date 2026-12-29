@@ -1,4 +1,4 @@
-//go:build (linux && !android && !nogpu) || (windows && !nogpu)
+//go:build (linux && !android && !nogpu) || (windows && !nogpu) || (darwin && !ios && !nogpu)
 
 package ui
 

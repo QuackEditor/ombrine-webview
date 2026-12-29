@@ -14,13 +14,32 @@ func zoneName() string {
 	name := ""
 	if tz := os.Getenv("TZ"); tz != "" {
 		name = strings.TrimPrefix(tz, ":")
-	} else if p, err := filepath.EvalSymlinks("/etc/localtime"); err == nil {
-		if i := strings.Index(p, "zoneinfo/"); i >= 0 {
-			name = p[i+len("zoneinfo/"):]
+	} else {
+		// The first link names the zone on Linux and macOS; resolved to
+		// the end, macOS gives zoneinfo.default/, which zoneFromPath also
+		// takes.
+		if p, err := os.Readlink("/etc/localtime"); err == nil {
+			name = zoneFromPath(p)
+		}
+		if name == "" {
+			if p, err := filepath.EvalSymlinks("/etc/localtime"); err == nil {
+				name = zoneFromPath(p)
+			}
 		}
 	}
 	if len(name) > 64 || strings.HasPrefix(name, "/") || strings.Contains(name, "..") {
 		return ""
 	}
 	return name
+}
+
+// zoneFromPath: the zone name after a zoneinfo directory in a path
+// ("" if there is none).
+func zoneFromPath(p string) string {
+	for _, dir := range []string{"zoneinfo/", "zoneinfo.default/"} {
+		if i := strings.LastIndex(p, dir); i >= 0 {
+			return p[i+len(dir):]
+		}
+	}
+	return ""
 }

@@ -43,3 +43,7 @@
 - Device IDs a page sees (engine's per-origin hashing) use the tab's
   in-memory salt: they change when the tab process restarts. The
   browser could hand stable per-origin handles instead.
+- User-installed fonts (`~/.local/share/fonts`, `~/Library/Fonts`):
+  the sandbox lets a tab read them, but the tab gets no HOME and so
+  never scans them; single-process mode uses them. Pass the font
+  directories to the tab (Init) instead of having it recompute them.

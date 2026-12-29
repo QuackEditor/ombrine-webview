@@ -43,7 +43,7 @@ type Config struct {
 	Home     string // initial URL ("" = about:blank)
 	Quiet    bool   // do not print console messages
 	// TabProcesses runs tabs in sandboxed tab processes (experimental,
-	// Linux and Windows: docs/tab-isolation.md; also
+	// Linux, Windows and macOS: docs/tab-isolation.md; also
 	// BROWSER_TAB_PROCESS=1).
 	TabProcesses bool
 	// TabProcessNames names each tab process after its site (Linux;

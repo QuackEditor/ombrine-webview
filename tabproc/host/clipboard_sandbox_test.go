@@ -1,4 +1,4 @@
-//go:build (linux && !android && !nogpu) || (windows && !nogpu)
+//go:build (linux && !android && !nogpu) || (windows && !nogpu) || (darwin && !ios && !nogpu)
 
 package host
 
@@ -6,6 +6,7 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -42,7 +43,7 @@ func (c *fakeClipboard) get() (string, int) {
 }
 
 // A tab's page copies to the system clipboard after the user's click,
-// and Ctrl+V pastes the system clipboard's text into a text field; a
+// and Ctrl+V (Cmd+V on macOS) pastes the system clipboard's text into a text field; a
 // copy at load, without the user, writes nothing.
 func TestTabClipboard(t *testing.T) {
 	skipUnavailable(t)
@@ -99,8 +100,12 @@ ta.oninput = () => document.title = "pasted " + ta.value.length + " " + ta.value
 
 	clip.WriteClipboard("pasted text")
 	click(tab, 100, 120) // focus the text field
-	tab.SendInput(platform.KeyEvent{Key: "v", Code: "KeyV", Mods: platform.ModCtrl, Down: true})
-	tab.SendInput(platform.KeyEvent{Key: "v", Code: "KeyV", Mods: platform.ModCtrl})
+	paste := platform.ModCtrl
+	if runtime.GOOS == "darwin" {
+		paste = platform.ModMeta // Cmd+V
+	}
+	tab.SendInput(platform.KeyEvent{Key: "v", Code: "KeyV", Mods: paste, Down: true})
+	tab.SendInput(platform.KeyEvent{Key: "v", Code: "KeyV", Mods: paste})
 	w.until(t, "the paste", func(s proto.State, _ *image.RGBA) bool { return s.Title == "pasted 11 pasted text" })
 
 	click(tab, 100, 200) // navigator.clipboard.readText, allowed by the profile

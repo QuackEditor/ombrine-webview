@@ -35,9 +35,9 @@ navigation revokes the frame's previous document and its frames. When
 a tab process ends, the browser learns why (`host.Exit`: closed,
 killed, protocol violation, or crashed, with the exit status) and the
 last top-level page it committed, for a reload. Tested end to end on
-Linux and Windows 11. The browser can run its tabs this way, as an
+Linux, Windows 11 and macOS 26. The browser can run its tabs this way, as an
 experiment you turn on: `-tab-process` or `BROWSER_TAB_PROCESS=1` on
-Linux and Windows (not for private tabs or sandboxed popups yet). It stays off by default. If a
+Linux, Windows and macOS (not for private tabs or sandboxed popups yet). It stays off by default. If a
 tab process cannot start (for example where unprivileged user
 namespaces are restricted, as on recent Ubuntu), the tab says so and
 Reload tries again: it never quietly runs in the browser process. A
@@ -407,7 +407,7 @@ The single-process mode keeps today's security level and says so.
 | Platform | Tab sandbox |
 |---|---|
 | Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, single-process mode (as for the GPU helper today). |
-| macOS | Seatbelt deny-default profile; `gpu`/`media` policies add the Metal or VideoToolbox services. |
+| macOS | Seatbelt deny-default profile (`platform/helper`): no network, no files but the font directories (and the metadata of the directories above them), no process creation or signals, no Mach services. Done for `strict` tabs; `gpu`/`media` policies will add the Metal or VideoToolbox services. |
 | Windows | Restricted token, low integrity, AppContainer without capabilities, job object. `strict` tabs can also block win32k calls; `gpu` tabs cannot. Done for `strict` tabs (the only policy so far): win32k calls and dynamic code are blocked, and the network is unreachable (a connection to the browser's own loopback listener is dropped). |
 | Android, step 1 | The Go browser starts tab processes itself with seccomp and `no_new_privs` only (no user namespaces for apps): no `openat`, sockets, `execve` or signals to others after start-up. Same app user, so a kernel bug reaches the app. MediaCodec stays in the existing `:media` Java process. |
 | Android, step 2 | `android:isolatedProcess` services (throwaway user id, `isolated_app` SELinux domain), descriptors passed by the Java shell over Binder. Open question: whether `isolated_app` may execute our binary from `nativeLibraryDir`; if not, it needs a JNI library, which needs cgo, a policy exception. |

@@ -1,4 +1,4 @@
-//go:build (linux && !android && !nogpu) || (windows && !nogpu)
+//go:build (linux && !android && !nogpu) || (windows && !nogpu) || (darwin && !ios && !nogpu)
 
 package tabproc
 
@@ -122,8 +122,11 @@ func echo(c *sandbox.Child) {
 			if !fontRead {
 				os.Exit(14)
 			}
+			// The scan must index the system's fonts, not only the
+			// built-in Go faces (on macOS it resolves each directory,
+			// which needs its parents' metadata).
 			families := db.Families()
-			if len(families) == 0 {
+			if !slices.ContainsFunc(families, func(f string) bool { return f != "Go" && !strings.HasPrefix(f, "Go ") }) {
 				os.Exit(12)
 			}
 			out = []byte(fmt.Sprintf("cpu=%d zone=%v err=%v dirs=%v", runtime.NumCPU(), loc, err, text.DefaultFontDirs()))
@@ -161,6 +164,9 @@ func errnoMsg(err error) []byte {
 
 func start(t *testing.T, level sandbox.Level) *Proc {
 	t.Helper()
+	if level == sandbox.Reduced && runtime.GOOS == "darwin" {
+		t.Skip("macOS has one sandbox level")
+	}
 	if _, why := helper.Available(level == sandbox.Reduced); why != "" {
 		t.Skip(why)
 	}
