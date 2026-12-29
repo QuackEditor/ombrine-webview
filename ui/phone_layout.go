@@ -304,7 +304,8 @@ func phonePopItemH(it popItem, h, rowH float64) float64 {
 }
 
 // phMinSheetRowH is the shortest bottom sheet row, for a sheet that does
-// not fit even in columns (a phone in landscape).
+// not fit even in columns (a phone in landscape). The ☰ menu in one
+// column (portrait) scrolls instead: its rows stay touch-sized.
 const phMinSheetRowH = 36.0
 
 // phonePopupRect is popupRect for the phone layout: a bottom sheet the
@@ -353,7 +354,7 @@ func (b *Browser) phonePopupRect(items []popItem) (geom.Rect, []geom.Rect) {
 	}
 	rowH := phRowH
 	_, maxH := split(rowH)
-	for maxH+2*popPad > avail && rowH > phMinSheetRowH && b.pop.kind != popupSiteInfo {
+	for maxH+2*popPad > avail && rowH > phMinSheetRowH && b.pop.kind != popupSiteInfo && (b.pop.kind != popupMenu || cols > 1) {
 		rowH = math.Max(phMinSheetRowH, rowH-4)
 		_, maxH = split(rowH)
 	}
@@ -407,9 +408,6 @@ func (b *Browser) phoneMenuItems() []popItem {
 		reload.label = i18n.T("phone_layout.stop", "Stop")
 	}
 	items = append(items, fwd, reload)
-	if t != nil && t.page != nil {
-		items = append(items, popItem{kind: itemAction, id: "allowselection", label: i18n.T("menu.allow_selection", "Allow text selection on this page"), act: act(t.page.AllowSelection)})
-	}
 	if t != nil && bookmarkable(t.url) && b.bookmarks() != nil {
 		label := i18n.T("phone_layout.add_bookmark", "Add bookmark")
 		if b.isBookmarked(t) {
@@ -437,9 +435,6 @@ func (b *Browser) phoneMenuItems() []popItem {
 		})},
 		popItem{kind: itemAction, id: "passwords", label: i18n.T("menu.passwords", "Passwords"), act: act(func() { b.openInternal("about:passwords") })},
 	)
-	if menuRecentlyClosed != nil {
-		items = append(items, popItem{kind: itemAction, id: "recentlyclosed", label: i18n.T("menu.recently_closed", "Recently closed"), sub: true, act: act(func() { menuRecentlyClosed(b) })})
-	}
 	items = append(items, popItem{kind: itemSep},
 		popItem{kind: itemZoom, id: "zoom", label: i18n.T("menu.zoom", "Zoom"), disabled: t == nil},
 		popItem{kind: itemSep},
@@ -478,6 +473,37 @@ func (b *Browser) phoneMenuItems() []popItem {
 			js.act = func() { b.jsOpenPopup(b.pop.focus >= 0) }
 		}
 		items = append(items, js)
+	}
+	// As in Firefox, the rarer entries unfold in place under More.
+	more := popItem{kind: itemAction, id: "more", label: i18n.T("common.more", "More"), fold: 1}
+	if b.pop.more {
+		more.fold = 2
+	}
+	more.act = func() {
+		b.pop.more = !b.pop.more
+		b.pop.dirty = true
+		if b.pop.more {
+			items := b.popupItems()
+			for i, it := range items {
+				if it.id == "savepdf" { // the last unfolded row
+					b.popupEnsureVisible(items, i)
+				}
+			}
+		}
+	}
+	items = append(items, more)
+	if b.pop.more {
+		if t != nil && t.page != nil {
+			items = append(items, popItem{kind: itemAction, id: "allowselection", label: i18n.T("menu.allow_selection", "Allow text selection on this page"), act: act(t.page.AllowSelection)})
+		}
+		if menuRecentlyClosed != nil {
+			items = append(items, popItem{kind: itemAction, id: "recentlyclosed", label: i18n.T("menu.recently_closed", "Recently closed"), sub: true, act: act(func() { menuRecentlyClosed(b) })})
+		}
+		items = append(items,
+			popItem{kind: itemAction, id: "save", label: i18n.T("menu.save_page", "Save page as…"), disabled: !b.canSavePage(t), act: act(func() { b.savePage(b.cur()) })},
+			popItem{kind: itemAction, id: "print", label: i18n.T("menu.print", "Print…"), disabled: t == nil, act: act(func() { b.openPrint(b.cur(), false) })},
+			popItem{kind: itemAction, id: "savepdf", label: i18n.T("menu.save_pdf", "Save as PDF…"), disabled: t == nil, act: act(func() { b.saveAsPDF(b.cur()) })},
+		)
 	}
 	items = append(items, popItem{kind: itemSep},
 		popItem{kind: itemAction, id: "settings", label: i18n.T("common.settings", "Settings"), act: act(func() { b.openSettings("about:settings") })},
