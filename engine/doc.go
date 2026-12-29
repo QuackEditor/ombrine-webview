@@ -210,6 +210,8 @@ type docState struct {
 	paintGen    uint64 // bumped by renderStep for a nested document's animations (vpcache.go FrameState)
 	mem         docMem // decoded image/font bytes charged (imagebudget.go)
 
+	bgRecheck map[bgUser]bool // CSS image changed: repainted after the next layout (anim.go)
+
 	paintExclude map[*dom.Node]bool // temporarily skips elements while capturing compositor animation backdrops (companim.go)
 
 	// layout cache

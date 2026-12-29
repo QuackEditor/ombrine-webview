@@ -321,6 +321,7 @@ func (ds *docState) markAnimDirty(e *imgEntry) (near bool) {
 		return true
 	}
 	if e.bgUse {
+		ds.recheckBgUsers(e, false)
 		r, ok := ds.bgAnimRect(e)
 		if !ok {
 			ds.animFull = true
@@ -375,6 +376,8 @@ func (ds *docState) addAnimRect(r geom.Rect) {
 // bgAnimRect returns the document region showing e as a CSS image (ok is
 // false when it is not known: too many users, SVG content, which paints
 // outside the display items, or elements with boxes but no items).
+// Elements out of the document are looked at again at the next frame
+// (repaintBgUsers).
 func (ds *docState) bgAnimRect(e *imgEntry) (geom.Rect, bool) {
 	if e.bgMany {
 		return geom.Rect{}, false
@@ -383,6 +386,7 @@ func (ds *docState) bgAnimRect(e *imgEntry) (geom.Rect, bool) {
 	for n := range e.bgNodes {
 		if !n.IsConnected() {
 			delete(e.bgNodes, n)
+			ds.recheckBgUser(e, n, false)
 			continue
 		}
 		for a, d := n, 0; a != nil; a, d = a.Parent, d+1 {
@@ -405,6 +409,84 @@ func (ds *docState) bgAnimRect(e *imgEntry) (geom.Rect, bool) {
 		}
 	}
 	return u, true
+}
+
+// bgUser is an element that shows e as a CSS image.
+type bgUser struct {
+	e *imgEntry
+	n *dom.Node
+}
+
+// recheckBgUser has n looked at again after the next layout
+// (repaintBgUsers): e's pixels changed, and where n shows e in that
+// frame is not known yet. arrived tells an image that arrived from one
+// that moved to its next frame.
+func (ds *docState) recheckBgUser(e *imgEntry, n *dom.Node, arrived bool) {
+	if ds.bgRecheck == nil {
+		ds.bgRecheck = map[bgUser]bool{}
+	}
+	u := bgUser{e, n}
+	ds.bgRecheck[u] = ds.bgRecheck[u] || arrived
+}
+
+// recheckBgUsers is recheckBgUser for every element known to show e.
+func (ds *docState) recheckBgUsers(e *imgEntry, arrived bool) {
+	for n := range e.bgNodes {
+		ds.recheckBgUser(e, n, arrived)
+	}
+}
+
+// repaintBgUsers runs in a rendering step after layout and repaints the
+// elements whose CSS image changed since the last one (recheckBgUser)
+// where they are now. An element can have been out of the document,
+// hidden or elsewhere when the image changed and be back in its place:
+// its display items are the ones of the last frame, which damage
+// tracking takes for unchanged. Elements that stayed out are forgotten:
+// this frame is painted without them. When the page neither changed nor
+// scrolled since the last frame, they were in their places all along.
+func (ds *docState) repaintBgUsers() {
+	if len(ds.bgRecheck) == 0 {
+		return
+	}
+	if !ds.p.dirty && !ds.p.scrolled && ds.renderVer() == ds.frameVer && ds.resGen == ds.frameRes {
+		ds.bgRecheck = nil
+		return
+	}
+	entries := map[*imgEntry]bool{} // whether the image arrived
+	for u, arrived := range ds.bgRecheck {
+		if u.n.IsConnected() && u.n.OwnerDocument == ds.doc {
+			u.e.noteBgNode(u.n)
+			entries[u.e] = entries[u.e] || arrived
+		}
+	}
+	for e, arrived := range entries {
+		if ds.tree != nil {
+			if r, ok := ds.bgAnimRect(e); ok {
+				ds.addAnimRect(r)
+				continue
+			}
+		}
+		if arrived {
+			ds.loadGen++ // SVG rasters too
+		}
+		ds.animFull = true
+	}
+	ds.bgRecheck = nil // (with what bgAnimRect added)
+}
+
+// noteBgNode records that n shows e as a CSS image.
+func (e *imgEntry) noteBgNode(n *dom.Node) {
+	if e.bgMany || e.bgNodes[n] {
+		return
+	}
+	if len(e.bgNodes) >= maxBgNodes {
+		e.bgMany, e.bgNodes = true, nil
+		return
+	}
+	if e.bgNodes == nil {
+		e.bgNodes = map[*dom.Node]bool{}
+	}
+	e.bgNodes[n] = true
 }
 
 // syncAnimBuffers copies the current frame of every animation into its

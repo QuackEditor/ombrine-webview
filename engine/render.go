@@ -546,6 +546,9 @@ func (p *Page) renderStep() {
 	for _, d := range p.allDocs() {
 		d.startNearLazyImages() // lazyimg.go
 	}
+	for _, d := range p.allDocs() {
+		d.repaintBgUsers() // anim.go
+	}
 	// animation-only frames repaint just the animated boxes
 	animOnly := !p.dirty && ds.animPending && !ds.animFull
 	docs = p.allDocs()
