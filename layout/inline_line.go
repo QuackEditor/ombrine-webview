@@ -3,6 +3,8 @@ package layout
 import (
 	"math"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"browser/css"
 	"browser/gfx/text"
@@ -38,6 +40,34 @@ type vnode struct {
 	closeW float64
 }
 
+// ogham is U+1680 OGHAM SPACE MARK, a visible space separator.
+const ogham = "\u1680"
+
+// hangsSpaces reports whether it's spaces at the end of a line hang
+// (all white-space values but pre and break-spaces).
+func hangsSpaces(it *inlineItem) bool {
+	return it.ws == css.WhiteSpaceCollapseCollapse || it.ws == css.WhiteSpaceCollapsePreserveBreaks || (it.ws == css.WhiteSpaceCollapsePreserve && !it.nowrap)
+}
+
+// isOtherSpaceSeparator reports the space separators (Zs) other than
+// U+0020 and the no-break space.
+func isOtherSpaceSeparator(r rune) bool {
+	return r != ' ' && r != 0xA0 && unicode.Is(unicode.Zs, r)
+}
+
+// trailingHangable returns where the run of spaces and other space
+// separators ending para[from:to] starts.
+func trailingHangable(para string, from, to int) int {
+	for to > from {
+		r, n := utf8.DecodeLastRuneInString(para[from:to])
+		if r != ' ' && !isOtherSpaceSeparator(r) {
+			break
+		}
+		to -= n
+	}
+	return to
+}
+
 // finish finalizes one line: trims trailing spaces, orders and positions
 // the parts, computes vertical alignment, applies text-align and emits
 // fragments.
@@ -59,10 +89,46 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 		if !hang {
 			break
 		}
-		for p.to > p.from && (para[p.to-1] == ' ' || para[p.to-1] == '\n' || (it.ws == css.WhiteSpaceCollapsePreserve && para[p.to-1] == '\t')) {
-			p.to--
+		for p.to > p.from {
+			if c := para[p.to-1]; c == ' ' || c == '\n' || (it.ws == css.WhiteSpaceCollapsePreserve && c == '\t') {
+				p.to--
+			} else if it.ws != css.WhiteSpaceCollapsePreserve && strings.HasSuffix(para[p.from:p.to], ogham) {
+				// CSS Text 3 §4.1.2: a collapsible ogham space mark at
+				// the end of the line goes with the spaces
+				p.to -= len(ogham)
+			} else {
+				break
+			}
 		}
 		if p.to > p.from {
+			break
+		}
+	}
+	// 1b. other space separators (U+3000 and the like) left at the end of
+	// the line hang: drawn, but not counted when aligning the line
+	// (only when the overflow needs it before a forced break in
+	// pre-wrap)
+	hangW, conditional := 0.0, false
+	for k := len(parts) - 1; k >= 0; k-- {
+		p := &parts[k]
+		it := &items[p.it]
+		if it.kind == itBR {
+			conditional = true
+		}
+		if it.kind == itClose || it.kind == itFloat || it.kind == itAbs || it.kind == itBR || it.kind == itOpen {
+			continue
+		}
+		if it.kind != itText || !hangsSpaces(it) {
+			break
+		}
+		q := trailingHangable(para, p.from, p.to)
+		hangW += it.textWidth(q, p.to)
+		if it.ws == css.WhiteSpaceCollapsePreserve {
+			conditional = conditional || lastLine
+		} else {
+			conditional = false
+		}
+		if q > p.from {
 			break
 		}
 	}
@@ -146,7 +212,10 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 			}
 		}
 	}
-	free := avail - total
+	if conditional && hangW > 0 {
+		hangW = math.Max(0, math.Min(hangW, total-avail))
+	}
+	free := avail - (total - hangW)
 	offset := 0.0
 	justify := 0.0
 	switch align {
@@ -190,6 +259,10 @@ func (lb *lineBreaker) finish(parts []part, left, ind, avail float64, lastLine, 
 		if !rtl {
 			offset = 0
 		}
+	}
+	if rtl {
+		// the hanging spaces end the line on its left
+		offset -= hangW
 	}
 	startX := lb.cx + left + offset
 	if !rtl {

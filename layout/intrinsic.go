@@ -438,9 +438,8 @@ func (l *lctx) ifcMinMax(root *Box, cbW float64) (float64, float64) {
 		k := b
 		// trim the trailing spaces the line builder hangs (not white-space:
 		// pre ones, which stay in the line's width)
-		hang := it.ws == css.WhiteSpaceCollapseCollapse || it.ws == css.WhiteSpaceCollapsePreserveBreaks || (it.ws == css.WhiteSpaceCollapsePreserve && !it.nowrap)
-		for hang && k > a && para[k-1] == ' ' {
-			k--
+		if hangsSpaces(it) {
+			k = trailingHangable(para, a, b)
 		}
 		tr := it.textWidth(k, b)
 		seg.add(w, tr, k == a)

@@ -1707,12 +1707,13 @@ func (lb *lineBreaker) segment(i, off, np int) (ps []part, ni, noff int, w, trai
 				// trailing hangable spaces
 				sp := 0.0
 				k := to
-				hang := it.ws == css.WhiteSpaceCollapseCollapse || it.ws == css.WhiteSpaceCollapsePreserveBreaks || (it.ws == css.WhiteSpaceCollapsePreserve && !it.nowrap)
+				hang := hangsSpaces(it)
 				for hang && k > off && (para[k-1] == ' ' || para[k-1] == '\n') {
 					k--
 				}
 				if hang {
-					sp = it.textWidth(k, to)
+					// (other space separators hang too, but are content)
+					sp = it.textWidth(trailingHangable(para, off, k), to)
 				}
 				if k > off && (it.ws == css.WhiteSpaceCollapseBreakSpaces || !onlyIgnorable(para[off:k])) {
 					content = true
