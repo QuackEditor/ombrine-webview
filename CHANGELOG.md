@@ -38,6 +38,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Rounded borders with a transparent or differently colored side, such
+  as the common CSS spinner, no longer break into separate arcs; joins
+  between sides of different widths follow the width ratio as in
+  other browsers. Contributed by [@stagas](https://github.com/stagas)
+  in [#35](https://github.com/ombrine/ombrine/pull/35).
 - Text in a scrolled box with fractional line heights (such as
   `font: 12.5px/1.5`) no longer wobbles while smooth scrolling: lines
   move together, snapped to device pixels, also inside scaled
