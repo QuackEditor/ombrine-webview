@@ -272,19 +272,35 @@ func (d *Document) Focused() *Node { return d.focused }
 // controls :focus-visible (true for keyboard focus). The caller fires
 // focus/blur events.
 func (d *Document) SetFocus(el *Node, focusVisible bool) {
-	if d.focused != nil {
-		d.focused.SetState(StateFocus|StateFocusVisible, false)
-		setHostsFocus(d.focused, false)
-		setChainState(d.focused, StateFocusWithin, false)
+	if d.HasFocus() {
+		d.showFocus(false)
 	}
-	d.focused = el
-	if el != nil {
-		el.SetState(StateFocus, true)
-		setHostsFocus(el, true)
-		if focusVisible {
-			el.SetState(StateFocusVisible, true)
-		}
-		setChainState(el, StateFocusWithin, true)
+	d.focused, d.focusVisible = el, focusVisible
+	if d.HasFocus() {
+		d.showFocus(true)
+	}
+}
+
+// HasFocus reports whether the host has given the document keyboard focus.
+func (d *Document) HasFocus() bool { return !d.windowBlurred }
+
+// SetWindowFocused preserves the active element and its selection across
+// host focus changes. A script can change the active element while blurred
+// without making its caret or focus styles visible.
+func (d *Document) SetWindowFocused(focused bool) {
+	if d.HasFocus() == focused {
+		return
+	}
+	d.windowBlurred = !focused
+	d.showFocus(focused)
+}
+
+func (d *Document) showFocus(on bool) {
+	if el := d.focused; el != nil {
+		el.SetState(StateFocus, on)
+		setHostsFocus(el, on)
+		el.SetState(StateFocusVisible, on && d.focusVisible)
+		setChainState(el, StateFocusWithin, on)
 	}
 }
 

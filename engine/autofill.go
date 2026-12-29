@@ -1097,7 +1097,7 @@ func (ds *docState) afOpenMenu(f *dom.Node) bool {
 	if origin == "" || !afFillable(f) || f.IsHTMLElement("select") || !ds.afWritable(f) || !ds.afVisibleIn(f, true) {
 		return false
 	}
-	if !ds.in.winFocused || ds.p.hidden {
+	if !ds.doc.HasFocus() || ds.p.hidden {
 		return false
 	}
 	rows := ds.afRows(f, origin)
@@ -1296,7 +1296,7 @@ func (ds *docState) afValidateMenu() bool {
 	}
 	m := pp.af
 	ok := ds.gen == m.gen && m.field.IsConnected() && m.field.OwnerDocument == ds.doc &&
-		ds.doc.Focused() == m.field && ds.in.winFocused && !ds.p.hidden && ds.afOrigin() == m.origin
+		ds.doc.Focused() == m.field && ds.doc.HasFocus() && !ds.p.hidden && ds.afOrigin() == m.origin
 	if ok {
 		ok = ds.afVisibleIn(m.field, true)
 	}

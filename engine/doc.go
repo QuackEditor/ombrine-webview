@@ -463,6 +463,7 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	ds.jsoffInit()                  // script-free page fix-ups (jsoff.go)
 	ds.in.cb = p.caretBrowse
 	doc := dom.NewDocument()
+	doc.SetWindowFocused(!p.windowBlurred)
 	doc.URL = u.String()
 	doc.ContentType = "text/html"
 	doc.ScriptingEnabled = ds.scripting
@@ -1180,7 +1181,7 @@ func (ds *docState) nextWake() (time.Duration, bool) {
 	if f, fok := ds.fontWake(); fok && (!ok || f < d) {
 		d, ok = f, true // a font-display period ends (webfonts.go)
 	}
-	if ds.in.caretVisible() {
+	if ds.caretVisible() {
 		if c := caretBlink - time.Since(ds.in.blinkStart)%caretBlink; !ok || c < d {
 			d, ok = c, true
 		}

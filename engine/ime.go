@@ -499,7 +499,7 @@ func (ds *docState) paintPreedit(c *gfx.Canvas, n *dom.Node, g fieldGeom, r []ru
 		uy = bottom - th
 	}
 	c.FillRect(geom.Rect{Min: geom.Pt(x, uy), Max: geom.Pt(x+w, uy+th)}, fg)
-	if ds.in.winFocused && ds.in.blinkPhase() == 0 {
+	if ds.doc.HasFocus() && ds.in.blinkPhase() == 0 {
 		cx := x + g.measure(im.text[:im.cursor])
 		c.FillRect(geom.Rect{Min: geom.Pt(cx, top), Max: geom.Pt(cx+th, bottom)}, fg)
 	}

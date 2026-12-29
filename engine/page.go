@@ -548,6 +548,7 @@ type Page struct {
 	frames              uint64
 	panics              int
 	busyUntil           time.Time        // last time a task ran (idle detection)
+	windowBlurred       bool             // host focus, independent of DOM element focus
 	hidden              bool             // page not visible (tab in background): animations pause
 	dark                bool             // forced dark reading mode (dark.go)
 	rdr                 pageReader       // reader view (reader.go)
@@ -687,6 +688,8 @@ func NewPage(cfg Config) *Page {
 		cfg.Fonts = sharedFonts()
 	}
 	p := &Page{
+		windowBlurred: cfg.Embedded != nil, // wait for the embedding host to grant focus
+
 		cfg:         cfg,
 		loader:      cfg.Loader,
 		ownLoader:   ownLoader,
