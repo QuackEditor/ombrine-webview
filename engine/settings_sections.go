@@ -174,6 +174,7 @@ var settingsTemplates = lazyTemplate(func() *htmltemplate.Template {
 <div class="opt" data-keywords="emoji font"><span class="lab">{{T "settings.appearance.emoji" "Emoji style"}}<div class="desc">{{T "settings.appearance.emoji_desc" "Ombrine's emoji look the same on every device and include the newest ones. The other style fills in emoji the first lacks. Applies after a restart."}}</div></span><select name="emoji"><option value=""{{if ne .P.EmojiStyle "system"}} selected{{end}}>{{T "settings.appearance.emoji_ombrine" "Ombrine (default)"}}</option><option value="system"{{if eq .P.EmojiStyle "system"}} selected{{end}}>{{T "settings.appearance.emoji_system" "System"}}</option></select></div>
 <div class="opt"><span class="lab">{{T "settings.appearance.bookmarks_bar" "Show bookmarks bar"}}</span><input type="checkbox" name="bookmarksbar"{{if .P.ShowBookmarksBar}} checked{{end}}></div>
 <div class="opt" data-keywords="wheel motion animation scroll"><span class="lab">{{T "settings.appearance.smooth_scroll" "Smooth scrolling"}}<div class="desc">{{T "settings.appearance.smooth_scroll_desc" "Animate mouse-wheel scrolling. Off by default for instant scrolling; also turned off when your system prefers reduced motion."}}</div></span><input type="checkbox" name="smoothscroll"{{if .P.SmoothScroll}} checked{{end}}></div>
+<div class="opt" data-keywords="touch scroll step mobile experimental"><span class="lab">{{T "settings.appearance.stepped_touch_scroll" "Stepped touch scrolling"}}<div class="desc">{{T "settings.appearance.stepped_touch_scroll_desc" "Experimental: move pages in three-line jumps while dragging or coasting. Turn off to follow your finger continuously."}}</div></span><input type="checkbox" name="steppedtouchscroll"{{if .P.SteppedTouchScroll}} checked{{end}}></div>
 {{if .C.PhoneUI}}<div class="opt" data-keywords="scroll refresh"><span class="lab">{{T "settings.appearance.pull_refresh" "Pull down to reload"}}</span><input type="checkbox" name="pullrefresh"{{if not .P.NoPullRefresh}} checked{{end}}></div>{{end}}
 </form>{{end}}
 
@@ -355,6 +356,7 @@ func init() {
 				p.ForcedDark = f.Get("forceddark") == "on"
 				p.ShowBookmarksBar = f.Get("bookmarksbar") == "on"
 				p.SmoothScroll = f.Get("smoothscroll") == "on"
+				p.SteppedTouchScroll = f.Get("steppedtouchscroll") == "on"
 				if f.Has("emoji") {
 					p.EmojiStyle = profile.EmojiOmbrine
 					if f.Get("emoji") == profile.EmojiSystem {

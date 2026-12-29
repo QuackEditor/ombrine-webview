@@ -81,13 +81,13 @@ func TestSettingsSectionActions(t *testing.T) {
 	if p := ps.Get(); p.StartupMode != profile.StartupRestore || p.HomePage != "https://example.com" {
 		t.Fatalf("startup = %+v", p)
 	}
-	ipAct(tp, section("appearance"), map[string]string{"theme": "dark", "zoom": "125", "forceddark": "on", "bookmarksbar": "", "smoothscroll": "on"}, "")
-	if p := ps.Get(); p.Theme != "dark" || p.DefaultZoom != 1.25 || !p.ForcedDark || p.ShowBookmarksBar || !p.SmoothScroll {
+	ipAct(tp, section("appearance"), map[string]string{"theme": "dark", "zoom": "125", "forceddark": "on", "bookmarksbar": "", "smoothscroll": "on", "steppedtouchscroll": "on"}, "")
+	if p := ps.Get(); p.Theme != "dark" || p.DefaultZoom != 1.25 || !p.ForcedDark || p.ShowBookmarksBar || !p.SmoothScroll || !p.SteppedTouchScroll {
 		t.Fatalf("appearance = %+v", p)
 	}
-	ipAct(tp, section("appearance"), map[string]string{"theme": "dark", "zoom": "125", "forceddark": "on", "bookmarksbar": "", "smoothscroll": ""}, "")
-	if ps.Get().SmoothScroll {
-		t.Fatal("smoothscroll not cleared")
+	ipAct(tp, section("appearance"), map[string]string{"theme": "dark", "zoom": "125", "forceddark": "on", "bookmarksbar": "", "smoothscroll": "", "steppedtouchscroll": ""}, "")
+	if p := ps.Get(); p.SmoothScroll || p.SteppedTouchScroll {
+		t.Fatal("scroll options not cleared")
 	}
 
 	// site settings: add, edit (per control), remove

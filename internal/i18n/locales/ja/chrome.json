@@ -79,7 +79,6 @@
   "toolbar_layout.downloads_tip": {"en": "Downloads", "ja": "ダウンロード"},
   "toolbar_layout.menu_tip_mac": {"en": "Customize and control {name}", "ja": "{name} の設定"},
   "toolbar_layout.menu_tip": {"en": "Customize and control {name} (Alt+F)", "ja": "{name} の設定 (Alt+F)"},
-  "toolbar_layout.siteinfo_tip": {"en": "View site information", "ja": "サイト情報を表示"},
   "toolbar_custom.star": {"en": "Bookmark star", "ja": "ブックマークの星アイコン"},
   "toolbar_custom.star_desc": {"en": "Bookmark this tab ({key})", "ja": "このタブをブックマーク ({key})"},
   "toolbar_custom.theme": {"en": "Theme", "ja": "テーマ"},

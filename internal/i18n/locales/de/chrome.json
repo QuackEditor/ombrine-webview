@@ -79,7 +79,6 @@
   "toolbar_layout.downloads_tip": {"en": "Downloads", "de": "Downloads"},
   "toolbar_layout.menu_tip_mac": {"en": "Customize and control {name}", "de": "{name} anpassen und steuern"},
   "toolbar_layout.menu_tip": {"en": "Customize and control {name} (Alt+F)", "de": "{name} anpassen und steuern (Alt+F)"},
-  "toolbar_layout.siteinfo_tip": {"en": "View site information", "de": "Website-Informationen anzeigen"},
   "toolbar_custom.star": {"en": "Bookmark star", "de": "Lesezeichen-Stern"},
   "toolbar_custom.star_desc": {"en": "Bookmark this tab ({key})", "de": "Lesezeichen für diesen Tab hinzufügen ({key})"},
   "toolbar_custom.theme": {"en": "Theme", "de": "Design"},

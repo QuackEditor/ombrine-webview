@@ -79,7 +79,6 @@
   "toolbar_layout.downloads_tip": {"en": "Downloads", "ru": "Загрузки"},
   "toolbar_layout.menu_tip_mac": {"en": "Customize and control {name}", "ru": "Настройка и управление {name}"},
   "toolbar_layout.menu_tip": {"en": "Customize and control {name} (Alt+F)", "ru": "Настройка и управление {name} (Alt+F)"},
-  "toolbar_layout.siteinfo_tip": {"en": "View site information", "ru": "Просмотр сведений о сайте"},
   "toolbar_custom.star": {"en": "Bookmark star", "ru": "Звёздочка закладок"},
   "toolbar_custom.star_desc": {"en": "Bookmark this tab ({key})", "ru": "Добавить вкладку в закладки ({key})"},
   "toolbar_custom.theme": {"en": "Theme", "ru": "Тема"},

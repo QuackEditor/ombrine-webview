@@ -6,6 +6,8 @@
   "settings.appearance.bookmarks_bar": {"en": "Show bookmarks bar", "fr": "Afficher la barre des marque-pages"},
   "settings.appearance.pull_refresh": {"en": "Pull down to reload", "fr": "Tirer vers le bas pour actualiser"},
   "settings.appearance.smooth_scroll": {"en": "Smooth scrolling", "fr": "Défilement doux"},
+  "settings.appearance.stepped_touch_scroll": {"en": "Stepped touch scrolling", "fr": "Défilement tactile par paliers"},
+  "settings.appearance.stepped_touch_scroll_desc": {"en": "Experimental: move pages in three-line jumps while dragging or coasting. Turn off to follow your finger continuously.", "fr": "Expérimental : fait défiler les pages par sauts de trois lignes pendant le glissement et son élan. Désactivez pour suivre votre doigt en continu."},
   "settings.appearance.smooth_scroll_desc": {"en": "Animate mouse-wheel scrolling. Off by default for instant scrolling; also turned off when your system prefers reduced motion.", "fr": "Anime le défilement à la molette. Désactivé par défaut pour un défilement instantané ; également désactivé lorsque votre système préfère réduire les animations."},
   "settings.appearance.emoji": {"en": "Emoji style", "fr": "Style des emoji"},
   "settings.appearance.emoji_desc": {"en": "Ombrine's emoji look the same on every device and include the newest ones. The other style fills in emoji the first lacks. Applies after a restart.", "fr": "Les emoji d’Ombrine sont identiques sur tous les appareils et incluent les plus récents. L’autre style complète les emoji absents du premier. S’applique après un redémarrage."},

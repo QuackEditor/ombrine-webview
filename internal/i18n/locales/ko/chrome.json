@@ -79,7 +79,6 @@
   "toolbar_layout.downloads_tip": {"en": "Downloads", "ko": "다운로드"},
   "toolbar_layout.menu_tip_mac": {"en": "Customize and control {name}", "ko": "{name} 맞춤설정 및 제어"},
   "toolbar_layout.menu_tip": {"en": "Customize and control {name} (Alt+F)", "ko": "{name} 맞춤설정 및 제어(Alt+F)"},
-  "toolbar_layout.siteinfo_tip": {"en": "View site information", "ko": "사이트 정보 보기"},
   "toolbar_custom.star": {"en": "Bookmark star", "ko": "북마크 별표"},
   "toolbar_custom.star_desc": {"en": "Bookmark this tab ({key})", "ko": "이 탭 북마크({key})"},
   "toolbar_custom.theme": {"en": "Theme", "ko": "테마"},

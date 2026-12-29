@@ -104,13 +104,14 @@ const (
 // use DefaultPrefs.
 type Prefs struct {
 	// Appearance
-	Theme            string  `json:"theme"`      // ThemeSystem, ThemeLight, ThemeDark
-	ForcedDark       bool    `json:"forcedDark"` // dark reading mode for every page
-	DefaultZoom      float64 `json:"defaultZoom"`
-	ShowBookmarksBar bool    `json:"showBookmarksBar"`
-	NoPullRefresh    bool    `json:"noPullRefresh,omitempty"`
-	SmoothScroll     bool    `json:"smoothScroll"` // animate mouse-wheel scrolling (off by default)
-	EmojiStyle       string  `json:"emojiStyle,omitempty"` // EmojiOmbrine (default) or EmojiSystem; read at startup
+	Theme              string  `json:"theme"`      // ThemeSystem, ThemeLight, ThemeDark
+	ForcedDark         bool    `json:"forcedDark"` // dark reading mode for every page
+	DefaultZoom        float64 `json:"defaultZoom"`
+	ShowBookmarksBar   bool    `json:"showBookmarksBar"`
+	NoPullRefresh      bool    `json:"noPullRefresh,omitempty"`
+	SmoothScroll       bool    `json:"smoothScroll"`                 // animate mouse-wheel scrolling (off by default)
+	SteppedTouchScroll bool    `json:"steppedTouchScroll,omitempty"` // experimental three-line touch scrolling
+	EmojiStyle         string  `json:"emojiStyle,omitempty"`         // EmojiOmbrine (default) or EmojiSystem; read at startup
 
 	// Privacy and security
 	//

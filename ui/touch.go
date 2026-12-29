@@ -68,6 +68,7 @@ type touchUI struct {
 
 // touchSeq is one touch sequence (first finger down to last finger up).
 type touchSeq struct {
+	steps     touchScrollSteps // per-gesture movement, copied into its fling
 	endScroll func()
 	pull      pullGesture
 	firstCh   <-chan engine.TouchAck
@@ -200,6 +201,9 @@ func (b *Browser) touchBegin(e platform.TouchEvent) {
 		if b.touchOverlayBegin(s, p.X, p.Y) { // touchsel.go: the overlay takes the sequence
 		} else if t := b.touchPageAt(p.X, p.Y); t != nil {
 			s.t, s.origin = t, b.pageOrigin()
+			if b.set.prefs != nil && b.set.prefs.Get().SteppedTouchScroll {
+				s.steps.step = 48 * b.scale // three 16-point lines, as the desktop wheel
+			}
 			s.pull.possible = b.pullEnabled(t)
 			s.pull.startY = p.Y
 			s.pull.last = e.Time
@@ -380,7 +384,12 @@ func (s *touchSeq) finishScroll() {
 func (b *Browser) touchFling(s *touchSeq, px, py, vx, vy float64) {
 	vx, vy = s.filter(vx, vy)
 	page := s.t.page
+	steps := s.steps // the fling owns its remainder; no UI/goroutine sharing
 	b.startFlingDone(vx, vy, page.HoldTouchScroll(), func(dx, dy float64) {
+		dx, dy = steps.add(dx, dy)
+		if dx == 0 && dy == 0 {
+			return
+		}
 		page.TouchScroll(int(px), int(py), dx, dy) // goroutine-safe
 	})
 }
@@ -401,6 +410,7 @@ func (b *Browser) touchScroll(s *touchSeq, x, y, dx, dy float64) {
 		return
 	}
 	dx, dy = s.filter(dx, dy)
+	dx, dy = s.steps.add(dx, dy)
 	if dx == 0 && dy == 0 {
 		return
 	}

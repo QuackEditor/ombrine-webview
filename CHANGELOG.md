@@ -9,6 +9,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Optional experimental stepped touch scrolling in Settings › Appearance,
+  for three-line jumps while dragging and coasting on touch screens.
 - Pointer Lock, for games and 3D viewers that steer with the mouse.
   After a click, a site can hide the pointer and read its movement. A
   notice names the site, and Esc always brings the pointer back, as do
