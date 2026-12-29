@@ -435,6 +435,13 @@ func (b *Browser) phoneMenuItems() []popItem {
 				b.openInternal("about:downloads")
 			}
 		})},
+		popItem{kind: itemAction, id: "passwords", label: i18n.T("menu.passwords", "Passwords"), act: act(func() { b.openInternal("about:passwords") })},
+	)
+	if menuRecentlyClosed != nil {
+		items = append(items, popItem{kind: itemAction, id: "recentlyclosed", label: i18n.T("menu.recently_closed", "Recently closed"), sub: true, act: act(func() { menuRecentlyClosed(b) })})
+	}
+	items = append(items, popItem{kind: itemSep},
+		popItem{kind: itemZoom, id: "zoom", label: i18n.T("menu.zoom", "Zoom"), disabled: t == nil},
 		popItem{kind: itemSep},
 	)
 	if t != nil && platform.CanShare() && webURL(t.url) != "" {
