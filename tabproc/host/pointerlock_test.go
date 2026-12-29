@@ -83,7 +83,7 @@ func TestEscapeBeforeRequest(t *testing.T) {
 		t.Run(k.name, func(t *testing.T) {
 			tab := &Tab{}
 			tab.act.last = time.Now()
-			tab.WithdrawPendingGrants()
+			tab.WithdrawPendingGrants(true)
 			granted, refused := false, false
 			tab.grant(k.state(tab), proto.PointerLock{On: true, Origin: "https://a.example"}, func(on bool, _ string) { granted = granted || on }, func() bool { return true }, func() { refused = true })
 			if granted || !refused || tab.PointerLockWanted("https://a.example") || tab.FullscreenWanted("https://a.example") {
@@ -100,7 +100,7 @@ func TestEscapeDuringGrant(t *testing.T) {
 		t.Run(k.name, func(t *testing.T) {
 			tab := &Tab{}
 			tab.act.last = time.Now()
-			grantHook = func() { tab.WithdrawPendingGrants() }
+			grantHook = func() { tab.WithdrawPendingGrants(true) }
 			defer func() { grantHook = nil }()
 			granted, refused := false, false
 			tab.grant(k.state(tab), proto.PointerLock{On: true, Origin: "https://a.example"}, func(on bool, _ string) { granted = granted || on }, func() bool { return true }, func() { refused = true })

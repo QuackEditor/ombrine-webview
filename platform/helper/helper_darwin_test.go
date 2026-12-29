@@ -60,3 +60,11 @@ func TestProfileAncestors(t *testing.T) {
 		}
 	}
 }
+
+// Read-only paths that are all refused never become a bare read rule.
+func TestProfileNoBareRead(t *testing.T) {
+	prof := Profile(&Policy{ReadOnly: []string{"relative", "/bad\"quote"}})
+	if strings.Contains(prof, "(allow file-read*)") || strings.Contains(prof, "file-read-metadata") {
+		t.Fatalf("profile:\n%s", prof)
+	}
+}

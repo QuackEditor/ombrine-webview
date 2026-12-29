@@ -47,3 +47,7 @@
   the sandbox lets a tab read them, but the tab gets no HOME and so
   never scans them; single-process mode uses them. Pass the font
   directories to the tab (Init) instead of having it recompute them.
+- macOS: the MobileAsset font glob (`/System/Library/AssetsV2/
+  com_apple_MobileAsset_Font*`, downloadable CJK faces) needs a listing
+  of AssetsV2, which the tab's profile denies: tabs miss those fonts.
+  Pass the expanded directories to the tab instead (as for user fonts).

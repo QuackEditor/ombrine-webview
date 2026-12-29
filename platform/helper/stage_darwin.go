@@ -287,18 +287,20 @@ func (s *Stage2) LockDown(extra ...string) error {
 func Profile(pol *Policy, extra ...string) string {
 	var b strings.Builder
 	b.WriteString(BaseProfile)
-	if pol != nil && len(pol.ReadOnly) > 0 {
+	if pol != nil {
 		var ok []string
 		for _, p := range pol.ReadOnly {
 			if strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "\"\\\n") {
 				ok = append(ok, p)
 			}
 		}
-		b.WriteString("(allow file-read*")
-		for _, p := range ok {
-			b.WriteString(" (subpath \"" + p + "\")")
+		if len(ok) > 0 { // never a bare (allow file-read*): that is every file
+			b.WriteString("(allow file-read*")
+			for _, p := range ok {
+				b.WriteString(" (subpath \"" + p + "\")")
+			}
+			b.WriteString(")\n")
 		}
-		b.WriteString(")\n")
 		// The parents' metadata only (stat, no listing, no reading):
 		// resolving a path (filepath.EvalSymlinks, as the font scan
 		// does) checks every directory above it.

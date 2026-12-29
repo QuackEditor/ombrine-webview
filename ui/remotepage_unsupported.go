@@ -3,5 +3,5 @@
 package ui
 
 // tabProcessBuild: no sandboxed tab processes in this build; the
-// -tab-process flag is ignored, as on macOS.
+// -tab-process flag is ignored.
 const tabProcessBuild = false

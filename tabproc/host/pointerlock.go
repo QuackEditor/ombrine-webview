@@ -248,14 +248,16 @@ func (t *Tab) fullscreenExited() {
 
 // WithdrawPendingGrants: the user pressed Escape. The input before is
 // used up whatever the state (a request the tab sends later finds no
-// activation), a lock or fullscreen granted is ended as by the browser
-// (also one on its way to the UI), and one being checked fails. The
-// UI's own end of an active one then finds nothing more to do.
-func (t *Tab) WithdrawPendingGrants() {
+// activation), a lock granted is ended as by the browser (also one on
+// its way to the UI), and one being checked fails; so is fullscreen
+// when full (false: the window stays fullscreen, as when this Escape
+// only releases a lock). The UI's own end of an active one then finds
+// nothing more to do.
+func (t *Tab) WithdrawPendingGrants(full bool) {
 	if t.endedByBrowser(&t.pl) {
 		t.mux.Notify(proto.KPointerUnlock, nil)
 	}
-	if t.endedByBrowser(&t.fs) {
+	if full && t.endedByBrowser(&t.fs) {
 		t.fullscreenExited()
 		t.notifyFullscreen(false)
 	}
