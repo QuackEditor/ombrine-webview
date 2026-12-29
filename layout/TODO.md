@@ -696,10 +696,8 @@ Left:
   (`RestylePaint`) must not swap the resolver's style back into those two
   boxes (it would undo the propagation); re-derive with `propagateOverflow`
   or relayout when root/body change.
-- `::-webkit-slider-thumb` / `::-webkit-slider-runnable-track` (and the
-  `::-moz-range-*` aliases) are not parsed by css, so an appearance: none
-  range paints the element's own background plus the default (accent
-  colour) thumb; thumb styles (size, colour, radius) are ignored.
+- Horizontal appearance:none ranges paint styled tracks and thumbs.
+  Vertical sliders and a separate ::-moz-range-progress fill remain.
 - `contain-intrinsic-size` is an ignored property in css, so
   `content-visibility: hidden` boxes always size as empty;
   `content-visibility: auto` lays out and paints normally (it is a BFC,
