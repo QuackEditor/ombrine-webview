@@ -101,6 +101,12 @@ type Table struct {
 	// Style.Width (used when a table is a flex item).
 	ForcedWidth    float64
 	HasForcedWidth bool
+	// StretchWidth, when HasStretchWidth is true, is the border-box width an
+	// auto width takes up (used when a table fills its grid area), held to
+	// Style.MinWidth and Style.MaxWidth. Unlike with ForcedWidth, the width
+	// stays auto, so table-layout: fixed has no effect.
+	StretchWidth    float64
+	HasStretchWidth bool
 	// ForcedHeight, when HasForcedHeight is true, sets the grid box's target
 	// border-box height (still floored by row content heights), overriding
 	// Style.Height and Style.MinHeight (used when a table is a flex item).

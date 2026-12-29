@@ -508,12 +508,19 @@ func (g *grid) specWidth(cbW float64) (float64, bool) {
 func (g *grid) widths(cbW, availW float64) (float64, []float64) {
 	bpH := g.bp.H()
 	sp := g.spacingH()
-	if g.t.HasForcedWidth {
+	if g.t.HasForcedWidth || g.t.HasStretchWidth {
 		w := nonNeg(g.t.ForcedWidth)
+		var cons []colCons
+		if g.t.HasStretchWidth {
+			cons = g.visConstraints()
+			w = g.stretchWidth(cbW, cons)
+		}
 		if mw := g.t.MinWidth; finite(mw) && mw > w {
 			w = fc.Clamp(mw)
 		}
-		if g.cs.TableLayout == css.TableLayoutFixed {
+		// css-tables-3 #table-layout-property: an auto width is laid out in
+		// auto mode.
+		if g.cs.TableLayout == css.TableLayoutFixed && !g.t.HasStretchWidth {
 			w = math.Max(w, bpH)
 			cols := g.fixedColumns(w - bpH - sp)
 			sum := 0.0
@@ -522,7 +529,9 @@ func (g *grid) widths(cbW, availW float64) (float64, []float64) {
 			}
 			return g.collapseCols(nonNeg(math.Max(w, sum+sp+bpH)), cols)
 		}
-		cons := g.visConstraints()
+		if cons == nil {
+			cons = g.visConstraints()
+		}
 		mn, _ := gridMinMax(cons)
 		tmin := mn + sp + bpH
 		if w < tmin {
@@ -563,6 +572,39 @@ func (g *grid) widths(cbW, availW float64) (float64, []float64) {
 		w = fc.Clamp(mw)
 	}
 	return g.collapseCols(w, distribute(w-bpH-sp, cons))
+}
+
+// stretchWidth is Table.StretchWidth held to min-width and max-width,
+// content keywords (min-content, max-content, fit-content) included.
+func (g *grid) stretchWidth(cbW float64, cons []colCons) float64 {
+	bpH := g.bp.H()
+	avail := g.t.StretchWidth
+	lo, hi := fc.MinMaxWidth(g.cs, cbW, bpH)
+	minKW, maxKW := isContentKeyword(g.cs.MinWidth), isContentKeyword(g.cs.MaxWidth)
+	if minKW || maxKW {
+		mn, mx := gridMinMax(cons)
+		mn, mx = mn+g.spacingH()+bpH, mx+g.spacingH()+bpH
+		size := func(l css.Length) float64 {
+			switch l.Unit {
+			case css.UnitMinContent:
+				return mn
+			case css.UnitMaxContent:
+				return mx
+			}
+			return math.Min(mx, math.Max(mn, avail)) // fit-content
+		}
+		if minKW {
+			lo = size(g.cs.MinWidth)
+		}
+		if maxKW {
+			hi = size(g.cs.MaxWidth)
+		}
+	}
+	return nonNeg(fc.ClampSize(avail, lo, hi))
+}
+
+func isContentKeyword(l css.Length) bool {
+	return l.Unit == css.UnitMinContent || l.Unit == css.UnitMaxContent || l.Unit == css.UnitFitContent
 }
 
 // visConstraints is constraints() with collapsed columns zeroed.
