@@ -125,6 +125,22 @@ func (ds *docState) styleSheetOriginClean(sheet *css.Stylesheet) (clean, known b
 	return sl.clean, true
 }
 
+// dropLinkSheet takes away the style sheet of <link> n, loaded or not.
+func (ds *docState) dropLinkSheet(n *dom.Node) {
+	sl := ds.sheets[n]
+	if sl == nil {
+		return
+	}
+	delete(ds.sheets, n)
+	ds.res.SetLinkedSheet(n, nil)
+	if !sl.applied {
+		sl.applied = true
+		ds.removeBlocker()
+	}
+	ds.sheetDone()
+	ds.sheetsSettled() // its @imports block no more
+}
+
 // linkChanged (re)starts loading a <link> element's stylesheet.
 func (ds *docState) linkChanged(n *dom.Node) {
 	if !n.IsConnected() {
@@ -138,24 +154,18 @@ func (ds *docState) linkChanged(n *dom.Node) {
 	ds.linkPreload(n, relL) // rel=preload / modulepreload (preloadlink.go)
 	ds.linkHint(n, relL)    // rel=preconnect / dns-prefetch (hints.go)
 	if !style.IsStylesheetLink(n) || n.HasAttribute("disabled") {
-		if sl := ds.sheets[n]; sl != nil {
-			delete(ds.sheets, n)
-			ds.res.SetLinkedSheet(n, nil)
-			if !sl.applied {
-				sl.applied = true
-				ds.removeBlocker()
-			}
-			ds.sheetDone()
-			ds.sheetsSettled() // its @imports block no more
-		}
+		ds.dropLinkSheet(n)
 		return
 	}
 	href := strings.TrimSpace(n.GetAttr("href"))
 	if href == "" {
+		// (HTML: without a URL the link has no style sheet)
+		ds.dropLinkSheet(n)
 		return
 	}
 	u, err := netload.ResolveEncoding(ds.baseURL(), href, ds.doc.CharacterSet)
 	if err != nil {
+		ds.dropLinkSheet(n)
 		ds.post("networking", func() { ds.fireSimple(n, "error") })
 		return
 	}
@@ -168,6 +178,8 @@ func (ds *docState) linkChanged(n *dom.Node) {
 			// media=print onload="this.media='all'" used to loop forever)
 			if old.applied {
 				ds.updateLinkMedia(old)
+			} else {
+				ds.sheetsSettled() // media that no longer match block no more
 			}
 			return
 		}

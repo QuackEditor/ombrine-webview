@@ -1575,6 +1575,7 @@ func (ds *docState) attrChanged(n *dom.Node, name string) {
 		ds.prepareScript(n, false)
 	case n.IsHTMLElement("style") && (name == "media" || name == "type"):
 		ds.styleChanged()
+		ds.sheetsSettled() // its @imports may block scripts no more
 	case n.Namespace == dom.NamespaceSVG && n.LocalName == "use" && name == "href":
 		ds.useChanged(n) // external sprite (svgres.go)
 	case n.IsHTMLElement("object") && (name == "data" || name == "type"):

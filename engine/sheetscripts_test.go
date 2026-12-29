@@ -388,7 +388,9 @@ func TestMayImport(t *testing.T) {
 // A sheet that has used up the wait of one script does not hold the next
 // ones, nor do the sheets it @imports.
 func TestScriptsSheetGivenUp(t *testing.T) {
-	const limit = 500 * time.Millisecond
+	// (a second wait would take 2*limit: the bound leaves the rest for
+	// page setup on a slow machine)
+	const limit = time.Second
 	setSheetBlockTimeout(t, limit)
 	scripts := strings.Repeat(`<script>report('a')</script>`, 6)
 	srv := sheetScriptServer(t, map[string]string{
@@ -399,7 +401,7 @@ func TestScriptsSheetGivenUp(t *testing.T) {
 	for name, logs := range map[string]int{"import": 7, "link": 7, "defer": 3} {
 		start := time.Now()
 		sheetScriptRun(t, srv.URL+"/page?"+name, logs)
-		if d := time.Since(start); d < limit || d > 2*limit+limit/2 {
+		if d := time.Since(start); d < limit || d > limit*19/10 {
 			t.Errorf("%s: scripts took %v, want one wait of %v", name, d, limit)
 		}
 	}
@@ -523,5 +525,31 @@ addEventListener('load', () => { ` + change + ` console.log('done') })</script>`
 			}
 		})
 		tp.Close()
+	}
+}
+
+// A pending sheet stops blocking when its <link> loses its URL or its
+// media (or a <style>'s media) stops matching (review of #28).
+func TestScriptsSheetURLOrMediaChange(t *testing.T) {
+	setSheetBlockTimeout(t, time.Hour)
+	page := func(change, blocker string) string {
+		return `<link rel=stylesheet href="/color.css?slow" onload="` + change + `">` + blocker +
+			`<script>report('a')</script><script defer src="/c.js"></script>`
+	}
+	link := `<link id=b rel=stylesheet href="/color.css?hang">`
+	style := `<style id=b>@import "/color.css?hang";</style>`
+	srv := sheetScriptServer(t, map[string]string{
+		"nohref":     page("b.removeAttribute('href')", link),
+		"emptyhref":  page("b.setAttribute('href', ' ')", link),
+		"badhref":    page("b.setAttribute('href', 'http://[')", link),
+		"linkmedia":  page("b.media = 'print'", link),
+		"stylemedia": page("b.media = 'print'", style),
+	})
+	for _, name := range []string{"nohref", "emptyhref", "badhref", "linkmedia", "stylemedia"} {
+		t.Run(name, func(t *testing.T) {
+			if got, want := sheetScriptRun(t, srv.URL+"/page?"+name, 3), "a styled, c styled, dcl styled"; got != want {
+				t.Errorf("%s, want %s", got, want)
+			}
+		})
 	}
 }

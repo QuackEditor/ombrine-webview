@@ -165,6 +165,18 @@ func (ds *docState) sheetBlocks(sl *sheetLoad) (blocks, done bool) {
 	if n := sl.owner.style; n != nil && (!n.IsConnected() || sl.owner.sheet.Disabled) {
 		return false, false
 	}
+	// media changed since: a sheet whose media no longer matches does not
+	// block (only parsed when there is a media attribute)
+	if link != nil {
+		if m := linkMedia(link); m != "" && !ds.mediaMatches(m) {
+			return false, false
+		}
+	}
+	if n := sl.owner.style; n != nil {
+		if m := linkMedia(n); m != "" && !ds.mediaMatches(m) {
+			return false, false
+		}
+	}
 	return true, false
 }
 
