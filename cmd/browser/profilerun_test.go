@@ -375,8 +375,16 @@ func TestSignalFastShutdownManyTabs(t *testing.T) {
 			for !ui.OpenExternal(urls) {
 				time.Sleep(10 * time.Millisecond)
 			}
-			// Give tabs a moment to load and write storage/cookies.
+			// Give tabs a moment to load and write storage/cookies, and
+			// wait (bounded) for the home tab's write that the parent
+			// checks: a fixed sleep raced with slow CI runners.
 			time.Sleep(800 * time.Millisecond)
+			ls := p.LocalStorage(strings.TrimSuffix(baseURL, "/"))
+			for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+				if v, _ := ls.Get("k_tab-0"); v == "ok" {
+					break
+				}
+			}
 			os.Stdout.Write([]byte{'.'})
 		}()
 		_ = ui.Run(ui.Config{
