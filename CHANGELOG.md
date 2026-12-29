@@ -26,6 +26,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `position-visibility` reads back as `anchor-visible` and
+  `anchor-valid`, the names in the current spec and in Chrome; the
+  older plural spellings are still accepted. Contributed by
+  [@stagas](https://github.com/stagas) in
+  [#30](https://github.com/ombrine/ombrine/pull/30).
 - An absolutely positioned form control without a set size, such as a
   `<select>` or a text field given `inset: 0`, stretches between its
   insets as in Chrome, so its text is centered in the field and a
