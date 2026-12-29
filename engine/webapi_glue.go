@@ -9,6 +9,7 @@ import (
 	"browser/dom"
 	htmlp "browser/html"
 	"browser/internal/origin"
+	"browser/js"
 	"browser/netload"
 	"browser/profile"
 	"browser/webapi"
@@ -92,7 +93,24 @@ func newWebWindow(h *host) scriptWindow {
 		},
 	}
 	ds.throttleOptions(&opts) // background timer throttling (timerthrottle.go)
+	embedded := p.cfg.Embedded
+	if embedded != nil {
+		opts.MaxWorkers = -1
+		opts.MemoryLimit = embedded.MemoryLimit
+		opts.StorageNamespace = embedded.StorageNamespace
+	}
 	w := webapi.NewWindow(webHost{h}, opts)
+	if embedded != nil && ds.parent == nil && ds.scripting && embedded.Message != nil {
+		vm := w.Runtime()
+		send := vm.NewFunction("postHostMessage", 1, func(_ *js.Runtime, _ js.Value, args []js.Value) (js.Value, error) {
+			if len(args) != 1 || !args[0].IsString() {
+				return js.Undefined, vm.NewError(js.TypeError, "Expected one string")
+			}
+			embedded.Message(args[0].StringValue())
+			return js.Undefined, nil
+		})
+		vm.Global().Set(vm, "postHostMessage", send.Value())
+	}
 	if ds.cb.page != nil && len(opts.Scriptlets) > 0 {
 		st := w.ScriptletStats()
 		recordCBScriptletStats(ds.cb.page.ID(), st.Applied, st.Unknown)
