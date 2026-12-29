@@ -218,3 +218,27 @@ func BenchmarkNumConv(b *testing.B) {
 		}
 	})
 }
+
+func TestShortDecimal(t *testing.T) {
+	for _, s := range []string{"0", "-0", "-000", "+0", "001", "277", "-43", "999999999999999", "+99999999999999", "-99999999999999"} {
+		want, err := strconv.ParseFloat(s, 64)
+		got, ok := shortDecimal(s)
+		if err != nil || !ok || math.Float64bits(got) != math.Float64bits(want) {
+			t.Errorf("shortDecimal(%q) = %v, %v, want %v", s, got, ok, want)
+		}
+	}
+	for s, want := range map[string]float64{
+		"": 0, "+": math.NaN(), "-": math.NaN(), "--1": math.NaN(), "1_2": math.NaN(),
+		"1:": math.NaN(), "12/": math.NaN(), "２": math.NaN(), "1\x00": math.NaN(),
+		"\uFEFF-0 ": math.Copysign(0, -1), "0x11": 17, "0b10": 2, "0o10": 8,
+		".5": .5, "12e3": 12000, "1e400": math.Inf(1), "9007199254740993": 1 << 53,
+	} {
+		if _, ok := shortDecimal(s); ok {
+			t.Errorf("expected fallback for %q", s)
+		}
+		got := stringToNumber(s)
+		if math.Float64bits(got) != math.Float64bits(want) && !(math.IsNaN(got) && math.IsNaN(want)) {
+			t.Errorf("stringToNumber(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
