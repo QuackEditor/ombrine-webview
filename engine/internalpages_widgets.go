@@ -25,6 +25,10 @@ import (
 )
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["apps"] = (*Page).widgetsPage
 }
 

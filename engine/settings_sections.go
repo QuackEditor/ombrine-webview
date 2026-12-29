@@ -340,6 +340,10 @@ func parseToggle(s string) profile.Toggle {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "appearance", Title: "Appearance", TitleMsg: i18n.M("settings.section.appearance", "Appearance"), Order: 100,
 		Render: func(c *SettingsContext) htmltemplate.HTML {
 			p := c.Prefs.Get()

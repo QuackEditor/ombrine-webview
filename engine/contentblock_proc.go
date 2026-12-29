@@ -172,6 +172,10 @@ func (ds *docState) cbProcRun() {
 // cbDestroy tells the blocker a top-level document is gone (requests
 // without a Page are no longer counted for it).
 func (ds *docState) cbDestroy() {
+	if embeddedBuild {
+		return
+	}
+
 	if ds.parent == nil && ds.cb.page != nil {
 		ds.cb.page.Close()
 	}

@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 // "Save page as" (Ctrl+S): the current document as a single MHTML file,

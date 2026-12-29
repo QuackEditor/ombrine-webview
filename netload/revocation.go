@@ -91,13 +91,21 @@ type revTable struct {
 	meta    RevocationListMeta
 }
 
-var revList = sync.OnceValue(func() *revTable {
+var revListOnce sync.Once
+var builtinRevList *revTable
+
+func revList() *revTable {
+	revListOnce.Do(func() { builtinRevList = loadRevList() })
+	return builtinRevList
+}
+
+func loadRevList() *revTable {
 	t, err := inflateRevList(revListGz)
 	if err != nil {
 		return &revTable{}
 	}
 	return t
-})
+}
 
 // revListOverride lets tests install a synthetic revocation table
 // without modifying the embedded data.

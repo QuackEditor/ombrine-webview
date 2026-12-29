@@ -368,7 +368,7 @@ func NewWindow(h Host, opts Options) *Window {
 		}
 	}
 	w.installCompileHooks()
-	if len(opts.Scriptlets) > 0 {
+	if !embeddedBuild && len(opts.Scriptlets) > 0 {
 		w.installScriptlets(opts.Scriptlets)
 	}
 	return w

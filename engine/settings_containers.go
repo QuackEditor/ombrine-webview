@@ -232,6 +232,10 @@ func enterSiteMsg() string {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "containers", Title: "Containers", TitleMsg: i18n.M("settings.section.containers", "Containers"), Group: "Privacy and security", Order: 265,
 		Render: renderContainerSettings, Action: containerSettingsAction})
 }

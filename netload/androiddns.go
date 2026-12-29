@@ -45,6 +45,10 @@ import (
 var errNoAndroidDNS = errors.New("netload: the active network has no DNS server")
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	androidenv.OnNetworkChange(onAndroidNetworkChange)
 	if androidenv.Active() {
 		net.DefaultResolver.PreferGo = true

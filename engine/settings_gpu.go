@@ -96,6 +96,10 @@ func gpuSettingsAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "gpu", Title: "3D graphics (GPU)", TitleMsg: i18n.M("settings.section.gpu", "3D graphics (GPU)"), Group: SettingsGroupSites, Order: 615,
 		Keywords: "gpu webgl 3d graphics hardware acceleration permission",
 		Render:   renderGPUSettings, Action: gpuSettingsAction})

@@ -1997,3 +1997,15 @@ Build the standalone browser without the tag.
 After merging upstream, run `go build -tags quack ./engine` and check that
 `go list -tags quack -deps ./engine` contains no browser/webgl, browser/wasm, browser/media or browser/rtc
 packages. Quack tests the exposed JavaScript APIs in its renderer process.
+
+Embedded pages also skip browser navigation, settings registration, persistent
+profiles, downloads, content filtering, workers, IndexedDB and Cache Storage.
+The loader accepts data and blob URLs and about:blank. External requests,
+file reads, socket connections and speculative lookups are refused. Quack
+still applies a separate process sandbox. Keep local resource decoding and
+the host message bridge independent of network transport.
+
+The tag excludes the PDF, reader, ebook and AVIF implementations. Shared
+browser types remain in some Go package dependencies. Check the linked
+helper with `go tool nm -size` on an unstripped build to see which code
+and data actually ship.

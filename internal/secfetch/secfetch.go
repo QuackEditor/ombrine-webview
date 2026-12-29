@@ -229,7 +229,13 @@ func doFetch(ctx context.Context, l *netload.Loader, req Request, stream bool) (
 		// netload upgrades mixed passive content and HSTS hosts to https
 		// inside Fetch; apply the same upgrades first so that tainting,
 		// CORS and redirect resolution use the URL actually fetched.
-		cur = upgradedURL(l, req, cur)
+		if netload.Offline {
+			if !netload.LocalScheme(strings.ToLower(cur.Scheme)) {
+				return nil, nil, netload.ErrBlockedByClient
+			}
+		} else {
+			cur = upgradedURL(l, req, cur)
+		}
 		scheme := strings.ToLower(cur.Scheme)
 		httpish := scheme == "http" || scheme == "https"
 		// main fetch: decide the response tainting of this hop

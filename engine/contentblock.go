@@ -103,6 +103,10 @@ const maxCBPending = 2048
 
 // contentBlocker returns the loader's content blocker, if it is ours.
 func (p *Page) contentBlocker() *contentblock.Service {
+	if embeddedBuild {
+		return nil
+	}
+
 	s, _ := p.loader.Blocker.(*contentblock.Service)
 	return s
 }
@@ -111,6 +115,10 @@ func (p *Page) contentBlocker() *contentblock.Service {
 // its context: a top-level document gets a new Page, frames share their
 // parent's.
 func (p *Page) cbDocContext(ctx context.Context, u *url.URL, parent *docState, internal bool) (context.Context, *contentblock.Page) {
+	if embeddedBuild {
+		return ctx, nil
+	}
+
 	if internal {
 		return ctx, nil
 	}
@@ -160,6 +168,10 @@ func (p *Page) cbDocContext(ctx context.Context, u *url.URL, parent *docState, i
 // cbClose removes the page's listener from the content blocker (Close,
 // after the loop ended).
 func (p *Page) cbClose() {
+	if embeddedBuild {
+		return
+	}
+
 	if f := p.cb.unlisten.Swap(nil); f != nil {
 		(*f)()
 	}
@@ -195,6 +207,10 @@ func (p *Page) ContentBlocking() (blocked int, enabled, active bool) {
 
 // cbInit sets up cosmetic filtering for a new document (before parsing).
 func (ds *docState) cbInit(parent *docState) {
+	if embeddedBuild {
+		return
+	}
+
 	if ds.cb.page == nil || ds.url == nil {
 		return
 	}
@@ -265,6 +281,10 @@ func (ds *docState) cbHide(n *dom.Node, why uint8, on bool) {
 // <iframe>, <frame>, <embed> and <object> elements, only while blocking
 // applies to the page.
 func (ds *docState) cbCollapse(el *dom.Node) {
+	if embeddedBuild {
+		return
+	}
+
 	if el == nil || ds.cb.page == nil || !ds.cb.page.Enabled() {
 		return
 	}
@@ -279,6 +299,10 @@ func (ds *docState) cbCollapse(el *dom.Node) {
 // nodes: a blocked request collapses the <img> elements still showing
 // it (images.go).
 func (ds *docState) cbImagesFailed(key string, err error, nodes []*dom.Node) {
+	if embeddedBuild {
+		return
+	}
+
 	if !errors.Is(err, netload.ErrBlockedByClient) {
 		return
 	}
@@ -296,6 +320,10 @@ func (ds *docState) cbImagesFailed(key string, err error, nodes []*dom.Node) {
 // cbImageBroken collapses an <img> whose current request key is a
 // blocked image (also when a later element reuses the failed entry).
 func (ds *docState) cbImageBroken(n *dom.Node, key string) {
+	if embeddedBuild {
+		return
+	}
+
 	if !ds.cb.blockedImgs[key] || !n.IsHTMLElement("img") {
 		return
 	}
@@ -308,6 +336,10 @@ func (ds *docState) cbImageBroken(n *dom.Node, key string) {
 // itself at a web URL (the PDF viewer): list rules must not hide its
 // controls.
 func (ds *docState) cbDrop() {
+	if embeddedBuild {
+		return
+	}
+
 	if ds.cb.cosm == nil && ds.cb.previewSheet == nil && len(ds.cb.pickSheets) == 0 {
 		return
 	}
@@ -319,6 +351,10 @@ func (ds *docState) cbDrop() {
 // cbRestyle recomputes every style and the layout (the cosmetic sheets
 // changed outside layoutTree).
 func (ds *docState) cbRestyle() {
+	if embeddedBuild {
+		return
+	}
+
 	ds.res.InvalidateStyles()
 	ds.resGen++
 	ds.p.dirty = true
@@ -354,6 +390,10 @@ func (ds *docState) cbRefresh(eng *contentblock.Engine) {
 // applyUserSheets installs the document's user-origin sheets: the
 // text-mode sheet (textgrid.go) and the content-blocking hiding sheets.
 func (ds *docState) applyUserSheets() {
+	if embeddedBuild {
+		return
+	}
+
 	var sheets []*css.Stylesheet
 	if ds.textMode {
 		if ds.cb.textSheet == nil {
@@ -383,6 +423,10 @@ func (ds *docState) applyUserSheets() {
 // cbMutation notes the classes and ids of inserted elements and the
 // attribute changes that injected selectors depend on.
 func (ds *docState) cbMutation(m dom.MutationRecord) {
+	if embeddedBuild {
+		return
+	}
+
 	if ds.cb.styleSheet != nil {
 		ds.userStyleMutation(m)
 	}
@@ -480,6 +524,10 @@ func (ds *docState) cbNote(e *dom.Node) {
 // cbFlush injects the keyed selectors activated since the last flush
 // (before style is computed: layoutTree).
 func (ds *docState) cbFlush() {
+	if embeddedBuild {
+		return
+	}
+
 	if ds.cb.eng != nil {
 		if svc := ds.p.contentBlocker(); svc != nil {
 			if e := svc.Engine(); e != ds.cb.eng {
@@ -518,6 +566,10 @@ func (ds *docState) cbFlush() {
 // a $document rule (like uBlock Origin's strict blocking page) and arms
 // the single-use token of its "Proceed" link (cbProceed).
 func (p *Page) cbBlockPageHTML(ds *docState, u *url.URL, initiator *url.URL, err error) string {
+	if embeddedBuild {
+		return ""
+	}
+
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return errorPageHTML(u.String(), netload.ErrBlockedByClient)
@@ -571,6 +623,10 @@ a.back{margin-left:16px;color:#1a73e8}
 // clickjacking) and the unused token, may let the navigation through
 // (for the rest of the session).
 func (p *Page) cbProceed(req navRequest, u *url.URL) {
+	if embeddedBuild {
+		return
+	}
+
 	ds := req.source
 	if p.cbThreatBack(req, u) {
 		return // the warning page's "Go back" (contentblock_threat.go)
@@ -710,6 +766,10 @@ func getCBScriptletStats(pageID uint64) (applied, unknown, skipped, disallowed i
 // Opaque-scheme frames (about:blank, about:srcdoc, data:, blob:) inherit
 // their nearest ancestor with an http(s) URL, matching cbCosmetic.
 func (ds *docState) cbScriptlets() []webapi.ScriptletCall {
+	if embeddedBuild {
+		return nil
+	}
+
 	if ds.cb.remote != nil {
 		if !ds.scripting {
 			return nil

@@ -19,6 +19,10 @@ import (
 // prefers-reduced-motion; text mode shows them in ASCII.
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["zombo"] = (*Page).zomboPage
 	viewKeys["zombo"] = map[string]bool{}
 }

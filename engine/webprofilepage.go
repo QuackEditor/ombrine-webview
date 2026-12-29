@@ -43,6 +43,10 @@ type WebProfileHost interface {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["webprofile"] = (*Page).webProfilePage
 	viewKeys["webprofile"] = map[string]bool{}
 }

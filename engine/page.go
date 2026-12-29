@@ -749,16 +749,21 @@ func NewPage(cfg Config) *Page {
 	if cfg.ScriptTimeLimit <= 0 {
 		cfg.ScriptTimeLimit = defaultScriptTimeLimit
 	}
-	if cfg.Downloads != nil {
+	if embeddedBuild {
+		cfg.Profile = nil
+		cfg.Downloads = nil
+		cfg.RegularDownloads = nil
+	}
+	if !embeddedBuild && cfg.Downloads != nil {
 		registerDownloadSettings.Do(func() { RegisterSettingsSection(downloadSettingsSection()) }) // downloadspage.go
 	}
 	ownLoader := cfg.Loader == nil
 	switch {
-	case cfg.Loader == nil && cfg.Profile != nil:
+	case !embeddedBuild && cfg.Loader == nil && cfg.Profile != nil:
 		cfg.Loader = cfg.Profile.NewLoader()
 	case cfg.Loader == nil:
 		cfg.Loader = netload.NewLoader()
-	case cfg.Profile != nil:
+	case !embeddedBuild && cfg.Profile != nil:
 		// a loader shared by several pages (the ui uses one per profile)
 		// is configured once: rewriting its fields races with fetches of
 		// the pages already using it
@@ -767,7 +772,7 @@ func NewPage(cfg Config) *Page {
 			cfg.Profile.ConfigureLoader(l)
 		}
 	}
-	if cfg.Profile != nil {
+	if !embeddedBuild && cfg.Profile != nil {
 		cfg.Loader.SetLocalDevicePolicy(localDevicePolicy(cfg.Profile.PermissionPrefs()))
 	}
 	if cfg.UserAgent != "" && cfg.Loader.UserAgent == "" {
@@ -802,7 +807,7 @@ func NewPage(cfg Config) *Page {
 	}
 	p.domBudget.SetForeground(true)
 	p.comp.p = p
-	prefOff := cfg.Profile != nil && cfg.Profile.Prefs() != nil && !cfg.Profile.Prefs().Get().SmoothScroll
+	prefOff := !embeddedBuild && cfg.Profile != nil && cfg.Profile.Prefs() != nil && !cfg.Profile.Prefs().Get().SmoothScroll
 	p.comp.initSmooth(cfg.NoSmoothScroll, cfg.MediaPrefs.ReducedMotion, prefOff)
 	p.vvInit() // viewport.go
 	go p.loop()

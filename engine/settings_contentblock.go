@@ -47,6 +47,10 @@ type cbProgress struct {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "content-blocking", Title: "Content blocking", TitleMsg: i18n.M("settings.section.content_blocking", "Content blocking"), Group: "Privacy and security", Order: 250,
 		Render: renderContentBlocking, Action: contentBlockingAction})
 }

@@ -293,7 +293,7 @@ func (l *Loader) FetchStream(ctx context.Context, req Request) (*Response, *Stre
 	if l.InlineOnly && (req.URL == nil || req.URL.Scheme != "data" && req.URL.Scheme != "blob") {
 		return nil, nil, ErrInlineOnly
 	}
-	if l.Remote != nil && remoteURL(req.URL) {
+	if !embeddedBuild && l.Remote != nil && remoteURL(req.URL) {
 		if err := l.checkWidget(req.Initiator, req.TopLevel, req.URL, req.Dest, false); err != nil {
 			return nil, nil, err
 		}

@@ -72,6 +72,9 @@ func (l *Loader) CatalogData(ctx context.Context, u string, limit int) ([]byte, 
 }
 
 func (l *Loader) metadataRequest(ctx context.Context, u string, limit int) ([]byte, error) {
+	if embeddedBuild {
+		return nil, ErrBlockedByClient
+	}
 	l.init()
 	ctx, _ = withDialInfo(ctx)
 	r, err := http.NewRequestWithContext(ctx, "GET", u, nil)

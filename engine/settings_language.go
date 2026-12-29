@@ -83,6 +83,10 @@ func languageSettingsAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "language", Title: "Language", TitleMsg: i18n.M("settings.section.language", "Language"), Group: SettingsGroupAppearance, Order: 102,
 		Keywords: "language langue idioma sprache lingua idioma язык 言語 언어 语言 locale translation interface",
 		Render:   renderLanguageSettings, Action: languageSettingsAction})

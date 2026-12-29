@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 import (
@@ -2030,14 +2032,6 @@ func isPDFEmbed(n *dom.Node) bool {
 	return err == nil && strings.HasSuffix(strings.ToLower(u.Path), ".pdf")
 }
 
-// frameSrcAttr is the attribute holding a frame element's URL.
-func frameSrcAttr(n *dom.Node) string {
-	if n.IsHTMLElement("object") {
-		return "data"
-	}
-	return "src"
-}
-
 // ---- sidebar resize ----
 
 // pdfSidebarBounds returns the allowed sidebar width range [lo, hi] in
@@ -2410,4 +2404,29 @@ func (v *pdfViewer) a11yStep(el *dom.Node, inc bool) bool {
 	}
 	v.setSidebarWidth(v.sidebarWidth()+delta, true)
 	return true
+}
+
+// AgentPDFText starts extracting the text layers of the built-in PDF
+// viewer (normally started by painting, which a headless agent tab may
+// never do) and reports whether some pages' text is still pending. It
+// returns false at once for documents that are not PDF viewers.
+func (d *Doc) AgentPDFText() (pending bool) {
+	defer agentQuiet()
+	if d.ds == nil {
+		return false
+	}
+	v := d.ds.pdf
+	if v == nil || v.doc == nil || v.closed.Load() || !v.bind() {
+		return v != nil && v.doc != nil && !v.closed.Load() && !d.ds.parseDone
+	}
+	if v.textQ == nil {
+		return false // not opened (password prompt)
+	}
+	v.queueText(v.currentPage())
+	for _, built := range v.textBuilt {
+		if !built {
+			return true
+		}
+	}
+	return false
 }

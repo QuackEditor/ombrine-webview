@@ -17,6 +17,10 @@ import (
 // page without scripts, the same with or without a profile.
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["help"] = (*Page).helpPage
 	viewKeys["help"] = map[string]bool{}
 }

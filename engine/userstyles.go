@@ -45,6 +45,10 @@ func (ds *docState) userStyleSheet() (*css.Stylesheet, uint64) {
 // userStylesFlush installs the document's new user style after an edit;
 // it reports whether anything changed.
 func (ds *docState) userStylesFlush() bool {
+	if embeddedBuild {
+		return false
+	}
+
 	if ds.cb.page == nil {
 		return false
 	}

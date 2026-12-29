@@ -471,7 +471,9 @@ func (w *Window) installMessaging() {
 	mc.Getter("port2", func(c *Call) js.Value { return HostAs[*channel](c).port2.Value() })
 
 	w.installBroadcastChannel()
-	w.installWorker() // worker.go
+	if !embeddedBuild {
+		w.installWorker()
+	}
 }
 
 // closeMessaging runs when the window closes: messages to it are dropped

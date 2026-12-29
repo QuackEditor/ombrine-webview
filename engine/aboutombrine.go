@@ -35,6 +35,10 @@ var (
 )
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["ombrine"] = (*Page).ombrinePage
 	viewKeys["ombrine"] = map[string]bool{}
 }
