@@ -199,7 +199,8 @@ navigator.mediaDevices.getUserMedia({video: true}).then(s => {
 	if got := rig.waitTitle(t, "the camera", func(s string) bool { return s != "t" && s != "" }); got != "live" {
 		t.Fatalf("%q", got)
 	}
-	rig.tab.RefreshPermissions() // as WatchPermissions does after the prompt stored it
+	// (No refresh for the stored allow first: WatchPermissions runs
+	// later, maybe after the reset.)
 	rig.mu.Lock()
 	rig.cam = proto.DecisionAsk
 	rig.mu.Unlock()

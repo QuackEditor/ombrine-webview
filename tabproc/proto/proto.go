@@ -54,6 +54,8 @@ const (
 	KDisplayOpen           // stream call: DisplayOpen; stream: as KCameraOpen
 	KAudioOpen             // stream call: AudioOpen; stream: AudioHead, then chunks
 	KCaptureWatch          // notify (tab to parent): empty; the page listens for device changes
+	KPointerLock           // notify (tab to parent): PointerLock; the page locks or unlocks the pointer
+	KPointerUnlock         // notify (parent to tab): empty; the browser ended or refused the lock
 	KLocation              // stream call: LocationStart (tab to parent); stream: LocationFix records, ending with LocationDenied or LocationUnavailable
 )
 
@@ -420,6 +422,8 @@ func EncodeInput(ev platform.Event) []byte {
 		w.U8(uint8(e.Buttons))
 		w.U32(uint32(e.Mods))
 		w.U8(uint8(e.Kind))
+		w.F64(e.DX) // relative motion while the pointer is locked
+		w.F64(e.DY)
 	case platform.WheelEvent:
 		w.U8(inWheel)
 		w.I64(int64(e.X))
@@ -461,8 +465,9 @@ func DecodeInput(b []byte) (platform.Event, error) {
 	var ev platform.Event
 	switch r.U8() {
 	case inMouse:
-		e := platform.MouseEvent{X: coord(), Y: coord(), Button: int(r.U8()), Buttons: int(r.U8()), Mods: platform.Mods(r.U32()), Kind: platform.MouseKind(r.U8())}
-		if e.X == -1<<20 || e.Y == -1<<20 || e.Button > platform.ButtonForward || e.Buttons > 31 || e.Kind > platform.MouseLeave {
+		e := platform.MouseEvent{X: coord(), Y: coord(), Button: int(r.U8()), Buttons: int(r.U8()), Mods: platform.Mods(r.U32()), Kind: platform.MouseKind(r.U8()), DX: r.F64(), DY: r.F64()}
+		if e.X == -1<<20 || e.Y == -1<<20 || e.Button > platform.ButtonForward || e.Buttons > 31 || e.Kind > platform.MouseLeave ||
+			!(e.DX > -1e6 && e.DX < 1e6) || !(e.DY > -1e6 && e.DY < 1e6) {
 			return nil, ErrBad
 		}
 		ev = e

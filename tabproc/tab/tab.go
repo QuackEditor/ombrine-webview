@@ -229,6 +229,13 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.notifyEvent(e)
 	case proto.KCaptureDevicesChanged:
 		t.capture.devicesChanged()
+	case proto.KPointerUnlock:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if p != nil {
+			p.SetPointerLockState(false)
+		}
 	case proto.KProcName:
 		name, err := proto.DecodeProcName(m.Payload)
 		if err != nil {
@@ -259,6 +266,9 @@ func (t *tab) start(in proto.Init) error {
 	t.page = engine.NewPage(engine.Config{
 		Width: in.W, Height: in.H, DPR: in.DPR,
 		Loader: loader, ScriptingEnabled: in.Scripting,
+		OnPointerLock: func(on bool, origin string) {
+			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
+		},
 		OnFrame: func(*image.RGBA, image.Rectangle) {
 			t.mu.Lock()
 			t.dirty = true

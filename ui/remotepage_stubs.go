@@ -103,10 +103,6 @@ func (p *remotePage) SetForcedDark(on bool) {}
 
 func (p *remotePage) SetFullscreenState(on bool) {}
 
-// SetPointerLockState: remote tabs refuse pointer lock until the tab
-// protocol carries it (no OnPointerLock in the tab process).
-func (p *remotePage) SetPointerLockState(on bool) {}
-
 func (p *remotePage) SetMediaPrefs(m engine.MediaPrefs) {}
 
 func (p *remotePage) SetPrefersDark(dark bool) {}

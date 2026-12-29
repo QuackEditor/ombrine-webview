@@ -375,6 +375,17 @@ func (h *hostile) loop() {
 			go func() { h.report("capture " + h.captureProbe(originOf(u))) }()
 		case strings.HasSuffix(u, "/capture2"):
 			go func() { h.report("capture2 " + h.openCamera(h.lastHandle)) }()
+		case strings.HasSuffix(u, "/plock"):
+			// Locks without a click, then as another site after one.
+			h.mux.Notify(proto.KPointerLock, proto.PointerLock{On: true, Origin: originOf(u)}.Encode())
+			h.report("plock sent")
+		case strings.HasSuffix(u, "/plock2"):
+			// After the click the test sends to this document.
+			h.report("plock2 ready")
+			go func() {
+				time.Sleep(500 * time.Millisecond)
+				h.mux.Notify(proto.KPointerLock, proto.PointerLock{On: true, Origin: "https://bank.example"}.Encode())
+			}()
 		case strings.HasSuffix(u, "/capstall"):
 			// Granted, then never reads the camera's frames.
 			go func() {
@@ -812,5 +823,53 @@ func TestCaptureGates(t *testing.T) {
 	}
 	if set.OpenCount(headless.FakeCameraID) != 0 {
 		t.Fatal("the camera stayed open")
+	}
+}
+
+// A lock needs a document of the tab and a click the browser sent.
+func TestPointerLockGates(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	titles := make(chan string, 8)
+	var mu sync.Mutex
+	var locks []string
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+		OnState: func(s proto.State) { titles <- s.Title },
+		OnPointerLock: func(on bool, origin string) {
+			mu.Lock()
+			locks = append(locks, fmt.Sprint(on, " ", origin))
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	next := func() string {
+		select {
+		case s := <-titles:
+			return s
+		case <-time.After(20 * time.Second):
+			t.Fatal("no report")
+		}
+		return ""
+	}
+	tab.Navigate(srv.URL + "/plock")
+	if got := next(); got != "plock sent" {
+		t.Fatalf("%q", got)
+	}
+	tab.Navigate(srv.URL + "/plock2")
+	if got := next(); got != "plock2 ready" {
+		t.Fatalf("%q", got)
+	}
+	tab.SendInput(platform.MouseEvent{X: 5, Y: 5, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	time.Sleep(time.Second)
+	if e := tab.Exit(); e.Reason != host.ExitRunning {
+		t.Fatalf("exit %+v", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(locks) != 0 {
+		t.Fatalf("locks %q", locks)
 	}
 }

@@ -154,3 +154,26 @@ func DecodeDownload(b []byte) (Download, error) {
 	d.Body = append([]byte(nil), d.Body...) // not the message buffer
 	return d, nil
 }
+
+// PointerLock is a page's lock (On) or unlock of the pointer
+// (KPointerLock); Origin is the locking document's.
+type PointerLock struct {
+	On     bool
+	Origin string
+}
+
+func (p PointerLock) Encode() []byte {
+	var w wire.Writer
+	w.Bool(p.On)
+	w.Str(clip(p.Origin, maxShort))
+	return w.Out()
+}
+
+func DecodePointerLock(b []byte) (PointerLock, error) {
+	r := wire.NewReader(b)
+	p := PointerLock{On: r.Bool(), Origin: r.Str(maxShort)}
+	if r.Done() != nil {
+		return PointerLock{}, ErrBad
+	}
+	return p, nil
+}

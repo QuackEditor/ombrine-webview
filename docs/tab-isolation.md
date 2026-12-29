@@ -308,6 +308,10 @@ remembering the answer (location, camera, microphone).
   document (the broker's record), and a block in Settings or a new
   document stops the system's provider at once; a tab that stops
   reading its positions is ended.
+- **Pointer Lock.** The browser grabs and hides the pointer for a
+  document of the tab after a click or key press in that document (one
+  lock per input), names its site, and ends the lock on Escape, a tab
+  switch, focus loss, a new document or the tab's exit.
 - **Camera, microphone, screen.** Captured by the browser and streamed
   to the tab. The tab knows devices by handles (never their system
   IDs) and gets their labels only once the site may use them. The

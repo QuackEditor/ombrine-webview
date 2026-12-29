@@ -119,8 +119,9 @@ func (t *Tab) sendPermState() {
 // document end, its notifications close, and the tab learns the new
 // site's stored decisions.
 func (t *Tab) permCommitted() {
-	t.clipReset()        // the last paste was for the old document (clipboard.go)
-	t.captureCommitted() // its devices close (capture.go)
+	t.clipReset()           // the last paste was for the old document (clipboard.go)
+	t.captureCommitted()    // its devices close (capture.go)
+	t.endPointerLock(false) // the old document's lock (pointerlock.go; the tab ends it too)
 	t.perm.mu.Lock()
 	t.perm.gen++
 	t.perm.commit = time.Now()

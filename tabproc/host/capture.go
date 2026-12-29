@@ -43,7 +43,6 @@ type CapturePrompt struct {
 	MonitorAllowed        bool // whole screens may be offered
 	SelfAllowed           bool // "this tab" may be offered
 	CanRemember           bool
-	TabTitle              string // for the "this tab" choice
 }
 
 // CaptureChoice is the user's answer to a CapturePrompt. Camera and
@@ -356,6 +355,7 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 			}
 			t.capt.mu.Unlock()
 			if q.Camera && len(p.Cameras) == 0 || q.Microphone && len(p.Microphones) == 0 {
+				idle()
 				r.Error(proto.CaptureNotFound)
 				return
 			}
@@ -399,11 +399,14 @@ func (t *Tab) capturePrompt(m wire.Msg, r wire.Responder) {
 				case !ok:
 					res = proto.CaptureDecision{}
 				default:
+					// A remembered allow is the profile's (a later change
+					// in Settings applies at once); else for the visit.
+					visit := !c.Remember || t.o.CaptureDecision == nil
 					if q.Camera {
-						g.camera, res.Camera = true, c.Camera
+						g.camera, res.Camera = g.camera || visit, c.Camera
 					}
 					if q.Microphone {
-						g.microphone, res.Microphone = true, c.Microphone
+						g.microphone, res.Microphone = g.microphone || visit, c.Microphone
 					}
 					if q.Display {
 						// The audio is the tab's own ("share tab audio"):

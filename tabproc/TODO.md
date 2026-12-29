@@ -19,12 +19,16 @@
   do not load; fail-closed). Give them an opaque broker record (the
   engine reports the frame; the broker records it opaque under its
   parent) and have the engine use it.
-- Pointer Lock in tab processes (remote tabs get NotSupportedError):
-  forward engine Config.OnPointerLock (on, origin) to the browser
-  through the UI's pointerLockHook(t), Page.SetPointerLockState(false)
-  back to the tab, and MouseEvent.DX/DY in proto input encoding (a
-  move coalescing in tabproc, if added, must sum DX/DY). The grab,
-  banner, Escape and PointerUnlockEvent stay in the browser.
+- Fullscreen in tab processes (remotePage.SetFullscreenState is a stub;
+  the tab's engine has no OnFullscreen): forward it as Pointer Lock is
+  (host/pointerlock.go: a document of the tab, a click in it, ended on
+  commit and exit), with the UI's pageFullscreen and its exit bubble.
+- The PermState after a document's head is a snapshot: a KPermState
+  sent by a refresh in the moment after it may be applied before it,
+  leaving the tab's view of the decisions stale until the next change
+  (the browser still decides). A sequence number would order them.
+- Input coalescing, if added in tabproc, must sum MouseEvent.DX/DY
+  (locked pointer moves).
 - Windows: frames.release is a no-op (Linux frees hidden tabs' frame
   pages with MADV_REMOVE). Decommitting a view of a pagefile-backed
   section needs a kernel32 call (unsafe, in the security-unsafe list).

@@ -104,6 +104,10 @@ type Options struct {
 	CaptureDecision func(origin string) (camera, microphone uint8)
 	OnCapturePrompt func(p CapturePrompt, cancel <-chan struct{}) CaptureChoice
 	OnCaptureState  func(CaptureLive)
+	// OnPointerLock locks (true) or unlocks the pointer for the tab's
+	// page, as engine.Config.OnPointerLock; Tab.SetPointerLockState
+	// answers.
+	OnPointerLock func(on bool, origin string)
 	// Location provides positions for the committed site while it is
 	// allowed: LocationDecision is the profile's decision for an origin
 	// (proto.Decision*; precise for an allow), else the user allowed it
@@ -150,10 +154,11 @@ type Tab struct {
 	fetches   chan struct{} // fetches running: at most maxFetches
 	exitDone  chan struct{} // closed once the exit is known and OnExit returned
 
-	act  activation // pageui.go
-	clip clipState  // clipboard.go
-	perm permState  // perm.go
-	capt captState  // capture.go
+	act  activation  // pageui.go
+	clip clipState   // clipboard.go
+	perm permState   // perm.go
+	capt captState   // capture.go
+	pl   pointerLock // pointerlock.go
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -234,6 +239,7 @@ func Start(o Options) (*Tab, error) {
 		e.Reason, e.Err = t.reason, t.err
 		t.exit = e
 		t.errMu.Unlock()
+		t.endPointerLock(false) // a lock of the ended tab (pointerlock.go)
 		if e.Reason != ExitClosed && o.OnExit != nil {
 			o.OnExit(e)
 		}
@@ -596,6 +602,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.location(m, r)
 	case proto.KCaptureDevices:
 		t.captureDevices(m, r)
+	case proto.KPointerLock:
+		t.pointerLockMsg(m)
 	case proto.KCaptureWatch:
 		if m.ID != 0 || len(m.Payload) != 0 {
 			t.fail(errors.New("host: bad device watch"))

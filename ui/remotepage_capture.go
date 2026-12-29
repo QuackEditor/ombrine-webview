@@ -111,7 +111,11 @@ func (p *remotePage) capturePrompt(q host.CapturePrompt, cancel <-chan struct{})
 						return m
 					}})
 			}
-			req.SystemPicker = sc.SystemPicker()
+			_, windows := sc.(platform.WindowPicker)
+			req.SystemPicker = sc.SystemPicker() && (q.MonitorAllowed || windows) // a picker that cannot leave out screens is not offered
+		}
+		if len(req.Displays) == 0 && !req.SystemPicker {
+			return host.CaptureChoice{} // nothing to share (as in one process: no prompt)
 		}
 	}
 	answer := make(chan engine.PermissionDecision, 1)
@@ -213,6 +217,13 @@ func (p *remotePage) CaptureState() engine.CaptureState {
 	return p.capture
 }
 
+// SetPointerLockState: the browser ended the page's pointer lock.
+func (p *remotePage) SetPointerLockState(on bool) {
+	if t := p.current(); t != nil {
+		t.SetPointerLockState(on)
+	}
+}
+
 func (p *remotePage) StopCapture() {
 	if t := p.current(); t != nil {
 		t.StopCapture(true, true)
@@ -225,8 +236,10 @@ func (p *remotePage) StopDisplayCapture() {
 	}
 }
 
+// StopMediaCapture (the app went to the background) ends every
+// capture, screens too, as engine.Page.StopMediaCapture.
 func (p *remotePage) StopMediaCapture() {
 	if t := p.current(); t != nil {
-		t.StopCapture(true, false)
+		t.StopCapture(true, true)
 	}
 }
