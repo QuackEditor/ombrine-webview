@@ -488,8 +488,9 @@ func processWS(s string, cs *css.ComputedStyle, prevSpace *bool) string {
 		return string(b)
 	}
 	// preserve / preserve-spaces / break-spaces
+	// (CSS Text 3 §4.1: a carriage return is treated as a space)
 	if strings.IndexByte(s, '\r') >= 0 {
-		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+		s = strings.ReplaceAll(s, "\r", " ")
 	}
 	if cs.WhiteSpaceCollapse == css.WhiteSpaceCollapsePreserveSpaces {
 		s = strings.ReplaceAll(s, "\n", " ")

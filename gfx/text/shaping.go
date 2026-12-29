@@ -91,7 +91,10 @@ func (sh *shaper) shape(face Face, size float64, s string, opts ShapeOptions, cj
 			r = ' '
 		}
 		if r < 0x20 || (r >= 0x7F && r < 0xA0) {
-			continue
+			var ok bool
+			if r, ok = visibleControl(r); !ok {
+				continue
+			}
 		}
 		if opts.RTL {
 			if m, ok := segment.MirrorRune(r); ok {

@@ -166,6 +166,25 @@ func isDefaultIgnorable(r rune) bool {
 	return false
 }
 
+// visibleControl returns the glyph a control character (category Cc)
+// is drawn with: CSS Text 3 §4.1 wants them visible, except tab, the
+// segment breaks LF and CR, and form feed (which the white-space
+// processing has dealt with). C0 controls and DEL show their Control
+// Pictures symbol, C1 controls the replacement character.
+func visibleControl(r rune) (rune, bool) {
+	switch {
+	case r == '\t' || r == '\n' || r == '\r' || r == '\f':
+		return 0, false
+	case r < 0x20:
+		return 0x2400 + r, true
+	case r == 0x7F:
+		return 0x2421, true
+	case r >= 0x80 && r < 0xA0:
+		return 0xFFFD, true
+	}
+	return r, true
+}
+
 func isWordSeparator(r rune) bool {
 	switch r {
 	case ' ', 0xA0, 0x1361, 0x10100, 0x10101, 0x1039F, 0x1091F:
@@ -198,7 +217,14 @@ func shapeSimple(face Face, size float64, s string, opts ShapeOptions) Glyphs {
 		if r == '\t' {
 			r = ' '
 		}
-		if isDefaultIgnorable(r) || r < 0x20 || (r >= 0x7F && r < 0xA0) {
+		if r < 0x20 || (r >= 0x7F && r < 0xA0) {
+			var ok bool
+			if r, ok = visibleControl(r); !ok {
+				prev = nil
+				continue
+			}
+		}
+		if isDefaultIgnorable(r) {
 			prev = nil
 			continue
 		}
