@@ -3,8 +3,10 @@
 package webapi
 
 import (
+	"browser/canvas"
 	"browser/dom"
 	"browser/js"
+	"image"
 )
 
 // Embedded documents keep the DOM, canvas and structured clone paths.
@@ -50,3 +52,32 @@ type CaptureAvailability interface{ CaptureAvailable() bool }
 func (*Window) captureHost() (interface{ PermissionState(string) string }, bool) { return nil, false }
 
 const embeddedBuild = true
+
+type glPageState struct{}
+type glHost struct{}
+
+func (*Window) installWebGL() {}
+func (*Window) webglClose()   {}
+func (*Window) installWasm()  {}
+
+// No GL context can be created, including on an OffscreenCanvas.
+func isWebGLID(string) (int, bool)                               { return 0, false }
+func (*Window) getGLContext(*Call, *surface, int) js.Value       { return js.Null }
+func (*Window) flushWebGLGPU()                                   {}
+func (*Window) webglGPUAllowed() bool                            { return false }
+func (*Window) WebGLSoftwareLive() bool                          { return false }
+func (*Window) WebGLGPUStatus() (int, int)                       { return 0, 0 }
+func (*Window) WebGLMemory() (int64, int)                        { return 0, 0 }
+func (*Window) glBitmap(*surface) *image.RGBA                    { return nil }
+func (*Window) glSnapshot(*surface) *image.RGBA                  { return nil }
+func (*Window) glReadContext(*surface) *canvas.Context2D         { return nil }
+func (*Window) glEncodeStraight(*surface, string) ([]byte, bool) { return nil, false }
+func (*Window) glTransfer(*Call, *surface) js.Value              { return js.Null }
+func (*glHost) resize(int, int)                                  {}
+func (*glHost) Present() *image.RGBA                             { return nil }
+
+type wasmState struct{}
+
+func (*Window) CanvasOpaque(*dom.Node) (bool, int, int) { return false, 0, 0 }
+func (*Window) closeWasm()                              {}
+func (*Window) wasmMemory() int64                       { return 0 }

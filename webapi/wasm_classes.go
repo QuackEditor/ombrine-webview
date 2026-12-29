@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebAssembly.Module, Instance, Memory, Table, Global, Tag and Exception

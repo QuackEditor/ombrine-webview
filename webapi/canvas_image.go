@@ -795,3 +795,11 @@ func (w *Window) imageClean(n *dom.Node) bool {
 	}
 	return origin.SameOriginURL(w.effOrigin(), u)
 }
+
+// WebGLImageHost is implemented by hosts that can give WebGL the decoded
+// image of an <img> in the decoder's own color model (not premultiplied,
+// full precision; an SVG without intrinsic size is 0x0). nil: use
+// ImageFor.
+type WebGLImageHost interface {
+	ImageForWebGL(n *dom.Node) image.Image
+}

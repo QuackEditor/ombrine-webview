@@ -1,8 +1,9 @@
+//go:build !quack
+
 package webapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"image"
 	"image/png"
 	"strings"
@@ -369,10 +370,6 @@ func (w *Window) glEncodeStraight(s *surface, mime string) (data []byte, ok bool
 	return buf.Bytes(), true
 }
 
-func pngDataURL(data []byte) string {
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
-}
-
 // glReadContext returns a 2D context holding the WebGL canvas snapshot
 // (for toDataURL, toBlob and convertToBlob).
 func (w *Window) glReadContext(s *surface) *canvas.Context2D {
@@ -395,3 +392,25 @@ func (w *Window) glTransfer(c *Call, s *surface) js.Value {
 	s.gl.ctx.Transfer() // starts a new, cleared frame
 	return w.newImageBitmap(out, true)
 }
+
+type glPageState = webgl.Page
+
+// CanvasOpaque reports whether canvas element n currently paints an
+// opaque bitmap over its whole content box, along with that bitmap's
+// pixel dimensions, without triggering a GPU readback.
+func (w *Window) CanvasOpaque(n *dom.Node) (opaque bool, width, height int) {
+	s := w.surfaceOf(n, false)
+	if s == nil || s.gl == nil {
+		return false, 0, 0
+	}
+	s.syncSize()
+	if !s.gl.ctx.Opaque() {
+		return false, 0, 0
+	}
+	bw, bh := s.gl.ctx.DrawingBufferSize()
+	if bw <= 0 || bh <= 0 {
+		return false, 0, 0
+	}
+	return true, bw, bh
+}
+func (h *glHost) Present() *image.RGBA { return h.ctx.Present() }

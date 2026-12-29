@@ -470,7 +470,7 @@ func (w *Window) commitLink(s *surface) {
 	clean := true
 	switch {
 	case s.gl != nil:
-		img = s.gl.ctx.Present() // nil when lost
+		img = s.gl.Present() // nil when lost
 		if img != nil {
 			w.trackBitmap(img)
 		}

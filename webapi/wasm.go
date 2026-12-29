@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // The WebAssembly JavaScript interface (https://webassembly.github.io/spec/js-api/)
@@ -936,4 +938,18 @@ func (ws *wasmState) exportsObject(inst *wasm.Instance) *js.Object {
 	}
 	o.SetIntegrity(rt, true)
 	return o
+}
+
+func (w *Window) closeWasm() {
+	if w.wasm != nil && w.wasm.store != nil {
+		w.wasm.store.Release()
+	}
+}
+
+func (w *Window) wasmMemory() int64 {
+	if w.wasm != nil && w.wasm.store != nil {
+		// The runtime already includes non-shared linear storage.
+		return max(0, w.wasm.store.MemoryUsed()-w.rt.ExternalMemory())
+	}
+	return 0
 }

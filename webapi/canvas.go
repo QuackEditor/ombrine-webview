@@ -7,6 +7,7 @@ package webapi
 // createImageBitmap and image sources (incl. origin tainting).
 
 import (
+	"encoding/base64"
 	"image"
 	"math"
 	"strconv"
@@ -20,7 +21,6 @@ import (
 	"browser/dom"
 	"browser/internal/gctune"
 	"browser/js"
-	"browser/webgl"
 )
 
 // canvasState holds per-window state of the canvas bindings.
@@ -33,7 +33,7 @@ type canvasState struct {
 	bitmaps map[weak.Pointer[image.RGBA]]struct{}
 	// glPage is the WebGL page state (budget, live contexts), lazily
 	// created by the first WebGL context (webgl.go).
-	glPage *webgl.Page
+	glPage *glPageState
 	// shared is the page's canvas budget (offscreen_xfer.go), shared
 	// with the dedicated workers the page starts; published is this
 	// realm's share of it (its live pixels at the last reservePixels)
@@ -534,25 +534,6 @@ func (w *Window) CanvasState(n *dom.Node) uint64 {
 	return s.gen<<1 | 1
 }
 
-// CanvasOpaque reports whether canvas element n currently paints an
-// opaque bitmap over its whole content box, along with that bitmap's
-// pixel dimensions, without triggering a GPU readback.
-func (w *Window) CanvasOpaque(n *dom.Node) (opaque bool, width, height int) {
-	s := w.surfaceOf(n, false)
-	if s == nil || s.gl == nil {
-		return false, 0, 0
-	}
-	s.syncSize()
-	if !s.gl.ctx.Opaque() {
-		return false, 0, 0
-	}
-	bw, bh := s.gl.ctx.DrawingBufferSize()
-	if bw <= 0 || bh <= 0 {
-		return false, 0, 0
-	}
-	return true, bw, bh
-}
-
 // CanvasBitmap returns the current bitmap of a <canvas> element (nil if
 // it has no 2D context). The engine paints it as the canvas content. The
 // returned image is the live backing store (premultiplied RGBA): the
@@ -1030,4 +1011,8 @@ func cloneRGBA(b *image.RGBA) *image.RGBA {
 		copy(out.Pix[y*out.Stride:y*out.Stride+4*out.Rect.Dx()], b.Pix[si:si+4*out.Rect.Dx()])
 	}
 	return out
+}
+
+func pngDataURL(data []byte) string {
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
 }

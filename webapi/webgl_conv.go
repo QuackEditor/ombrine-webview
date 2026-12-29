@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 import (
@@ -546,14 +548,6 @@ func (w *Window) glSourceSRGB(c *Call, i int) *webgl.Source {
 		return &webgl.Source{Img: image.NewRGBA(image.Rectangle{})}
 	}
 	return &webgl.Source{Img: src.img}
-}
-
-// WebGLImageHost is implemented by hosts that can give WebGL the decoded
-// image of an <img> in the decoder's own color model (not premultiplied,
-// full precision; an SVG without intrinsic size is 0x0). nil: use
-// ImageFor.
-type WebGLImageHost interface {
-	ImageForWebGL(n *dom.Node) image.Image
 }
 
 // imageSourceGL is imageSource with the WebGL TypeError message.
