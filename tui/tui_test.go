@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"browser/netload"
 	"browser/profile"
@@ -253,10 +254,19 @@ func TestTUIEscapes(t *testing.T) {
 	r.waitText("red")
 	time.Sleep(200 * time.Millisecond)
 	raw := r.ft.emu.rawBytes()
-	for _, bad := range []string{"pwned\x07", "\x1b[31m", "\x1b]0;pwned", "\u202e", "\x9b", "\xc2\x9b"} {
+	for _, bad := range []string{"pwned\x07", "\x1b[31m", "\x1b]0;pwned", "\u202e", "\xc2\x9b"} {
 		if bytes.Contains(raw, []byte(bad)) {
 			t.Errorf("output contains %q", bad)
 		}
+	}
+	// a lone 0x9B byte (8-bit CSI); as a UTF-8 continuation byte it is
+	// part of an ordinary character (␛ U+241B is E2 90 9B, Û is C3 9B)
+	for i := 0; i < len(raw); {
+		r, n := utf8.DecodeRune(raw[i:])
+		if r == utf8.RuneError && n == 1 && raw[i] == 0x9b {
+			t.Errorf("output contains a lone 0x9B byte at %d", i)
+		}
+		i += n
 	}
 	// every ESC in the output starts a sequence the screen itself writes
 	for i := 0; i < len(raw); i++ {
