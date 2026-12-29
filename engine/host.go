@@ -190,8 +190,17 @@ func (h *host) DocumentWrite(s string) bool { return h.ds.documentWrite(s) }
 func (h *host) DocumentOpen()               { h.ds.documentOpen() }
 func (h *host) DocumentClose()              { h.ds.documentClose() }
 
+// DocumentOpened implements webapi.DocumentOpener.
+func (h *host) DocumentOpened() { h.ds.documentReplaced() }
+
 // DocumentClosed implements webapi.DocumentCloser.
-func (h *host) DocumentClosed() { h.ds.scriptParserClosed() }
+func (h *host) DocumentClosed() {
+	if h.ds.reopened {
+		h.ds.replacementClosed()
+		return
+	}
+	h.ds.scriptParserClosed()
+}
 
 // Storage returns the Web Storage area of the document's effective
 // origin (nil for opaque origins: sandboxed and data: documents have no

@@ -1183,6 +1183,9 @@ func (w *Window) installStyleSheets() {
 		if d := w.toBool(v); d != h.sheet.Disabled {
 			h.sheet.Disabled = d
 			w.rulesChanged(h, nil, h.sheet.Rules...)
+			if o, ok := w.host.(interface{ SheetDisabledChanged() }); ok {
+				o.SheetDisabledChanged() // it may no longer block scripts
+			}
 		}
 	})
 

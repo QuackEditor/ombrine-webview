@@ -35,6 +35,9 @@ type sheetLoad struct {
 	// <link>: whether the pending load blocks rendering / parser
 	// scripts (sheetBlocking); decided when the load starts
 	renderBlock, scriptBlock bool
+	// @import: what makes the import script-blocking (sheetscripts.go)
+	owner  sheetOwner
+	gaveUp bool // it no longer blocks scripts
 	// provenance recorded when the response arrived (applySheet):
 	// finalURL is the URL of the last redirect hop, clean reports that
 	// the response was same-origin with the document's effective origin
@@ -52,6 +55,14 @@ type sheetLoad struct {
 // maxSheetProv bounds the style sheet provenance records of a document;
 // sheets beyond it have no record (cssRules access fails closed).
 const maxSheetProv = 4096
+
+// blockingOwner is the owner an @import of sl's sheet inherits.
+func (sl *sheetLoad) blockingOwner() sheetOwner {
+	if sl.gaveUp {
+		return sheetOwner{}
+	}
+	return sl.owner
+}
 
 // recordSheetProv records the provenance of sl's response and binds it
 // to sheet, the object parsed from it.
@@ -134,6 +145,8 @@ func (ds *docState) linkChanged(n *dom.Node) {
 				sl.applied = true
 				ds.removeBlocker()
 			}
+			ds.sheetDone()
+			ds.sheetsSettled() // its @imports block no more
 		}
 		return
 	}
@@ -183,7 +196,14 @@ func (ds *docState) linkChanged(n *dom.Node) {
 	if ti := ds.takePreloadInteg(); sl.integrity == "" && ti != "" {
 		sl.integrity = ti // a preload's metadata, adopted (sri.go)
 	}
+	old := ds.sheets[n]
 	ds.sheets[n] = sl
+	if old != nil {
+		ds.sheetDone()
+	}
+	if sl.scriptBlock && ds.sheetsAwaited() {
+		ds.blocking = append(ds.blocking, sl)
+	}
 	ds.addBlocker()
 	ds.onDone(sl.fut, "networking", func() { ds.applySheet(sl) })
 }
@@ -285,6 +305,7 @@ func (ds *docState) applySheet(sl *sheetLoad) {
 	}
 	sl.applied = true
 	defer ds.removeBlocker()
+	defer ds.sheetDone() // after the @imports are listed
 	// once applied, the load is asked for its provenance only
 	// (sheetOriginClean), never for the bytes: a <link> stays in
 	// ds.sheets while it is in the document, and the raw body of every
@@ -354,13 +375,17 @@ func (ds *docState) applySheet(sl *sheetLoad) {
 		}
 		sl.sheet = sheet
 		ds.res.SetLinkedSheet(sl.link, sheet)
-		ds.loadImportsFrom(sheet, sl.depth+1, []string{sl.href}, sl.finalURL, sl.refPolicy, true)
+		var owner sheetOwner
+		if sl.scriptBlock && !sl.gaveUp {
+			owner.link = sl
+		}
+		ds.loadImportsFrom(sheet, sl.depth+1, []string{sl.href}, sl.finalURL, sl.refPolicy, true, owner)
 		ds.sheetsChanged()
 		ds.fireSimple(sl.link, "load")
 		return
 	} else if sl.imp != nil {
 		sl.imp.Sheet = sheet
-		ds.loadImportsFrom(sheet, sl.depth+1, append(sl.chain[:len(sl.chain):len(sl.chain)], sl.href), sl.finalURL, sl.refPolicy, true)
+		ds.loadImportsFrom(sheet, sl.depth+1, append(sl.chain[:len(sl.chain):len(sl.chain)], sl.href), sl.finalURL, sl.refPolicy, true, sl.blockingOwner())
 		ds.res.Engine.Invalidate()
 		ds.res.Invalidate()
 	}
@@ -372,15 +397,15 @@ func (ds *docState) applySheet(sl *sheetLoad) {
 // Chromium, an @import of a URL already on the chain is a cycle and is not
 // loaded (a sheet importing itself k times used to cost k+k^2+...+k^5
 // fetches and parses).
-func (ds *docState) loadImports(sheet *css.Stylesheet, depth int, chain []string) {
+func (ds *docState) loadImports(sheet *css.Stylesheet, depth int, chain []string, owner sheetOwner) {
 	if sl := ds.sheetProv[sheet]; sl != nil {
-		ds.loadImportsFrom(sheet, depth, chain, sl.finalURL, sl.refPolicy, true)
+		ds.loadImportsFrom(sheet, depth, chain, sl.finalURL, sl.refPolicy, true, owner)
 		return
 	}
-	ds.loadImportsFrom(sheet, depth, chain, "", "", false)
+	ds.loadImportsFrom(sheet, depth, chain, "", "", false, owner)
 }
 
-func (ds *docState) loadImportsFrom(sheet *css.Stylesheet, depth int, chain []string, refRaw, refPol string, hasRef bool) {
+func (ds *docState) loadImportsFrom(sheet *css.Stylesheet, depth int, chain []string, refRaw, refPol string, hasRef bool, owner sheetOwner) {
 	if sheet == nil || depth > maxImportDepth {
 		return
 	}
@@ -414,8 +439,15 @@ func (ds *docState) loadImportsFrom(sheet *css.Stylesheet, depth int, chain []st
 			continue
 		}
 		sl := &sheetLoad{imp: imp, href: u.String(), depth: depth, chain: chain}
+		if env := ds.mediaEnv(); imp.Media == nil || imp.Media.Matches(&env) {
+			sl.owner = owner
+			sl.scriptBlock = owner != sheetOwner{}
+		}
 		sl.fut = ds.parseSheetOffLoop(sl, ds.fetchSub(u, netload.DestStyle))
 		ds.imports[imp] = sl
+		if sl.scriptBlock && ds.sheetsAwaited() {
+			ds.listImport(sl)
+		}
 		ds.addBlocker()
 		ds.onDone(sl.fut, "networking", func() { ds.applySheet(sl) })
 	}
@@ -449,8 +481,9 @@ func (ds *docState) styleChanged() {
 	ds.importScan = true
 	ds.post("dom-manipulation", func() {
 		ds.importScan = false
+		ds.startStyleImports() // first: these block scripts
 		for _, s := range ds.res.Sheets() {
-			ds.loadImports(s, 1, nil)
+			ds.loadImports(s, 1, nil, sheetOwner{})
 		}
 		ds.sheetsChanged()
 	})

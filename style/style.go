@@ -588,34 +588,7 @@ func (r *Resolver) collectSheets() {
 			continue
 		}
 		seen[n] = true
-		text := n.TextContent()
-		media, _ := n.GetAttribute("media")
-		if strings.TrimSpace(media) == "" {
-			media = ""
-		}
-		ent, ok := r.styleCache[n]
-		if !ok || ent.text != text {
-			parsed := text
-			if r.StyleBlocked != nil && r.StyleBlocked(n, text) {
-				parsed = "" // Content Security Policy: an empty sheet
-			}
-			ent = styleSheetEntry{text: text, media: media, sheet: css.ParseStylesheet(parsed, baseURL(r.Doc), css.OriginAuthor)}
-			if media != "" {
-				ent.sheet.Media = css.ParseMediaQueryList(media)
-			}
-			r.styleCache[n] = ent
-		} else if ent.media != media {
-			// script changed the media attribute: update the media of the
-			// same sheet (keeps its identity and CSSOM edits)
-			ent.media = media
-			ent.sheet.Media = nil
-			if media != "" {
-				ent.sheet.Media = css.ParseMediaQueryList(media)
-			}
-			r.styleCache[n] = ent
-			r.recordChangedSheet(ent.sheet)
-		}
-		sheets = append(sheets, ent.sheet)
+		sheets = append(sheets, r.inlineSheet(n))
 	}
 	for n := range r.styleCache {
 		if !seen[n] {
@@ -637,6 +610,48 @@ func (r *Resolver) collectSheets() {
 	// Defer invalidation-feature scanning until a mutation, state change,
 	// CSSOM rule edit or cross-element :has() evaluation needs them.
 	r.featsDirty = true
+}
+
+// StyleElementSheet returns the sheet of the <style> element n, parsing its
+// text if needed, without collecting the document's other sheets. It is
+// the object a later collection returns for the same text. nil: n is not
+// a CSS <style> element.
+func (r *Resolver) StyleElementSheet(n *dom.Node) *css.Stylesheet {
+	if n == nil || n.LocalName != "style" || !styleTypeCSS(n) {
+		return nil
+	}
+	return r.inlineSheet(n)
+}
+
+func (r *Resolver) inlineSheet(n *dom.Node) *css.Stylesheet {
+	text := n.TextContent()
+	media, _ := n.GetAttribute("media")
+	if strings.TrimSpace(media) == "" {
+		media = ""
+	}
+	ent, ok := r.styleCache[n]
+	if !ok || ent.text != text {
+		parsed := text
+		if r.StyleBlocked != nil && r.StyleBlocked(n, text) {
+			parsed = "" // Content Security Policy: an empty sheet
+		}
+		ent = styleSheetEntry{text: text, media: media, sheet: css.ParseStylesheet(parsed, baseURL(r.Doc), css.OriginAuthor)}
+		if media != "" {
+			ent.sheet.Media = css.ParseMediaQueryList(media)
+		}
+		r.styleCache[n] = ent
+	} else if ent.media != media {
+		// script changed the media attribute: update the media of the
+		// same sheet (keeps its identity and CSSOM edits)
+		ent.media = media
+		ent.sheet.Media = nil
+		if media != "" {
+			ent.sheet.Media = css.ParseMediaQueryList(media)
+		}
+		r.styleCache[n] = ent
+		r.recordChangedSheet(ent.sheet)
+	}
+	return ent.sheet
 }
 
 // media on <link> is carried by the sheet itself (the engine sets Stylesheet.Media).

@@ -17,7 +17,6 @@ import (
 
 const (
 	blockingScriptTimeout = 30 * time.Second
-	sheetBlockTimeout     = 10 * time.Second
 	maxPreloads           = 256
 )
 
@@ -812,7 +811,9 @@ func (ds *docState) fireSimple(el *dom.Node, typ string) {
 // runDeferred executes deferred scripts in order, waiting for each fetch
 // without blocking the loop, then fires DOMContentLoaded.
 func (ds *docState) runDeferred() {
-	for len(ds.deferred) > 0 {
+	// (reopened: document.open() replaced the document, and the new one
+	// is not closed yet, reopen.go)
+	for !ds.reopened && len(ds.deferred) > 0 {
 		if ds.unloaded {
 			return
 		}
@@ -828,6 +829,11 @@ func (ds *docState) runDeferred() {
 				return
 			}
 		}
+		// HTML "the end": the script also waits until the document has no
+		// style sheet that is blocking scripts (sheetscripts.go)
+		if ds.holdForSheets() {
+			return
+		}
 		// the slot is cleared: the array would keep the script, its
 		// response body and its compiled code alive with the document
 		ds.deferred[0] = nil
@@ -841,24 +847,8 @@ func (ds *docState) runDeferred() {
 			ds.execFetched(ps)
 		}
 	}
-	ds.afterDeferred()
-}
-
-// waitForSheets blocks until pending script-blocking stylesheets are
-// applied (bounded).
-func (ds *docState) waitForSheets() {
-	deadline := time.Now().Add(sheetBlockTimeout)
-	for _, sl := range ds.sheets {
-		if sl.applied || sl.fut == nil || !sl.scriptBlock {
-			continue
-		}
-		d := time.Until(deadline)
-		if d <= 0 {
-			return
-		}
-		if ds.waitBlocking(sl.fut, d) {
-			ds.applySheet(sl)
-		}
+	if !ds.reopened {
+		ds.afterDeferred()
 	}
 }
 
