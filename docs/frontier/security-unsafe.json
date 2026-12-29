@@ -117,5 +117,6 @@
   "platform/windows/workarea_windows.go",
   "platform/x11/shm_sysv.go",
   "profile/diskspace_windows.go",
-  "profile/lock_windows.go"
+  "profile/lock_windows.go",
+  "tabproc/tab/procname_linux.go"
 ]

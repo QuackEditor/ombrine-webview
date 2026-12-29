@@ -62,6 +62,7 @@ func main() {
 	sandbox.RunIfChild()
 	gctune.Start(gctune.Config{}) // heap-goal floor + soft memory limit (internal/gctune)
 	tabProcess := flag.Bool("tab-process", false, "experimental, Linux and Windows: run each tab in a sandboxed process (docs/tab-isolation.md)")
+	tabProcessNames := flag.Bool("tab-process-names", false, "with -tab-process, Linux: name each tab process after its site (top, ps; visible to other local users)")
 	headless := flag.Bool("headless", false, "render without a window; needs an output: -o FILE.png, -dump, -dump-dom, -save-page FILE, -print-to-pdf FILE or -mcp")
 	width := flag.Int("w", 1280, "viewport width (CSS px)")
 	height := flag.Int("h", 800, "viewport height (CSS px)")
@@ -263,6 +264,7 @@ func main() {
 				FirstRun:        firstRun,   // ui/firstrun.go: about:welcome once per profile
 				RestoreGeometry: !sizeGiven, // ui/sessionrestore.go: the restored session's window size
 				TabProcesses:    *tabProcess,
+				TabProcessNames: *tabProcessNames,
 			}
 			if lockedDir != "" {
 				cfg.ProfileInUse, cfg.RetryProfile = lockedDir, retry

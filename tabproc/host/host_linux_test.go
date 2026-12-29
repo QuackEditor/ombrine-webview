@@ -73,3 +73,39 @@ func TestTabCost(t *testing.T) {
 	tab.SetVisible(true)
 	w.until(t, "a frame after showing", func(_ proto.State, img *image.RGBA) bool { return img != nil })
 }
+
+// With ProcessNames, the tab process shows its committed page's site as
+// its thread name and command line; without, neither changes.
+func TestProcessNames(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`<title>named</title>`))
+	}))
+	defer srv.Close()
+	for _, on := range []bool{true, false} {
+		w := newWatcher()
+		tab, err := Start(Options{W: 100, H: 100, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState, ProcessNames: on})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", tab.Pid()))
+		tab.Navigate(srv.URL + "/")
+		w.until(t, "the page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "named" })
+		var comm, cmdline string
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			c, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", tab.Pid()))
+			l, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", tab.Pid()))
+			comm, cmdline = strings.TrimSpace(string(c)), strings.TrimRight(string(l), "\x00")
+			if !on || comm == "127.0.0.1" && strings.HasPrefix(cmdline, "ombrine tab: 127.0.0.1") {
+				break
+			}
+		}
+		tab.Close()
+		if on && (comm != "127.0.0.1" || !strings.HasPrefix(cmdline, "ombrine tab: 127.0.0.1")) {
+			t.Fatalf("named: comm %q, cmdline %q", comm, cmdline)
+		}
+		if !on && (strings.Contains(cmdline, "ombrine tab") || cmdline != strings.TrimRight(string(before), "\x00")) {
+			t.Fatalf("unnamed tab renamed: comm %q, cmdline %q", comm, cmdline)
+		}
+	}
+}

@@ -38,6 +38,7 @@ const (
 	KOpenTab   // notify: OpenTab (tab to parent)
 	KDownload  // notify: Download (tab to parent)
 	KFrameGone // notify: broker document ID (tab to parent)
+	KProcName  // notify: the name the tab process shows (parent to tab; ProcName)
 )
 
 // Command ops (KCommand).
@@ -116,6 +117,23 @@ func DecodeFind(b []byte) (FindResult, error) {
 		return FindResult{}, ErrBad
 	}
 	return f, nil
+}
+
+// MaxProcName bounds a process name (KProcName).
+const MaxProcName = 64
+
+// DecodeProcName checks a KProcName payload: 1 to MaxProcName bytes of
+// printable ASCII (a host name as the browser recorded it).
+func DecodeProcName(b []byte) (string, error) {
+	if len(b) == 0 || len(b) > MaxProcName {
+		return "", ErrBad
+	}
+	for _, c := range b {
+		if c < 0x20 || c > 0x7e {
+			return "", ErrBad
+		}
+	}
+	return string(b), nil
 }
 
 // EncodeFlag and DecodeFlag carry KVisible and KTrim.

@@ -67,11 +67,15 @@ type Options struct {
 	// OnExit is called once when the tab process has ended, unless
 	// Close ended it: the browser shows a crash page and offers a
 	// reload (Exit.URL). Close waits for it, so it must not call Close.
-	OnExit  func(Exit)
-	Shm     int64 // 0: tabproc.DefaultShm
-	Require sandbox.Level
-	Stderr  *os.File
-	Test    *helper.TestOptions // tests only
+	OnExit func(Exit)
+	// ProcessNames names the tab process after the site of its
+	// committed page (Linux: top, ps; off by default, as any local
+	// user can read process names).
+	ProcessNames bool
+	Shm          int64 // 0: tabproc.DefaultShm
+	Require      sandbox.Level
+	Stderr       *os.File
+	Test         *helper.TestOptions // tests only
 }
 
 // Tab is a running tab process.
@@ -137,6 +141,11 @@ func Start(o Options) (*Tab, error) {
 	// requests may ask; the broker ends a prompt with its document).
 	t.net.Auth = o.OnAuth
 	t.net.OnCommit = func() {
+		if o.ProcessNames {
+			if top, ok := t.net.Docs.Top(); ok {
+				t.mux.Notify(proto.KProcName, []byte(procName(top.URL)))
+			}
+		}
 		t.stateMu.Lock()
 		defer t.stateMu.Unlock()
 		if !t.closed && o.OnCommit != nil {
@@ -227,6 +236,26 @@ func (t *Tab) URL() string {
 		return top.URL.String()
 	}
 	return ""
+}
+
+// procName is the name a tab process shows for its committed page: the
+// host without "www.", else "local page"; printable ASCII within
+// proto.MaxProcName.
+func procName(u *url.URL) string {
+	h := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	b := make([]byte, 0, len(h))
+	for i := 0; i < len(h) && len(b) < proto.MaxProcName; i++ {
+		c := h[i]
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == ':' {
+			b = append(b, c)
+		} else {
+			b = append(b, '?') // not a host as netload sends them (punycode)
+		}
+	}
+	if len(b) == 0 {
+		return "local page"
+	}
+	return string(b)
 }
 
 // Committed is the top-level document the browser recorded: its URL,

@@ -131,7 +131,7 @@ func TestRemoteCloseDuringRestart(t *testing.T) {
 		t.Skip(why)
 	}
 	for _, delay := range []time.Duration{0, 5 * time.Millisecond, 20 * time.Millisecond} {
-		p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()})
+		p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()}, false)
 		if err != nil {
 			t.Fatal(err)
 		}

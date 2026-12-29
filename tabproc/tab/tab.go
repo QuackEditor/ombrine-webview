@@ -35,7 +35,7 @@ func Main(c *sandbox.Child) {
 	// the tab's document (the address bar, the authority of its
 	// requests) would lag. Every history step goes through the browser.
 	engine.SetBFCacheMode(nil, engine.BFCacheOff)
-	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{}), muxReady: make(chan struct{})}
+	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{}), muxReady: make(chan struct{}), names: make(chan string, 1)}
 	// One worker: navigations and input events must keep their order,
 	// and every handler here returns at once.
 	t.mux = wire.NewMux(wire.NewMsgConn(c.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024})
@@ -44,7 +44,16 @@ func Main(c *sandbox.Child) {
 		c.Fail(err)
 	}
 	go t.publish()
-	<-t.mux.Done()
+	// This goroutine stays on the main thread (platform/helper locks it
+	// there): it names the process when the browser asks.
+	for done := false; !done; {
+		select {
+		case <-t.mux.Done():
+			done = true
+		case name := <-t.names:
+			setProcName(name)
+		}
+	}
 	close(t.stop)
 	t.mu.Lock()
 	p := t.page
@@ -70,6 +79,7 @@ type tab struct {
 	muxReady chan struct{} // closed once mux is set (handle waits for it)
 	kick     chan struct{}
 	stop     chan struct{}
+	names    chan string // KProcName, for the main goroutine
 
 	mu        sync.Mutex
 	page      *engine.Page
@@ -198,6 +208,19 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		}
 		t.mu.Unlock()
 		t.poke()
+	case proto.KProcName:
+		name, err := proto.DecodeProcName(m.Payload)
+		if err != nil {
+			r.Error("bad process name")
+			return
+		}
+		// The main goroutine renames the process (its thread's name is
+		// the process's); only the latest name matters.
+		select {
+		case <-t.names:
+		default:
+		}
+		t.names <- name
 	default:
 		r.Error("unknown message")
 	}

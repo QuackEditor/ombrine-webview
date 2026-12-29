@@ -35,6 +35,13 @@ func remoteTabsEnabled(on bool) bool {
 	return (runtime.GOOS == "linux" || runtime.GOOS == "windows") && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
 }
 
+// remoteTabNames: tab processes show their site as their name (Linux;
+// on: the -tab-process-names flag, Config.TabProcessNames; or
+// BROWSER_TAB_PROCESS_NAMES=1).
+func remoteTabNames(on bool) bool {
+	return runtime.GOOS == "linux" && (on || os.Getenv("BROWSER_TAB_PROCESS_NAMES") == "1")
+}
+
 // navRevert is how long the address bar keeps a URL the user asked for
 // while the tab commits no new document: then it shows the committed
 // one again (a compromised tab could otherwise ignore the navigation
@@ -42,7 +49,8 @@ func remoteTabsEnabled(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
-	cfg engine.Config
+	cfg   engine.Config
+	names bool // name the tab process after its site (remoteTabNames)
 	// Called only for a browser navigation, never a tab's claim/request.
 	internalNavigate func(string)
 
@@ -88,8 +96,8 @@ type earlyExit struct {
 // newRemotePage starts a page in a tab process. If the process cannot
 // start, the page says so (the user asked for sandboxed tabs: it does
 // not quietly run in this process); Reload tries again.
-func newRemotePage(cfg engine.Config) (*remotePage, error) {
-	p := &remotePage{cfg: cfg, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
+func newRemotePage(cfg engine.Config, names bool) (*remotePage, error) {
+	p := &remotePage{cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
 	if p.zoom == 0 {
 		p.zoom = 1
 	}
@@ -127,6 +135,7 @@ func (p *remotePage) start() error {
 	gen := p.startGen
 	p.mu.Unlock()
 	t, err := host.Start(host.Options{W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader,
+		ProcessNames: p.names,
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if p.cfg.OnFrame != nil {
 				p.cfg.OnFrame(img, dirty)

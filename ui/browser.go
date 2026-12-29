@@ -46,7 +46,11 @@ type Config struct {
 	// Linux and Windows: docs/tab-isolation.md; also
 	// BROWSER_TAB_PROCESS=1).
 	TabProcesses bool
-	ForcedDark   bool // forced dark reading mode (toggled with Ctrl+Shift+D)
+	// TabProcessNames names each tab process after its site (Linux;
+	// also BROWSER_TAB_PROCESS_NAMES=1). Off by default: any local user
+	// can read process names.
+	TabProcessNames bool
+	ForcedDark      bool // forced dark reading mode (toggled with Ctrl+Shift+D)
 	// Private marks a private window: the chrome uses the private theme
 	// (theme.go). The caller also passes an in-memory Profile.
 	Private bool
@@ -612,7 +616,7 @@ func (b *Browser) newTabPage(t *tab) Page {
 	// not passed to a tab process yet).
 	if remoteTabsEnabled(b.cfg.TabProcesses) && !t.priv && !t.x.sandbox.On {
 		cfg, _ := b.tabPageConfig(t)
-		p, err := newRemotePage(cfg) // on an error, a page that says so
+		p, err := newRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames)) // on an error, a page that says so
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
 		}

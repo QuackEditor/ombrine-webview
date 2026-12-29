@@ -184,7 +184,7 @@ func TestRemoteNewTabNavigateError(t *testing.T) {
 	p, err := newRemotePage(engine.Config{Width: 100, Height: 100, Loader: netload.NewLoader(),
 		OnURL:      func(u string) { mu.Lock(); shown = u; mu.Unlock() },
 		OnSecurity: func(_ string, s engine.PageSecurity) { mu.Lock(); sec = s; mu.Unlock() },
-	})
+	}, false)
 	if err != nil {
 		if p != nil {
 			p.Close()
