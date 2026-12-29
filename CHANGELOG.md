@@ -24,6 +24,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A table inside a grid now fills its column instead of shrinking to
+  its content, and an `inline-grid` of icons or boxes without text sits
+  on the text line instead of resting on its bottom edge. Contributed
+  by [@drewwells](https://github.com/drewwells) in
+  [#26](https://github.com/ombrine/ombrine/pull/26).
 - `word-break` and `line-break` on a link or other inline element now
   apply to its text, so a long address or checksum set to `break-all`
   wraps instead of running out of its box. Contributed by

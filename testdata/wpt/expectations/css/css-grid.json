@@ -215,24 +215,9 @@
     ".before 1"
    ]
   },
-  "/css/css-grid/alignment/grid-baseline-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-grid/alignment/grid-baseline-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-grid/alignment/grid-baseline-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-grid/alignment/grid-baseline-004.html": {
-   "fail_others": true,
-   "pass": [
-    ".grid, container 10",
-    ".grid, container 11",
-    ".grid, container 12",
-    ".grid, container 4",
-    ".grid, container 5",
-    ".grid, container 6"
+   "fail": [
+    ".grid, container 7"
    ]
   },
   "/css/css-grid/alignment/grid-baseline-align-001.html": {
@@ -1085,9 +1070,6 @@
   "/css/css-grid/grid-flexible-track-free-space-distribution.html": {
    "status": "FAIL"
   },
-  "/css/css-grid/grid-items/explicitly-sized-grid-item-as-table.html": {
-   "status": "FAIL"
-  },
   "/css/css-grid/grid-items/grid-inline-items-inline-blocks-001.html": {
    "status": "FAIL"
   },
@@ -1107,9 +1089,6 @@
     ".item 2",
     ".item 4"
    ]
-  },
-  "/css/css-grid/grid-items/grid-item-minmax-img-001.html": {
-   "status": "FAIL"
   },
   "/css/css-grid/grid-items/grid-item-replaced-content-url-001.html": {
    "status": "FAIL"

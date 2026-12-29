@@ -168,6 +168,23 @@
   (`container-type: size` / `contain: size` with `height: auto` should be
   as tall as if empty) is not applied; vertical writing-mode containers
   report physical sizes; table and replaced boxes are not contained.
+- Tables as grid items and grid baselines (review of PR #26, 2026-12-29):
+  `contain: layout` and `content-visibility` other than visible should
+  give a grid no baseline at all, but `containerBaselines` only checks
+  containment before synthesizing one, so a contained grid with text or
+  `align-items: baseline` still exports a baseline (also on main before
+  #26). Whether a table stretches depends on the parent's
+  `justify-items`, which the relayout caches don't key on, so toggling
+  it can leave stale widths (seen with `max-width: min-content`).
+  `table.IntrinsicWidths` and the non-stretch width path ignore
+  `min-width`/`max-width` content keywords that `stretchWidth` honors,
+  so an `inline-grid` can be narrower than its stretched table.
+  `isContentKeyword` ignores `Calc`, so `fit-content(40px)` and
+  `calc-size(...)` act as bare keywords. `gridStretchesTable` treats any
+  non-auto height with `aspect-ratio` as definite (`height: 50%` in an
+  auto row, `height: min-content`). The wrapper keeps the grid area
+  width when the table is narrower (max-width or a set width), so RTL
+  puts the table on the wrong side and captions take the area width.
 
 ## Implementation limits (robustness)
 
