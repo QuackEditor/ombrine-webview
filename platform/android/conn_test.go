@@ -326,3 +326,45 @@ func TestEditorTapBounds(t *testing.T) {
 		t.Error("missing caret row fallback")
 	}
 }
+
+// The end of a scroll is no tap: the focused field the scroll moved
+// reports itself again, and the keyboard the user closed (Enter on a
+// search box) stays closed. A real tap still opens it.
+func TestScrollDoesNotReopenKeyboard(t *testing.T) {
+	fd, sh := newSocketpairShell(t)
+	c, err := dialFD(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.c.Close()
+	w := &Window{c: c, touchRaw: true, events: make(chan ptypes.Event, 16)}
+	w.cfg.dpi = 420
+	field := func(y int) ptypes.TextInputState {
+		return ptypes.TextInputState{Kind: ptypes.TextInputText, Rect: image.Rect(20, y, 22, y+40),
+			FieldKnown: true, FieldRect: image.Rect(10, y-10, 400, y+50)}
+	}
+	shown := func() bool {
+		d := newDec(sh.recv(gTextInput).p)
+		d.u32() // kind
+		d.u32() // action
+		return d.u32()&tiShow != 0 && d.ok
+	}
+	w.SetTextInputState(field(300))
+	if shown() {
+		t.Fatal("focus without a tap opened the keyboard")
+	}
+	w.handle(msg{typ: sTouch, p: touchMsg(actDown, 0, 100, [3]float32{500, 1800, 0})})
+	w.handle(msg{typ: sTouch, p: touchMsg(actMove, 0, 120, [3]float32{500, 1200, 0})})
+	w.handle(msg{typ: sTouch, p: touchMsg(actUp, 0, 140, [3]float32{500, 700, 0})})
+	w.SetTextInputState(field(200)) // the scroll moved the field up
+	if shown() {
+		t.Fatal("the end of a scroll opened the keyboard")
+	}
+	w.handle(msg{typ: sTouch, p: touchMsg(actDown, 0, 200, [3]float32{500, 1800, 0})})
+	w.handle(msg{typ: sTouch, p: touchMsg(actMove, 0, 210, [3]float32{503, 1802, 0})})
+	w.handle(msg{typ: sTouch, p: touchMsg(actUp, 0, 220, [3]float32{503, 1802, 0})})
+	w.SetTextInputState(field(210)) // a tap that focused or moved the caret
+	if !shown() {
+		t.Fatal("a tap did not open the keyboard")
+	}
+}

@@ -29,6 +29,8 @@ type SpawnOptions struct {
 	// TestReduced (tests only): the reduced sandbox even where the full
 	// one is available.
 	TestReduced bool
+	// TestSeccompOnly (tests only, Linux): the Android sandbox.
+	TestSeccompOnly bool
 }
 
 // Proc is a running tab process. Close releases it (Shm becomes invalid).
@@ -41,7 +43,7 @@ func Spawn(o SpawnOptions) (*Proc, error) {
 	}
 	p, err := sandbox.Launch(Role, sandbox.Profile{
 		Caps: sandbox.ReadFonts | o.Caps, Shm: o.ShmSize, Require: o.Require,
-		Stderr: o.Stderr, Test: o.Test, TestReduced: o.TestReduced,
+		Stderr: o.Stderr, Test: o.Test, TestReduced: o.TestReduced, TestSeccompOnly: o.TestSeccompOnly,
 	}, nil)
 	if err != nil {
 		return nil, err
@@ -50,9 +52,18 @@ func Spawn(o SpawnOptions) (*Proc, error) {
 }
 
 var (
-	mainMu sync.RWMutex
-	mainFn func(*sandbox.Child)
+	mainMu    sync.RWMutex
+	mainFn    func(*sandbox.Child)
+	prepareFn func(*sandbox.Child) error
 )
+
+// SetPrepare installs what the tab process does before it is locked
+// down (opening the files it may not open afterwards), as SetMain.
+func SetPrepare(fn func(c *sandbox.Child) error) {
+	mainMu.Lock()
+	prepareFn = fn
+	mainMu.Unlock()
+}
 
 // SetMain installs the tab process's main, in every executable that may
 // run the role, before sandbox.RunIfChild. It runs locked down and must
@@ -63,7 +74,17 @@ func SetMain(fn func(c *sandbox.Child)) {
 	mainMu.Unlock()
 }
 
-func init() { sandbox.Register(Role, sandbox.Role{Main: serve}) }
+func init() { sandbox.Register(Role, sandbox.Role{Init: prepare, Main: serve}) }
+
+func prepare(c *sandbox.Child) error {
+	mainMu.RLock()
+	fn := prepareFn
+	mainMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(c)
+}
 
 func serve(c *sandbox.Child) {
 	mainMu.RLock()

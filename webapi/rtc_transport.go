@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebRTC bindings: RTCCertificate (and RTCPeerConnection.generateCertificate),

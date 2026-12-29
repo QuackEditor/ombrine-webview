@@ -36,6 +36,7 @@ const (
 	offArch  = 4
 	offArg0  = 16
 	offArg0H = 20
+	offArg1  = 24 // low word; fcntl and ioctl commands are 32-bit
 )
 
 // Errno values used by the filter (identical on every Linux arch we support).
@@ -112,6 +113,10 @@ type SeccompOptions struct {
 	// handled calls are rejected, and so are names missing from the
 	// syscall tables in sysnum.go (extend its generator's list).
 	Extra []string
+	// NoFiles (ModeSeccompOnly, where no mount namespace or Landlock
+	// confines paths): opening files and looking up paths fail with
+	// EACCES; only descriptors opened before stay usable.
+	NoFiles bool
 }
 
 // The policy. Order matters for speed only: the filter is a linear chain
@@ -159,12 +164,25 @@ var (
 	// seccompEACCES: no new sockets or connections after initialisation
 	// (X11, D-Bus, Wayland, network); EACCES so callers fail cleanly.
 	seccompEACCES = []string{"socket", "socketpair", "connect", "bind", "listen", "accept", "accept4"}
+	// seccompPathCalls: the allowed calls that name a path (NoFiles
+	// refuses them). fstat, getdents64 and the like work on descriptors
+	// and stay.
+	seccompPathCalls = []string{"openat", "open", "newfstatat", "stat", "lstat", "statx", "statfs",
+		"readlinkat", "readlink", "faccessat", "faccessat2", "access", "getcwd"}
 	// prctlAllowed: PR_GET_PDEATHSIG, PR_GET_DUMPABLE,
 	// PR_SET_NAME, PR_GET_NAME, PR_GET_SECCOMP, PR_CAPBSET_READ,
 	// PR_SET_TIMERSLACK, PR_GET_TIMERSLACK, PR_GET_NO_NEW_PRIVS, PR_SET_VMA.
 	// PR_SET_PDEATHSIG is excluded: it is set before LockDown and must not
 	// be cleared by a compromised helper.
 	prctlAllowed = []uint32{2, 3, 15, 16, 21, 23, 29, 30, 39, 0x53564d41}
+	// fcntlDenied: F_SETOWN, F_SETSIG, F_SETOWN_EX. A descriptor's owner
+	// gets SIGIO (or any signal set by F_SETSIG, SIGKILL included) from
+	// the kernel when it becomes ready, unseen by the kill rules: a
+	// helper running as the browser's user (ModeSeccompOnly) could name
+	// the browser and kill it with the next message on its socket.
+	fcntlDenied = []uint32{8, 10, 15}
+	// ioctlDenied: FIOSETOWN, SIOCSPGRP, the same owner by ioctl.
+	ioctlDenied = []uint32{0x8901, 0x8902}
 )
 
 func stmt(code uint16, k uint32) Insn              { return Insn{Code: code, K: k} }
@@ -194,7 +212,10 @@ const maxInsns = 4096
 //   - kill and tgkill: only to the helper itself (o.PID), else EPERM;
 //     tkill: EPERM;
 //   - prctl: a few harmless options, else EPERM;
+//   - fcntl and ioctl: setting a descriptor's signal owner (or the
+//     signal sent to it): EPERM;
 //   - new sockets and connections: EACCES;
+//   - with NoFiles, opening files and looking up paths: EACCES;
 //   - the kill list: the process is killed (SIGSYS);
 //   - the allowlist: allowed;
 //   - anything else: EPERM (or SIGSYS with o.Trap).
@@ -294,11 +315,25 @@ func BuildSeccomp(a *Arch, o SeccompOptions) ([]Insn, error) {
 	}
 	pr = append(pr, ret(errno(errEPERM)))
 	add("prctl", pr...)
+	denyCmds := func(cmds []uint32) []Insn {
+		b := []Insn{stmt(bpfLdAbsW, offArg1)}
+		for _, c := range cmds {
+			b = append(b, jmp(bpfJeqK, c, 0, 1), ret(errno(errEPERM)))
+		}
+		return append(b, ret(RetAllow))
+	}
+	add("fcntl", denyCmds(fcntlDenied)...)
+	add("ioctl", denyCmds(ioctlDenied)...)
 	for _, s := range seccompEACCES {
 		add(s, ret(errno(errEACCES)))
 	}
 	for _, s := range seccompKill {
 		add(s, ret(RetKillProcess))
+	}
+	if o.NoFiles {
+		for _, s := range seccompPathCalls {
+			add(s, ret(errno(errEACCES)))
+		}
 	}
 	for _, s := range seccompAllow {
 		add(s, ret(RetAllow))

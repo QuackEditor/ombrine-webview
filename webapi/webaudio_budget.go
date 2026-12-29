@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // Memory budget for Web Audio sample storage (security review 3, M4).

@@ -363,7 +363,7 @@ func (pr provider) FrameState(n *dom.Node) uint64 {
 	if child == nil || child.unloaded || !stationaryFrames || child.tree == nil {
 		return 0
 	}
-	if child.overlaysActive() || child.in.caretVisible() || len(child.imgDirty) > 0 ||
+	if child.overlaysActive() || child.caretVisible() || len(child.imgDirty) > 0 ||
 		ds.p.findSt.on && ds.p.findSt.ds == child {
 		return 0
 	}

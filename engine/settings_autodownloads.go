@@ -76,6 +76,10 @@ func autoDownloadSettingsAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "autodownloads", Title: "Automatic downloads", TitleMsg: i18n.M("settings.section.autodownloads", "Automatic downloads"), Group: SettingsGroupSites,
 		Keywords: "automatic downloads multiple files permission", Order: 619,
 		Render: renderAutoDownloadSettings, Action: autoDownloadSettingsAction})

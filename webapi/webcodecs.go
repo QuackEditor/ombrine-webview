@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebCodecs (https://w3c.github.io/webcodecs/): VideoDecoder,

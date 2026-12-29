@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebAssembly.compileStreaming / instantiateStreaming (Web API §3) and the

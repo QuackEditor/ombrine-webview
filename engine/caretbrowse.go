@@ -478,7 +478,7 @@ func (ds *docState) cbTab(f *dom.Node, back bool) bool {
 // in non-editable content), blinking.
 func (ds *docState) paintBrowseCaret(c *gfx.Canvas) {
 	in := &ds.in
-	if !in.cb || !in.winFocused || in.blinkPhase() != 0 || in.ceHost != nil {
+	if !in.cb || !ds.doc.HasFocus() || in.blinkPhase() != 0 || in.ceHost != nil {
 		return
 	}
 	r := ds.doc.Selection().Range()

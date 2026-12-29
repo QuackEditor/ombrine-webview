@@ -1944,3 +1944,28 @@ entry's English, placeholders and plural branches), a GLOSSARY-<lang>.md,
 and android/shell/res/values-<lang>/strings.xml for the Android shell's
 own strings (TestAndroidStrings checks them).
 
+
+## Quack extension renderer
+
+The `quack` Go build tag selects the embedded engine used by Quack's
+extension helper. It excludes WebGL, WebAssembly, media playback, codecs, capture, Web Audio,
+WebRTC and their browser settings. The hooks in `engine/quack.go` and
+`webapi/quack.go` keep shared DOM and input paths independent of these
+packages. The build also skips optional device and permission APIs.
+Build the standalone browser without the tag.
+
+After merging upstream, run `go build -tags quack ./engine` and check that
+`go list -tags quack -deps ./engine` contains no browser/webgl, browser/wasm, browser/media or browser/rtc
+packages. Quack tests the exposed JavaScript APIs in its renderer process.
+
+Embedded pages also skip browser navigation, settings registration, persistent
+profiles, downloads, content filtering, workers, IndexedDB and Cache Storage.
+The loader accepts data and blob URLs and about:blank. External requests,
+file reads, socket connections and speculative lookups are refused. Quack
+still applies a separate process sandbox. Keep local resource decoding and
+the host message bridge independent of network transport.
+
+The tag excludes the PDF, reader, ebook and AVIF implementations. Shared
+browser types remain in some Go package dependencies. Check the linked
+helper with `go tool nm -size` on an unstripped build to see which code
+and data actually ship.

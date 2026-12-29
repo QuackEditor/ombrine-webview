@@ -51,7 +51,13 @@ type hstsTable struct {
 	n    int    // lines
 }
 
-var hstsPreload = sync.OnceValue(func() *hstsTable { return inflateHSTSPreload(hstsPreloadGz) })
+var preloadOnce sync.Once
+var preloadTable *hstsTable
+
+func hstsPreload() *hstsTable {
+	preloadOnce.Do(func() { preloadTable = inflateHSTSPreload(hstsPreloadGz) })
+	return preloadTable
+}
 
 // inflateHSTSPreload inflates and checks a list in hstsgen's format. A
 // list that is corrupt, unsorted or too large yields an empty table (the

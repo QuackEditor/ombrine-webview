@@ -202,7 +202,7 @@ type overlayState struct {
 
 func (ds *docState) overlayState() overlayState {
 	in := &ds.in
-	st := overlayState{focused: ds.doc.Focused(), edit: in.editNode, ce: in.ceHost, cb: in.cb, win: in.winFocused,
+	st := overlayState{focused: ds.doc.Focused(), edit: in.editNode, ce: in.ceHost, cb: in.cb, win: ds.doc.HasFocus(),
 		caret: in.caret, anchor: in.anchor, inspectMark: ds.inspectMark, inspectItems: ds.inspectItemSignature()}
 	if n := in.editNode; n != nil {
 		st.value = n.EditText()

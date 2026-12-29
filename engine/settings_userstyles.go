@@ -18,6 +18,10 @@ import (
 // CSS are listed under the editor.
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "site-styles", Title: "Site styles", TitleMsg: i18n.M("settings.section.site_styles", "Site styles"), Group: SettingsGroupSites, Order: 620,
 		Keywords: "custom css user style stylesheet",
 		Render:   renderUserStyles, Action: userStylesAction})

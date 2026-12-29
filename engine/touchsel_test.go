@@ -360,3 +360,15 @@ func TestSelectedTextSpaces(t *testing.T) {
 		})
 	}
 }
+
+func TestStyledRangeThumbDrag(t *testing.T) {
+	t.Parallel()
+	tp, _ := loadTouchSelPage(t, `<style>input{appearance:none;display:block;margin:0;padding:0;border:0;width:240px;height:40px}
+ input::-webkit-slider-thumb{appearance:none;width:40px;height:40px;background:red}
+ </style><input type=range id=r min=0 max=100 value=0>`)
+	// A 40px thumb moves between x=20 and x=220.
+	tp.mouseAt(platform.MouseDown, 70, 20, 1)
+	tp.mouseAt(platform.MouseUp, 70, 20, 0)
+	tp.idle()
+	wantJS(t, tp, "r.value", `"25"`)
+}

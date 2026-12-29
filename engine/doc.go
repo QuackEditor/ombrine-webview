@@ -210,6 +210,8 @@ type docState struct {
 	paintGen    uint64 // bumped by renderStep for a nested document's animations (vpcache.go FrameState)
 	mem         docMem // decoded image/font bytes charged (imagebudget.go)
 
+	bgRecheck map[bgUser]bool // CSS image changed: repainted after the next layout (anim.go)
+
 	paintExclude map[*dom.Node]bool // temporarily skips elements while capturing compositor animation backdrops (companim.go)
 
 	// layout cache
@@ -461,6 +463,7 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	ds.jsoffInit()                  // script-free page fix-ups (jsoff.go)
 	ds.in.cb = p.caretBrowse
 	doc := dom.NewDocument()
+	doc.SetWindowFocused(!p.windowBlurred)
 	doc.URL = u.String()
 	doc.ContentType = "text/html"
 	doc.ScriptingEnabled = ds.scripting
@@ -1178,7 +1181,7 @@ func (ds *docState) nextWake() (time.Duration, bool) {
 	if f, fok := ds.fontWake(); fok && (!ok || f < d) {
 		d, ok = f, true // a font-display period ends (webfonts.go)
 	}
-	if ds.in.caretVisible() {
+	if ds.caretVisible() {
 		if c := caretBlink - time.Since(ds.in.blinkStart)%caretBlink; !ok || c < d {
 			d, ok = c, true
 		}
@@ -1598,27 +1601,29 @@ func (ds *docState) attrChanged(n *dom.Node, name string) {
 // viewport returns the CSS viewport.
 func (ds *docState) viewport() layout.Viewport {
 	p := ds.p
+	overlay := p.vv.on || p.cfg.OverlayScrollbars
 	if ds.parent != nil {
-		vp := layout.Viewport{W: ds.frameW, H: ds.frameH, DPR: p.dpr, ClassicScrollbars: p.cfg.ClassicScrollbars, OverlayScrollbars: p.vv.on}
+		vp := layout.Viewport{W: ds.frameW, H: ds.frameH, DPR: p.dpr, ClassicScrollbars: p.cfg.ClassicScrollbars, OverlayScrollbars: overlay}
 		if ds.frameEl != nil {
 			// <iframe scrolling=no>: no scrollbars (user scrolling is
 			// disabled in viewportUserScrollable)
 			v, _ := ds.frameEl.GetAttribute("scrolling")
 			vp.NoScrollbars = strings.EqualFold(strings.TrimSpace(v), "no")
 		}
+		vp.NoScrollbars = vp.NoScrollbars || p.cfg.OverlayScrollbars
 		return vp
 	}
 	// a mobile viewport has overlay scrollbars, as in mobile browsers:
 	// none drawn and no space taken (viewport.go), on the viewport and
 	// on scroll containers (and in frames, above). Headless / full-page
 	// capture also hides the viewport scrollbar (NoScrollbars).
-	noSB := p.vv.on || p.cfg.NoScrollbars || p.captureNoScrollbars
+	noSB := overlay || p.cfg.NoScrollbars || p.captureNoScrollbars
 	w, h := float64(p.devW)/p.dpr, float64(p.devH)/p.dpr
 	if v := &p.responsive; v.owner != nil && ds.gen == v.owner.gen {
 		// Keep the requested CSS size exact despite device-pixel rounding.
 		w, h = float64(v.width), float64(v.height)
 	}
-	return layout.Viewport{W: w, H: h, DPR: p.dpr, ClassicScrollbars: p.cfg.ClassicScrollbars, NoScrollbars: noSB, OverlayScrollbars: p.vv.on}
+	return layout.Viewport{W: w, H: h, DPR: p.dpr, ClassicScrollbars: p.cfg.ClassicScrollbars, NoScrollbars: noSB, OverlayScrollbars: overlay}
 }
 
 func (ds *docState) mediaEnv() css.MediaEnv {

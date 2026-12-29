@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 import (
@@ -36,25 +38,6 @@ import (
 // a download is browser-initiated and never asks.
 // Insecure downloads (http: from an https: page) are held for the
 // user's confirmation by the manager.
-
-// unsupportedText are text/* types Chromium downloads rather than shows
-// (blink's kUnsupportedTextTypes).
-var unsupportedText = map[string]bool{
-	"text/calendar": true, "text/x-calendar": true, "text/x-vcalendar": true, "text/vcalendar": true,
-	"text/vcard": true, "text/x-vcard": true, "text/directory": true, "text/ldif": true, "text/qif": true,
-	"text/x-qif": true, "text/x-csv": true, "text/x-vcf": true, "text/rtf": true,
-	"text/comma-separated-values": true, "text/csv": true, "text/tab-separated-values": true, "text/tsv": true,
-	"text/ofx": true, "text/vnd.sun.j2me.app-descriptor": true, "text/x-ms-iqy": true, "text/x-ms-odc": true,
-	"text/x-ms-rqy": true, "text/x-ms-contact": true,
-}
-
-// renderableImages are the image types the image viewer document shows
-// (our decoders: imagecodec).
-var renderableImages = map[string]bool{
-	"image/png": true, "image/apng": true, "image/jpeg": true, "image/jpg": true, "image/pjpeg": true,
-	"image/gif": true, "image/webp": true, "image/bmp": true, "image/x-bmp": true, "image/x-ms-bmp": true,
-	"image/x-icon": true, "image/vnd.microsoft.icon": true, "image/avif": true, "image/svg+xml": true,
-}
 
 // canRender reports whether a navigation response of MIME type ct is
 // shown as a document (doc.go loadResponse); anything else is downloaded.
@@ -226,14 +209,6 @@ func (ds *docState) frameDownload(sb sandboxFlags, req navRequest, resp *netload
 	if err := ds.p.cfg.Downloads.StartResponse(r, resp, nil, nil); err != nil {
 		ds.p.console("error", "Download of "+redactURL(u)+" refused: "+err.Error())
 	}
-}
-
-// downloadAttr returns the download attribute of a hyperlink.
-func downloadAttr(n *dom.Node) (string, bool) {
-	if !n.IsHTMLElement("a") && !n.IsHTMLElement("area") {
-		return "", false
-	}
-	return n.GetAttribute("download")
 }
 
 // linkDownload handles a hyperlink with a download attribute (or an

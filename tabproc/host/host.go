@@ -128,6 +128,8 @@ type Options struct {
 	Require      sandbox.Level
 	Stderr       *os.File
 	Test         *helper.TestOptions // tests only
+	// TestSeccompOnly (tests only, Linux): the Android sandbox.
+	TestSeccompOnly bool
 }
 
 // Tab is a running tab process.
@@ -192,7 +194,7 @@ func Start(o Options) (*Tab, error) {
 		defer w.Close() // the tab has its copy
 		stderr = w
 	}
-	proc, err := tabproc.Spawn(tabproc.SpawnOptions{ShmSize: o.Shm, Require: o.Require, Stderr: stderr, Test: o.Test})
+	proc, err := tabproc.Spawn(tabproc.SpawnOptions{ShmSize: o.Shm, Require: o.Require, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
 	if err != nil {
 		return nil, err
 	}

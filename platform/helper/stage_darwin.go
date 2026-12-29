@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -286,20 +287,54 @@ func (s *Stage2) LockDown(extra ...string) error {
 func Profile(pol *Policy, extra ...string) string {
 	var b strings.Builder
 	b.WriteString(BaseProfile)
-	if pol != nil && len(pol.ReadOnly) > 0 {
-		b.WriteString("(allow file-read*")
+	if pol != nil {
+		var ok []string
 		for _, p := range pol.ReadOnly {
 			if strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "\"\\\n") {
-				b.WriteString(" (subpath \"" + p + "\")")
+				ok = append(ok, p)
 			}
 		}
-		b.WriteString(")\n")
+		if len(ok) > 0 { // never a bare (allow file-read*): that is every file
+			b.WriteString("(allow file-read*")
+			for _, p := range ok {
+				b.WriteString(" (subpath \"" + p + "\")")
+			}
+			b.WriteString(")\n")
+		}
+		// The parents' metadata only (stat, no listing, no reading):
+		// resolving a path (filepath.EvalSymlinks, as the font scan
+		// does) checks every directory above it.
+		if anc := ancestors(ok); len(anc) > 0 {
+			b.WriteString("(allow file-read-metadata")
+			for _, a := range anc {
+				b.WriteString(" (literal \"" + a + "\")")
+			}
+			b.WriteString(")\n")
+		}
 	}
 	for _, r := range extra {
 		b.WriteString(r)
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// ancestors: the directories above each path ("/" included), each once,
+// in order.
+func ancestors(paths []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		p = filepath.Clean(p)
+		for p != "/" {
+			p = filepath.Dir(p)
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // Ready sends the ready message: payload's JSON object (or nothing) with

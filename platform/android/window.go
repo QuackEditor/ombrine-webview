@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"math"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -108,13 +109,14 @@ type Window struct {
 	secure        bool
 	touchRaw      bool
 	schemeFn      func(ptypes.ColorScheme)
-	imeShown      bool       // an editable is described to the shell
-	tiMu          sync.Mutex // guards tiLast
-	tiLast        []byte     // the last TEXT_INPUT payload (sendTextInput)
-	vlMu          sync.Mutex // guards vlLast
-	vlLast        []byte     // the last VIDEO_LAYERS payload (SetVideoLayers)
-	lastTap       time.Time  // last finger lift (keyboardWanted)
-	lastMove      time.Time  // last IME Next/Previous action (editorLocked)
+	imeShown      bool                 // an editable is described to the shell
+	tiMu          sync.Mutex           // guards tiLast
+	tiLast        []byte               // the last TEXT_INPUT payload (sendTextInput)
+	vlMu          sync.Mutex           // guards vlLast
+	vlLast        []byte               // the last VIDEO_LAYERS payload (SetVideoLayers)
+	lastTap       time.Time            // last finger lift that was a tap (keyboardWanted)
+	tapDown       map[int]touchPointer // fingers down, where they went down (taps: lifted within the slop)
+	lastMove      time.Time            // last IME Next/Previous action (editorLocked)
 	edKind        ptypes.TextInputKind
 	edAction      ptypes.TextInputAction
 	edState       ptypes.TextInputState // the last description sent (tapAgain)
@@ -300,12 +302,27 @@ func (w *Window) handle(m msg) {
 		w.mu.Lock()
 		w.lastSeq = t.seq
 		raw := w.touchRaw
+		w.trackTapLocked(t)
 		if t.action == 1 || t.action == 6 { // up, pointer up
-			w.lastTap = time.Now()
+			var up touchPointer
+			ok := false
 			if i := t.index; t.action == 1 && len(t.ptrs) > 0 {
-				w.tapAgain(t.ptrs[0])
+				up, ok = t.ptrs[0], true
 			} else if i >= 0 && i < len(t.ptrs) {
-				w.tapAgain(t.ptrs[i])
+				up, ok = t.ptrs[i], true
+			}
+			// Only a tap opens the keyboard: the end of a scroll or a
+			// drag leaves it closed (a focused field the scroll moved
+			// reports itself again right after).
+			if ok && w.wasTapLocked(up) {
+				w.lastTap = time.Now()
+				w.tapAgain(up)
+			}
+			if ok {
+				delete(w.tapDown, up.id)
+			}
+			if t.action == 1 {
+				clear(w.tapDown)
 			}
 		}
 		w.mu.Unlock()
@@ -886,6 +903,48 @@ func (w *Window) editorLocked(s ptypes.TextInputState) (show, hideFirst bool) {
 	w.edKind, w.edAction = s.Kind, s.Action
 	w.edState, w.edAt = s, time.Now()
 	return show, hideFirst
+}
+
+// trackTapLocked records where fingers go down and forgets those that
+// moved past the touch slop (a scroll or a drag, not a tap).
+func (w *Window) trackTapLocked(t touch) {
+	switch t.action {
+	case 0, 5: // down, pointer down
+		if w.tapDown == nil {
+			w.tapDown = map[int]touchPointer{}
+		}
+		if t.action == 0 {
+			clear(w.tapDown)
+		}
+		if i := t.index; t.action == 0 && len(t.ptrs) > 0 {
+			w.tapDown[t.ptrs[0].id] = t.ptrs[0]
+		} else if i >= 0 && i < len(t.ptrs) && len(w.tapDown) < 16 {
+			w.tapDown[t.ptrs[i].id] = t.ptrs[i]
+		}
+	case 2: // move
+		for _, p := range t.ptrs {
+			if d, ok := w.tapDown[p.id]; ok && !w.withinSlop(d, p) {
+				delete(w.tapDown, p.id)
+			}
+		}
+	case 3: // cancel
+		clear(w.tapDown)
+	}
+}
+
+// wasTapLocked: the lifted finger went down here and stayed within the
+// slop.
+func (w *Window) wasTapLocked(up touchPointer) bool {
+	d, ok := w.tapDown[up.id]
+	return ok && w.withinSlop(d, up)
+}
+
+func (w *Window) withinSlop(a, b touchPointer) bool {
+	slop := float64(touchSlopDP) * float64(w.cfg.dpi) / 160
+	if slop <= 0 {
+		slop = touchSlopDP
+	}
+	return math.Abs(a.x-b.x) <= slop && math.Abs(a.y-b.y) <= slop
 }
 
 // tapAgain: a tap on the editable that already has the focus, where the

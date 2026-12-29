@@ -168,12 +168,12 @@ func (p *painter) world(sp *spatial) geom.Matrix {
 		m, _ := spatialRelative(sp, p.relStop)
 		return p.base.Mul(m)
 	}
-	return p.base.Mul(sp.worldMatrix(p.gen))
+	return p.base.Mul(sp.matrix(p.gen, true))
 }
 
 // docRect maps a rect in sp's space to document coordinates (bounding box).
 func (p *painter) docRect(sp *spatial, r geom.Rect) geom.Rect {
-	return xformRect(sp.worldMatrix(p.gen), r)
+	return xformRect(sp.matrix(p.gen, true), r)
 }
 
 func (p *painter) visibleItem(it *ditem) bool {

@@ -43,7 +43,7 @@ type Config struct {
 	Home     string // initial URL ("" = about:blank)
 	Quiet    bool   // do not print console messages
 	// TabProcesses runs tabs in sandboxed tab processes (experimental,
-	// Linux and Windows: docs/tab-isolation.md; also
+	// Linux, Windows and macOS: docs/tab-isolation.md; also
 	// BROWSER_TAB_PROCESS=1).
 	TabProcesses bool
 	// TabProcessNames names each tab process after its site (Linux;
@@ -614,7 +614,7 @@ func (b *Browser) newTabWith(u string, sb engine.Sandbox) *tab {
 func (b *Browser) newTabPage(t *tab) Page {
 	// Not yet for private tabs and sandboxed popups (their settings are
 	// not passed to a tab process yet).
-	if remoteTabsEnabled(b.cfg.TabProcesses) && !t.priv && !t.x.sandbox.On {
+	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
 		cfg, _ := b.tabPageConfig(t)
 		p, err := newRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames)) // on an error, a page that says so
 		if err != nil {

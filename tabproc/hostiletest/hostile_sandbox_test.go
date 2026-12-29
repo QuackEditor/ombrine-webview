@@ -1,4 +1,4 @@
-//go:build (linux && !android && !nogpu) || (windows && !nogpu)
+//go:build linux || (windows && !nogpu) || (darwin && !ios && !nogpu)
 
 // Package hostiletest runs the browser side (tabproc/host) against a
 // hostile tab process: a fake tab speaking the protocol, doing what a
@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -611,7 +612,7 @@ func TestClipboardGates(t *testing.T) {
 		if got := next(); got != want {
 			t.Fatalf("allowed=%v: %q, want %q", allowed, got, want)
 		}
-		tab.SendInput(platform.KeyEvent{Key: "v", Mods: platform.ModCtrl, Down: true})
+		tab.SendInput(platform.KeyEvent{Key: "v", Mods: pasteMods(), Down: true})
 		want = "reads secret,denied,denied,denied,denied"
 		if allowed {
 			want = "reads secret,secret,secret,secret,secret"
@@ -651,7 +652,7 @@ func TestClipboardGates(t *testing.T) {
 		for deadline := time.Now().Add(10 * time.Second); tab.URL() == "" && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
 		}
-		tab.SendInput(platform.KeyEvent{Key: "v", Mods: platform.ModCtrl, Down: true})
+		tab.SendInput(platform.KeyEvent{Key: "v", Mods: pasteMods(), Down: true})
 		tab.Navigate(srv.URL + "/clip")
 		select {
 		case got := <-titles:
@@ -1106,4 +1107,12 @@ func TestFullscreenReentryDelay(t *testing.T) {
 	if got := calls(); len(got) != 2 {
 		t.Fatalf("calls %q", got)
 	}
+}
+
+// pasteMods: the paste shortcut's modifier (Cmd on macOS).
+func pasteMods() platform.Mods {
+	if runtime.GOOS == "darwin" {
+		return platform.ModMeta
+	}
+	return platform.ModCtrl
 }

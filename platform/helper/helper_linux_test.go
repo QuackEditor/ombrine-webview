@@ -1,4 +1,4 @@
-//go:build linux && !android && !nogpu
+//go:build linux
 
 package helper
 
@@ -373,5 +373,19 @@ func TestMarkerWithoutDescriptors(t *testing.T) {
 	}
 	if u, err := user.Current(); err == nil && u.Uid == "0" {
 		t.Log("running as root: user namespace results are not representative")
+	}
+}
+
+// On Android the shell's TZ replaces the policy's TZ=UTC (Getenv sees
+// the first of two equal keys).
+func TestStage2Env(t *testing.T) {
+	got := stage2Env([]string{"TZ=UTC", "LANG=C.UTF-8", "BROWSER_HELPER_X=1", "=bad"},
+		[]string{"OMBRINE_ANDROID_SOCK=none", "TZ=Europe/Paris"})
+	want := []string{"LANG=C.UTF-8", "OMBRINE_ANDROID_SOCK=none", "TZ=Europe/Paris"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("stage2Env = %q, want %q", got, want)
+	}
+	if got := stage2Env([]string{"TZ=UTC"}, nil); len(got) != 1 || got[0] != "TZ=UTC" {
+		t.Errorf("no overrides: %q", got)
 	}
 }

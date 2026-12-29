@@ -64,6 +64,11 @@ var (
 // startWorker returns v's running worker, starting it if needed.
 // install is set for the evaluation of a version being installed.
 func (r *SWRegistry) startWorker(v *swVersion, install bool) (*swWorker, error) {
+	// Closing a client can also activate a waiting worker. Keep the
+	// worker runtime out of embedded builds even through that path.
+	if embeddedBuild {
+		return nil, errSWStopped
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || v.reg.removed || r.clearing[v.reg.key.Origin] > 0 {

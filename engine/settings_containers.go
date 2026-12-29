@@ -232,6 +232,10 @@ func enterSiteMsg() string {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "containers", Title: "Containers", TitleMsg: i18n.M("settings.section.containers", "Containers"), Group: "Privacy and security", Order: 265,
 		Render: renderContainerSettings, Action: containerSettingsAction})
 }
@@ -302,4 +306,9 @@ func clearCookiesSince(p *profile.Profile, since time.Time) {
 		}
 	}
 	p.ClearNetworkState()
+}
+
+type optLV struct {
+	V, L string
+	Sel  bool
 }

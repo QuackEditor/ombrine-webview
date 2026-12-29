@@ -319,8 +319,11 @@ Editable fields support character and word movement within the first
 By default, each notch of the mouse wheel scrolls the page right away,
 without animation, so pages feel faster to move through. The keyboard
 (arrows, Page Up, Page Down, Space) scrolls without animation too.
-Touchpads and high-resolution wheels always track directly without
-animation.
+Ombrine keeps fractional movement from touchpads and high-resolution
+wheels. On X11 it uses XInput 2.1 when available. For devices that
+send a stream of small movements without gesture phases, Ombrine
+smooths the movement between samples. Reduced motion turns this easing
+off. When the system supplies momentum, Ombrine follows it directly.
 
 To animate mouse-wheel scrolling instead, turn on Settings › Appearance ›
 **Smooth scrolling**. The change takes effect right away in open tabs. It

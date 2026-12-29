@@ -46,3 +46,25 @@ func TestReadFramed(t *testing.T) {
 		t.Error("short message accepted")
 	}
 }
+
+// The profile lets a role stat the parents of its read-only paths (to
+// resolve them), and nothing more of them.
+func TestProfileAncestors(t *testing.T) {
+	prof := Profile(&Policy{ReadOnly: []string{"/System/Library/Fonts", "/Library/Fonts"}})
+	for _, want := range []string{
+		`(allow file-read* (subpath "/System/Library/Fonts") (subpath "/Library/Fonts"))`,
+		`(allow file-read-metadata (literal "/System/Library") (literal "/System") (literal "/") (literal "/Library"))`,
+	} {
+		if !strings.Contains(prof, want) {
+			t.Fatalf("profile lacks %s:\n%s", want, prof)
+		}
+	}
+}
+
+// Read-only paths that are all refused never become a bare read rule.
+func TestProfileNoBareRead(t *testing.T) {
+	prof := Profile(&Policy{ReadOnly: []string{"relative", "/bad\"quote"}})
+	if strings.Contains(prof, "(allow file-read*)") || strings.Contains(prof, "file-read-metadata") {
+		t.Fatalf("profile:\n%s", prof)
+	}
+}

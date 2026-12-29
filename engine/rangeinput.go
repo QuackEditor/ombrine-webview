@@ -136,7 +136,7 @@ func (ds *docState) rangeSetFrom(el *dom.Node, vx float64) {
 }
 
 // rangeValueAt is the value of slider el for the document x: the thumb
-// travels over the content box less 8 px at each end (layout paintRange),
+// travels over the content box less half its width at each end,
 // snapped to the step.
 func (ds *docState) rangeValueAt(el *dom.Node, x float64) (string, bool) {
 	t := ds.layoutTree()
@@ -151,8 +151,9 @@ func (ds *docState) rangeValueAt(el *dom.Node, x float64) (string, bool) {
 	w := bb.W()
 	c := bb.Inset(0, cs.BorderRightWidth+cs.PaddingRight.ResolvePx(w), 0, cs.BorderLeftWidth+cs.PaddingLeft.ResolvePx(w))
 	frac := 0.5
-	if span := c.W() - 16; span > 0 {
-		frac = math.Max(0, math.Min(1, (x-c.Min.X-8)/span))
+	thumb := t.RangeThumbWidth(el, c.W())
+	if span := c.W() - thumb; span > 0 {
+		frac = math.Max(0, math.Min(1, (x-c.Min.X-thumb/2)/span))
 	}
 	num := func(name string, def float64) (float64, string) {
 		s := strings.TrimSpace(el.GetAttr(name))

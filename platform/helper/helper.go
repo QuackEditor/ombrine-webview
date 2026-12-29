@@ -147,6 +147,13 @@ const (
 	// Windows: the reduced mode, the restricted low-integrity token and
 	// the job without AppContainer (the network stays reachable).
 	ModeLandlockOnly
+	// ModeSeccompOnly (Android, where apps get neither user namespaces
+	// nor Landlock): no_new_privs and a seccomp filter that also refuses
+	// opening files and looking up paths, so the helper reaches only
+	// the descriptors it opened before LockDown. Same user as the
+	// browser: a kernel bug, or a file descriptor leaked to it, reaches
+	// the app. Only used when a setting allows it.
+	ModeSeccompOnly
 )
 
 func (m Mode) String() string {
@@ -155,6 +162,8 @@ func (m Mode) String() string {
 		return "full"
 	case ModeLandlockOnly:
 		return "landlock"
+	case ModeSeccompOnly:
+		return "seccomp"
 	}
 	return "invalid"
 }
@@ -166,6 +175,8 @@ func ParseMode(s string) (Mode, bool) {
 		return ModeFull, true
 	case "landlock":
 		return ModeLandlockOnly, true
+	case "seccomp":
+		return ModeSeccompOnly, true
 	}
 	return 0, false
 }

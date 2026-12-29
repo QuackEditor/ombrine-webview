@@ -226,7 +226,7 @@ func (h *host) Storage(session bool) storageArea {
 			return nil
 		}
 		memKey = mk
-		if !session && p.cfg.Profile != nil && key.TopSite != "" {
+		if !embeddedBuild && !session && p.cfg.Profile != nil && key.TopSite != "" {
 			if s := p.cfg.Profile.LocalStorageFor(key); s != nil {
 				return s // never a typed nil in the interface
 			}

@@ -27,7 +27,10 @@ import (
 
 // installChromiumAPIs installs these APIs in a window.
 func (w *Window) installChromiumAPIs() {
-	w.installTypedOM()     // typedom.go
+	w.installTypedOM() // typedom.go
+	if embeddedBuild {
+		return
+	}
 	w.installGPU()         // gpu.go
 	w.installKeyboardMap() // keyboard.go
 	w.installBuiltinAI()   // builtinai.go
@@ -40,6 +43,9 @@ func (w *Window) installChromiumAPIs() {
 // WebUSB and Web Serial in dedicated workers.
 func (w *Window) installChromiumWorkerAPIs() {
 	w.safeInstall("typed om", w.installTypedOM)
+	if embeddedBuild {
+		return
+	}
 	w.safeInstall("webgpu", w.installGPU)
 	if w.wk != nil && w.wk.sw == nil {
 		w.safeInstall("devices", w.installDevices)

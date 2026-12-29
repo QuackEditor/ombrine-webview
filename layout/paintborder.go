@@ -73,7 +73,18 @@ func (p *painter) paintBorder(cs *css.ComputedStyle, g boxGeom) {
 		}
 		p.c.Save()
 		if !uniform || is3D {
-			p.c.ClipPath(sideClip(g, i), gfx.NonZero)
+			clip := sideClip(g, i)
+			// Clip matching solid sides together. Separate antialiased
+			// clips would leave hairline seams where their diagonals meet.
+			if s.style == css.BorderStyleSolid {
+				for j := i + 1; j < len(sides); j++ {
+					if sides[j].style == s.style && sides[j].color == s.color && sides[j].visible() {
+						clip.Append(sideClip(g, j), geom.Identity)
+						sides[j].style = css.BorderStyleNone
+					}
+				}
+			}
+			p.c.ClipPath(clip, gfx.NonZero)
 		}
 		p.paintSide(g, i, s)
 		p.c.Restore()
@@ -132,38 +143,30 @@ func sideTrapezoid(g boxGeom, i int) *gfx.Path {
 	return p
 }
 
-// sideClip returns the trapezoid of side i (0 top, 1 right, 2 bottom,
-// 3 left) between the outer corners and the inner corners.
+// sideClip partitions the border ring by side (top, right, bottom, left).
 func sideClip(g boxGeom, i int) *gfx.Path {
 	o, in := g.border, g.padding
 	// extend the outer corners outward along the diagonals so that
 	// anti-aliasing at the outer edge is not clipped
 	const e = 2
 	ox0, oy0, ox1, oy1 := o.Min.X-e, o.Min.Y-e, o.Max.X+e, o.Max.Y+e
-	ix0, iy0, ix1, iy1 := in.Min.X, in.Min.Y, in.Max.X, in.Max.Y
-	p := gfx.NewPath()
-	switch i {
-	case 0:
-		p.MoveTo(ox0, oy0)
-		p.LineTo(ox1, oy0)
-		p.LineTo(ix1, iy0)
-		p.LineTo(ix0, iy0)
-	case 1:
-		p.MoveTo(ox1, oy0)
-		p.LineTo(ox1, oy1)
-		p.LineTo(ix1, iy1)
-		p.LineTo(ix1, iy0)
-	case 2:
-		p.MoveTo(ox1, oy1)
-		p.LineTo(ox0, oy1)
-		p.LineTo(ix0, iy1)
-		p.LineTo(ix1, iy1)
-	default:
-		p.MoveTo(ox0, oy1)
-		p.LineTo(ox0, oy0)
-		p.LineTo(ix0, iy0)
-		p.LineTo(ix0, iy1)
+	// A rounded ring extends inside the padding rectangle at the
+	// corners. Divide adjacent sides through the arc centers so the
+	// clips cover those pixels too, even for a fully circular border.
+	r := g.rPadding
+	outer := [4]geom.Point{geom.Pt(ox0, oy0), geom.Pt(ox1, oy0), geom.Pt(ox1, oy1), geom.Pt(ox0, oy1)}
+	inner := [4]geom.Point{
+		geom.Pt(in.Min.X+r[0].X, in.Min.Y+r[0].Y),
+		geom.Pt(in.Max.X-r[1].X, in.Min.Y+r[1].Y),
+		geom.Pt(in.Max.X-r[2].X, in.Max.Y-r[2].Y),
+		geom.Pt(in.Min.X+r[3].X, in.Max.Y-r[3].Y),
 	}
+	j := (i + 1) % 4
+	p := gfx.NewPath()
+	p.MoveTo(outer[i].X, outer[i].Y)
+	p.LineTo(outer[j].X, outer[j].Y)
+	p.LineTo(inner[j].X, inner[j].Y)
+	p.LineTo(inner[i].X, inner[i].Y)
 	p.Close()
 	return p
 }

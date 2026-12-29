@@ -20,6 +20,10 @@ import (
 )
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["certificates"] = (*Page).certificatesPage
 	viewKeys["certificates"] = map[string]bool{"q": true, "root": true, "site": true}
 	RegisterSettingsSection(SettingsSection{ID: "certificates", Group: SettingsGroupPrivacy, Order: 245, Title: "Certificates", TitleMsg: i18n.M("cert.title", "Certificates"), Render: func(*SettingsContext) htmltemplate.HTML {

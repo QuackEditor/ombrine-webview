@@ -26,6 +26,22 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A CSS background image no longer stays missing, or stuck on an old
+  frame of an animation, when a script took its element away, hid or
+  moved it and put it back before the image arrived or the animation
+  moved on. Contributed by [@drewwells](https://github.com/drewwells)
+  in [#31](https://github.com/ombrine/ombrine/pull/31).
+- `position-visibility` reads back as `anchor-visible` and
+  `anchor-valid`, the names in the current spec and in Chrome; the
+  older plural spellings are still accepted. Contributed by
+  [@stagas](https://github.com/stagas) in
+  [#30](https://github.com/ombrine/ombrine/pull/30).
+- An absolutely positioned form control without a set size, such as a
+  `<select>` or a text field given `inset: 0`, stretches between its
+  insets as in Chrome, so its text is centered in the field and a
+  click anywhere in it reaches the control. Contributed by
+  [@stagas](https://github.com/stagas) in
+  [#29](https://github.com/ombrine/ombrine/pull/29).
 - iOS scrolling uses display-paced Metal presentation to avoid costly
   Core Animation snapshots of the browser's reusable pixel buffers.
 - YouTube and YouTube Music keep playing when their tab or the browser

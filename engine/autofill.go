@@ -222,6 +222,10 @@ func (ds *docState) afOrigin() string {
 
 // afSaveEnabled reports whether saving passwords is enabled (settings).
 func (p *Page) afSaveEnabled() bool {
+	if embeddedBuild {
+		return false
+	}
+
 	if p.cfg.Profile != nil && !p.cfg.Profile.Prefs().Get().OfferSavePasswords {
 		return false
 	}
@@ -230,6 +234,10 @@ func (p *Page) afSaveEnabled() bool {
 }
 
 func (p *Page) afAddressesEnabled() bool {
+	if embeddedBuild {
+		return false
+	}
+
 	return p.cfg.Profile == nil || p.cfg.Profile.Prefs().Get().AutofillAddresses
 }
 
@@ -909,6 +917,10 @@ func (p *Page) afEmit(o PasswordOffer) {
 // offer unless the sign-in apparently failed, and report the key-icon
 // state.
 func (ds *docState) afLoaded() {
+	if embeddedBuild {
+		return
+	}
+
 	if ds.parent != nil || !ds.current() {
 		return
 	}
@@ -969,6 +981,10 @@ func (ds *docState) afScanForm() {
 // afNotifyState reports the key-icon state of the current document
 // (deduplicated).
 func (p *Page) afNotifyState() {
+	if embeddedBuild {
+		return
+	}
+
 	if p.cfg.OnPasswordState == nil {
 		return
 	}
@@ -1081,7 +1097,7 @@ func (ds *docState) afOpenMenu(f *dom.Node) bool {
 	if origin == "" || !afFillable(f) || f.IsHTMLElement("select") || !ds.afWritable(f) || !ds.afVisibleIn(f, true) {
 		return false
 	}
-	if !ds.in.winFocused || ds.p.hidden {
+	if !ds.doc.HasFocus() || ds.p.hidden {
 		return false
 	}
 	rows := ds.afRows(f, origin)
@@ -1280,7 +1296,7 @@ func (ds *docState) afValidateMenu() bool {
 	}
 	m := pp.af
 	ok := ds.gen == m.gen && m.field.IsConnected() && m.field.OwnerDocument == ds.doc &&
-		ds.doc.Focused() == m.field && ds.in.winFocused && !ds.p.hidden && ds.afOrigin() == m.origin
+		ds.doc.Focused() == m.field && ds.doc.HasFocus() && !ds.p.hidden && ds.afOrigin() == m.origin
 	if ok {
 		ok = ds.afVisibleIn(m.field, true)
 	}

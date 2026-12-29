@@ -1,4 +1,4 @@
-//go:build linux && !android && !nogpu
+//go:build linux
 
 package helper
 
@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"browser/internal/androidenv"
 )
 
 var (
@@ -136,7 +138,12 @@ func stage1(f Flags, spec RoleSpec) {
 		os.Exit(3)
 	}
 	setPdeathsig()
-	if err := closeExtraFDs(ShmFD + 1); err != nil {
+	seccompOnly := f.Mode == ModeSeccompOnly
+	closeExtra := closeExtraFDs
+	if seccompOnly {
+		closeExtra = markExtraFDsCloexecProc // close_range may be missing from Android's app filter
+	}
+	if err := closeExtra(ShmFD + 1); err != nil {
 		fail("close extra descriptors", err)
 	}
 	exe, err := openSelfExe()
@@ -162,21 +169,26 @@ func stage1(f Flags, spec RoleSpec) {
 	if err := noNewPrivs(); err != nil {
 		fail("no_new_privs", err)
 	}
-	abi, err := applyLandlock(pol, exe, f.Mode)
-	if err != nil {
-		fail("landlock", err)
-	}
-	t["s1_landlock"] = mono() - f.T0
-	if err := dropCaps(f.Mode); err != nil {
-		fail("drop capabilities", err)
-	}
-	status = append(status, "landlock"+strconv.Itoa(abi), "nnp", "nocaps")
-	var env []string
-	for _, e := range pol.Env {
-		if k, _, ok := strings.Cut(e, "="); ok && k != "" && !strings.HasPrefix(k, "BROWSER_HELPER_") {
-			env = append(env, e)
+	if seccompOnly {
+		// No Landlock or capabilities to drop (an app has none); the
+		// filter installed at LockDown refuses file opens.
+		status = append(status, "nnp")
+	} else {
+		abi, err := applyLandlock(pol, exe, f.Mode)
+		if err != nil {
+			fail("landlock", err)
 		}
+		t["s1_landlock"] = mono() - f.T0
+		if err := dropCaps(f.Mode); err != nil {
+			fail("drop capabilities", err)
+		}
+		status = append(status, "landlock"+strconv.Itoa(abi), "nnp", "nocaps")
 	}
+	var over []string
+	if seccompOnly {
+		over = androidenv.ChildEnv()
+	}
+	env := stage2Env(pol.Env, over)
 	env = append(env, envStatus+"="+strings.Join(status, "+"))
 	if len(pol.Seccomp) > 0 {
 		env = append(env, "BROWSER_HELPER_SECCOMP="+strings.Join(pol.Seccomp, ","))
@@ -187,8 +199,14 @@ func stage1(f Flags, spec RoleSpec) {
 	argv := append([]string{"ombrine-" + f.Role, Marker}, f.Args()...)
 	// Defense in depth: catch any descriptor opened without O_CLOEXEC by
 	// a role's Policy before execveat hands control to stage 2.
-	if err := closeExtraFDs(ShmFD + 1); err != nil {
+	if err := closeExtra(ShmFD + 1); err != nil {
 		fail("close extra descriptors", err)
+	}
+	if seccompOnly {
+		// No new root here, so the path names the same file; plain
+		// execve (execveat may be missing from Android's app filter).
+		syscall.Close(exe)
+		fail("exec stage 2", syscall.Exec("/proc/self/exe", argv, env))
 	}
 	fail("exec stage 2", execveat(exe, argv, env))
 }
@@ -221,7 +239,8 @@ func (s *Stage2) LockDown(extra ...string) error {
 		return nil
 	}
 	o := SeccompOptions{Trap: s.Flags.Test && s.Flags.Trap, PID: os.Getpid(),
-		Extra: append(append([]string(nil), s.extra...), extra...)}
+		Extra:   append(append([]string(nil), s.extra...), extra...),
+		NoFiles: s.Flags.Mode == ModeSeccompOnly}
 	if err := installSeccomp(o); err != nil {
 		return err
 	}
@@ -293,4 +312,24 @@ func stage2(f Flags, spec RoleSpec) {
 	}
 	s.Shm = shm
 	spec.Main(s)
+}
+
+// stage2Env is the policy's environment (without BROWSER_HELPER_
+// variables, which stage 1 sets itself) followed by over, whose values
+// (on Android the shell's TZ and locales) win: of two equal keys,
+// Getenv sees the first, so the policy's copy is left out.
+func stage2Env(pol, over []string) []string {
+	keys := map[string]bool{}
+	for _, e := range over {
+		if k, _, ok := strings.Cut(e, "="); ok {
+			keys[k] = true
+		}
+	}
+	var env []string
+	for _, e := range pol {
+		if k, _, ok := strings.Cut(e, "="); ok && k != "" && !strings.HasPrefix(k, "BROWSER_HELPER_") && !keys[k] {
+			env = append(env, e)
+		}
+	}
+	return append(env, over...)
 }

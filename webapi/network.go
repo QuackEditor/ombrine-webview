@@ -29,8 +29,10 @@ func (w *Window) installNetwork() {
 	w.installHeaders()
 	w.installFetch()
 	w.installXHR()
-	w.installWebSocket()
-	w.installEventSource() // eventsource.go
+	if !embeddedBuild {
+		w.installWebSocket()
+		w.installEventSource() // eventsource.go
+	}
 }
 
 const netHelperSrc = `(function(){

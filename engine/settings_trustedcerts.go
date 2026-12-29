@@ -127,6 +127,10 @@ func trustedCertsSettingsAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "trusted-certs", Title: "Trusted certificates", TitleMsg: i18n.M("settings.section.trusted_certs", "Trusted certificates"), Group: SettingsGroupAdvanced, Order: 850,
 		Render: renderTrustedCertsSettings, Action: trustedCertsSettingsAction})
 }

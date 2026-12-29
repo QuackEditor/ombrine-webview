@@ -845,7 +845,7 @@ func readFaceData(e *faceEntry) ([]byte, int, *lazyTables, error) {
 	if c := e.collection; c != nil && c.data != nil {
 		return c.data, e.index, nil, nil
 	}
-	f, err := os.Open(e.path)
+	f, err := openFontFile(e.path)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -895,7 +895,7 @@ func readFaceData(e *faceEntry) ([]byte, int, *lazyTables, error) {
 
 // entryReader opens the sfnt data of a system face for table reads.
 func entryReader(e *faceEntry) (io.ReaderAt, int64, io.Closer, error) {
-	f, err := os.Open(e.path)
+	f, err := openFontFile(e.path)
 	if err != nil {
 		return nil, 0, nil, err
 	}

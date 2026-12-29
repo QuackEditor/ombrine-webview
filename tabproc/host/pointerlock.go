@@ -31,6 +31,10 @@ type pointerLock struct {
 	on     bool
 	origin string
 	dead   bool // the tab ended: no more grants
+	// gen advances when the browser ends or withdraws the state: a
+	// grant takes effect only if it has not moved since the grant began
+	// (an Escape during the checks wins).
+	gen uint64
 	// Fullscreen: the user's exits rate-limit re-entry (as engine
 	// navui.go: 1 s, doubling per exit within a minute, up to 16 s).
 	exitStart, lastExit time.Time
@@ -42,6 +46,27 @@ func (s *pointerLock) set(on bool, origin string) {
 	s.on, s.origin = on, origin
 	s.mu.Unlock()
 }
+
+// install turns the state on for origin if the browser has not ended
+// or withdrawn it since gen (and the tab lives).
+func (s *pointerLock) install(gen uint64, origin string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gen != gen || s.dead {
+		return false
+	}
+	s.on, s.origin = true, origin
+	return true
+}
+
+func (s *pointerLock) generation() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gen
+}
+
+// grantHook (tests) runs between a grant's checks and its install.
+var grantHook func()
 
 func (s *pointerLock) state() (bool, string, bool) {
 	s.mu.Lock()
@@ -89,6 +114,7 @@ func (t *Tab) grant(s *pointerLock, q proto.PointerLock, publish func(bool, stri
 	if on && origin == q.Origin {
 		return // another element of the same document
 	}
+	gen := s.generation() // before the activation check: see endedByBrowser
 	// Under mu: a commit or exit ending the state waits for this, so
 	// its end follows the grant (permCommitted updates the commit time
 	// before ending, so a grant seen here is for the new document only
@@ -97,7 +123,13 @@ func (t *Tab) grant(s *pointerLock, q proto.PointerLock, publish func(bool, stri
 		refuse()
 		return
 	}
-	s.set(true, q.Origin)
+	if grantHook != nil {
+		grantHook()
+	}
+	if !s.install(gen, q.Origin) {
+		refuse()
+		return
+	}
 	publish(true, q.Origin)
 }
 
@@ -115,16 +147,20 @@ func (s *pointerLock) end(publish func(bool, string), dead bool) {
 }
 
 // endedByBrowser: the UI ended the state (Escape, a tab switch): the
-// input before it is used up, and a grant the UI has not acted on yet
-// is withdrawn (wanted). Returns whether it was on.
+// input before it is used up, a grant the UI has not acted on yet is
+// withdrawn (wanted), and one still being checked fails (gen). Returns
+// whether it was on. The activation goes first: a grant that read gen
+// before the advance either finds the activation used up or installs
+// before the advance, and then is ended here.
 func (t *Tab) endedByBrowser(s *pointerLock) bool {
-	s.mu.Lock()
-	was := s.on
-	s.on = false
-	s.mu.Unlock()
 	t.act.mu.Lock()
 	t.act.consumed = true
 	t.act.mu.Unlock()
+	s.mu.Lock()
+	was := s.on
+	s.on = false
+	s.gen++
+	s.mu.Unlock()
 	return was
 }
 
@@ -193,28 +229,37 @@ func (t *Tab) SetPointerLockState(on bool) {
 // browser left it on Escape or a tab switch, or confirms it).
 func (t *Tab) SetFullscreenState(on bool) {
 	if !on && t.endedByBrowser(&t.fs) {
-		// The user left the page's fullscreen: re-entry waits.
-		now := time.Now()
-		t.fs.mu.Lock()
-		if now.Sub(t.fs.exitStart) > fsExitWindow {
-			t.fs.exitStart, t.fs.exits = now, 0
-		}
-		t.fs.exits++
-		t.fs.lastExit = now
-		t.fs.mu.Unlock()
+		t.fullscreenExited()
 	}
 	t.notifyFullscreen(on)
 }
 
-// WithdrawPendingGrants: the user pressed Escape while the UI had no
-// lock (lock) or no fullscreen (full) of this page: a grant on its way
-// to the UI is ended as by the browser (the input before is used up).
-func (t *Tab) WithdrawPendingGrants(lock, full bool) {
-	if on, _, _ := t.pl.state(); lock && on {
-		t.SetPointerLockState(false)
+// fullscreenExited: the user left the page's fullscreen: re-entry waits.
+func (t *Tab) fullscreenExited() {
+	now := time.Now()
+	t.fs.mu.Lock()
+	if now.Sub(t.fs.exitStart) > fsExitWindow {
+		t.fs.exitStart, t.fs.exits = now, 0
 	}
-	if on, _, _ := t.fs.state(); full && on {
-		t.SetFullscreenState(false)
+	t.fs.exits++
+	t.fs.lastExit = now
+	t.fs.mu.Unlock()
+}
+
+// WithdrawPendingGrants: the user pressed Escape. The input before is
+// used up whatever the state (a request the tab sends later finds no
+// activation), a lock granted is ended as by the browser (also one on
+// its way to the UI), and one being checked fails; so is fullscreen
+// when full (false: the window stays fullscreen, as when this Escape
+// only releases a lock). The UI's own end of an active one then finds
+// nothing more to do.
+func (t *Tab) WithdrawPendingGrants(full bool) {
+	if t.endedByBrowser(&t.pl) {
+		t.mux.Notify(proto.KPointerUnlock, nil)
+	}
+	if full && t.endedByBrowser(&t.fs) {
+		t.fullscreenExited()
+		t.notifyFullscreen(false)
 	}
 }
 

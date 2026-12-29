@@ -90,9 +90,7 @@ func (w *Window) attrChanged(rec dom.MutationRecord) {
 			case (el.LocalName == "video" || el.LocalName == "audio") && name == "src":
 				w.mediaSrcChanged(el) // media.go: the load algorithm
 			case isMediaNode(el) && name == "loading":
-				if m, ok := el.UserData(fkMediaEl).(*mediaEl); ok && m.w == w && !m.lazyLoading() {
-					m.resumeLazy()
-				}
+				w.resumeLazyMedia(el)
 			}
 		}
 	}

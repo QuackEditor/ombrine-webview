@@ -29,7 +29,6 @@ import (
 	"image/color"
 	"io"
 
-	"browser/imagecodec/internal/avif"
 	"browser/imagecodec/internal/bmp"
 	"browser/imagecodec/internal/common"
 	"browser/imagecodec/internal/gif"
@@ -101,7 +100,6 @@ var codecs = map[string]codec{
 	FormatWebP: {webp.DecodeConfig, webp.Decode, webp.DecodeAll, webp.Orientation},
 	FormatBMP:  {bmp.DecodeConfig, bmp.Decode, bmp.DecodeAll, noOrientation},
 	FormatICO:  {bmp.DecodeICOConfig, bmp.DecodeICO, bmp.DecodeICOAll, noOrientation},
-	FormatAVIF: {avif.DecodeConfig, avif.Decode, avif.DecodeAll, avif.Orientation},
 }
 
 // Sniff identifies the image format from its first bytes (at least 12
@@ -122,7 +120,7 @@ func Sniff(header []byte) string {
 		return FormatWebP
 	case len(h) >= 2 && h[0] == 'B' && h[1] == 'M':
 		return FormatBMP
-	case avif.Sniff(h): // before ICO: an ftyp box of 256 bytes starts 00 00 01 00
+	case sniffAVIF(h): // before ICO: an ftyp box of 256 bytes starts 00 00 01 00
 		return FormatAVIF
 	case len(h) >= 4 && h[0] == 0 && h[1] == 0 && (h[2] == 1 || h[2] == 2) && h[3] == 0:
 		return FormatICO
@@ -299,7 +297,7 @@ func DecodeInfo(data []byte, o Options) (info Info, err error) {
 	case FormatAVIF:
 		// AV1 planes are padded 16-bit samples, grids and alpha planes
 		// add canvases: the container knows.
-		ws, err := avif.WorkingSet(data, o)
+		ws, err := avifWorkingSet(data, o)
 		if err != nil {
 			return Info{Format: format}, err
 		}

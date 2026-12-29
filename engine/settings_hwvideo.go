@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 import (
@@ -110,23 +112,6 @@ func execHWVideo(name string, data any) htmltemplate.HTML {
 		return ""
 	}
 	return htmltemplate.HTML(b.String())
-}
-
-// hwvSiteInput turns what the user typed ("www.example.com",
-// "https://example.com/x") into a site key ("" if invalid).
-func hwvSiteInput(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" || len(s) > 1024 {
-		return ""
-	}
-	if !strings.Contains(s, "://") {
-		s = "https://" + s
-	}
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return ""
-	}
-	return canonGPUSite(profile.SiteKey(u))
 }
 
 func hwvSettingsAction(c *SettingsContext, f url.Values) string {

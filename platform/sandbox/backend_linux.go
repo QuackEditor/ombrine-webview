@@ -1,4 +1,4 @@
-//go:build linux && !android && !nogpu
+//go:build linux
 
 package sandbox
 
@@ -12,10 +12,14 @@ import (
 	"browser/platform/helper"
 )
 
-// reducedMode is the helper mode behind Reduced.
-const reducedMode = int(helper.ModeLandlockOnly)
+// reducedMode is the helper mode behind Reduced: Landlock without
+// namespaces, or on Android seccomp only.
+var reducedMode = int(helper.ReducedMode())
 
 func supported(caps Cap) error {
+	if helper.ReducedMode() == helper.ModeSeccompOnly && caps&GPU != 0 {
+		return fmt.Errorf("%w: %v on Android", ErrCapUnsupported, GPU)
+	}
 	if caps&(VideoDecode|VideoEncode) != 0 {
 		return fmt.Errorf("%w: %v", ErrCapUnsupported, caps&(VideoDecode|VideoEncode))
 	}

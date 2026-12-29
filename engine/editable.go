@@ -372,7 +372,6 @@ func (ds *docState) ceFocused(n *dom.Node, placeCaret bool) {
 	}
 	ds.in.ceHost = n
 	ds.in.blinkStart = time.Now()
-	ds.in.winFocused = true
 	if placeCaret {
 		ds.ceEnsureCaret(n)
 	}
@@ -1565,7 +1564,7 @@ func (ds *docState) ceMouseDownCaret(h *dom.Node) {
 func (ds *docState) paintEditableCaret(c *gfx.Canvas) {
 	in := &ds.in
 	h := in.ceHost
-	if h == nil || ds.doc.Focused() != h || !h.IsConnected() || !in.winFocused || in.blinkPhase() != 0 {
+	if h == nil || ds.doc.Focused() != h || !h.IsConnected() || !ds.doc.HasFocus() || in.blinkPhase() != 0 {
 		return
 	}
 	sel := ds.doc.Selection()

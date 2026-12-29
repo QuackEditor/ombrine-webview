@@ -19,6 +19,10 @@ import (
 )
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["serviceworkers"] = (*Page).serviceWorkersPage
 	viewKeys["serviceworkers"] = map[string]bool{"q": true}
 }

@@ -333,31 +333,3 @@ func (w *Window) TimerThrottling() string {
 	}
 	return "basic"
 }
-
-// ThrottleOptOut reports whether this window holds a live WebRTC
-// connection (Chromium's kWebRTC scheduler feature, which disables
-// aggressive throttling: an open RTCDataChannel or an ICE transport;
-// here any RTCPeerConnection that is not closed and has connected,
-// is connecting or has a channel open). The host aggregates it over the
-// page's documents for ThrottleHost.
-func (w *Window) ThrottleOptOut() bool {
-	st := w.rtcState()
-	if st == nil {
-		return false
-	}
-	for p := range st.peers {
-		if p.closed {
-			continue
-		}
-		switch p.connState {
-		case "connected", "connecting", "disconnected":
-			return true
-		}
-		for _, d := range p.channels {
-			if d.readyState == "open" {
-				return true
-			}
-		}
-	}
-	return false
-}

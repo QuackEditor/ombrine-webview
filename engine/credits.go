@@ -28,6 +28,10 @@ import (
 var creditsNotices string
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["credits"] = (*Page).creditsPage
 	viewKeys["credits"] = map[string]bool{}
 }

@@ -60,7 +60,7 @@ import (
 //   - offsets where viewport-sticky content would move relative to the
 //     viewport (the commit carries the range of offsets around its own
 //     where every such box stays put: stickyRange), engine overlays
-//     (text field caret, IME, select popups), fractional device offsets;
+//     (text field caret, IME, select popups);
 //   - everything while discrete input (clicks, keys) is still queued, so
 //     that it is hit-tested at the offset it was aimed at.
 //
@@ -72,9 +72,8 @@ import (
 // Page.SetSmoothScroll), ORed with Config.NoSmoothScroll and
 // prefers-reduced-motion. The compositor goroutine presents a frame per
 // frame interval at the animated offset (whole device pixels) and the
-// loop takes each step like any compositor scroll. Small (touchpad)
-// deltas are not animated. Wheel scrolls the loop makes itself are not
-// animated yet.
+// loop takes each step like any compositor scroll. Unphased precision
+// input follows a continuous target instead of a curve per notch.
 //
 // The engine has no scroll snapping, scroll-driven animations or
 // scroll anchoring yet; when those land, the commit must decline (or
@@ -365,6 +364,7 @@ type compCommit struct {
 	w, h         int
 	dpr          float64
 	sx, sy       float64 // committed viewport scroll offset (CSS px)
+	paintY       float64 // snapped offset of the captured layers
 	maxX, maxY   float64 // largest root scroll offsets
 	docW, docH   float64 // document size (CSS px), for compositor scroll indicator
 	vw, vh       float64 // viewport size (CSS px)
@@ -404,7 +404,7 @@ type compCommit struct {
 	// which hands the scroll back here once it is not canceled
 	// (ackedWheel)
 	blocking bool
-	// vlayers: active hardware video layers at committed offset c.sy
+	// vlayers: active hardware video layers at painted offset c.paintY
 	vlayers []compVideoLayer
 }
 
@@ -572,15 +572,22 @@ func (cp *compositor) scrollWheelLocked(c *compCommit, e platform.WheelEvent, ac
 	case platform.DeltaPage:
 		dx, dy = dx*c.vw, dy*c.vh
 	}
-	if dx != 0 || math.IsNaN(dy) || math.IsInf(dy, 0) {
-		return decline("horizontal")
-	}
 	cur := c.sy + cp.infl + cp.pend
 	vx, vy := float64(e.X)/c.dpr, float64(e.Y)/c.dpr
+	// As for touch panning, sideways drift on a vertical page needn't
+	// stall scrolling on a busy script. The DOM still gets both deltas,
+	// and a horizontal scroller gets first use.
+	if dx != 0 && (!e.Precise || dy == 0 || c.maxX > 0 || c.inHorizRegion(vx, vy, c.sx+vx, cur+vy)) {
+		return decline("horizontal")
+	}
+	if math.IsNaN(dy) || math.IsInf(dy, 0) {
+		return decline("invalid delta")
+	}
 	if c.inRegion(vx, vy, c.sx+vx, cur+vy, acked) {
 		return decline("region")
 	}
-	smooth := !fromTouch && cp.smoothLocked(dy)
+	continuous := continuousWheel(e) && !cp.p.cfg.NoSmoothScroll && !cp.smoothReduced
+	smooth := !fromTouch && (continuous || !e.Precise && cp.smoothLocked(dy))
 	animOn := cp.anim.on && cp.anim.ds == c.ds
 	base := cur
 	if animOn && !fromTouch {
@@ -589,17 +596,10 @@ func (cp *compositor) scrollWheelLocked(c *compCommit, e platform.WheelEvent, ac
 		base = cp.anim.to
 	}
 	ny := math.Max(0, math.Min(base+dy, c.maxY))
-	if d := ny * c.dpr; d != math.Trunc(d) {
-		// a page at a fractional offset (scrollTo with fractions, zoom):
-		// the wheel lands on the nearest device pixel instead (at most
-		// half a device pixel off the exact delta)
-		if d = math.Round(d); d > c.maxY*c.dpr {
-			d = math.Floor(c.maxY * c.dpr)
-		}
-		// (within the tolerance of wholeDev: the frame is painted at d)
-		if ny = d / c.dpr; math.Abs(ny*c.dpr-d) > 1e-6 {
-			return decline("fractional")
-		}
+	// Retain the logical position for precision input, even when the
+	// change is too small to move the painted row this frame.
+	if !e.Precise {
+		ny = snapScrollAxis(ny, c.maxY, c.dpr)
 	}
 	if ny < c.lo || ny > c.hi {
 		return decline("sticky range")
@@ -611,7 +611,7 @@ func (cp *compositor) scrollWheelLocked(c *compCommit, e platform.WheelEvent, ac
 	}
 	if smooth {
 		if ny != base {
-			cp.animateLocked(c, cur, ny)
+			cp.animateLocked(c, cur, ny, continuous)
 		}
 		return true
 	}
@@ -632,10 +632,7 @@ func (cp *compositor) scrollWheelLocked(c *compCommit, e platform.WheelEvent, ac
 	return true
 }
 
-// smoothMinDelta is the smallest wheel delta (CSS px) that is animated:
-// mouse wheel notches (48 px on X11 and Wayland, 40 px a line) are,
-// touchpad streams of small deltas are not (Chromium animates only
-// non-precise wheel deltas).
+// smoothMinDelta avoids treating small unmarked deltas as mouse notches.
 const smoothMinDelta = 40
 
 // smoothLocked reports whether a wheel scroll by dy is animated.
@@ -697,12 +694,13 @@ func (d *Doc) SmoothScroll() bool {
 // slope (normalized: 0 for a scroll starting at rest), so that a
 // retargeted animation keeps its speed.
 type scrollAnim struct {
-	on       bool
-	ds       *docState
-	from, to float64
-	start    time.Time
-	dur      time.Duration
-	slope    float64
+	on         bool
+	continuous bool
+	ds         *docState
+	from, to   float64
+	start      time.Time
+	dur        time.Duration
+	slope      float64
 }
 
 // Chromium's ScrollOffsetAnimationCurve for wheel scrolls (inverse-delta
@@ -718,6 +716,10 @@ func smoothDuration(delta float64) time.Duration {
 // at returns the animated offset at time now and whether the animation
 // has ended.
 func (a *scrollAnim) at(now time.Time) (float64, bool) {
+	if a.continuous {
+		y := followScroll(a.from, a.to, now.Sub(a.start))
+		return y, y == a.to
+	}
 	t := float64(now.Sub(a.start)) / float64(a.dur)
 	if !(t < 1) || a.dur <= 0 {
 		return a.to, true
@@ -761,16 +763,23 @@ func cubicBezier(x1, y1, x2, y2, t float64) float64 {
 
 // animateLocked starts (or retargets) the smooth scroll to shown offset
 // to from the current shown offset cur. cp.mu is held.
-func (cp *compositor) animateLocked(c *compCommit, cur, to float64) {
+func (cp *compositor) animateLocked(c *compCommit, cur, to float64, continuous bool) {
 	now := time.Now()
 	a := &cp.anim
+	if continuous && a.on && a.continuous && a.ds == c.ds {
+		// Keep the frame deadline when several samples arrive per frame.
+		a.to = to
+		return
+	}
 	slope := 0.0
-	if a.on && a.ds == c.ds && to != cur {
+	if continuous {
+		now = now.Add(-time.Second / 60) // respond on the first frame
+	} else if a.on && !a.continuous && a.ds == c.ds && to != cur {
 		// keep the current speed: the new curve's initial slope
 		slope = a.velocity(now) * smoothDuration(to-cur).Seconds() / (to - cur)
 		slope = math.Max(0, math.Min(slope, 3))
 	}
-	*a = scrollAnim{on: true, ds: c.ds, from: cur, to: to, start: now, dur: smoothDuration(to - cur), slope: slope}
+	*a = scrollAnim{on: true, continuous: continuous, ds: c.ds, from: cur, to: to, start: now, dur: smoothDuration(to - cur), slope: slope}
 	cp.endDS = nil
 	cp.endInput = 0
 	cp.stats.animated++
@@ -784,7 +793,7 @@ func (cp *compositor) animateLocked(c *compCommit, cur, to float64) {
 }
 
 // stepAnimLocked moves the compositor offset to the animation's offset
-// now (whole device pixels) and reports how long until the next
+// now and reports how long until the next
 // animation frame (0: the animation is over). Without a usable commit
 // the rest of the scroll is left to the loop at once. cp.mu is held.
 func (cp *compositor) stepAnimLocked(now time.Time) time.Duration {
@@ -821,7 +830,14 @@ func (cp *compositor) stepAnimLocked(now time.Time) time.Duration {
 	}
 	cp.lastSY.ds = nil
 	y, done := a.at(now)
-	y = math.Round(y*c.dpr) / c.dpr
+	if a.continuous {
+		if cp.smoothReduced {
+			y, done = a.to, true
+		}
+		a.from, a.start = y, now
+	} else {
+		y = math.Round(y*c.dpr) / c.dpr
+	}
 	y = math.Max(0, math.Min(y, c.maxY))
 	if cur := c.sy + cp.infl + cp.pend; y != cur {
 		cp.noteMoveLocked((y-cur)*c.dpr, now)
@@ -833,6 +849,9 @@ func (cp *compositor) stepAnimLocked(now time.Time) time.Duration {
 	}
 	if done {
 		cp.endDS = c.ds
+		if a.continuous {
+			cp.endInput = scrollWheel
+		}
 		cp.has.Store(true)
 		cp.wakeLoop()
 		*a = scrollAnim{}
@@ -1289,13 +1308,18 @@ func (p *Page) commitCompositor(ds *docState, tree *layout.Tree, scrollOnly bool
 	vp := ds.viewport()
 	sw, sh, cw, ch := tree.ScrollInfo(nil)
 	docW, docH := tree.DocumentSize()
-	c := &compCommit{ds: ds, w: w, h: h, dpr: dpr, sx: ds.scrollX, sy: ds.scrollY,
+	// renderStep temporarily snapped the tree for painting. Use the
+	// exact position as the base for the next input or animation tick.
+	c := &compCommit{ds: ds, w: w, h: h, dpr: dpr, sx: ds.scrollX, sy: p.paintScrollY, paintY: ds.scrollY,
 		maxX: math.Max(0, sw-cw), maxY: math.Max(0, sh-ch), docW: docW, docH: docH, vw: vp.W, vh: vp.H, bg: ds.canvasColor()}
 	if len(p.vlayers.comm) > 0 {
 		c.vlayers = append([]compVideoLayer(nil), p.vlayers.comm...)
 	}
 	if ds.overlaysActive() {
 		c.noFast = "overlays"
+	}
+	if a := ds.smoothScrolls[nil]; a != nil && a.continuous {
+		c.noFast = "loop wheel animation"
 	}
 	if c.noFast == "" {
 		// (before the wheel regions: a page that cannot scroll, e.g. one
@@ -1728,7 +1752,7 @@ func (cp *compositor) frame() {
 			cp.mu.Unlock()
 			return
 		}
-		y := c.sy + cp.infl + cp.pend
+		y := snapScrollAxis(c.sy+cp.infl+cp.pend, c.maxY, c.dpr)
 		gen := cp.gen
 		if cp.compShown && cp.compComplete && cp.compDS == c.ds && sameDevY(cp.compY, y, c.dpr) && cp.compGen == gen {
 			// already presented this exact commit completely at offset y
@@ -1756,7 +1780,7 @@ func (cp *compositor) frame() {
 		// the offset may have moved on meanwhile: the frame is presented
 		// all the same and another one composed (retrying instead would
 		// present nothing for as long as a fling outpaces composition)
-		moved := c.sy+cp.infl+cp.pend != y
+		moved := snapScrollAxis(c.sy+cp.infl+cp.pend, c.maxY, c.dpr) != y
 		cp.want = moved
 		cp.stats.frames++
 		if cp.anim.on {
@@ -1889,7 +1913,7 @@ func (c *compCommit) composeCount(dst *image.RGBA, y float64, cnt *composeRows) 
 		l := &c.layers[i]
 		if l.scroll {
 			for _, bd := range l.bds {
-				layout.ApplyBackdrop(gfx.NewCanvas(dst), bd.Translated(c.sy*c.dpr-float64(sy)))
+				layout.ApplyBackdrop(gfx.NewCanvas(dst), bd.Translated(c.paintY*c.dpr-float64(sy)))
 			}
 			m, st := composeBands(dst, l, sy, lowRows)
 			missing, stale = missing || m, stale || st

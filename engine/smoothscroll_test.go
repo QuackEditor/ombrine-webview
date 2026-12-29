@@ -30,6 +30,115 @@ func scrollLog(t *testing.T, tp *testPage) []float64 {
 
 func smoothOn(c *Config) { c.NoSmoothScroll = false }
 
+func TestContinuousWheelCurve(t *testing.T) {
+	for _, hz := range []int{60, 120, 144} {
+		y := 0.0
+		for range hz / 6 {
+			y = followScroll(y, 64, time.Second/time.Duration(hz))
+		}
+		if want := 64 * (1 - math.Pow(0.7, 10)); math.Abs(y-want) > 1e-5 {
+			t.Errorf("%d Hz: %v after 1/6 s, want %v", hz, y, want)
+		}
+	}
+	start := time.Now()
+	a := scrollAnim{continuous: true, from: 0, to: 64, start: start}
+	y, done := a.at(start.Add(time.Second / 60))
+	if done || math.Abs(y-19.2) > 1e-5 {
+		t.Fatalf("first frame: %v, done %v", y, done)
+	}
+	if y, done := a.at(start.Add(time.Second)); !done || y != 64 {
+		t.Fatalf("final frame: %v, done %v", y, done)
+	}
+}
+
+// A precision gesture carries fractional distances across commits. The
+// page sees the input once, even when it takes several frames to settle.
+func TestPreciseWheelScroll(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  func(*Config)
+		ease bool
+	}{
+		{"default-profile", withProfile(profile.OpenInMemory()), true},
+		{"instant", func(c *Config) { c.NoSmoothScroll = true }, false},
+		{"reduced-motion", func(c *Config) { c.MediaPrefs.ReducedMotion = true }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tp := newCompPage(t, stripesPage("", `<script>
+var deltas = [];
+addEventListener('wheel', e => deltas.push(e.deltaY), {passive:true});
+</script>`), &frameLog{}, smoothOn, tc.cfg)
+			for _, dy := range []float64{64.25, 0.25, 0.25, -0.5} {
+				tp.SendInput(platform.WheelEvent{X: probeX, Y: probeY, DY: dy, Precise: true})
+				tp.idle()
+			}
+			if got := evalJS(tp, `[scrollY, deltas]`); got != "[64.25,[64.25,0.25,0.25,-0.5]]" {
+				t.Errorf("scroll and wheel events = %s", got)
+			}
+			if st := compStatsOf(tp); st.fast != 4 || (st.animated > 0) != tc.ease {
+				t.Errorf("compositor scrolls = %d, animations = %d, want four scrolls with easing %v", st.fast, st.animated, tc.ease)
+			}
+		})
+	}
+}
+
+func TestPreciseWheelTargets(t *testing.T) {
+	tp := newCompPage(t, stripesPage("", `
+<div id="box" style="position:fixed;top:50px;width:200px;height:200px;overflow:auto">
+  <div style="width:800px;height:800px"></div>
+</div>
+<script>
+var positions = [];
+box.addEventListener("scroll", () => positions.push(box.scrollLeft));
+box.addEventListener("wheel", e => { if (e.altKey) e.preventDefault() }, {passive:false});
+</script>`), &frameLog{}, smoothOn)
+	// Deliver an out-and-back movement within one frame. The return
+	// must reduce the box's pending target instead of scrolling the page.
+	tp.do(func(d *Doc) {
+		d.ds.handleWheel(platform.WheelEvent{X: 100, Y: 100, DY: 0.25, Precise: true})
+		d.ds.handleWheel(platform.WheelEvent{X: 100, Y: 100, DY: -0.25, Precise: true})
+	})
+	tp.idle()
+	if got := evalJS(tp, `[box.scrollTop, scrollY]`); got != "[0,0]" {
+		t.Fatalf("reversed before paint = %s", got)
+	}
+	e := platform.WheelEvent{X: 100, Y: 100, DX: 16.25, DY: 0.125, Precise: true}
+	for range 4 {
+		tp.SendInput(e)
+	}
+	tp.idle()
+	if got := evalJS(tp, `[box.scrollLeft, box.scrollTop, scrollY, positions.some(x => x > 0 && x < 65)]`); got != "[65,0.5,0,true]" {
+		t.Fatalf("nested scroll = %s", got)
+	}
+	e.Mods = platform.ModAlt
+	tp.SendInput(e)
+	tp.idle()
+	if got := evalJS(tp, `[box.scrollLeft, box.scrollTop, scrollY]`); got != "[65,0.5,0]" {
+		t.Fatalf("canceled scroll = %s", got)
+	}
+}
+
+func TestPreciseWheelNativeMomentum(t *testing.T) {
+	tp := newCompPage(t, stripesPage("", ""), &frameLog{}, smoothOn)
+	tp.SendInput(platform.WheelEvent{X: probeX, Y: probeY, DY: 52.125, Precise: true, Phase: platform.WheelPhaseMomentum})
+	tp.idle()
+	if got := evalJS(tp, `scrollY`); got != "52.125" || compStatsOf(tp).animated != 0 {
+		t.Fatalf("native momentum should track directly, scrollY = %s", got)
+	}
+}
+
+func TestPreciseWheelDrift(t *testing.T) {
+	tp := newCompPage(t, stripesPage("", `<script>
+var deltas;
+addEventListener('wheel', e => deltas = [e.deltaX, e.deltaY], {passive:true});
+</script>`), &frameLog{}, smoothOn)
+	tp.SendInput(platform.WheelEvent{X: probeX, Y: probeY, DX: 0.25, DY: 16.5, Precise: true})
+	tp.idle()
+	if got := evalJS(tp, `[scrollX, scrollY, deltas]`); got != "[0,16.5,[0.25,16.5]]" || compStatsOf(tp).fast != 1 {
+		t.Fatalf("vertical page with drift = %s, want both deltas and a compositor scroll", got)
+	}
+}
+
 // TestSmoothWheelScroll: a wheel notch the compositor scrolls is
 // animated over several frames, the loop sees the intermediate offsets
 // (scroll events), a notch during the animation adds to its target, and

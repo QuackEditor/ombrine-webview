@@ -1,0 +1,6 @@
+{
+  "settings.section.tab_processes": {"en": "Tab processes", "fr": "Processus des onglets"},
+  "settings.tab_processes.keywords": {"en": "sandbox isolation process security experimental", "fr": "bac à sable isolation processus sécurité expérimental"},
+  "settings.tab_processes.on": {"en": "Run each tab in its own sandboxed process", "fr": "Exécuter chaque onglet dans son propre processus isolé"},
+  "settings.tab_processes.on_desc": {"en": "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet.", "fr": "Expérimental. Une page ne peut alors atteindre ni vos fichiers, ni le réseau, ni les autres onglets directement. S’applique aux onglets ouverts à partir de maintenant ; les onglets privés restent inchangés. Certaines fonctions ne marchent pas encore dans ces onglets."}
+}

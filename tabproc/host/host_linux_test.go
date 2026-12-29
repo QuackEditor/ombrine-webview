@@ -1,4 +1,4 @@
-//go:build linux && !android && !nogpu
+//go:build linux
 
 package host
 
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"browser/netload"
+	"browser/platform/sandbox"
 	"browser/tabproc/proto"
 )
 
@@ -108,4 +109,42 @@ func TestProcessNames(t *testing.T) {
 			t.Fatalf("unnamed tab renamed: comm %q, cmdline %q", comm, cmdline)
 		}
 	}
+}
+
+// A tab in the Android sandbox (seccomp only, forced here), which may
+// open no file once locked down, measures text with the same system
+// fonts as a tab in the full sandbox: it opened them before.
+func TestTabSeccompOnlyFonts(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<canvas id=c></canvas><script>
+var x = document.getElementById("c").getContext("2d"), r = [];
+for (var f of ["serif", "sans-serif", "monospace", "cursive"]) { x.font = "40px " + f; r.push(x.measureText("Mimic WWW iii 123").width.toFixed(1)); }
+document.title = "w " + r.join(" ");
+</script>`))
+	}))
+	defer srv.Close()
+	measure := func(seccomp bool) string {
+		w := newWatcher()
+		o := Options{W: 64, H: 64, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState}
+		if seccomp {
+			o.Require, o.TestSeccompOnly = sandbox.Reduced, true
+		}
+		tab, err := Start(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tab.Close()
+		tab.Navigate(srv.URL)
+		w.until(t, "the widths", func(s proto.State, _ *image.RGBA) bool { return strings.HasPrefix(s.Title, "w ") })
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.state.Title
+	}
+	full, sc := measure(false), measure(true)
+	if full != sc {
+		t.Fatalf("full sandbox %q, seccomp only %q", full, sc)
+	}
+	t.Log(full)
 }

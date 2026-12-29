@@ -30,6 +30,10 @@ import (
 // and the import, so the passphrase is not sent back to the page.
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "backup", Title: "Back up and restore", TitleMsg: i18n.M("settings.section.backup", "Back up and restore"), Group: SettingsGroupYou, Order: 870,
 		Keywords: "backup export import profile transfer migrate restore",
 		Render:   renderBackup, Action: backupAction})

@@ -110,6 +110,10 @@ func ctAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "ct", Title: "Certificate Transparency", TitleMsg: i18n.M("ct.title", "Certificate Transparency"), Group: SettingsGroupPrivacy, Order: 216, Render: renderCT, Action: ctAction,
 		Live: func(p *profile.Profile) uint64 {
 			if p == nil {

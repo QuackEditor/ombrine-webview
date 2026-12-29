@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 import (
@@ -300,11 +302,6 @@ type mediaSiteRow struct {
 	ID, Origin, Camera, Microphone, Location, Embargo string
 }
 
-type optLV struct {
-	V, L string
-	Sel  bool
-}
-
 func renderMediaSettings(c *SettingsContext) htmltemplate.HTML {
 	var ps *profile.PrefStore
 	if c.Prefs != nil {
@@ -401,3 +398,5 @@ func init() {
 	RegisterSettingsSection(SettingsSection{ID: "media", Title: "Location, camera, microphone and WebRTC", TitleMsg: i18n.M("settings.section.media", "Location, camera, microphone and WebRTC"), Group: "Privacy and security", Order: 610,
 		Render: renderMediaSettings, Action: mediaSettingsAction})
 }
+
+func (p *Page) rtcEnabled() bool { return p.rtcPrefs().Enabled }

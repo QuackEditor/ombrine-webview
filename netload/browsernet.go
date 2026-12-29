@@ -59,6 +59,9 @@ func lookupSystem(ctx context.Context, host string) ([]netip.Addr, error) {
 // with s's resolver (a nil s: the default state's), the system resolver
 // if there is none. IP literals are returned as they are.
 func (s *NetworkState) LookupNetIP(ctx context.Context, host string) ([]netip.Addr, error) {
+	if embeddedBuild {
+		return nil, ErrBlockedByClient
+	}
 	host = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(host, "]"), "["), ".")
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return []netip.Addr{ip}, nil
@@ -98,6 +101,10 @@ const browserDialTimeout = 15 * time.Second
 // clients go where the browser or the user configured them (a local
 // assistant server, say).
 func (s *NetworkState) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	if embeddedBuild {
+		return nil, ErrBlockedByClient
+	}
+
 	d := net.Dialer{Timeout: browserDialTimeout, KeepAlive: 30 * time.Second}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {

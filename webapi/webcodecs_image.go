@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // WebCodecs ImageDecoder, ImageTrackList and ImageTrack, backed by

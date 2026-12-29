@@ -2,6 +2,8 @@ package androidenv
 
 import (
 	"encoding/binary"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -99,6 +101,30 @@ func TestMeteredNetwork(t *testing.T) {
 		SetNetwork(Network{Metered: metered})
 		if CurrentNetwork().Metered != metered {
 			t.Fatalf("ignored network change to metered=%v", metered)
+		}
+	}
+}
+
+// A tab process gets what shapes a page, never the shell's socket, the
+// DNS servers or the app's directories.
+func TestChildEnv(t *testing.T) {
+	t.Setenv(EnvSock, "/data/user/0/org.ombrine.browser/cache/sock-1")
+	t.Setenv(EnvSDK, "37")
+	t.Setenv(EnvDNS, "192.0.2.1")
+	t.Setenv(EnvFilesDir, "/data/user/0/org.ombrine.browser/files")
+	t.Setenv(EnvLocales, "fr-FR,en-US")
+	t.Setenv("TZ", "Europe/Paris")
+	activeOnce, active = sync.Once{}, false
+	defer func() { activeOnce, active = sync.Once{}, false }()
+	env := strings.Join(ChildEnv(), "\n")
+	for _, want := range []string{EnvSock + "=" + NoShell, EnvSDK + "=37", EnvLocales + "=fr-FR,en-US", "TZ=Europe/Paris"} {
+		if !strings.Contains(env, want) {
+			t.Errorf("missing %s in\n%s", want, env)
+		}
+	}
+	for _, bad := range []string{"sock-1", EnvDNS, EnvFilesDir} {
+		if strings.Contains(env, bad) {
+			t.Errorf("has %s:\n%s", bad, env)
 		}
 	}
 }

@@ -1,0 +1,44 @@
+{
+  "title": "Which abspos form controls stretch between insets",
+  "probes": [
+    {
+      "layout": "#cb"
+    },
+    {
+      "layout": "#rd"
+    },
+    {
+      "layout": "#rg"
+    },
+    {
+      "layout": "#co"
+    },
+    {
+      "layout": "#fi"
+    },
+    {
+      "layout": "#bt"
+    },
+    {
+      "layout": "#sb"
+    },
+    {
+      "layout": "#ta"
+    },
+    {
+      "layout": "#me"
+    },
+    {
+      "layout": "#pr"
+    },
+    {
+      "layout": "#se"
+    },
+    {
+      "layout": "#sm"
+    },
+    {
+      "layout": "#im"
+    }
+  ]
+}

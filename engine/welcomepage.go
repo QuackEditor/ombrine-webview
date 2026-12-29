@@ -70,6 +70,10 @@ import (
 // (policy.go).
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	channelPages["welcome"] = (*Page).welcomePage
 	viewKeys["welcome"] = map[string]bool{}
 }

@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 import (
@@ -40,15 +42,6 @@ func bookType(r *netload.Response) string {
 		return "fb2"
 	}
 	return ""
-}
-
-type bookViewer struct {
-	key              string
-	spacing, percent int
-	progress         *dom.Node
-	pending, changed bool
-	swipe            bool
-	x, y             float64
 }
 
 func (ds *docState) loadBook(resp *netload.Response) {

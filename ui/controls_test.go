@@ -14,6 +14,7 @@ func TestControlsAppPhone(t *testing.T) {
 	h.call(func() {
 		b := h.b
 		found := false
+		b.pop.more = true // under More
 		for _, it := range b.phoneMenuItems() {
 			if it.id == "allowselection" && it.act != nil && !it.disabled {
 				found = true

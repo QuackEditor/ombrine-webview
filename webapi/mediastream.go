@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // MediaStream and MediaStreamTrack bindings (Media Capture and Streams;

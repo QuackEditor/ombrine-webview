@@ -45,6 +45,10 @@ const (
 // internalPage builds an internal page, handling the pages that accept
 // POST bodies (passwords, addresses) here.
 func (p *Page) internalPage(u *url.URL, nav *pendingNav, trusted bool) (string, bool) {
+	if embeddedBuild {
+		return "", false
+	}
+
 	switch aboutName(u) {
 	case "passwords", "addresses":
 	default:
@@ -787,4 +791,9 @@ func autofillSettingsSection() SettingsSection {
 		}}
 }
 
-func init() { RegisterSettingsSection(autofillSettingsSection()) }
+func init() {
+	if embeddedBuild {
+		return
+	}
+	RegisterSettingsSection(autofillSettingsSection())
+}

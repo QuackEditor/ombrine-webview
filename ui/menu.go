@@ -77,6 +77,7 @@ type popItem struct {
 	on       bool   // itemToggle state
 	disabled bool
 	sub      bool     // itemAction: opens another menu (chevron, as list menu submenus)
+	fold     int      // itemAction: shows more rows in place; 1 folded (chevron down), 2 unfolded (up)
 	icon     siteKind // itemSecurity
 	act      func()
 }
@@ -180,6 +181,7 @@ type popupState struct {
 	press        int     // row pressed (-1: none)
 	fromControls bool    // anchor the panel at the split button
 	scroll       float64 // vertical scroll offset when the popup exceeds the window height
+	more         bool    // phone menu: the rows under More are shown
 	// eatUp: the button press that closed the popup; its release is
 	// swallowed too
 	eatUp bool
@@ -693,6 +695,8 @@ func (b *Browser) popupMouse(e platform.MouseEvent) bool {
 				if items[i].kind == itemZoom {
 					sub = -1
 					for j, zr := range zoomParts(rr) {
+						// the whole row's height: a touch-sized target
+						zr.Min.Y, zr.Max.Y = rr.Min.Y, rr.Max.Y
 						if zr.Contains(pt) {
 							sub = j
 						}
@@ -843,6 +847,15 @@ func (b *Browser) paintPopItem(p *painter, it popItem, row geom.Rect, hl bool, i
 			rx, cy := row.Max.X-16, row.Min.Y+row.H()/2
 			p.line(rx-4, cy-4, rx, cy, 1.4, colIcon)
 			p.line(rx, cy, rx-4, cy+4, 1.4, colIcon)
+			hw = 14
+		} else if it.fold != 0 {
+			rx, cy := row.Max.X-18, row.Min.Y+row.H()/2
+			d := 2.5
+			if it.fold == 2 {
+				d = -2.5
+			}
+			p.line(rx-4, cy-d, rx, cy+d, 1.4, colIcon)
+			p.line(rx, cy+d, rx+4, cy-d, 1.4, colIcon)
 			hw = 14
 		}
 		if p.paintWrappedItem(it, row, lx, col) {

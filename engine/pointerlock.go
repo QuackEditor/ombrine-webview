@@ -272,6 +272,6 @@ func (p *Page) lockedWheel(e platform.WheelEvent) bool {
 		return true
 	}
 	dx, dy := ds.wheelDelta(e)
-	ds.scrollByOpts(el, dx, dy, scrollWheel)
+	ds.scrollByOpts(el, dx, dy, ds.wheelSource(e))
 	return true
 }

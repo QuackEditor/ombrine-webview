@@ -593,9 +593,30 @@ func uaIDSettingsAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
+	if embeddedBuild {
+		return
+	}
+
 	RegisterSettingsSection(SettingsSection{ID: "site-compat", Title: "Site compatibility", TitleMsg: i18n.M("settings.section.site_compat", "Site compatibility"),
 		Group: SettingsGroupSites, Order: 618,
 		Keywords:    "user agent useragent browser identity compatibility chrome edge firefox safari curl wget windows macos linux android ios broken site",
 		KeywordsMsg: i18n.M("uaid.keywords", "browser identity compatibility broken site"),
 		Render:      renderUAIdentitySettings, Action: uaIDSettingsAction})
+}
+
+// hwvSiteInput turns what the user typed ("www.example.com",
+// "https://example.com/x") into a site key ("" if invalid).
+func hwvSiteInput(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 1024 {
+		return ""
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	return canonGPUSite(profile.SiteKey(u))
 }

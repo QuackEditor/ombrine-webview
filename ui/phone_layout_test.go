@@ -152,6 +152,48 @@ func TestPhoneLayoutGeometry(t *testing.T) {
 				t.Errorf("menu has no %q row", id)
 			}
 		}
+
+		// More unfolds the rarer rows in place: still touch-sized, the
+		// sheet scrolls to show them; a second tap folds them again.
+		more := -1
+		for i, it := range items {
+			if it.id == "more" {
+				more = i
+			}
+			if it.id == "print" {
+				t.Error("Print shown before More is unfolded")
+			}
+		}
+		if more < 0 {
+			t.Fatal("menu has no More row")
+		}
+		b.activateItem(items, more, 1)
+		if !b.popupOpen() {
+			t.Fatal("More closed the menu")
+		}
+		items = b.popupItems()
+		r, rows = b.popupRect(items)
+		seen := map[string]bool{}
+		for i, it := range items {
+			if it.focusable() && rows[i].H() < phRowH {
+				t.Errorf("unfolded menu row %q is %v dp tall", it.id, rows[i].H())
+			}
+			if it.id == "savepdf" && (rows[i].Min.Y < r.Min.Y || rows[i].Max.Y > r.Max.Y) {
+				t.Errorf("Save as PDF row %v not scrolled into the sheet %v", rows[i], r)
+			}
+			seen[it.id] = true
+		}
+		for _, id := range []string{"save", "print", "savepdf", "settings"} {
+			if !seen[id] {
+				t.Errorf("unfolded menu has no %q row", id)
+			}
+		}
+		b.activateItem(items, more, 1)
+		for _, it := range b.popupItems() {
+			if it.id == "print" {
+				t.Error("More did not fold its rows again")
+			}
+		}
 	})
 	h.browseShot("ui-phone-menu.png")
 	h.win.Inject(platform.CommandEvent{Name: platform.CommandBack})

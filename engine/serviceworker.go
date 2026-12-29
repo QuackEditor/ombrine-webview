@@ -67,6 +67,10 @@ type swReserved struct {
 // swRegistry returns the page's registry, acquiring it on first use
 // (nil when the page has no scripting). Goroutine-safe.
 func (p *Page) swRegistry() *webapi.SWRegistry {
+	if embeddedBuild {
+		return nil
+	}
+
 	s := &p.sw
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -266,6 +270,10 @@ func swTopKey(u *url.URL) (webapi.SWKey, bool) {
 // swWindowOptions returns the registry and the new document's client
 // for its window (newWebWindow; the loop).
 func (ds *docState) swWindowOptions() (*webapi.SWRegistry, *webapi.SWClient) {
+	if embeddedBuild {
+		return nil, nil
+	}
+
 	p := ds.p
 	if !ds.scripting || ds.url == nil || (ds.url.Scheme != "https" && ds.url.Scheme != "http") {
 		return nil, nil
@@ -341,7 +349,7 @@ func (p *Page) swNavFetch(nav *pendingNav, loader *netload.Loader, ctx context.C
 	nav.perf.begin() // fetchStart precedes the service worker (perftiming.go)
 	r := nav.swReg
 	req := nav.req
-	if r == nil || req.viewSource || req.reader != nil {
+	if embeddedBuild || r == nil || req.viewSource || req.reader != nil {
 		return nav.perf.fetchStream(loader, ctx, nreq)
 	}
 	u := nreq.URL
@@ -460,6 +468,10 @@ func swNetloadResponse(s *webapi.SWFetchResponse) *netload.Response {
 // controller (fetcher.run, after the CSP gate): handled false sends it
 // to the network.
 func swSubresource(ctx context.Context, j *fetchJob, loader *netload.Loader) (*netload.Response, bool, error) {
+	if embeddedBuild {
+		return nil, false, nil
+	}
+
 	if j.req.Dest == netload.DestIframe {
 		return swFrameNavigate(ctx, j, loader)
 	}

@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 // MediaRecorder and BlobEvent (MediaStream Recording), over the Go
