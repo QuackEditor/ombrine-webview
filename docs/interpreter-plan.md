@@ -59,3 +59,9 @@ startup and representative browsing interactions separately from warm
 shell throughput. Repeat promising results on a target device before
 making platform-wide claims. Keep the ordinary fallback and debugger
 semantics intact. Leave inconclusive prototypes out of the landing set.
+
+## Trial log
+
+[First stock comparison and follow-ups](interpreter-pc4.md) cover the nine
+imports and the first call profiles. Isolate regressions before adding
+more work to the dispatch loop.
