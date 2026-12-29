@@ -57,6 +57,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `text-indent` also moves an absolutely positioned box placed where
   the first line starts, and `each-line` indents the line after a
   block inside the text.
+- With `white-space: pre-wrap`, spaces at the end of the text or
+  before a line break stay on the line as far as they fit, so they
+  count in right or centered alignment and in a box sized to its
+  content; and the last character before a line break counts with its
+  full width, so right-aligned `pre-wrap` and `pre-line` text no
+  longer sticks out of its box. Contributed by
+  [@drewwells](https://github.com/drewwells) in
+  [#27](https://github.com/ombrine/ombrine/pull/27).
 
 ### Security
 

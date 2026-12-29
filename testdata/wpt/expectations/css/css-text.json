@@ -1639,52 +1639,22 @@
   "/css/css-text/white-space/pre-float-001.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/pre-wrap-017.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-018.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/pre-wrap-019.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-020.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/pre-wrap-align-center-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-align-center-002.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/pre-wrap-align-center-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-align-end-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-align-end-002.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-align-end-003.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/pre-wrap-align-left-002.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/pre-wrap-align-left-003.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/pre-wrap-align-right-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-align-right-002.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/pre-wrap-align-right-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/pre-wrap-align-start-002.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/pre-wrap-align-start-003.html": {
@@ -1997,9 +1967,6 @@
   "/css/css-text/white-space/white-space-collapse-preserve-breaks-001.xht": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/white-space-intrinsic-size-004.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/white-space-intrinsic-size-005.html": {
    "status": "FAIL"
   },
@@ -2009,15 +1976,8 @@
   "/css/css-text/white-space/white-space-intrinsic-size-014.html": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/white-space-intrinsic-size-017.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/white-space-intrinsic-size-021.html": {
    "fail": [
-    ".container \u003e div 107",
-    ".container \u003e div 115",
-    ".container \u003e div 147",
-    ".container \u003e div 155",
     ".container \u003e div 177",
     ".container \u003e div 178",
     ".container \u003e div 181",
@@ -2045,9 +2005,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-002.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/white-space-pre-wrap-trailing-spaces-021.html": {
