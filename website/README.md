@@ -32,6 +32,7 @@ unit and fuzz tests for the Markdown renderer
 | the third-party list on `licence.html` | the "Summary" section of `THIRD_PARTY_NOTICES.md` |
 | `docs/images/*.png` | copied from `docs/images/`, only the images a page uses |
 | `style.css`, logos, favicons, `CNAME` | `website/static/` (logos and icons copied from `internal/brand/assets`) |
+| `altstore.json`, `altstore-*.png` | `website/static/` (the AltStore Classic/SideStore source, icon and iOS screenshots) |
 
 Every page uses `website/templates/base.html`. The manual pages use
 `website/templates/doc.html`.
@@ -47,6 +48,49 @@ To add a chapter to the manual, add its name to `manual` in
 `cmd/mksite/site.go`.
 
 ## Settings
+
+### AltStore Classic and SideStore
+
+`website/static/altstore.json` is served at
+`https://ombrine.org/altstore.json`. It points to versioned IPA assets in
+GitHub Releases, not to a mutable `latest` download. The initial entry is
+0.5.0 (build 500), checked against the published IPA and `SHA256SUMS`.
+It declares the IPA's `get-task-allow` entitlement and location usage
+description so the installer can show its permissions before signing.
+
+After publishing an iOS release, download its IPA and `SHA256SUMS` into
+the same directory and update the source from those exact files:
+
+```sh
+python3 ios/update-altstore.py /path/to/ombrine-VERSION-ios-unsigned.ipa \
+  --date RELEASE_PUBLICATION_TIMESTAMP --notes /path/to/release-notes.txt
+```
+
+Use an ISO 8601 date, for example `2026-12-28T05:17:30Z`. The helper checks
+the checksum, reads the bundle identifier, version, build, minimum OS,
+entitlements and privacy strings, then puts the release first while
+retaining older entries. It supports the current single-app arm64 IPA;
+extensions or nested bundles require updating the reader first.
+`--check` verifies an existing entry without writing, and `--output FILE`
+creates a review copy instead of changing the source. Commit and push
+the updated source to publish it through the normal website workflow.
+
+The `altstore-*.png` assets are covered by the repository's Apache-2.0
+license. The icon is copied unchanged from `internal/brand/assets`.
+Screenshots are unedited Xcode Simulator captures of tag `v0.5.0`:
+iPhone 17 Pro (1206 x 2622), browsing and the welcome page; iPad Pro
+11-inch (1668 x 2420), browsing. The webpage is Ombrine's own homepage.
+Update screenshots when the released interface changes, and keep their
+dimensions in the JSON in step with the PNGs. Do not use Android captures
+or include personal browsing data.
+
+Check changes with `python3 -m unittest discover -s ios -p test_altstore.py`
+and `go test ./cmd/mksite`. The latter also checks that the published
+source's icon and screenshots exist with the declared dimensions.
+This source is for self-signing with AltStore Classic and SideStore;
+it does not distribute notarized AltStore PAL packages.
+
+### Website configuration
 
 - **GitHub branch.** Links to files in the repository (developer docs,
   "View the source" links) point to the branch in `repoBranch` in

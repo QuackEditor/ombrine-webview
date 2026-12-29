@@ -1,0 +1,63 @@
+{
+  "name": "Ombrine",
+  "identifier": "org.ombrine.source",
+  "sourceURL": "https://ombrine.org/altstore.json",
+  "subtitle": "An independent browser for iPhone and iPad",
+  "description": "Official Ombrine releases for AltStore Classic and SideStore. Install and refresh the app with your own Apple Account.",
+  "website": "https://ombrine.org",
+  "iconURL": "https://ombrine.org/altstore-icon.png",
+  "tintColor": "#248D91",
+  "apps": [
+    {
+      "name": "Ombrine",
+      "bundleIdentifier": "org.ombrine.browser",
+      "developerName": "Ombrine contributors",
+      "subtitle": "A web browser with its own Go engines",
+      "localizedDescription": "Ombrine is an independent web browser with its own HTML, CSS and JavaScript engines written in Go. It does not use Chromium, WebKit or Gecko.\n\nBrowse with tabs, bookmarks, private tabs, a built-in content blocker, reader view and site controls. Save downloads to Files and use the system share sheet. Ombrine sends no telemetry.\n\nThis is an early iOS preview. Some websites may not work correctly, and demanding web applications can be slow. Sound, camera, microphone, GPU WebGL, extensions, DRM playback and browser sync are not supported in this release.\n\nRequires iOS or iPadOS 15 or later. This source is for AltStore Classic and SideStore; apps are signed with your own Apple Account. Free-account signing normally needs refreshing every seven days.",
+      "iconURL": "https://ombrine.org/altstore-icon.png",
+      "tintColor": "#248D91",
+      "category": "utilities",
+      "screenshots": {
+        "iphone": [
+          {
+            "imageURL": "https://ombrine.org/altstore-iphone-browsing.png",
+            "width": 1206,
+            "height": 2622
+          },
+          {
+            "imageURL": "https://ombrine.org/altstore-iphone-welcome.png",
+            "width": 1206,
+            "height": 2622
+          }
+        ],
+        "ipad": [
+          {
+            "imageURL": "https://ombrine.org/altstore-ipad-browsing.png",
+            "width": 1668,
+            "height": 2420
+          }
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.5.0",
+          "buildVersion": "500",
+          "date": "2026-12-28T05:17:30Z",
+          "localizedDescription": "Developer tools open in a separate tab on phones. Browser controls follow the system text size. Faster JavaScript execution, JSON modules and fixes for site controls, keyboard focus, links and text fields.",
+          "downloadURL": "https://github.com/ombrine/ombrine/releases/download/v0.5.0/ombrine-0.5.0-ios-unsigned.ipa",
+          "size": 44733727,
+          "minOSVersion": "15.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "get-task-allow"
+        ],
+        "privacy": {
+          "NSLocationWhenInUseUsageDescription": "Share your location with websites you allow while browsing."
+        }
+      }
+    }
+  ],
+  "news": []
+}

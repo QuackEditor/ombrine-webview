@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
+	"image/png"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +13,76 @@ import (
 	"testing"
 	"time"
 )
+
+func TestAltStoreSourceAndScreenshots(t *testing.T) {
+	dir := buildTestSite(t)
+	data, err := os.ReadFile(filepath.Join(dir, "altstore.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var source struct {
+		SourceURL string `json:"sourceURL"`
+		Apps      []struct {
+			BundleIdentifier string `json:"bundleIdentifier"`
+			IconURL          string `json:"iconURL"`
+			Screenshots      map[string][]struct {
+				ImageURL      string `json:"imageURL"`
+				Width, Height int
+			}
+			Versions []struct {
+				Version, BuildVersion, Date, DownloadURL, MinOSVersion string
+				Size                                                   int64
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &source); err != nil {
+		t.Fatal(err)
+	}
+	if source.SourceURL != "https://ombrine.org/altstore.json" || len(source.Apps) != 1 {
+		t.Fatal("expected the official source with one app")
+	}
+	app := source.Apps[0]
+	if app.BundleIdentifier != "org.ombrine.browser" || len(app.Versions) == 0 {
+		t.Fatal("missing Ombrine releases")
+	}
+	for _, v := range app.Versions {
+		want := "https://github.com/ombrine/ombrine/releases/download/v" + v.Version + "/ombrine-" + v.Version + "-ios-unsigned.ipa"
+		if v.DownloadURL != want || v.BuildVersion == "" || v.MinOSVersion == "" || v.Size <= 0 {
+			t.Errorf("invalid release metadata: %+v", v)
+		}
+		if _, err := time.Parse(time.RFC3339, v.Date); err != nil {
+			if _, err := time.Parse(time.DateOnly, v.Date); err != nil {
+				t.Errorf("invalid release date %q", v.Date)
+			}
+		}
+	}
+	checkImage := func(address string, w, h int) {
+		t.Helper()
+		u, err := url.Parse(address)
+		if err != nil || u.Scheme != "https" || u.Host != "ombrine.org" || filepath.Base(u.Path) != strings.TrimPrefix(u.Path, "/") {
+			t.Fatalf("expected a flat, same-site image URL: %q", address)
+		}
+		f, err := os.Open(filepath.Join(dir, strings.TrimPrefix(u.Path, "/")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		config, err := png.DecodeConfig(f)
+		if err != nil || config.Width != w || config.Height != h {
+			t.Errorf("image %s: got %+v, %v; want %dx%d", address, config, err, w, h)
+		}
+	}
+	checkImage(app.IconURL, 512, 512)
+	for _, device := range []string{"iphone", "ipad"} {
+		shots := app.Screenshots[device]
+		if len(shots) == 0 {
+			t.Errorf("no %s screenshots", device)
+		}
+		for _, shot := range shots {
+			checkImage(shot.ImageURL, shot.Width, shot.Height)
+		}
+	}
+}
 
 const repoRoot = "../.."
 

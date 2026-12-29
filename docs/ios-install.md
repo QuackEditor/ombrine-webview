@@ -202,12 +202,20 @@ below, or one of the other methods on this page.
    **Settings › Privacy & Security › Developer Mode**) and trust your
    developer profile (**Settings › General › VPN & Device Management ›
    Developer App**). See [Before you install](#before-you-install-apple-limits-and-ios-settings).
-6. Copy the verified `ombrine-VERSION-ios-unsigned.ipa` to your iPhone
-   or iPad (for example via AirDrop, Finder/iTunes file sharing, or
-   iCloud Drive) so it is in the **Files** app.
-7. Open **AltStore** on your iPhone or iPad, go to **My Apps**, tap
-   **+**, and select `ombrine-VERSION-ios-unsigned.ipa`. Sign in with
-   your Apple ID if prompted.
+6. In AltStore Classic, open **Sources**, tap **+**, and add Ombrine's
+   official source URL:
+
+   ```text
+   https://ombrine.org/altstore.json
+   ```
+
+7. Open the Ombrine listing, review its permissions, and install it.
+   Sign in with your Apple ID if prompted. The source lists versioned
+   GitHub release downloads and lets AltStore show future updates.
+
+You can still install manually: copy the verified
+`ombrine-VERSION-ios-unsigned.ipa` to Files on your iPhone or iPad, then
+open **My Apps › +** in AltStore and select it.
 
 You can also push an `.ipa` straight from AltServer without installing
 the AltStore app (hold **Option** on macOS or **Shift** on Windows while
@@ -238,6 +246,10 @@ has no 3-app limit.
 apps directly on your iPhone or iPad over Wi-Fi, with no computer needed
 after the initial setup. It is also the only `.ipa` signing tool here
 that supports **Linux** for the initial setup.
+
+After setting up SideStore, add `https://ombrine.org/altstore.json` in
+its **Sources** screen, then install Ombrine from the listing. The same
+source works in AltStore Classic. It is not an AltStore PAL source.
 
 ### What you need
 

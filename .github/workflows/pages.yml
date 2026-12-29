@@ -9,6 +9,8 @@ on:
       - "website/**"
       - "docs/**"
       - "cmd/mksite/**"
+      - "ios/update-altstore.py"
+      - "ios/test_altstore.py"
       - "CHANGELOG.md"
       - "THIRD_PARTY_NOTICES.md"
       - ".github/SECURITY.md"
@@ -37,6 +39,10 @@ jobs:
           cache: false
       - name: Test the generator
         run: go vet ./cmd/mksite && go test ./cmd/mksite
+      - name: Test the AltStore metadata reader
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m unittest discover -s ios -p test_altstore.py
       - name: Build the site
         run: go run ./cmd/mksite -o _site
       - uses: actions/upload-pages-artifact@v3

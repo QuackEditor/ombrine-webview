@@ -427,6 +427,12 @@ GitHub's **Watch › Custom › Releases** or the releases feed
 After uploading, download the files from the release page and run
 `sha256sum -c SHA256SUMS` on them once more.
 
+For an iOS release, also update `website/static/altstore.json` from the
+published IPA with `ios/update-altstore.py`, then commit and publish the
+source through the website workflow. It must name the exact IPA version,
+build, size, minimum OS and permissions. See
+[AltStore source maintenance](../website/README.md#altstore-classic-and-sidestore).
+
 ## Icons
 
 The logo ("Rising tide") lives in `internal/brand/assets/` (SVG sources,
