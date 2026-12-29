@@ -42,6 +42,8 @@ document.addEventListener('DOMContentLoaded', () => report('dcl'))
 			case <-release:
 			case <-r.Context().Done():
 			}
+		case "late":
+			time.Sleep(900 * time.Millisecond)
 		case "gone":
 			time.Sleep(200 * time.Millisecond)
 			http.NotFound(w, r)
@@ -131,7 +133,8 @@ document.head.appendChild(s)</script>` + a,
 			a,
 		"importremoved": `<link id=l rel=stylesheet href="/import-hang.css"><script async src="data:text/javascript,setTimeout(() => l.remove(), 200)"></script>` +
 			a,
-		"async": `<link rel=stylesheet href="/color.css?hang"><script async src="/a.js"></script>`,
+		"shadow": `<div><template shadowrootmode=open><style>@import "/color.css?hang";</style></template></div>` + a,
+		"async":  `<link rel=stylesheet href="/color.css?hang"><script async src="/a.js"></script>`,
 	}
 	srv := sheetScriptServer(t, pages)
 	for name := range pages {
@@ -211,6 +214,76 @@ func TestScriptsSheetWork(t *testing.T) {
 	tp.do(func(d *Doc) { work = d.ds.sheetWork })
 	if work > 8*n {
 		t.Errorf("%d sheets and elements examined for %d <style>+<script> pairs", work, n)
+	}
+}
+
+// Nor does the work after each sheet that arrives grow with the number of
+// sheets, whether the one still awaited comes first or last.
+func TestScriptsSheetArrivalWork(t *testing.T) {
+	const n = 2000
+	setSheetBlockTimeout(t, time.Hour)
+	hang := `<link rel=stylesheet href="/color.css?hang">`
+	style := `<style>` + strings.Repeat(`@import 'data:text/css,';`, n) + `</style>`
+	deferred := `<script defer src="/a.js"></script>`
+	srv := sheetScriptServer(t, map[string]string{
+		"first": hang + style + deferred,
+		"last":  style + hang + deferred,
+	})
+	for _, name := range []string{"first", "last"} {
+		tp := newWebPage(t)
+		tp.Navigate(srv.URL + "/page?" + name)
+		tp.waitFor(name, func(d *Doc) bool {
+			applied := 0
+			for _, sl := range d.ds.imports {
+				if sl.applied {
+					applied++
+				}
+			}
+			return applied == n
+		})
+		tp.do(func(d *Doc) {
+			if !d.ds.sheetWait {
+				t.Errorf("%s: the deferred script does not wait", name)
+			}
+			if d.ds.sheetWork > 8*n {
+				t.Errorf("%s: %d sheets examined for %d @imports", name, d.ds.sheetWork, n)
+			}
+		})
+		tp.Close()
+	}
+}
+
+// What a sheet @imports that arrives after it was given up on does not
+// block scripts.
+func TestScriptsSheetGivenUpImports(t *testing.T) {
+	setSheetBlockTimeout(t, 300*time.Millisecond)
+	srv := sheetScriptServer(t, map[string]string{
+		"p": `<style>@import "/import-hang.css?late";</style><script>report('a')</script><script defer src="/a.js?hang"></script>`,
+	})
+	tp := newWebPage(t)
+	defer tp.Close()
+	tp.Navigate(srv.URL + "/page?p")
+	tp.waitFor("the inner @import", func(d *Doc) bool { return len(d.ds.imports) == 2 })
+	tp.do(func(d *Doc) {
+		for _, sl := range d.ds.imports {
+			if sl.depth == 2 && sl.scriptBlock {
+				t.Error("the @import of a sheet given up on blocks scripts")
+			}
+		}
+	})
+}
+
+// Which <style> texts are parsed early for their @imports; the keyword
+// may be escaped.
+func TestMayImport(t *testing.T) {
+	for text, want := range map[string]bool{
+		`@import "a"`: true, `p{} @IMPORT "a"`: true, `@\69mport "a"`: true, `@i\6dport "a"`: true,
+		`@im\70ort "a"`: true, `@impor\74 "a"`: true, `@media x{} @import "a"`: true,
+		``: false, `@`: false, `@impor`: false, `@media print { p { color: red } }`: false, `p { content: "\69" }`: false,
+	} {
+		if got := mayImport(text); got != want {
+			t.Errorf("%q: %v, want %v", text, got, want)
+		}
 	}
 }
 

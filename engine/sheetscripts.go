@@ -48,7 +48,7 @@ func (ds *docState) sheetsAwaited() bool { return !ds.parseDone || len(ds.deferr
 
 // forgetSheetWait drops the wait state of the document.
 func (ds *docState) forgetSheetWait() {
-	ds.parserStyles, ds.blocking, ds.sheetsDead = nil, nil, 0
+	ds.parserStyles, ds.blocking, ds.blockingAt, ds.sheetsDead = nil, nil, 0, 0
 	ds.sheetWait, ds.sheetTimer, ds.sheetWaitEnded, ds.sheetResumeQueued = false, false, false, false
 	ds.sheetWaitGen++
 }
@@ -116,50 +116,79 @@ func mayImport(text string) bool {
 			return false
 		}
 		text = text[i+1:]
-		if len(text) >= 6 && strings.EqualFold(text[:6], "import") || strings.HasPrefix(text, `\`) ||
-			len(text) > 1 && text[1] == '\\' {
+		if len(text) >= 6 && strings.EqualFold(text[:6], "import") {
+			return true
+		}
+		text = strings.TrimLeft(text, "IMPORTimport")
+		if strings.HasPrefix(text, `\`) {
 			return true
 		}
 	}
 }
 
+// sheetBlocks reports whether the listed load sl is blocking scripts, and
+// whether it is done with and never will again. A sheet whose <link> or
+// <style> was removed, disabled or given another sheet does not block.
+func (ds *docState) sheetBlocks(sl *sheetLoad) (blocks, done bool) {
+	ds.sheetWork++
+	if sl.applied || sl.gaveUp {
+		return false, true
+	}
+	link := sl.link
+	l := sl.owner.link
+	if l != nil {
+		link = l.link
+	}
+	if link != nil {
+		if l == nil {
+			l = sl
+		}
+		if ds.sheets[link] != l {
+			return false, true // removed or loading something else
+		}
+	}
+	if l != nil && l.sheet != nil && l.sheet.Disabled {
+		return false, false
+	}
+	if n := sl.owner.style; n != nil && (!n.IsConnected() || sl.owner.sheet.Disabled) {
+		return false, false
+	}
+	return true, false
+}
+
 // scriptSheets returns the pending loads of the style sheets that are
-// blocking scripts, forgetting those that are done with. A sheet whose
-// <link> or <style> was removed, disabled or given another sheet does not
-// count.
+// blocking scripts, forgetting those that are done with.
 func (ds *docState) scriptSheets() []*sheetLoad {
 	var out []*sheetLoad
 	keep := ds.blocking[:0]
 	for _, sl := range ds.blocking {
-		ds.sheetWork++
-		if sl.applied || sl.gaveUp {
-			continue
+		blocks, done := ds.sheetBlocks(sl)
+		if !done {
+			keep = append(keep, sl)
 		}
-		link := sl.link
-		l := sl.owner.link
-		if l != nil {
-			link = l.link
+		if blocks {
+			out = append(out, sl)
 		}
-		if link != nil {
-			if l == nil {
-				l = sl
-			}
-			if ds.sheets[link] != l {
-				continue // removed or loading something else
-			}
-		}
-		keep = append(keep, sl)
-		if l != nil && l.sheet != nil && l.sheet.Disabled {
-			continue
-		}
-		if n := sl.owner.style; n != nil && (!n.IsConnected() || sl.owner.sheet.Disabled) {
-			continue
-		}
-		out = append(out, sl)
 	}
 	clear(ds.blocking[len(keep):])
-	ds.blocking, ds.sheetsDead = keep, 0
+	ds.blocking, ds.blockingAt, ds.sheetsDead = keep, 0, 0
 	return out
+}
+
+// sheetsBlock reports whether any style sheet is blocking scripts. It
+// starts at the one found last time, so asking after each of many loads
+// does not go through all of them again.
+func (ds *docState) sheetsBlock() bool {
+	for range ds.blocking {
+		if ds.blockingAt >= len(ds.blocking) {
+			ds.blockingAt = 0
+		}
+		if blocks, _ := ds.sheetBlocks(ds.blocking[ds.blockingAt]); blocks {
+			return true
+		}
+		ds.blockingAt++
+	}
+	return false
 }
 
 // giveUpSheets stops the pending sheets from blocking scripts.
@@ -223,7 +252,7 @@ func (ds *docState) waitForSheets() {
 // stopped.
 func (ds *docState) holdForSheets() bool {
 	ds.startStyleImports()
-	if ds.sheetWaitEnded || ds.ctx.Err() != nil || len(ds.scriptSheets()) == 0 {
+	if ds.sheetWaitEnded || ds.ctx.Err() != nil || !ds.sheetsBlock() {
 		ds.sheetWait = false
 		return false
 	}
@@ -255,7 +284,7 @@ func (ds *docState) holdForSheets() bool {
 // is called whenever a sheet load ends or its element goes away, and
 // queues one task at most.
 func (ds *docState) sheetsSettled() {
-	if ds.sheetWait && !ds.sheetResumeQueued && len(ds.scriptSheets()) == 0 {
+	if ds.sheetWait && !ds.sheetResumeQueued && !ds.sheetsBlock() {
 		ds.sheetResumeQueued = ds.post("networking", func() {
 			ds.sheetResumeQueued = false
 			ds.resumeDeferred()
