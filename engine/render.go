@@ -204,7 +204,7 @@ func (p *Page) wantsFrame() bool {
 			}
 			continue
 		}
-		if ds.in.caretVisible() && ds.in.blinkPhase() != ds.in.paintedPhase {
+		if ds.caretVisible() && ds.in.blinkPhase() != ds.in.paintedPhase {
 			return true
 		}
 		// (a hidden page runs no animation frame callbacks: hiddentrim.go)
@@ -556,7 +556,7 @@ func (p *Page) renderStep() {
 	animOnly := !p.dirty && ds.animPending && !ds.animFull
 	docs = p.allDocs()
 	for _, d := range docs {
-		if d.renderVer() != d.frameVer || d.resGen != d.frameRes || d.in.caretVisible() && d.in.blinkPhase() != d.in.paintedPhase {
+		if d.renderVer() != d.frameVer || d.resGen != d.frameRes || d.caretVisible() && d.in.blinkPhase() != d.in.paintedPhase {
 			animOnly = false
 		}
 		if d != ds && (d.animPending || d.animFull) {
@@ -570,7 +570,7 @@ func (p *Page) renderStep() {
 		if d.renderVer() != d.frameVer || d.resGen != d.frameRes {
 			content = true
 		}
-		if d != ds && (d.animPending || d.animFull || d.in.caretVisible() && d.in.blinkPhase() != d.in.paintedPhase) {
+		if d != ds && (d.animPending || d.animFull || d.caretVisible() && d.in.blinkPhase() != d.in.paintedPhase) {
 			content = true
 		}
 	}
@@ -849,7 +849,7 @@ func (ds *docState) paintEditing(c *gfx.Canvas) {
 		c.Restore()
 		return
 	}
-	on := in.winFocused && in.blinkPhase() == 0
+	on := ds.doc.HasFocus() && in.blinkPhase() == 0
 	if on && s0 == s1 && !n.IsReadOnly() {
 		cr := ds.caretRect(n, g, r, in.caret)
 		cr.Max.X = cr.Min.X + math.Max(1, 1/ds.p.dpr)

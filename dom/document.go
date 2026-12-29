@@ -107,6 +107,8 @@ type Document struct {
 
 	// focusUnindicated: see SetFocusIndicated.
 	focusUnindicated bool
+	windowBlurred    bool
+	focusVisible     bool // restore :focus-visible when the window regains focus
 
 	// modals are the modal dialogs in top layer order (toplayer.go);
 	// inertAttr: an HTML element of the document had an inert attribute.

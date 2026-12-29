@@ -60,7 +60,7 @@ func TestOverlayDamageCESpellingAndPopup(t *testing.T) {
 					if act != nil {
 						act(d)
 					}
-					ds.in.winFocused = true
+					ds.doc.SetWindowFocused(true)
 					ds.in.blinkStart = time.Now().Add(-time.Duration(phase) * caretBlink)
 					st := snap(ds.p)
 					tileStep(t, d, what, tiledMode)

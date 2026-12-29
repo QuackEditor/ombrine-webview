@@ -57,7 +57,6 @@ type inputState struct {
 	validation   string // reported bad input on the focused control
 	blinkStart   time.Time
 	selecting    bool
-	winFocused   bool
 	paintedPhase int
 
 	drag            *scrollDrag
@@ -111,8 +110,9 @@ func (in *inputState) blinkPhase() int {
 	return int((time.Since(in.blinkStart) / caretBlink) % 2)
 }
 
-func (in *inputState) caretVisible() bool {
-	return (in.editNode != nil || in.ceHost != nil || in.cb) && in.winFocused
+func (ds *docState) caretVisible() bool {
+	in := &ds.in
+	return (in.editNode != nil || in.ceHost != nil || in.cb) && ds.doc.HasFocus()
 }
 
 func (in *inputState) nodeRemoved(ds *docState, root *dom.Node) {
@@ -149,6 +149,20 @@ func (p *Page) handleInput(ev platform.Event) {
 	}
 	defer p.platInputPost(ev)
 	switch e := ev.(type) {
+	case platform.FocusEvent:
+		p.windowBlurred = !e.Focused
+		if !e.Focused {
+			p.pointerLockLost() // pointerlock.go: the window lost focus
+		}
+		for _, d := range p.allDocs() {
+			if !e.Focused {
+				d.in.scrollKey = ""
+			}
+			d.doc.SetWindowFocused(e.Focused)
+			d.in.blinkStart = time.Now()
+		}
+		p.dirty = true
+		return
 	case platform.ResizeEvent:
 		p.resize(e.W, e.H)
 		return
@@ -195,18 +209,6 @@ func (p *Page) handleInput(ev platform.Event) {
 		kd.handleKey(e)
 	case platform.TouchEvent:
 		p.handleTouch(e) // touch.go
-	case platform.FocusEvent:
-		if !e.Focused {
-			p.pointerLockLost() // pointerlock.go: the window lost focus
-		}
-		for _, d := range p.allDocs() {
-			if !e.Focused {
-				d.in.scrollKey = ""
-			}
-			d.in.winFocused = e.Focused
-			d.in.blinkStart = time.Now()
-		}
-		p.dirty = true
 	}
 }
 
@@ -905,7 +907,6 @@ func (ds *docState) focus(n *dom.Node, keyboard bool) {
 			ds.in.anchor = 0
 		}
 		ds.in.blinkStart = time.Now()
-		ds.in.winFocused = true
 	}
 	ds.ceFocused(n, true)
 	ds.p.dirty = true
@@ -955,7 +956,6 @@ func (ds *docState) focusChangedByScript(n *dom.Node) {
 		l := len([]rune(v))
 		ds.in.caret, ds.in.anchor = l, l
 		ds.in.blinkStart = time.Now()
-		ds.in.winFocused = true
 	}
 	ds.ceFocused(n, true)
 	ds.p.dirty = true

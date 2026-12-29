@@ -343,7 +343,7 @@ func (w *Window) installDocument() {
 		}
 		return js.Null
 	})
-	d.Method("hasFocus", 0, func(c *Call) js.Value { return Bool(doc(c) == w.doc) })
+	d.Method("hasFocus", 0, func(c *Call) js.Value { return Bool(doc(c) == w.doc && w.doc.HasFocus()) })
 	d.Getter("activeElement", func(c *Call) js.Value { return w.Wrap(doc(c).ActiveElement()) })
 	d.Prop("designMode", func(c *Call) js.Value { return Str("off") }, func(c *Call, v js.Value) {})
 	// clipboard commands (clipboard.go) and the editing commands the

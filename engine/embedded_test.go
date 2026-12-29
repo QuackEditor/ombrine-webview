@@ -1,8 +1,12 @@
 package engine
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
+
+	"browser/platform"
 )
 
 func TestEmbeddedDocument(t *testing.T) {
@@ -62,4 +66,40 @@ func TestEmbeddedOverlayScrollbars(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("missing indicator")
 	}
+}
+
+func TestEmbeddedHostFocus(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	p := NewPage(Config{Width: 240, Height: 120, ScriptingEnabled: true, Embedded: &EmbeddedDocument{
+		HTML: `<form><textarea id="prompt">hello</textarea><input id="other"></form>
+ <script>document.getElementById("prompt").focus()</script>`,
+	}})
+	defer p.Close()
+	if err := p.WaitIdle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check := func(focused bool, field string) {
+		t.Helper()
+		var blink bool
+		if !p.do(ctx, "user-interaction", func(d *Doc) { blink = d.ds.caretVisible() }) {
+			t.Fatal("waiting for focus")
+		}
+		got, err := p.AgentEval(ctx, `[document.hasFocus(),document.activeElement.id,document.activeElement.matches(':focus'),document.querySelector('form').matches(':focus-within')]`, nil, 1024)
+		want := fmt.Sprintf("[%t,%q,%t,%t]", focused, field, focused, focused)
+		if err != nil || got != want || blink != focused {
+			t.Fatalf("focus = %s, blink = %t, want %s: %v", got, blink, want, err)
+		}
+	}
+	check(false, "prompt")
+	p.SendInput(platform.FocusEvent{Focused: true})
+	check(true, "prompt")
+	p.SendInput(platform.FocusEvent{Focused: false})
+	check(false, "prompt")
+	if _, err := p.AgentEval(ctx, `document.getElementById('other').focus()`, nil, 1024); err != nil {
+		t.Fatal(err)
+	}
+	check(false, "other")
+	p.SendInput(platform.FocusEvent{Focused: true})
+	check(true, "other")
 }
