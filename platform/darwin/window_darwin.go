@@ -352,6 +352,7 @@ func (w *Window) Close() error {
 	}
 	w.closed = true
 	w.mu.Unlock()
+	w.closeMedia()       // Now Playing (mediacontrols_darwin.go)
 	w.dialogs.closeAll() // their replies: cancelled
 	_ = mainSync(func() {
 		app.mu.Lock()
