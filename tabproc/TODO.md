@@ -19,10 +19,6 @@
   do not load; fail-closed). Give them an opaque broker record (the
   engine reports the frame; the broker records it opaque under its
   parent) and have the engine use it.
-- The PermState after a document's head is a snapshot: a KPermState
-  sent by a refresh in the moment after it may be applied before it,
-  leaving the tab's view of the decisions stale until the next change
-  (the browser still decides). A sequence number would order them.
 - Pointer Lock and fullscreen refuse opaque documents (a data: page, a
   sandboxed iframe with allow-pointer-lock): the broker records them
   with no origin, where the engine reports "null". Allow them once the

@@ -163,7 +163,9 @@ type Tab struct {
 	perm permState   // perm.go
 	capt captState   // capture.go
 	pl   pointerLock // pointerlock.go
-	fs   pointerLock // fullscreen (pointerlock.go)
+	// permSeq numbers the PermStates sent (under stateMu).
+	permSeq uint64
+	fs      pointerLock // fullscreen (pointerlock.go)
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -755,6 +757,8 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 				st = t.o.PermState(top.Origin)
 				st.Origin = top.Origin
 			}
+			t.permSeq++
+			st.Seq = t.permSeq
 			perms = st.Encode()
 		}
 		t.stateMu.Unlock()

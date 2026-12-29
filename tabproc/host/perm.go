@@ -112,6 +112,8 @@ func (t *Tab) sendPermState() {
 		st = t.o.PermState(top.Origin)
 		st.Origin = top.Origin
 	}
+	t.permSeq++ // under stateMu, as for a document's head
+	st.Seq = t.permSeq
 	t.mux.Notify(proto.KPermState, st.Encode())
 }
 

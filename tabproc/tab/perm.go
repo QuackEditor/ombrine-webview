@@ -65,6 +65,7 @@ type perms struct {
 	mu     sync.Mutex
 	origin string          // the seeded origin
 	state  proto.PermState // its decisions, as seeded
+	seq    uint64          // the last state's PermState.Seq
 	notify map[uint64]func(engine.NotificationEvent)
 }
 
@@ -83,6 +84,10 @@ func toggle(d uint8) profile.Toggle {
 func (t *tab) permState(s proto.PermState) {
 	t.perm.mu.Lock()
 	defer t.perm.mu.Unlock()
+	if s.Seq <= t.perm.seq {
+		return // sent before the state applied last
+	}
+	t.perm.seq = s.Seq
 	if s.Origin != "" && s.Origin == t.perm.origin {
 		// The same site again (its decisions changed): set only what
 		// changed, so a page's grants and watches are kept otherwise
