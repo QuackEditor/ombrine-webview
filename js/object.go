@@ -865,11 +865,17 @@ func (o *Object) invalidateWatchedProto() {
 // A growing object keeps its original inline storage for its lifetime.
 // Drop the old references once append has copied the values out.
 func (o *Object) appendSlot(v Value) {
+	if len(o.slots) == cap(o.slots) {
+		o.growSlot(v)
+		return
+	}
+	o.slots = append(o.slots, v)
+}
+
+func (o *Object) growSlot(v Value) {
 	old := o.slots
 	o.slots = append(old, v)
-	if len(old) == cap(old) {
-		o.clearOldInline(old, o.slots)
-	}
+	o.clearOldInline(old, o.slots)
 }
 
 // addSlot appends a new named property to the shape.
