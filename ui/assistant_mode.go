@@ -233,21 +233,26 @@ func (b *Browser) yoloTexts(p *painter, w float64) [4][]string {
 		bp.face = b.as.bold
 	}
 	return [4][]string{
-		wrapLines(&bp, i18n.T("assistant_mode.yolo_title", "Turn on YOLO mode?"), w, 3),
+		wrapLines(&bp, i18n.T("assistant_mode.yolo_title", "Let the assistant act without asking?"), w, 3),
 		wrapLines(p, yoloWarningText(), w, 30),
 		wrapLines(&ds, yoloNoteText(), w, 30),
-		wrapLines(p, i18n.T("assistant_mode.yolo_risks", "I understand the risks"), w-28, 2),
+		wrapLines(p, yoloRisksText(), w-28, 3),
 	}
 }
 
 // yoloNoteText is the YOLO dialog's note under the warning.
 func yoloNoteText() string {
-	return i18n.T("assistant_mode.yolo_note", "For this chat only. Stop always works; every action is in the activity log.")
+	return i18n.T("assistant_mode.yolo_note", "For this chat only. Stop ends it at any time, and every action is in the activity log.")
 }
 
 // yoloWarningText is the YOLO dialog's warning.
 func yoloWarningText() string {
-	return i18n.T("assistant_mode.yolo_warning", "The assistant will act without asking: it can submit forms, buy things, download files and send page data to other sites. Prompt injection on any page you visit can take over.")
+	return i18n.T("assistant_mode.yolo_warning", "In YOLO mode the assistant never asks before acting. Any page it reads can hide instructions that take control of it (prompt injection). It then acts as you on every site where you are signed in. It could:\n• send messages, emails or posts in your name;\n• buy things or pay on sites that keep your card;\n• delete your data on websites;\n• send what it has read (pages, your open tabs) to other sites;\n• download files to your computer.\nYou may not notice until it is done. Use YOLO only for tasks where none of this would matter, ideally in a container where you are not signed in to anything.")
+}
+
+// yoloRisksText is the label of the YOLO dialog's checkbox.
+func yoloRisksText() string {
+	return i18n.T("assistant_mode.yolo_risks", "I understand that a web page could make the assistant do these things")
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +355,7 @@ func (b *Browser) setAssistMode(id string) {
 		md.dlg = &yoloDialog{}
 		b.as.focus = true
 		b.as.kf, b.as.kfRing = "yolo:check", true
-		b.assistAnnounce(i18n.T("assistant_mode.yolo_title", "Turn on YOLO mode?")+" "+yoloWarningText(), true)
+		b.assistAnnounce(i18n.T("assistant_mode.yolo_title", "Let the assistant act without asking?")+" "+yoloWarningText(), true)
 	}
 }
 

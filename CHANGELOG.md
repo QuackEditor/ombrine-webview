@@ -24,6 +24,13 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Contributed by [@slavaolesik](https://github.com/slavaolesik) in
   [#25](https://github.com/ombrine/ombrine/pull/25).
 
+### Changed
+
+- The AI assistant's YOLO warning now spells out what a page could make
+  the assistant do while you are signed in (send messages in your name,
+  buy things, delete your data, send what it read elsewhere, download
+  files), and its checkbox says so instead of "I understand the risks".
+
 ### Fixed
 
 - Small touchpad movements on Linux (X11) are no longer lost, and
