@@ -261,3 +261,21 @@ func TestWebkitScrollbarOverlay(t *testing.T) {
 		}
 	}
 }
+
+func TestScrollbarShadowClip(t *testing.T) {
+	_, _, tr, _ := sbPage(t, `<!doctype html><style>
+ body{margin:0;background:white}
+ div{width:100px;height:100px;overflow:auto}
+ div::-webkit-scrollbar{width:10px}
+ div::-webkit-scrollbar-thumb{background:red;box-shadow:0 0 0 24px lime}
+ </style><div><section style="height:300px"></section></div>`)
+	img := sbPaint(tr, 200, 200)
+	if got := rgbAt(img, 95, 10); got != [3]uint8{255, 0, 0} {
+		t.Fatalf("thumb %v", got)
+	}
+	for _, x := range []int{80, 110} {
+		if got := rgbAt(img, x, 10); got != [3]uint8{255, 255, 255} {
+			t.Errorf("shadow escaped bar at x=%d: %v", x, got)
+		}
+	}
+}

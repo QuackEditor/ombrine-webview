@@ -629,30 +629,25 @@ func rangeThumbWidth(ps *css.ComputedStyle, width float64) float64 {
 	return math.Max(0, fc.LengthOr(ps.Width, width, 16))
 }
 
-// paintSliderParts returns whether a custom thumb replaces the native one.
-func (p *painter) paintSliderParts(b *Box, r geom.Rect, fraction float64) bool {
-	if p.t.r == nil {
-		return false
-	}
-	track := p.t.r.PseudoBox(b.Node, css.PseudoSliderTrack)
+// sliderRects gives paint and damage tracking the same part geometry.
+// Without a styled track, the thumb is centered before applying its margin.
+func (parts *replaced) sliderRects(r geom.Rect, fraction float64) (track, thumb geom.Rect) {
 	cy := r.Min.Y + r.H()/2
-	h := r.H()
-	if track != nil {
-		h = fc.LengthOr(track.Height, r.H(), h)
-		p.paintPart(b, track, geom.RectXYWH(r.Min.X, cy-h/2, r.W(), h))
+	if ps := parts.track; ps != nil {
+		h := math.Max(0, fc.LengthOr(ps.Height, r.H(), r.H()))
+		track = geom.RectXYWH(r.Min.X, cy-h/2, r.W(), h)
 	}
-	thumb := p.t.r.PseudoBox(b.Node, css.PseudoSliderThumb)
-	if thumb == nil {
-		return false
+	if ps := parts.thumb; ps != nil {
+		w := rangeThumbWidth(ps, r.W())
+		h := math.Max(0, fc.LengthOr(ps.Height, r.H(), 16))
+		y := cy - h/2
+		if parts.track != nil {
+			y = track.Min.Y
+		}
+		y += fc.LengthOr(ps.MarginTop, r.W(), 0)
+		thumb = geom.RectXYWH(r.Min.X+math.Max(0, r.W()-w)*fraction, y, w, h)
 	}
-	w := rangeThumbWidth(thumb, r.W())
-	th := fc.LengthOr(thumb.Height, r.H(), 16)
-	y := cy - th/2
-	if track != nil {
-		y = cy - h/2 + fc.LengthOr(thumb.MarginTop, r.W(), 0)
-	}
-	p.paintPart(b, thumb, geom.RectXYWH(r.Min.X+(r.W()-w)*fraction, y, w, th))
-	return true
+	return
 }
 
 func (p *painter) paintRange(b *Box, r geom.Rect) {
@@ -675,9 +670,12 @@ func (p *painter) paintRange(b *Box, r geom.Rect) {
 	cy := r.Min.Y + r.H()/2
 	pal := p.t.ctl(b.Style)
 	accent := pal.accentOf(b.Style)
-	tx := r.Min.X + 8 + (r.W()-16)*t
+	tx := r.Min.X + 8 + math.Max(0, r.W()-16)*t
 	if b.Style.Appearance == css.AppearanceNone {
-		if p.paintSliderParts(b, r, t) {
+		track, thumb := b.repl.sliderRects(r, t)
+		p.paintPart(b, b.repl.track, track)
+		if b.repl.thumb != nil {
+			p.paintPart(b, b.repl.thumb, thumb)
 			return
 		}
 		// Without a thumb rule the native thumb remains visible.
