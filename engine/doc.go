@@ -142,6 +142,21 @@ type docState struct {
 	corsPreloads map[corsPreloadKey]*corsPreload
 	sheets       map[*dom.Node]*sheetLoad
 	imports      map[*css.ImportRule]*sheetLoad
+	// script-blocking style sheets (sheetscripts.go): parser-inserted
+	// <style> elements not yet looked at for @import; the loads that may
+	// block scripts; whether the deferred scripts wait, whether the limit
+	// on that wait runs or has passed, and whether their resumption is
+	// queued; sheetWork counts the elements and loads examined (tests)
+	parserStyles      []*dom.Node
+	blocking          []*sheetLoad
+	sheetWait         bool
+	sheetTimer        bool
+	sheetWaitEnded    bool
+	sheetResumeQueued bool
+	sheetWaitGen      int  // counts the waits started afresh
+	sheetsDead        int  // entries of blocking that may be done with
+	reopened          bool // reopen.go
+	sheetWork         int
 	// sheetProv maps every style sheet object parsed from a fetched
 	// response (<link> and @import) to its load, whose provenance
 	// (recorded when the response arrived) decides CSSOM cssRules access
@@ -1070,6 +1085,7 @@ func (ds *docState) afterDeferred() {
 		return
 	}
 	ds.dclFired = true
+	ds.forgetSheetWait() // nothing waits for a style sheet any more
 	ds.win.FireLifecycle("DOMContentLoaded")
 	ds.checkpoint()
 	if ds.restoreScroll != nil || ds.restoreDone {
@@ -1094,6 +1110,7 @@ func (ds *docState) removeBlocker() {
 	if ds.loadBlockers > 0 {
 		ds.loadBlockers--
 	}
+	ds.sheetsSettled()
 	ds.checkLoad()
 }
 
@@ -1427,6 +1444,7 @@ func (ds *docState) nodeInserted(root *dom.Node) {
 			case "style":
 				ds.styleChanged()
 				ds.cspStyleNoted(n) // csp.go
+				ds.noteParserStyle(n)
 			case "meta":
 				if v, _ := n.GetAttribute("http-equiv"); strings.EqualFold(v, "refresh") {
 					ds.metaRefresh(n)
@@ -1488,9 +1506,12 @@ func (ds *docState) nodeRemoved(root *dom.Node) {
 					sl.applied = true
 					ds.removeBlocker()
 				}
+				ds.sheetDone()
+				ds.sheetsSettled() // its @imports block no more
 			}
 		case n.IsHTMLElement("style"):
 			ds.styleChanged()
+			ds.sheetsSettled()
 		case n.IsHTMLElement("img"):
 			ds.parkImg(n) // the element keeps its current request (imgnode.go)
 			delete(ds.imgPending, n)
@@ -1522,6 +1543,7 @@ func (ds *docState) nodeRemoved(root *dom.Node) {
 func (ds *docState) childrenChanged(t *dom.Node) {
 	switch {
 	case t.IsHTMLElement("style") || t.Namespace == dom.NamespaceSVG && t.LocalName == "style":
+		ds.styleReplaced(t)
 		ds.styleChanged()
 		ds.cspStyleNoted(t) // csp.go
 	case t.IsHTMLElement("script") && !t.ParserInserted() && !t.ScriptAlreadyStarted() && t.IsConnected():

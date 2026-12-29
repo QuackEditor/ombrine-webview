@@ -740,6 +740,9 @@ func (w *Window) documentOpen(d *dom.Document) {
 	if w.openParser != nil {
 		return
 	}
+	if h, ok := w.host.(DocumentOpener); ok {
+		h.DocumentOpened()
+	}
 	for d.FirstChild != nil {
 		d.RemoveChild(d.FirstChild)
 	}

@@ -125,6 +125,13 @@ type DocumentCloser interface {
 	DocumentClosed()
 }
 
+// DocumentOpener may be implemented by a Host to be told that
+// document.open() is replacing the document's content: what was left to
+// run for the replaced document belongs to it, not to the new one.
+type DocumentOpener interface {
+	DocumentOpened()
+}
+
 // FormSubmitter is implemented by hosts that can submit POST forms.
 type FormSubmitter interface {
 	SubmitForm(s FormSubmission)

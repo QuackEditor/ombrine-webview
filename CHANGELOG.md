@@ -46,6 +46,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   match-parent` aligns its text to the right.
 - Text cut short by `text-overflow: ellipsis` keeps each letter
   together with its accents.
+- Scripts that a page defers, module scripts included, wait up to 10
+  seconds for its style sheets and the ones those import, so start-up
+  code measures the styled page.
+- A page's pending deferred scripts no longer run in content that
+  `document.open()` or `document.write()` put in its place.
 - `text-transform: uppercase` and `lowercase` follow the page's
   language and Unicode's full case rules: ß becomes SS, a final Greek
   sigma becomes ς, and Turkish text keeps its dotted and dotless i.

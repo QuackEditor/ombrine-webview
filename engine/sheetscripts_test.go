@@ -1,0 +1,356 @@
+package engine
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// sheetScriptServer serves pages for the script-blocking style sheet
+// tests: /page?<name> is pages[name]; a .css path with ?slow answers after
+// a while, with ?hang only when the test ends, with ?gone never succeeds.
+func sheetScriptServer(t *testing.T, pages map[string]string) *httptest.Server {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.RawQuery
+		if strings.HasSuffix(r.URL.Path, ".js") {
+			if q == "hang" {
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			}
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write([]byte(`report('` + strings.Trim(r.URL.Path, "/.js") + `')`))
+			return
+		}
+		if !strings.HasSuffix(r.URL.Path, ".css") {
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><head><script>
+function report(n) { console.log(n + ' ' + getComputedStyle(document.documentElement).color) }
+document.addEventListener('DOMContentLoaded', () => report('dcl'))
+</script>` + pages[q]))
+			return
+		}
+		switch q {
+		case "slow":
+			time.Sleep(400 * time.Millisecond)
+		case "hang":
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		case "gone":
+			time.Sleep(200 * time.Millisecond)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/css")
+		switch r.URL.Path {
+		case "/import-slow.css":
+			w.Write([]byte(`@import "color.css?slow";`))
+		case "/import-hang.css":
+			w.Write([]byte(`@import "color.css?hang";`))
+		default:
+			w.Write([]byte("html { color: rgb(1, 2, 3) }"))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	return srv
+}
+
+func sheetScriptRun(t *testing.T, url string, want int) string {
+	t.Helper()
+	tp := newWebPage(t)
+	defer tp.Close()
+	tp.Navigate(url)
+	tp.waitFor(url, func(*Doc) bool { return len(tp.logs.get("log ")) >= want })
+	var got []string
+	for _, l := range tp.logs.get("log ") {
+		got = append(got, strings.NewReplacer("rgb(1, 2, 3)", "styled", "rgb(0, 0, 0)", "plain").Replace(l))
+	}
+	return strings.Join(got, ", ")
+}
+
+func setSheetBlockTimeout(t *testing.T, d time.Duration) {
+	old := sheetBlockTimeout
+	sheetBlockTimeout = d
+	t.Cleanup(func() { sheetBlockTimeout = old })
+}
+
+// Deferred and module scripts wait for script-blocking style sheets, in
+// order and before DOMContentLoaded; so do parser-blocking scripts for
+// the sheets a <link> or a <style> @imports.
+func TestScriptsWaitForSheets(t *testing.T) {
+	deferred := `<script defer src="/a.js"></script><script type=module>report('b')</script>` +
+		`<script type=module src="/c.js"></script><script defer src="/d.js"></script>`
+	pages := map[string]string{
+		"defer":        `<link rel=stylesheet href="/color.css?slow">` + deferred,
+		"deferimport":  `<link rel=stylesheet href="/import-slow.css">` + deferred,
+		"deferstyle":   `<style>@import "/color.css?slow";</style>` + deferred,
+		"after":        deferred + `<link rel=stylesheet href="/color.css?slow">`,
+		"importinline": `<link rel=stylesheet href="/import-slow.css"><script>report('a')</script>`,
+		"importsrc":    `<link rel=stylesheet href="/import-slow.css"><script src="/a.js"></script>`,
+		"style":        `<style>@import "/color.css?slow";</style><script>report('a')</script>`,
+		"nested":       `<style>@import "/import-slow.css";</style><script>report('a')</script>`,
+	}
+	all := "a styled, b styled, c styled, d styled, dcl styled"
+	want := map[string]string{
+		"defer": all, "deferimport": all, "deferstyle": all, "after": all,
+		"importinline": "a styled, dcl styled", "importsrc": "a styled, dcl styled",
+		"style": "a styled, dcl styled", "nested": "a styled, dcl styled",
+	}
+	srv := sheetScriptServer(t, pages)
+	for name, w := range want {
+		if got := sheetScriptRun(t, srv.URL+"/page?"+name, strings.Count(w, ",")+1); got != w {
+			t.Errorf("%s: %s, want %s", name, got, w)
+		}
+	}
+}
+
+// Sheets that do not block scripts, fail, or are removed do not hold
+// deferred scripts back; async scripts never wait.
+func TestScriptsNotHeldBySheets(t *testing.T) {
+	setSheetBlockTimeout(t, time.Hour)
+	a := `<script defer src="/a.js"></script>`
+	pages := map[string]string{
+		"print":       `<link rel=stylesheet href="/color.css?hang" media=print>` + a,
+		"disabled":    `<link rel=stylesheet href="/color.css?hang" disabled>` + a,
+		"alternate":   `<link rel="alternate stylesheet" href="/color.css?hang" title=x>` + a,
+		"importmedia": `<style>@import "/color.css?hang" print;</style>` + a,
+		"inserted": `<script>var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/color.css?hang'
+document.head.appendChild(l)</script>` + a,
+		"insertedstyle": `<script>var s = document.createElement('style'); s.textContent = '@import "/color.css?hang";'
+document.head.appendChild(s)</script>` + a,
+		"gone":       `<link rel=stylesheet href="/color.css?gone">` + a,
+		"importgone": `<style>@import "/color.css?gone";</style>` + a,
+		"removed": `<link id=l rel=stylesheet href="/color.css?hang"><script async src="data:text/javascript,setTimeout(() => l.remove(), 200)"></script>` +
+			a,
+		"importremoved": `<link id=l rel=stylesheet href="/import-hang.css"><script async src="data:text/javascript,setTimeout(() => l.remove(), 200)"></script>` +
+			a,
+		"async": `<link rel=stylesheet href="/color.css?hang"><script async src="/a.js"></script>`,
+	}
+	srv := sheetScriptServer(t, pages)
+	for name := range pages {
+		want := "a plain, dcl plain"
+		if name == "async" {
+			want = "dcl plain, a plain"
+		}
+		got := sheetScriptRun(t, srv.URL+"/page?"+name, 2)
+		if got != want && !(name == "async" && got == "a plain, dcl plain") {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+}
+
+// A sheet that never answers holds scripts back for sheetBlockTimeout only.
+func TestScriptsSheetTimeout(t *testing.T) {
+	setSheetBlockTimeout(t, 500*time.Millisecond)
+	pages := map[string]string{
+		"defer":  `<link rel=stylesheet href="/color.css?hang"><script defer src="/a.js"></script><script defer src="/b.js"></script>`,
+		"import": `<style>@import "/color.css?hang";</style><script>report('a')</script><script defer src="/b.js"></script>`,
+	}
+	srv := sheetScriptServer(t, pages)
+	for name := range pages {
+		start := time.Now()
+		if got, want := sheetScriptRun(t, srv.URL+"/page?"+name, 3), "a plain, b plain, dcl plain"; got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+		if d := time.Since(start); d < 500*time.Millisecond {
+			t.Errorf("%s: did not wait (%v)", name, d)
+		}
+	}
+}
+
+// Stop ends the wait of the deferred scripts: the fetched ones run and
+// DOMContentLoaded fires.
+func TestScriptsSheetStop(t *testing.T) {
+	setSheetBlockTimeout(t, time.Hour)
+	srv := sheetScriptServer(t, map[string]string{
+		"p": `<link rel=stylesheet href="/color.css?hang"><script defer src="/a.js"></script>`,
+	})
+	tp := newWebPage(t)
+	defer tp.Close()
+	tp.Navigate(srv.URL + "/page?p")
+	tp.waitFor("deferred scripts held", func(d *Doc) bool {
+		return d.ds.sheetWait && len(d.ds.deferred) == 1 && d.ds.deferred[0].fut.ready()
+	})
+	tp.Stop()
+	tp.waitFor("script and DOMContentLoaded", func(*Doc) bool { return len(tp.logs.get("log ")) >= 2 })
+}
+
+// A <style> whose media does not match does not block for its @imports.
+func TestScriptsStyleMedia(t *testing.T) {
+	setSheetBlockTimeout(t, time.Hour)
+	style := `<style media=print>@import "/color.css?hang";</style>`
+	srv := sheetScriptServer(t, map[string]string{
+		"defer":  style + `<script defer src="/a.js"></script>`,
+		"inline": style + `<script>report('a')</script>`,
+	})
+	for _, name := range []string{"defer", "inline"} {
+		if got, want := sheetScriptRun(t, srv.URL+"/page?"+name, 2), "a plain, dcl plain"; got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+}
+
+// The work to find the blocking sheets before each script does not grow
+// with the number of <style> elements and @imports already dealt with.
+func TestScriptsSheetWork(t *testing.T) {
+	const n = 200
+	srv := sheetScriptServer(t, map[string]string{
+		"p": strings.Repeat(`<style>@import 'data:text/css,';</style><script>1</script>`, n) + `<script>report('a')</script>`,
+	})
+	tp := newWebPage(t)
+	defer tp.Close()
+	tp.load(srv.URL + "/page?p")
+	var work int
+	tp.do(func(d *Doc) { work = d.ds.sheetWork })
+	if work > 8*n {
+		t.Errorf("%d sheets and elements examined for %d <style>+<script> pairs", work, n)
+	}
+}
+
+// A sheet that has used up the wait of one script does not hold the next
+// ones, nor do the sheets it @imports.
+func TestScriptsSheetGivenUp(t *testing.T) {
+	const limit = 500 * time.Millisecond
+	setSheetBlockTimeout(t, limit)
+	scripts := strings.Repeat(`<script>report('a')</script>`, 6)
+	srv := sheetScriptServer(t, map[string]string{
+		"import": `<style>@import "/color.css?hang";</style>` + scripts,
+		"link":   `<link rel=stylesheet href="/color.css?hang">` + scripts,
+		"defer":  `<link rel=stylesheet href="/import-hang.css"><script>report('a')</script><script defer src="/a.js"></script>`,
+	})
+	for name, logs := range map[string]int{"import": 7, "link": 7, "defer": 3} {
+		start := time.Now()
+		sheetScriptRun(t, srv.URL+"/page?"+name, logs)
+		if d := time.Since(start); d < limit || d > 2*limit+limit/2 {
+			t.Errorf("%s: scripts took %v, want one wait of %v", name, d, limit)
+		}
+	}
+}
+
+// A <style> whose text was replaced, or whose sheet was disabled, no
+// longer blocks for the @imports it had.
+func TestScriptsStyleReplacedOrDisabled(t *testing.T) {
+	setSheetBlockTimeout(t, time.Hour)
+	page := func(change string) string {
+		return `<style id=s>@import "/color.css?hang";</style><script async src="data:text/javascript,setTimeout(() => { ` +
+			change + ` }, 200)"></script><script defer src="/a.js"></script>`
+	}
+	srv := sheetScriptServer(t, map[string]string{
+		"replaced":      page(`s.textContent = ''`),
+		"edited":        page(`s.firstChild.data = 'p {}'`),
+		"disabledsheet": page(`s.sheet.disabled = true`),
+		"removed":       page(`s.remove()`),
+	})
+	for _, name := range []string{"replaced", "edited", "disabledsheet", "removed"} {
+		t.Run(name, func(t *testing.T) {
+			if got, want := sheetScriptRun(t, srv.URL+"/page?"+name, 2), "a plain, dcl plain"; got != want {
+				t.Errorf("%s, want %s", got, want)
+			}
+		})
+	}
+}
+
+// However many sheet loads end or elements go away before it runs, one
+// task resumes the deferred scripts.
+func TestScriptsSheetResumeOnce(t *testing.T) {
+	tp := newWebPage(t)
+	defer tp.Close()
+	srv := sheetScriptServer(t, map[string]string{"p": ""})
+	tp.load(srv.URL + "/page?p")
+	var queued int
+	tp.do(func(d *Doc) {
+		count := func() int {
+			tp.mu.Lock()
+			defer tp.mu.Unlock()
+			return tp.queue.perSource["networking"]
+		}
+		before := count()
+		d.ds.sheetWait = true
+		for range 100 {
+			d.ds.sheetsSettled()
+		}
+		queued = count() - before
+	})
+	if queued != 1 {
+		t.Errorf("%d tasks queued, want 1", queued)
+	}
+}
+
+// document.open() before DOMContentLoaded replaces the document: the
+// deferred scripts of the replaced one never run, whatever they waited
+// for, and DOMContentLoaded and load follow document.close() once.
+func TestScriptsReplacedDocument(t *testing.T) {
+	setSheetBlockTimeout(t, 500*time.Millisecond)
+	write := `<script>addEventListener('load', () => console.log('load'))
+setTimeout(() => { document.write('<body>written'); document.close(); console.log('closed ' + document.body.textContent) }, 100)</script>`
+	a := `<script defer src="/a.js"></script>`
+	pages := map[string]string{
+		"link":   write + `<link rel=stylesheet href="/color.css?hang">` + a,
+		"import": write + `<style>@import "/color.css?slow";</style>` + a,
+		"fetch":  write + `<script defer src="/a.js?hang"></script>`,
+		"module": write + `<script type=module src="/a.js?hang"></script>`,
+		"deferred": `<script>addEventListener('load', () => console.log('load'))</script>` +
+			`<script defer src="data:text/javascript,document.open(); document.write('<body>written'); document.close(); console.log('closed ' + document.body.textContent)"></script>` + a,
+	}
+	srv := sheetScriptServer(t, pages)
+	for name := range pages {
+		tp := newWebPage(t)
+		tp.Navigate(srv.URL + "/page?" + name)
+		tp.waitFor(name, func(d *Doc) bool { return d.ds.loadFired && len(tp.logs.get("log ")) >= 3 })
+		time.Sleep(700 * time.Millisecond) // the wait of the replaced document ends
+		got := strings.Join(tp.logs.get("log "), ", ")
+		if want := "closed written, dcl rgb(0, 0, 0), load"; got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+		tp.Close()
+	}
+}
+
+// Without document.close() the new content is still loading: no
+// DOMContentLoaded, not even when the replaced document's wait ends.
+func TestScriptsReplacedDocumentLeftOpen(t *testing.T) {
+	setSheetBlockTimeout(t, 300*time.Millisecond)
+	srv := sheetScriptServer(t, map[string]string{
+		"p": `<script>
+setTimeout(() => { document.write('<body>written'); console.log('open') }, 100)</script><link rel=stylesheet href="/color.css?hang"><script defer src="/a.js"></script>`,
+	})
+	tp := newWebPage(t)
+	defer tp.Close()
+	tp.Navigate(srv.URL + "/page?p")
+	tp.waitFor("open", func(*Doc) bool { return len(tp.logs.get("log ")) > 0 })
+	time.Sleep(700 * time.Millisecond)
+	if got := strings.Join(tp.logs.get("log "), ", "); got != "open" {
+		t.Errorf("logs: %s, want open", got)
+	}
+}
+
+// The list of pending script-blocking sheets does not grow with the href
+// changes of a <link>, and holds nothing once no script can wait.
+func TestScriptsSheetListBounded(t *testing.T) {
+	change := `for (let i = 0; i < 200; i++) l.href = '/color.css?v' + i;`
+	srv := sheetScriptServer(t, map[string]string{
+		"parsing": `<link id=l rel=stylesheet href="/color.css"><script>` + change + ` console.log('done ' + 1)</script><script defer src="/a.js?hang"></script>`,
+		"loaded": `<link id=l rel=stylesheet href="/color.css"><script>
+addEventListener('load', () => { ` + change + ` console.log('done') })</script>`,
+	})
+	for name, max := range map[string]int{"parsing": 2, "loaded": 0} {
+		tp := newWebPage(t)
+		tp.Navigate(srv.URL + "/page?" + name)
+		tp.waitFor(name, func(*Doc) bool {
+			return strings.Contains(strings.Join(tp.logs.get("log "), ","), "done")
+		})
+		tp.do(func(d *Doc) {
+			if n := len(d.ds.blocking); n > max {
+				t.Errorf("%s: %d sheets listed, want at most %d", name, n, max)
+			}
+		})
+		tp.Close()
+	}
+}
