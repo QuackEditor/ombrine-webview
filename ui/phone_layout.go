@@ -173,9 +173,9 @@ func (b *Browser) phoneToolbarLayout() tbLayout {
 // phoneTabsRect is the tab-count button.
 func (b *Browser) phoneTabsRect() geom.Rect { return b.phoneToolbarRects().tabs }
 
-// Keep the script state visible even when the site uses the global default.
+// Keep a JavaScript shortcut on phones when scripts are blocked globally.
 func (b *Browser) phoneJSIndShown() bool {
-	if !b.ph.on || !b.chromeShown() || !b.jsShown() || b.addrFocus {
+	if !b.ph.on || !b.chromeShown() || !b.jsButtonWanted() || b.addrFocus {
 		return false
 	}
 	v := b.jsViewOf(b.cur())

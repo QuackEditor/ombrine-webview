@@ -473,6 +473,9 @@ func (b *Browser) popupRect(items []popItem) (geom.Rect, []geom.Rect) {
 		x = b.toolbarCustomX(w) // toolbar_custom.go
 	case popupJS:
 		x = b.toolbarAnchor("js").Max.X - w // jstier.go
+		if b.jsButtonRect("js").Empty() {
+			x = b.addressRect().Min.X // opened from the site's gears control
+		}
 	default:
 		x = b.menuButtonRect().Max.X - w
 	}

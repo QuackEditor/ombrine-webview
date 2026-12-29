@@ -93,11 +93,8 @@ func (b *Browser) toolbarItems() []string {
 		out = append(out, "shield") // shield.go
 	}
 	if b.chromeShown() { // jsbutton.go
-		if v := b.jsViewOf(t); b.jsShown() && v.usable {
+		if v := b.jsViewOf(t); b.jsButtonWanted() && v.usable {
 			out = append(out, "js")
-			if b.toolbarShows("sitecontrols") {
-				out = append(out, "sitecontrols")
-			}
 		}
 		if b.toolbarShows("theme") {
 			out = append(out, "theme")
@@ -734,9 +731,11 @@ func (b *Browser) chromeItemRect(name string) (geom.Rect, bool) {
 			r := b.phoneJSIndRect()
 			return r, !r.Empty()
 		}
-		return b.jsButtonRect(name), b.jsShown()
+		r := b.jsButtonRect(name)
+		return r, !r.Empty()
 	case "sitecontrols", "theme":
-		return b.jsButtonRect(name), name == "theme" || b.jsShown()
+		r := b.jsButtonRect(name)
+		return r, !r.Empty()
 	case "downloads":
 		return b.downloadsButtonRect(), b.downloadsButtonShown()
 	case "assistant":

@@ -1731,19 +1731,23 @@ or JavaScript choice) before the page shows. Text mode shows
 
 ### Toolbar layout and customisation (ui/toolbar_layout.go, ui/toolbar_custom.go)
 `toolbarLayout()` is the only place that positions the toolbar: back/forward/reload, the
-address bar, then the page actions (star, shield, JS button, pin), an 8 px gap, and the
+address bar, then the page actions (star and, when JavaScript is globally blocked, a JS
+shortcut), an 8 px gap, and the
 browser buttons (Private label, theme, assistant, downloads, menu). Every icon button is a
 30x30 target in a 32 px slot, edges snapped to device pixels. The per-button rect functions
 (`starRect`, `shieldRect`, `jsButtonRect`, `assistButtonRect`, `downloadsButtonRect`,
 `menuButtonRect`, `privateLabelRect`, `addressRect`) delegate to it and return an empty rect
 for a button that is not in the toolbar; popups that anchor on a button use
 `toolbarAnchor(name)` (the menu button while the button is absent). Optional buttons (star,
-shield, pin, theme, assistant, downloads) can be hidden: the toolbar's right-click menu
+theme, assistant, downloads) can be hidden: the toolbar's right-click menu
 (`popupToolbar`) or about:settings → Appearance → Toolbar, stored in the regular profile's
 prefs extra section `toolbar` (`{"hidden":[…]}`), followed live by every window. When the
 address bar would be narrower than `tbMinAddrW` (40% of the window, 200..480 px), visible
-optional buttons collapse into the top of the ☰ menu in the order theme, assistant, shield,
-star, downloads. The JS button, its pin, the Private label and the menu never collapse.
+optional buttons collapse into the top of the ☰ menu in the order theme, assistant,
+star, downloads. The JS shortcut, the Private label and the menu never collapse.
+The gears inside the address bar open site permissions, with JavaScript first. That row
+opens all three tiers and Remember; the direct JS shortcut remains available whenever
+the global default is Blocked, including inside the address bar on portrait phones.
 Tooltips with shortcuts for the non-JS buttons appear after 450 ms (`toolbarTipReady`, drawn
 by paintJSOverlay).
 

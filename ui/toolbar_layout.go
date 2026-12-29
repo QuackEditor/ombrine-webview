@@ -14,7 +14,7 @@ import (
 // Toolbar layout: one place decides where every toolbar button goes.
 //
 // Left to right: back, forward, reload, the address bar, then the page
-// actions (bookmark star and split site controls button), a small gap, and the browser buttons (the
+// actions (bookmark star), a small gap, and the browser buttons (the
 // "Private" label of private windows, theme, AI assistant, downloads,
 // ☰ menu). Every icon button takes one 32 px slot and a 30x30 hit
 // target centred in it, so hover circles, focus rings and gaps match;
@@ -24,8 +24,8 @@ import (
 // the toolbar's context menu or about:settings (toolbar_custom.go). When
 // the window is too narrow for the address bar to keep its minimum width
 // (tbMinAddrW), visible optional buttons collapse into the ☰ menu in
-// tbOverflowOrder (least used first). The split site controls button, the
-// Private label and the menu never collapse.
+// tbOverflowOrder (least used first). Site settings live inside the address
+// bar; the Private label and the menu never collapse.
 
 const (
 	tbSlotW    = 32.0 // toolbar space of an icon button
@@ -95,8 +95,8 @@ func (b *Browser) tbPresent() uint16 {
 		// internal pages have no star: no empty slot, no phantom tooltip
 		p |= 1 << tbStar
 	}
-	if b.jsShown() {
-		p |= 1<<tbJS | 1<<tbControls
+	if b.jsButtonWanted() {
+		p |= 1 << tbJS
 	}
 	if b.privateLabelShown() {
 		p |= 1 << tbPrivate
@@ -331,7 +331,7 @@ func (b *Browser) toolbarTooltip(name string) string {
 		if b.tabSecurityKind(t) == siteSecureUserCA { // siteinfo.go
 			return i18n.T("siteinfo.secure_user_ca", "Secure connection, verified by a certificate you added")
 		}
-		return i18n.T("toolbar_layout.siteinfo_tip", "View site information")
+		return i18n.T("siteinfo.site_settings", "Site settings")
 	}
 	return ""
 }

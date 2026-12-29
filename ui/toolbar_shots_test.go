@@ -33,11 +33,12 @@ func TestToolbarScreenshots(t *testing.T) {
 		w       int
 		scale   float64
 		private bool
+		blocked bool
 	}
-	cases := []cfg{{700, 1, false}, {900, 1, false}, {1400, 1, false}, {900, 1.5, false}, {900, 2, false}, {520, 1, false}, {700, 1, true}}
+	cases := []cfg{{700, 1, false, false}, {900, 1, false, false}, {1400, 1, false, false}, {900, 1.5, false, false}, {900, 2, false, false}, {520, 1, false, false}, {700, 1, true, false}, {700, 1, false, true}}
 	for _, c := range cases {
 		prof := profile.OpenInMemory()
-		prof.Prefs().SetJavaScriptDefault(false)
+		prof.Prefs().SetJavaScriptDefault(!c.blocked)
 		pol := contentblock.PolicyFromPrefs(prof.Prefs())
 		svc := contentblock.New(contentblock.Options{Rules: "||ads.test^\n", Policy: &pol})
 		h := int(float64(130) * c.scale)
@@ -57,6 +58,9 @@ func TestToolbarScreenshots(t *testing.T) {
 			name := fmt.Sprintf("toolbar-%d-x%g-%s", c.w, c.scale, th)
 			if c.private {
 				name += "-private"
+			}
+			if c.blocked {
+				name += "-js-blocked"
 			}
 			img := win.Image()
 			r := img.Bounds()

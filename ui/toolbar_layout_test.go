@@ -97,14 +97,11 @@ func TestToolbarLayoutGeometry(t *testing.T) {
 				if L.addr.W() < tbMinAddrW(w)-1 && L.vis&collapsible != 0 {
 					t.Errorf("%s: address %v narrower than %v with %b still collapsible", name(), L.addr.W(), tbMinAddrW(w), L.vis&collapsible)
 				}
-				// the JavaScript button, its arrow and the menu never collapse
-				for _, it := range []tbItem{tbJS, tbControls, tbMenu} {
-					if L.r[it].Empty() {
-						t.Errorf("%s: %s collapsed", name(), tbNames[it])
-					}
+				if L.r[tbMenu].Empty() {
+					t.Errorf("%s: menu collapsed", name())
 				}
-				if L.r[tbControls].Min.X < L.r[tbJS].Max.X || L.r[tbControls].Min.X-L.r[tbJS].Max.X > tbSlotW-tbBtnS+1 {
-					t.Errorf("%s: arrow %v not next to the JS button %v", name(), L.r[tbControls], L.r[tbJS])
+				if !L.r[tbJS].Empty() || !L.r[tbControls].Empty() {
+					t.Errorf("%s: redundant JS/caret buttons visible", name())
 				}
 			}
 		}
@@ -324,7 +321,7 @@ func TestToolbarCustomise(t *testing.T) {
 	})
 
 	// a narrow window collapses the theme button into the ☰ menu
-	win.Resize(520, 400)
+	win.Resize(480, 400)
 	waitUntil(t, "narrow layout", func() bool {
 		var ok bool
 		onUI(t, b, func() { ok = b.toolbarLayout().over&(1<<tbTheme) != 0 })
@@ -332,7 +329,7 @@ func TestToolbarCustomise(t *testing.T) {
 	})
 	onUI(t, b, func() {
 		if ar := b.addressRect(); ar.W() < tbMinAddrW(b.uiW())-1 {
-			t.Errorf("address %v at 520 px", ar.W())
+			t.Errorf("address %v at 480 px", ar.W())
 		}
 		var ids []string
 		for _, it := range b.menuItems() {

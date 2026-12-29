@@ -63,7 +63,7 @@ func TestTabSecurityKindUserCA(t *testing.T) {
 	if got := tip(lab); got != "Secure connection, verified by a certificate you added" {
 		t.Errorf("tooltip %q", got)
 	}
-	if got := tip("https://public.example/"); got != "View site information" {
+	if got := tip("https://public.example/"); got != "Site settings" {
 		t.Errorf("ordinary root: tooltip %q", got)
 	}
 

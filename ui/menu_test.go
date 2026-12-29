@@ -213,25 +213,25 @@ func TestSiteInfoToggleJavaScript(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	saveShot(t, win, "siteinfo.png")
 
-	// block JavaScript for the site: stored as an override, page reloads
+	// The first permission opens all tiers; the choice stays in this tab.
 	click(win, jsRow[0], jsRow[1])
+	waitUntil(t, "JavaScript tiers", func() bool { return popKind(t, b) == popupJS })
+	pickJSTier(t, b, win, "js-block")
 	waitUntil(t, "reloaded without scripts", func() bool { return strings.HasPrefix(win.Title(), "Script off") })
-	if ss, _ := prof.Prefs().Site(site); ss.JavaScript != profile.ToggleBlock {
-		t.Fatalf("site settings after blocking: %+v (sites %+v)", ss, prof.Prefs().Sites())
+	if ss, ok := prof.Prefs().Site(site); ok && ss.JavaScript != profile.ToggleDefault {
+		t.Fatalf("temporary block wrote site settings: %+v", ss)
 	}
-	time.Sleep(150 * time.Millisecond)
-	saveShot(t, win, "siteinfo-js-blocked.png")
-	// allowing again equals the global default: the override goes away
-	click(win, jsRow[0], jsRow[1])
+	pickJSTier(t, b, win, "js-allow")
 	waitUntil(t, "reloaded with scripts", func() bool { return strings.HasPrefix(win.Title(), "Script on") })
-	if ss, ok := prof.Prefs().Site(site); ok {
-		t.Fatalf("override kept after re-allowing: %+v", ss)
+	if v := jsState(t, b); v.temp {
+		t.Fatalf("returning to the default retained a temporary override: %+v", v)
 	}
-	// keyboard: Down moves through the toggles, Escape closes
-	pressKey(win, "ArrowDown", 0)
-	waitUntil(t, "focus on the JavaScript toggle", func() bool { return popFocus(t, b) == "js" })
+	onUI(t, b, func() { b.openPopup(popupSiteInfo, true) })
+	waitUntil(t, "focus on the JavaScript permission", func() bool { return popFocus(t, b) == "js" })
+	pressKey(win, "Enter", 0)
+	waitUntil(t, "keyboard tier picker", func() bool { return popKind(t, b) == popupJS })
 	pressKey(win, "Escape", 0)
-	waitUntil(t, "Escape closes the site info popup", func() bool { return popKind(t, b) == popupNone })
+	waitUntil(t, "Escape closes the tier popup", func() bool { return popKind(t, b) == popupNone })
 	// internal pages: no toggles
 	onUI(t, b, func() {
 		b.cur().url = "about:settings"

@@ -11,9 +11,8 @@ import (
 	"browser/profile"
 )
 
-// JavaScript trust tiers in the toolbar (jsbutton.go has the button and
-// the pin). A click on the JavaScript button, or Ctrl+Shift+S (⇧⌘S on
-// macOS), opens a small popup:
+// JavaScript trust tiers, reached from Site settings, the shortcut shown
+// when scripts are globally blocked, or Ctrl+Shift+S (⇧⌘S on macOS):
 //
 //	JavaScript on example.com: 3 scripts blocked
 //	  Blocked
@@ -23,8 +22,8 @@ import (
 //	  Remember for example.com                     [switch]
 //
 // Choosing a tier applies it to the site in this tab (kept until the tab
-// closes, never written to disk) and reloads; the pin next to the button,
-// or the popup's switch, remembers whichever tier the tab has as the
+// closes, never written to disk) and reloads; the popup's Remember
+// switch remembers whichever tier the tab has as the
 // site's override (profile.PrefStore.SetSiteJSTier). What each tier lets
 // run is engine/sitesettings.go's business.
 

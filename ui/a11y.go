@@ -402,7 +402,7 @@ func (b *Browser) buildChrome() ([]a11y.Node, a11y.NodeID) {
 			kids = append(kids, btn(axReload, "reload", reload, t != nil, b.buttonRect("reload")))
 		}
 		if b.siteIconShown() {
-			kids = append(kids, btn(axSite, "siteinfo", i18n.T("a11y.site_info", "View site information"), true, b.siteIconRect()))
+			kids = append(kids, btn(axSite, "siteinfo", i18n.T("siteinfo.site_settings", "Site settings"), true, b.siteIconRect()))
 			if b.tabSecurityKind(t) == siteSecureUserCA { // siteinfo.go: the state the icon shows
 				kids[len(kids)-1].Name = i18n.T("siteinfo.secure_user_ca", "Secure connection, verified by a certificate you added")
 				kids[len(kids)-1].Description = i18n.T("a11y.site_info", "View site information")

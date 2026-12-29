@@ -17,7 +17,7 @@ import (
 //     keeping >= 48 dp / 44 pt touch targets for tabs and menu;
 //   - JavaScript entry in the ⋮ menu showing current state and opening
 //     the full tier + Remember sheet;
-//   - compact in-bar JS indicator shown for all web pages, with hit-testing and tap-to-open;
+//   - compact in-bar JS shortcut when scripts are globally blocked;
 //   - keyboard navigation and accessibility tree coverage.
 
 func TestPhoneToolbarWidenedNoJSButton(t *testing.T) {
@@ -203,116 +203,50 @@ func startPhoneJSSite(t *testing.T, w, h int, scale float64, prof *profile.Profi
 func TestPhoneJSAddressBarIndicatorRule(t *testing.T) {
 	prof := profile.OpenInMemory()
 	h := startPhoneJSSite(t, 1170, 2532, 3.0, prof)
-	const siteKey = "127.0.0.1"
-
-	indPt := func() (pt geom.Point, ar geom.Rect, textX float64) {
-		h.call(func() {
-			ar = h.b.addressRect()
-			textX = h.b.addrTextX()
-			// Where the indicator sits when shown: right of the padlock
-			pt = geom.Pt(h.b.siteIconRect().Max.X+14, ar.Min.Y+ar.H()/2)
+	for _, global := range []profile.JSTier{profile.JSAllowed, profile.JSFirstParty, profile.JSBlocked} {
+		prof.Prefs().Update(func(p *profile.Prefs) {
+			p.JavaScript = global == profile.JSAllowed
+			p.JavaScriptFirstParty = global == profile.JSFirstParty
+			p.JavaScriptSet = true
 		})
-		return
-	}
-
-	// 1. Default state (global Allowed, site Allowed): indicator shown
-	pt, ar, textX := indPt()
-	if textX <= ar.Min.X+40 {
-		t.Fatalf("default state: addrTextX = %v, want greater than %v", textX, ar.Min.X+32)
-	}
-	h.call(func() {
-		if got := h.b.buttonAt(pt.X, pt.Y); got != "js" {
-			t.Errorf("default state: buttonAt(indicator slot) = %q, want js", got)
+		for _, tier := range []profile.JSTier{profile.JSBlocked, profile.JSFirstParty, profile.JSAllowed} {
+			var pt geom.Point
+			h.call(func() {
+				b := h.b
+				b.cur().js.set("127.0.0.1", tier)
+				r := b.phoneJSIndRect()
+				wantShortcut := global == profile.JSBlocked
+				if !r.Empty() != wantShortcut {
+					t.Errorf("global %v tab %v: shortcut %v", global, tier, r)
+				}
+				if wantShortcut {
+					pt = geom.Pt(r.Min.X+r.W()/2, r.Min.Y+r.H()/2)
+					if got := b.buttonAt(pt.X, pt.Y); got != "js" {
+						t.Errorf("shortcut hit %q", got)
+					}
+				} else {
+					r = b.siteIconRect()
+					pt = geom.Pt(r.Min.X+r.W()/2, r.Min.Y+r.H()/2)
+					if got := b.addrTextX(); got != b.addressRect().Min.X+32 {
+						t.Errorf("redundant indicator takes address space: %v", got)
+					}
+				}
+				if b.inAddressBar(int(pt.X*b.scale), int(pt.Y*b.scale)) {
+					t.Error("permission button would edit the address")
+				}
+			})
+			h.tapUI(pt)
+			h.call(func() {
+				want := popupSiteInfo
+				if global == profile.JSBlocked {
+					want = popupJS
+				}
+				if h.b.pop.kind != want || h.b.addrFocus {
+					t.Errorf("global %v tab %v: popup %v, address focus %v", global, tier, h.b.pop.kind, h.b.addrFocus)
+				}
+				h.b.closePopup()
+			})
 		}
-		if h.b.inAddressBar(int(pt.X*h.b.scale), int(pt.Y*h.b.scale)) {
-			t.Error("default state: JS tap would edit address")
-		}
-	})
-
-	// 2. Non-default (site Blocked under global Allowed): indicator shown & tappable
-	h.call(func() { h.b.cur().js.set(siteKey, profile.JSBlocked) })
-	pt, ar, textX = indPt()
-	if textX <= ar.Min.X+40 {
-		t.Fatalf("blocked under allow-default: addrTextX = %v, want shifted right for indicator", textX)
-	}
-	h.call(func() {
-		if got := h.b.buttonAt(pt.X, pt.Y); got != "js" {
-			t.Errorf("blocked state: buttonAt(indicator) = %q, want \"js\"", got)
-		}
-		if h.b.inAddressBar(int(pt.X*h.b.scale), int(pt.Y*h.b.scale)) {
-			t.Error("blocked state: indicator hit area must not be treated as address bar text")
-		}
-	})
-	// Tapping the indicator opens popupJS and does NOT focus the address bar
-	h.tapUI(pt)
-	h.call(func() {
-		if h.b.pop.kind != popupJS {
-			t.Errorf("tapping indicator opened %v, want popupJS", h.b.pop.kind)
-		}
-		if h.b.addrFocus {
-			t.Error("tapping indicator focused the address bar")
-		}
-		h.b.closePopup()
-	})
-
-	// While editing the address bar, the indicator hides to leave full width
-	h.call(func() {
-		h.b.focusAddress()
-		if got := h.b.addrTextX(); got != h.b.addressRect().Min.X+32 {
-			t.Errorf("while addrFocus: addrTextX = %v, want %v", got, h.b.addressRect().Min.X+32)
-		}
-		h.b.blurAddress()
-	})
-
-	// 3. First-party only under global Allowed: indicator shown
-	h.call(func() { h.b.cur().js.set(siteKey, profile.JSFirstParty) })
-	_, ar, textX = indPt()
-	if textX <= ar.Min.X+40 {
-		t.Errorf("first-party under allow-default: indicator not shown (addrTextX=%v)", textX)
-	}
-
-	// 4. Global Blocked (block-by-default):
-	prof.Prefs().Update(func(p *profile.Prefs) { p.JavaScript, p.JavaScriptFirstParty = false, false })
-	h.call(func() { h.b.cur().js.del(siteKey) })
-	// Site in default (Blocked) state: indicator stays visible
-	_, ar, textX = indPt()
-	if textX <= ar.Min.X+40 {
-		t.Errorf("blocked under block-default: indicator missing (addrTextX=%v)", textX)
-	}
-	// Site Allowed under block-by-default: indicator IS shown
-	h.call(func() { h.b.cur().js.set(siteKey, profile.JSAllowed) })
-	pt, ar, textX = indPt()
-	if textX <= ar.Min.X+40 {
-		t.Errorf("allowed under block-default: indicator not shown (addrTextX=%v)", textX)
-	}
-	h.tapUI(pt)
-	h.call(func() {
-		if h.b.pop.kind != popupJS {
-			t.Errorf("tapping allow-under-block-default indicator opened %v, want popupJS", h.b.pop.kind)
-		}
-		h.b.closePopup()
-	})
-
-	// 5. Global First-party only: all tiers shown
-	prof.Prefs().Update(func(p *profile.Prefs) { p.JavaScript, p.JavaScriptFirstParty = false, true })
-	h.call(func() { h.b.cur().js.del(siteKey) })
-	_, ar, textX = indPt()
-	if textX <= ar.Min.X+40 {
-		t.Errorf("first-party under first-party default: indicator missing (addrTextX=%v)", textX)
-	}
-	h.call(func() { h.b.cur().js.set(siteKey, profile.JSBlocked) })
-	_, ar, textX = indPt()
-	if textX <= ar.Min.X+40 {
-		t.Errorf("blocked under first-party default: indicator not shown (addrTextX=%v)", textX)
-	}
-
-	// 6. Internal page: never shows indicator even under non-allow default
-	h.call(func() {
-		h.b.cur().url = "about:welcome"
-		ar, textX = h.b.addressRect(), h.b.addrTextX()
-	})
-	if textX != ar.Min.X+32 {
-		t.Errorf("internal page: indicator missing (addrTextX=%v)", textX)
 	}
 }
 
@@ -328,19 +262,22 @@ func TestPhoneJSKeyboardAndAccessibility(t *testing.T) {
 	hub.SetActive(true)
 	defer hub.SetActive(false)
 
-	// Default state: toolbar accessibility tree has menu, addr and axJS
+	// Default state: permissions are reached through the gears control.
 	h.call(func() { h.b.dirtyCh = true; h.b.a11ySync() })
 	waitTree(t, root, "phone toolbar default", func(v a11y.View) bool {
 		return v.Node(axMenuBtn) != nil && v.Node(axAddr) != nil
 	})
 	root.Read(func(v a11y.View) {
-		if n := v.Node(axJS); n == nil {
-			t.Errorf("default phone toolbar should expose axJS: %+v", n)
+		if n := v.Node(axJS); n != nil {
+			t.Errorf("redundant JS button in default toolbar: %+v", n)
+		}
+		if n := v.Node(axSite); n == nil || n.Name != "Site settings" {
+			t.Errorf("missing gears control: %+v", n)
 		}
 	})
 	h.call(func() {
-		if !containsStr(h.b.toolbarItems(), "js") {
-			t.Errorf("default phone toolbarItems should include js: %v", h.b.toolbarItems())
+		if containsStr(h.b.toolbarItems(), "js") {
+			t.Errorf("redundant default JS stop: %v", h.b.toolbarItems())
 		}
 	})
 
@@ -405,7 +342,8 @@ func TestPhoneJSKeyboardAndAccessibility(t *testing.T) {
 		t.Fatalf("Enter on menu js item opened %v, want popupJS", popKind)
 	}
 
-	// Non-default state: axJS appears in toolbar a11y tree and toolbarItems, and DoDefault opens popupJS
+	// A globally blocked default retains the direct JS shortcut on phones.
+	h.b.prof.Prefs().SetJavaScriptDefault(false)
 	h.call(func() {
 		h.b.cur().js.set(siteKey, profile.JSBlocked)
 		h.b.dirtyCh = true
@@ -425,7 +363,34 @@ func TestPhoneJSKeyboardAndAccessibility(t *testing.T) {
 		h.call(func() { ok = h.b.pop.kind == popupJS })
 		return ok
 	})
-	h.call(func() { h.b.closePopup() })
+	var allow geom.Point
+	h.call(func() {
+		items := h.b.popupItems()
+		_, rows := h.b.popupRect(items)
+		for i, it := range items {
+			if it.id == "js-allow" {
+				allow = geom.Pt(rows[i].Min.X+rows[i].W()/2, rows[i].Min.Y+rows[i].H()/2)
+			}
+		}
+	})
+	h.tapUI(allow)
+	waitUntil(t, "portrait shortcut allows scripts in this tab", func() bool {
+		ok := false
+		h.call(func() {
+			v := h.b.jsViewOf(h.b.cur())
+			ok = v.tier == profile.JSAllowed && v.temp
+			if ok && h.b.phoneJSIndRect().Empty() {
+				t.Error("shortcut disappeared after allowing scripts for the tab")
+			}
+		})
+		return ok
+	})
+	if h.b.prof.Prefs().Get().JSTier() != profile.JSBlocked {
+		t.Error("tab exception changed the global default")
+	}
+	if ss, ok := h.b.prof.Prefs().Site(siteKey); ok && ss.JavaScript != profile.ToggleDefault {
+		t.Error("tab exception saved a site override")
+	}
 }
 
 // TestPhoneMenuI18nJSFits checks that the phone ⋮ menu with a usable web
@@ -503,29 +468,29 @@ func TestPhoneToolbarFocusNavigation(t *testing.T) {
 		if items := h.b.tabStripItems(); len(items) != 0 {
 			t.Errorf("phone tabStripItems = %v, want empty", items)
 		}
-		if got := strings.Join(h.b.tabStops(), ","); got != "siteinfo,js,addr,tabs,menu" {
-			t.Fatalf("default phone tabStops = %q, want siteinfo,js,addr,tabs,menu", got)
+		if got := strings.Join(h.b.tabStops(), ","); got != "siteinfo,addr,tabs,menu" {
+			t.Fatalf("default phone tabStops = %q, want siteinfo,addr,tabs,menu", got)
 		}
 	})
 
 	// 1. Default state: forward Tab traverses all toolbar stops and enters page (no trap on "tabs")
 	h.call(func() { h.b.setChromeFocus("siteinfo") })
-	for _, want := range []string{"js", "addr", "tabs", "menu", ""} {
+	for _, want := range []string{"addr", "tabs", "menu", ""} {
 		checkStep("phone default forward Tab", "Tab", 0, want)
 	}
 
 	// 2. Default state: backward Shift+Tab traverses in exact reverse order
 	h.call(func() { h.b.setChromeFocus("menu") })
-	for _, want := range []string{"tabs", "addr", "js", "siteinfo", ""} {
+	for _, want := range []string{"tabs", "addr", "siteinfo", ""} {
 		checkStep("phone default Shift+Tab", "Tab", platform.ModShift, want)
 	}
 
 	// 3. Default state: roving ArrowRight, ArrowLeft, Home, End across [siteinfo js tabs menu]
 	h.call(func() { h.b.setChromeFocus("siteinfo") })
-	for _, want := range []string{"js", "tabs", "menu", "siteinfo"} {
+	for _, want := range []string{"tabs", "menu", "siteinfo"} {
 		checkStep("phone default ArrowRight", "ArrowRight", 0, want)
 	}
-	for _, want := range []string{"menu", "tabs", "js", "siteinfo"} {
+	for _, want := range []string{"menu", "tabs", "siteinfo"} {
 		checkStep("phone default ArrowLeft", "ArrowLeft", 0, want)
 	}
 	checkStep("phone default End from siteinfo", "End", 0, "menu")
@@ -577,7 +542,8 @@ func TestPhoneToolbarFocusNavigation(t *testing.T) {
 		}
 	})
 
-	// 6. Non-default JS state: "js" indicator appears in toolbar navigation & tooltip anchors to it
+	// 6. Globally blocked scripts retain a reachable shortcut in portrait.
+	h.b.prof.Prefs().SetJavaScriptDefault(false)
 	h.call(func() {
 		h.b.cur().js.set(siteKey, profile.JSBlocked)
 		h.b.setChromeFocus("siteinfo")

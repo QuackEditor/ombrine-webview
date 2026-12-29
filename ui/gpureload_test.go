@@ -329,6 +329,7 @@ func TestJSToggleUIUnsavedStateInfobar(t *testing.T) {
 		return ok
 	})
 	click(win, jsRow[0], jsRow[1])
+	pickJSTier(t, b, win, "js-block")
 	waitReloadBar(t, b, engine.ReloadReasonJS)
 	onUI(t, b, func() { b.closePopup() })
 	time.Sleep(150 * time.Millisecond)

@@ -263,13 +263,16 @@ func (b *Browser) siteInfoItems() []popItem {
 		}
 		return no
 	}
-	js := popItem{kind: itemToggle, id: "js", label: "JavaScript", on: eff.JavaScript && b.cfg.Scripting,
-		hint: jsTierLabel(eff.JSTier)} // jstier.go
+	js := popItem{kind: itemAction, id: "js", label: "JavaScript", on: eff.JavaScript && b.cfg.Scripting,
+		hint: jsTierLabel(eff.JSTier), sub: true} // jstier.go
 	if !b.cfg.Scripting {
 		js.disabled, js.hint = true, i18n.T("siteinfo.js_disabled", "Disabled for this browser (command line)")
+	} else if b.pop.tab != b.cur() || b.pop.tab == nil || b.pop.tab.url != raw {
+		// The tier picker acts on the current document, not a pending URL
+		// or an earlier document whose permissions panel is still open.
+		js.disabled = true
 	} else {
-		// on: some scripts run (first-party only or allowed: jstier.go)
-		js.act = func() { b.setSiteToggle("js", !eff.JavaScript, g.JSTier() != profile.JSBlocked) }
+		js.act = func() { b.jsOpenPopup(b.pop.focus >= 0) }
 	}
 	items = append(items, popItem{kind: itemSep}, js,
 		popItem{kind: itemToggle, id: "cb", label: i18n.T("siteinfo.content_blocking", "Content blocking"), on: eff.ContentBlocking,
@@ -394,7 +397,38 @@ func (b *Browser) paintSiteIcon(p *painter) {
 	case kind == siteSecureUserCA:
 		col = colUserCA
 	}
-	b.paintSiteGlyph(p, kind, r.Min.X+r.W()/2, r.Min.Y+r.H()/2, col)
+	cx, cy := r.Min.X+r.W()/2, r.Min.Y+r.H()/2
+	if kind == siteInsecure {
+		b.paintSiteGlyph(p, kind, cx, cy, col)
+		return
+	}
+	paintSiteSettingsGlyph(p, cx, cy, col)
+	if kind == siteSecureUserCA {
+		p.round(geom.RectXYWH(cx+5.2, cy-7.8, 4.6, 4.6), 2.3, col)
+	}
+}
+
+// paintSiteSettingsGlyph draws the gear that opens this site's permissions.
+func paintSiteSettingsGlyph(p *painter, cx, cy float64, col gfx.Paint) {
+	var gear gfx.Path
+	for i := 0; i < 32; i++ {
+		r := 6.0
+		if i%4 == 1 || i%4 == 2 {
+			r = 8.0
+		}
+		a := float64(i)*math.Pi/16 - math.Pi/2
+		x, y := cx+r*math.Cos(a), cy+r*math.Sin(a)
+		if i == 0 {
+			gear.MoveTo(x, y)
+		} else {
+			gear.LineTo(x, y)
+		}
+	}
+	gear.Close()
+	p.c.Stroke(&gear, gfx.StrokeStyle{Width: 1.4, Join: gfx.RoundJoin}, col)
+	var hub gfx.Path
+	hub.Arc(cx, cy, 2.7, 0, 2*math.Pi, false)
+	p.c.Stroke(&hub, gfx.StrokeStyle{Width: 1.4}, col)
 }
 
 // paintSiteGlyph draws a 14px site icon centred at cx,cy.

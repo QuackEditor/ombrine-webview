@@ -30,12 +30,8 @@ func TestSiteControls(t *testing.T) {
 			win.waitTitle("Controls")
 			win.call(func() {
 				b := win.b
-				if b.phoneLayout() {
-					b.openPopup(popupSiteInfo, true)
-				} else {
-					b.acc.kfocus = "sitecontrols"
-					b.jsActivate("sitecontrols")
-				}
+				b.acc.kfocus = "siteinfo"
+				b.activateChrome("siteinfo")
 			})
 			win.browseShot(fmt.Sprintf("controls-%dx%d.png", w, h))
 			win.call(func() {

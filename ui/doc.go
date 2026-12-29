@@ -1,7 +1,7 @@
 // The chrome is drawn by the browser itself (no toolkit): the tab strip or
 // vertical tabs (vtabs.go), the toolbar (toolbar_layout.go is the only
-// place that positions it) with the omnibox, JavaScript button and pin,
-// content blocker shield and site information, menus and popups, the find
+// place that positions it) with the omnibox, site settings gears and a
+// JavaScript shortcut when scripts are globally blocked, menus and popups, the find
 // bar, dialogs (authentication, permissions, passkeys, passwords, print
 // preview), the downloads panel, the assistant side panel and the
 // about:inspect tooling.

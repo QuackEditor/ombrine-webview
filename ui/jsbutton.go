@@ -18,29 +18,19 @@ import (
 	"browser/profile"
 )
 
-// JavaScript in the toolbar (a NoScript-like model). Scripts run by
-// default (since 2026-12-23) unless the user chose another global tier
-// in about:settings; the split button changes that per
-// site:
+// Per-site JavaScript choices. Scripts run by default unless the user
+// chooses another global tier in Settings. Site settings (the gears in
+// the address bar) lists JavaScript first and opens the three-tier picker.
+// A direct JS shortcut stays visible when scripts are globally blocked,
+// including the compact indicator on portrait phones.
 //
-//   - the JavaScript button shows the current tab's trust tier (blocked:
-//     a struck tile; first-party only: a half-filled tile; allowed: a
-//     filled tile; dashed while the tier is for this tab only) with a
-//     badge counting the scripts that did not run. A click (or
-//     Ctrl+Shift+S) opens the tier popup (jstier.go): choosing a tier
-//     applies it to the site in this tab ("temporary": kept until the
-//     tab closes, also across a discard, never written to disk) and
-//     reloads the page.
-//   - the arrow opens site information, including the Remember switch
-//     shared with the tier popup.
-//
-// The top-level page's site decides for the whole page, frames and
-// third-party scripts included (engine/sitesettings.go); the key is
-// profile.SiteKey, or "file:" for local files (temporary only). Internal
-// pages never run web scripts: the button is disabled there. A one-time
-// hint near the button explains it the first time a page has scripts off.
+// A tier choice applies to this site in the current tab until it closes;
+// Remember saves the choice for this site. The top-level site's choice
+// controls frames and third-party scripts too (engine/sitesettings.go).
+// Internal pages never run web scripts. The first blocked page can show
+// a one-time hint pointing at the JS shortcut or the site's gears.
 
-const jsBtnW = 30.0 // toolbar width of each of the JavaScript, site information and theme buttons
+const jsBtnW = 30.0 // toolbar width of the JavaScript and theme buttons
 
 // tabJS holds a tab's temporary JavaScript choices (site key -> tier).
 // Read by its engine page's loop through lookup.
@@ -157,14 +147,20 @@ func (v jsView) pinEnabled() bool {
 	return v.canSave && (v.temp || v.remembered)
 }
 
-// jsShown reports whether the JavaScript buttons are in the toolbar (not
+// jsShown reports whether per-site JavaScript choices are available (not
 // when scripting is off for the whole run: -js=false).
 func (b *Browser) jsShown() bool { return b.cfg.Scripting && b.prof != nil }
 
-// jsSpace is the toolbar width of the JavaScript, site information and theme buttons.
+// Keep a direct way to allow scripts for this tab when they are blocked
+// globally. Otherwise the site's gear menu is the single permissions control.
+func (b *Browser) jsButtonWanted() bool {
+	return b.jsShown() && b.mainPrefs().Get().JSTier() == profile.JSBlocked
+}
+
+// jsSpace is the toolbar width of the JavaScript shortcut and theme button.
 func (b *Browser) jsSpace() float64 {
-	if b.jsShown() {
-		return 3 * jsBtnW
+	if b.jsButtonWanted() {
+		return 2 * jsBtnW
 	}
 	return jsBtnW // the theme button alone
 }
@@ -189,8 +185,8 @@ func (b *Browser) jsButtonAt(pt geom.Point) string {
 		return ""
 	}
 	names := []string{"theme"}
-	if b.jsShown() {
-		names = []string{"js", "sitecontrols", "theme"}
+	if b.jsButtonWanted() {
+		names = []string{"js", "theme"}
 	}
 	for _, n := range names {
 		if b.jsButtonRect(n).Contains(pt) {
@@ -306,21 +302,16 @@ func (b *Browser) jsName(name string) string {
 
 // --- painting ---
 
-// paintJSButtons draws the JavaScript, site information and theme buttons (paintChrome).
+// paintJSButtons draws the optional JavaScript shortcut and theme button.
 func (b *Browser) paintJSButtons(p *painter) {
 	if !b.chromeShown() {
 		return
 	}
 	b.paintThemeButton(p) // themebutton.go
-	if !b.jsShown() {
+	if !b.jsButtonWanted() {
 		return
 	}
 	v := b.jsViewOf(b.cur())
-	// The two activation areas share a single outline.
-	if r, end := b.jsButtonRect("js"), b.jsButtonRect("sitecontrols"); !r.Empty() && !end.Empty() {
-		r.Max.X = end.Max.X
-		p.strokeRound(r, 14, 1, colPopupLine)
-	}
 	if r := b.jsButtonRect("js"); !r.Empty() {
 		if v.usable && (b.hoverBtn == "js" || b.pop.kind == popupJS) {
 			p.round(r.Inset(1, 1, 1, 1), 14, colHover)
@@ -342,15 +333,6 @@ func (b *Browser) paintJSButtons(p *painter) {
 			p.text(label, br.Min.X+(bw-tw)/2, br.Max.Y-3, 0, colOnBadge)
 			p.size = old
 		}
-	}
-	r := b.jsButtonRect("sitecontrols")
-	if !r.Empty() {
-		if b.hoverBtn == "sitecontrols" || b.pop.kind == popupSiteInfo {
-			p.round(r.Inset(1, 1, 1, 1), 14, colHover)
-		}
-		x, y := r.Min.X+r.W()/2, r.Min.Y+r.H()/2
-		p.line(x-4, y-2, x, y+2, 1.6, colIcon)
-		p.line(x, y+2, x+4, y-2, 1.6, colIcon)
 	}
 }
 
@@ -577,6 +559,9 @@ func (b *Browser) paintJSOverlay(dirty image.Rectangle) image.Rectangle {
 	case b.toolbarTipReady(&text, &anchor): // toolbar_layout.go: the other buttons
 	case b.jsHintWanted():
 		text, anchor, hint = jsHintText(), b.jsButtonRect("js"), true
+		if anchor.Empty() {
+			anchor = b.siteIconRect()
+		}
 	}
 	key := ""
 	if text != "" {

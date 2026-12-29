@@ -55,10 +55,41 @@ func centerOf(r geom.Rect, scale float64) (int, int) {
 	return int((r.Min.X + r.W()/2) * scale), int((r.Min.Y + r.H()/2) * scale)
 }
 
+// Use the retained JS shortcut when present; otherwise reach it through gears.
 func clickJS(t *testing.T, b *Browser, win *fancyWindow, name string) {
 	t.Helper()
 	var x, y int
-	onUI(t, b, func() { x, y = centerOf(b.jsButtonRect(name), b.scale) })
+	throughSettings := false
+	onUI(t, b, func() {
+		b.closePopup()
+		r := b.jsButtonRect(name)
+		if name == "sitecontrols" || name == "js" && r.Empty() {
+			r = b.siteIconRect()
+			throughSettings = name == "js"
+		}
+		x, y = centerOf(r, b.scale)
+	})
+	click(win, x, y)
+	if !throughSettings {
+		return
+	}
+	waitUntil(t, "JavaScript permission in gears", func() bool {
+		found := false
+		onUI(t, b, func() {
+			if b.pop.kind != popupSiteInfo {
+				return
+			}
+			items := b.popupItems()
+			_, rows := b.popupRect(items)
+			for i, it := range items {
+				if it.id == "js" && !it.disabled {
+					x, y = centerOf(rows[i], b.scale)
+					found = true
+				}
+			}
+		})
+		return found
+	})
 	click(win, x, y)
 }
 
@@ -94,19 +125,18 @@ func TestJSButtonStates(t *testing.T) {
 		t.Fatalf("initial view %+v: want blocked, pin disabled", v)
 	}
 	onUI(t, b, func() {
-		js, pin, th := b.jsButtonRect("js"), b.jsButtonRect("sitecontrols"), b.jsButtonRect("theme")
-		if sh := b.shieldRect(); b.shieldShown() && js.Min.X < sh.Max.X {
-			t.Errorf("JS button %v overlaps the shield %v", js, sh)
+		js, th := b.jsButtonRect("js"), b.jsButtonRect("theme")
+		if ar := b.addressRect(); ar.Max.X+starW > js.Min.X+0.5 || js.Max.X > th.Min.X {
+			t.Errorf("toolbar order: address %v js %v theme %v", ar, js, th)
 		}
-		if ar := b.addressRect(); ar.Max.X+starW > js.Min.X+0.5 || js.Max.X > pin.Min.X || pin.Max.X > th.Min.X ||
-			(b.downloadsButtonShown() && th.Max.X > b.downloadsButtonRect().Min.X) || th.Max.X > b.menuButtonRect().Min.X {
-			t.Errorf("toolbar order: address %v js %v pin %v theme %v menu %v", ar, js, pin, th, b.menuButtonRect())
+		if !b.jsButtonRect("sitecontrols").Empty() {
+			t.Error("redundant caret still visible")
 		}
 		if !b.jsHintWanted() {
 			t.Error("first-run hint not shown on a blocked page")
 		}
 		items := b.toolbarItems()
-		if !containsStr(items, "js") || !containsStr(items, "sitecontrols") || !containsStr(items, "theme") {
+		if !containsStr(items, "js") || containsStr(items, "sitecontrols") || !containsStr(items, "theme") {
 			t.Errorf("toolbar Tab order %v", items)
 		}
 		if n := b.jsName("js"); n != "JavaScript: blocked" {
@@ -190,16 +220,8 @@ func TestJSButtonStates(t *testing.T) {
 		t.Fatalf("forget left %+v", ss)
 	}
 
-	// site info's toggle replaces the tab's temporary choice
-	onUI(t, b, func() {
-		b.openPopup(popupSiteInfo, false)
-		for _, it := range b.popupItems() {
-			if it.id == "js" && it.act != nil {
-				it.act()
-			}
-		}
-		b.closePopup()
-	})
+	// The tier picker returns the tab to the globally blocked default.
+	pickJSTier(t, b, win, "js-block")
 	waitUntil(t, "site info block", func() bool { v := jsState(t, b); return !v.on && !v.temp && !v.remembered })
 	waitUntil(t, "reloaded without scripts", func() bool { return strings.HasPrefix(win.Title(), "static") })
 
