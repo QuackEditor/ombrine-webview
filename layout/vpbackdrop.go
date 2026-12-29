@@ -131,7 +131,7 @@ func (t *Tree) ViewportSegments(base geom.Matrix) []ViewportSegment {
 // newBackdrop returns the backdrop of backdrop group item it for canvas
 // transform base.
 func newBackdrop(it *ditem, base geom.Matrix, gen int, doc *dom.Document) *Backdrop {
-	b := &Backdrop{box: it.rect, m: base.Mul(it.sp.worldMatrix(gen)), opacity: it.opacity,
+	b := &Backdrop{box: it.rect, m: base.Mul(it.sp.paintMatrix(gen)), opacity: it.opacity,
 		filters: slices.Clone(it.box.Style.BackdropFilter), radii: borderRadii(it.box.Style, it.rect.W(), it.rect.H()),
 		cache: weak.Make(paintCacheOf(doc))}
 	var chain []*clipNode
@@ -140,7 +140,7 @@ func newBackdrop(it *ditem, base geom.Matrix, gen int, doc *dom.Document) *Backd
 	}
 	for j := len(chain) - 1; j >= 0; j-- {
 		c := chain[j]
-		st := clipStep{m: base.Mul(c.sp.worldMatrix(gen)), rect: c.rect, radii: c.radii, rule: c.rule}
+		st := clipStep{m: base.Mul(c.sp.paintMatrix(gen)), rect: c.rect, radii: c.radii, rule: c.rule}
 		if c.path != nil {
 			st.path = c.path.Clone()
 		}

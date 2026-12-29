@@ -165,15 +165,15 @@ func finiteRect(r geom.Rect) bool {
 // world returns the base transform combined with sp's world matrix.
 func (p *painter) world(sp *spatial) geom.Matrix {
 	if p.relStop != nil {
-		m, _ := spatialRelative(sp, p.relStop)
+		m, _ := spatialRelative(sp, p.relStop, p.gen)
 		return p.base.Mul(m)
 	}
-	return p.base.Mul(sp.worldMatrix(p.gen))
+	return p.base.Mul(sp.paintMatrix(p.gen))
 }
 
 // docRect maps a rect in sp's space to document coordinates (bounding box).
 func (p *painter) docRect(sp *spatial, r geom.Rect) geom.Rect {
-	return xformRect(sp.worldMatrix(p.gen), r)
+	return xformRect(sp.paintMatrix(p.gen), r)
 }
 
 func (p *painter) visibleItem(it *ditem) bool {

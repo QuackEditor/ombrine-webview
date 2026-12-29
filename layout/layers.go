@@ -419,7 +419,7 @@ func (t *Tree) computePlan(view geom.Rect, up, down float64) *layerPlan {
 				mx += reach[j]
 				my += reach[j]
 			}
-			wm := x.sp.worldMatrix(gen)
+			wm := x.sp.paintMatrix(gen)
 			cb, clipped := clipDocBounds(x.clip, gen, memo)
 			for q := 0; q < np; q++ {
 				r := parts[q]
@@ -613,7 +613,7 @@ func (t *Tree) ViewportImagesIn(r geom.Rect) bool {
 		default:
 			continue
 		}
-		w := xformRect(it.sp.worldMatrix(gen), it.rect)
+		w := xformRect(it.sp.paintMatrix(gen), it.rect)
 		if !finiteRect(w) {
 			return true
 		}

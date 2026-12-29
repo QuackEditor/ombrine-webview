@@ -111,7 +111,7 @@ func (t *Tree) TransformLayerInfo(n *dom.Node) (TransformLayer, bool) {
 	if parentSp != nil && parentSp.box == b && parentSp.kind == spTransform {
 		parentSp = parentSp.parent
 	}
-	parentWorld := parentSp.worldMatrix(gen)
+	parentWorld := parentSp.paintMatrix(gen)
 	if !finiteMatrix(parentWorld) {
 		return TransformLayer{}, false
 	}
@@ -146,7 +146,7 @@ func (t *Tree) TransformLayerInfo(n *dom.Node) (TransformLayer, bool) {
 			Min: geom.Pt(it.rect.Min.X-m, it.rect.Min.Y-m),
 			Max: geom.Pt(it.rect.Max.X+m, it.rect.Max.Y+m),
 		}
-		rel, ok := spatialRelative(it.sp, b.sp)
+		rel, ok := spatialRelative(it.sp, b.sp, gen)
 		if !ok {
 			// Descendant escaped b's spatial chain (e.g. abspos before transform applied).
 			return TransformLayer{}, false
@@ -214,7 +214,7 @@ func (t *Tree) FrameContentTransform(el *dom.Node) (FrameTransform, bool) {
 		}
 	}
 	gen := t.nextGen()
-	world := b.sp.worldMatrix(gen)
+	world := b.sp.paintMatrix(gen)
 	if !finiteMatrix(world) || !axisAligned(world) {
 		return FrameTransform{}, false
 	}
@@ -269,7 +269,7 @@ func collectAncestorClips(head *clipNode, gen int) (clip geom.Rect, hasClip bool
 		if cn.path != nil {
 			return geom.Rect{}, false, geom.Rect{}, false, false
 		}
-		cm := cn.sp.worldMatrix(gen)
+		cm := cn.sp.paintMatrix(gen)
 		if !axisAligned(cm) {
 			return geom.Rect{}, false, geom.Rect{}, false, false
 		}
@@ -518,7 +518,7 @@ func (t *Tree) HasPaintedItemsAfter(nodes map[*dom.Node]bool, dirty geom.Rect) b
 				continue
 			}
 			if seen && it.opacity > 0 && itemBackdrop(it) {
-				bd := xformRect(it.sp.worldMatrix(gen), it.rect)
+				bd := xformRect(it.sp.paintMatrix(gen), it.rect)
 				if !finiteRect(bd) || rectsIntersect(grow(bd), dirty) {
 					return true
 				}
@@ -547,7 +547,7 @@ func (t *Tree) HasPaintedItemsAfter(nodes map[*dom.Node]bool, dirty geom.Rect) b
 		if it.kind == dScrollbars {
 			var strips [2]geom.Rect
 			ns := t.scrollbarStrips(it, &strips)
-			wm := it.sp.worldMatrix(gen)
+			wm := it.sp.paintMatrix(gen)
 			for j := 0; j < ns; j++ {
 				if rectsIntersect(grow(xformRect(wm, strips[j])), dirty) {
 					return true
@@ -560,7 +560,7 @@ func (t *Tree) HasPaintedItemsAfter(nodes map[*dom.Node]bool, dirty geom.Rect) b
 		}
 		if it.kind == dBox {
 			if n, ok := boxInkParts(it, &parts); ok {
-				wm := it.sp.worldMatrix(gen)
+				wm := it.sp.paintMatrix(gen)
 				for j := 0; j < n; j++ {
 					if rectsIntersect(grow(xformRect(wm, parts[j])), dirty) {
 						return true
@@ -574,7 +574,7 @@ func (t *Tree) HasPaintedItemsAfter(nodes map[*dom.Node]bool, dirty geom.Rect) b
 			Min: geom.Pt(it.rect.Min.X-m, it.rect.Min.Y-m),
 			Max: geom.Pt(it.rect.Max.X+m, it.rect.Max.Y+m),
 		}
-		d := grow(xformRect(it.sp.worldMatrix(gen), r))
+		d := grow(xformRect(it.sp.paintMatrix(gen), r))
 		if !finiteRect(d) || rectsIntersect(d, dirty) {
 			return true
 		}
@@ -588,7 +588,7 @@ func docFilterSpread(it *ditem, gen int) (float64, bool) {
 	if len(it.filters) == 0 {
 		return 0, true
 	}
-	m := it.sp.worldMatrix(gen)
+	m := it.sp.paintMatrix(gen)
 	if !finiteMatrix(m) {
 		return 0, false
 	}
@@ -646,7 +646,7 @@ func (t *Tree) VolatileHashExcluding(dirty geom.Rect, exclude map[*dom.Node]bool
 			continue
 		}
 		m := inkMargin(it)
-		r := xformRect(it.sp.worldMatrix(gen), geom.Rect{
+		r := xformRect(it.sp.paintMatrix(gen), geom.Rect{
 			Min: geom.Pt(it.rect.Min.X-m, it.rect.Min.Y-m),
 			Max: geom.Pt(it.rect.Max.X+m, it.rect.Max.Y+m),
 		})
@@ -818,7 +818,7 @@ func subtreeEligible(root *Box) bool {
 // node stop (Identity when sp == stop or sp is nil). Never inverts stop,
 // so singular transforms on stop (such as scale(0)) are handled safely.
 // Reports ok=false when stop != nil is not an ancestor of sp.
-func spatialRelative(sp, stop *spatial) (geom.Matrix, bool) {
+func spatialRelative(sp, stop *spatial, gen int) (geom.Matrix, bool) {
 	if sp == nil || sp == stop {
 		return geom.Identity, true
 	}
@@ -839,26 +839,7 @@ func spatialRelative(sp, stop *spatial) (geom.Matrix, bool) {
 	}
 	m := geom.Identity
 	for i := len(chain) - 1; i >= 0; i-- {
-		s := chain[i]
-		var local geom.Matrix
-		switch s.kind {
-		case spRoot:
-			local = geom.Identity
-		case spTransform:
-			local = s.m
-		case spScroll:
-			local = geom.Translate(-s.box.scrollX(), -s.box.scrollY())
-		case spFixed:
-			local = geom.Translate(s.env.t.scrollX, s.env.t.scrollY)
-		case spFixedX:
-			local = geom.Translate(s.env.t.scrollX, 0)
-		case spFixedY:
-			local = geom.Translate(0, s.env.t.scrollY)
-		case spSticky:
-			dx, dy := s.env.t.stickyOffset(s.box)
-			local = geom.Translate(dx, dy)
-		}
-		m = m.Mul(local)
+		m = m.Mul(chain[i].localMatrix(gen, true))
 	}
 	return m, true
 }

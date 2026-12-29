@@ -198,7 +198,7 @@ func (t *Tree) viewCandOf(it *ditem, i int32, view geom.Rect, gen int, clipMemo 
 		t.hashItem(ih, it, gen)
 		var ink geom.Rect
 		if itemBackdrop(it) {
-			d := xformRect(it.sp.worldMatrix(gen), it.rect)
+			d := xformRect(it.sp.paintMatrix(gen), it.rect)
 			if !finiteRect(d) {
 				ink = everything
 			} else if rectsIntersect(d, view) {
@@ -215,7 +215,7 @@ func (t *Tree) viewCandOf(it *ditem, i int32, view geom.Rect, gen int, clipMemo 
 		// the viewport scrollbars paint along the right and bottom edges
 		// only (paintViewportScrollbars): two strips, so that a frame
 		// shifted for a scroll repaints those instead of the viewport
-		wm := it.sp.worldMatrix(gen)
+		wm := it.sp.paintMatrix(gen)
 		sw := math.Max(t.vsb, scrollbarW) + 4
 		ink = xformRect(wm, geom.Rect{Min: geom.Pt(t.vp.W-sw, -4), Max: geom.Pt(t.vp.W+4, t.vp.H+4)})
 		ink2 = xformRect(wm, geom.Rect{Min: geom.Pt(-4, t.vp.H-scrollbarW-4), Max: geom.Pt(t.vp.W+4, t.vp.H+4)})
@@ -223,7 +223,7 @@ func (t *Tree) viewCandOf(it *ditem, i int32, view geom.Rect, gen int, clipMemo 
 			ink, ink2 = everything, geom.Rect{}
 		}
 	} else if it.kind != dCanvas {
-		wm := it.sp.worldMatrix(gen)
+		wm := it.sp.paintMatrix(gen)
 		// (the view test first: most items of a long page are outside)
 		r := it.rect
 		m := inkMargin(it) + BandMargin
@@ -341,7 +341,7 @@ func (t *Tree) viewItems(view geom.Rect, from int, only []bool, slot int) (items
 			if bdGen == 0 {
 				bdGen = t.nextGen()
 			}
-			if r := xformRect(it.sp.worldMatrix(bdGen), it.rect); finiteRect(r) {
+			if r := xformRect(it.sp.paintMatrix(bdGen), it.rect); finiteRect(r) {
 				backdrops = append(backdrops, r)
 			} else {
 				backdrops = append(backdrops, everything)
@@ -426,7 +426,7 @@ func (t *Tree) ViewVolatile(view geom.Rect) []VolatileRect {
 		it := &t.dl.items[i]
 		r := it.rect
 		m := inkMargin(it)
-		r = it.sp.worldMatrix(gen).TransformRect(geom.Rect{Min: geom.Pt(r.Min.X-m, r.Min.Y-m), Max: geom.Pt(r.Max.X+m, r.Max.Y+m)})
+		r = it.sp.paintMatrix(gen).TransformRect(geom.Rect{Min: geom.Pt(r.Min.X-m, r.Min.Y-m), Max: geom.Pt(r.Max.X+m, r.Max.Y+m)})
 		if finiteRect(r) && !rectsIntersect(r, view) {
 			continue
 		}
@@ -459,7 +459,7 @@ func (t *Tree) ViewportVolatile(view geom.Rect) []VolatileRect {
 		it := &t.dl.items[i]
 		r := it.rect
 		m := inkMargin(it)
-		r = it.sp.worldMatrix(gen).TransformRect(geom.Rect{Min: geom.Pt(r.Min.X-m, r.Min.Y-m), Max: geom.Pt(r.Max.X+m, r.Max.Y+m)})
+		r = it.sp.paintMatrix(gen).TransformRect(geom.Rect{Min: geom.Pt(r.Min.X-m, r.Min.Y-m), Max: geom.Pt(r.Max.X+m, r.Max.Y+m)})
 		if finiteRect(r) && !rectsIntersect(r, view) {
 			continue
 		}
@@ -500,7 +500,7 @@ func (t *Tree) NodeInk(nodes map[*dom.Node]bool) (u geom.Rect, found map[*dom.No
 		found[n] = true
 		r := everything
 		if it.kind != dCanvas {
-			r = docInk(it, it.sp.worldMatrix(gen))
+			r = docInk(it, it.sp.paintMatrix(gen))
 			if cb, ok := clipDocBounds(it.clip, gen, clipMemo); ok {
 				if r = r.Intersect(cb); r.Empty() {
 					continue

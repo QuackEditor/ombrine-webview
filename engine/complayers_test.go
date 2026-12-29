@@ -439,3 +439,31 @@ func TestViewportLayerChurn(t *testing.T) {
 	})
 	waitCommit(t, tp) // (the frame scheduled after the gap)
 }
+
+func TestTiledFractionalElementScroll(t *testing.T) {
+	s := newServer(t, map[string]string{"/": `<!doctype html><style>
+body{margin:0;height:2000px}
+#sc{overflow:auto;width:240px;height:120px}
+#glass{width:200px;height:40px;backdrop-filter:invert(1)}
+#zoom{overflow:auto;width:40px;height:25px;transform:scale(10);transform-origin:top left}
+#stripe{height:10px;background:red}
+</style><div id=sc><div style="height:20px"></div><div id=glass></div><div style="height:300px"></div></div>
+<div id=zoom><div id=stripe></div><div style="height:60px"></div></div>`})
+	tp := newTestPage(t, false)
+	tp.load(s.URL + "/")
+	tp.do(func(d *Doc) {
+		doc := d.Document()
+		d.ds.setElementScroll(doc.GetElementByID("sc"), 0, .4)
+		d.ds.setElementScroll(doc.GetElementByID("zoom"), 0, .4)
+		tileStep(t, d, "fractional scroll", true)
+		doc.GetElementByID("stripe").SetAttribute("style", "background:blue")
+		tileStep(t, d, "repaint under scale", true)
+		// The stripe ends at 120 + (10 - .4) * 10 = 216. Check the
+		// edge independently in case both painters snap in local space.
+		frame := d.ds.p.frame
+		last, next := frame.RGBAAt(10, 215), frame.RGBAAt(10, 216)
+		if last.B != 255 || last.R != 0 || next.R != 255 || next.B != 255 {
+			t.Errorf("expected blue then white at stripe edge, got %v then %v", last, next)
+		}
+	})
+}

@@ -18,6 +18,7 @@ import (
 type spatial struct {
 	parent *spatial
 	kind   spKind
+	paint  bool        // cached matrix uses device-pixel scroll offsets
 	role   uint8       // which of its box's own nodes it is (0: root, fixed)
 	m      geom.Matrix // spTransform: full matrix in parent space
 	box    *Box        // the box that created it (spScroll / spSticky: the scroller / sticky box)
@@ -56,12 +57,65 @@ const (
 )
 
 func (s *spatial) worldMatrix(gen int) geom.Matrix {
+	return s.matrix(gen, false)
+}
+
+// paintMatrix is shared by rasterization, compositing and damage tracking.
+// Geometry queries and hit testing use worldMatrix for exact CSS offsets.
+func (s *spatial) paintMatrix(gen int) geom.Matrix {
+	return s.matrix(gen, true)
+}
+
+func (s *spatial) matrix(gen int, paint bool) geom.Matrix {
 	if s == nil {
 		return geom.Identity
 	}
-	if s.gen == gen {
+	if s.gen == gen && s.paint == paint {
 		return s.world
 	}
+	w := s.localMatrix(gen, paint)
+	if s.parent != nil {
+		w = s.parent.matrix(gen, paint).Mul(w)
+	}
+	s.world, s.gen, s.paint = w, gen, paint
+	return w
+}
+
+// Snap the scroll displacement, leaving the ancestor's own translation
+// alone. Return it in local space so sticky positioning and painting
+// relative to a compositor layer use the same shift.
+func (t *Tree) scrollTranslation(b *Box, gen int, paint bool) (x, y float64) {
+	x, y = b.scrollX(), b.scrollY()
+	dpr := t.vp.DPR
+	if !paint || dpr <= 0 || (x == 0 && y == 0) {
+		return x, y
+	}
+	m := b.sp.paintMatrix(gen)
+	cw, ch := b.clientSize()
+	maxX, maxY := math.Max(0, b.scrollW()-cw), math.Max(0, b.scrollH()-ch)
+	if m.B == 0 && m.C == 0 {
+		return snapScrollAxis(x, maxX, math.Abs(m.A)*dpr), snapScrollAxis(y, maxY, math.Abs(m.D)*dpr)
+	}
+	// For rotation or shear, round the combined device vector. Constrain
+	// the result in local space so it cannot expose content past an edge.
+	inv, ok := m.Invert()
+	if !ok {
+		return x, y
+	}
+	v := m.ApplyVec(geom.Pt(x, y))
+	p := inv.ApplyVec(geom.Pt(math.Round(v.X*dpr)/dpr, math.Round(v.Y*dpr)/dpr))
+	return clampRange(p.X, 0, maxX), clampRange(p.Y, 0, maxY)
+}
+
+// As for the viewport in engine, use the last whole pixel at the limit.
+func snapScrollAxis(v, limit, scale float64) float64 {
+	if scale <= 0 || !finite(scale) {
+		return v
+	}
+	return math.Min(math.Round(v*scale), math.Floor(limit*scale)) / scale
+}
+
+func (s *spatial) localMatrix(gen int, paint bool) geom.Matrix {
 	var local geom.Matrix
 	switch s.kind {
 	case spRoot:
@@ -69,7 +123,8 @@ func (s *spatial) worldMatrix(gen int) geom.Matrix {
 	case spTransform:
 		local = s.m
 	case spScroll:
-		local = geom.Translate(-s.box.scrollX(), -s.box.scrollY())
+		x, y := s.env.t.scrollTranslation(s.box, gen, paint)
+		local = geom.Translate(-x, -y)
 	case spFixed:
 		local = geom.Translate(s.env.t.scrollX, s.env.t.scrollY)
 	case spFixedX:
@@ -77,15 +132,10 @@ func (s *spatial) worldMatrix(gen int) geom.Matrix {
 	case spFixedY:
 		local = geom.Translate(0, s.env.t.scrollY)
 	case spSticky:
-		dx, dy := s.env.t.stickyOffset(s.box)
+		dx, dy := s.env.t.stickyOffset(s.box, gen, paint)
 		local = geom.Translate(dx, dy)
 	}
-	w := local
-	if s.parent != nil {
-		w = s.parent.worldMatrix(gen).Mul(local)
-	}
-	s.world, s.gen = w, gen
-	return w
+	return local
 }
 
 // clipNode is a clip rectangle (optionally rounded) in a spatial node's
