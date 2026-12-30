@@ -103,3 +103,42 @@ func TestEmbeddedHostFocus(t *testing.T) {
 	p.SendInput(platform.FocusEvent{Focused: true})
 	check(true, "other")
 }
+
+func TestEmbeddedResizePacing(t *testing.T) {
+	p := &Page{cfg: Config{Embedded: &EmbeddedDocument{}}}
+	for _, w := range []int{300, 400, 350} {
+		p.SendInput(platform.ResizeEvent{W: w, H: 200})
+	}
+	p.SendInput(platform.FocusEvent{Focused: true})
+	p.SendInput(platform.ResizeEvent{W: 500, H: 200})
+	if p.queueLen() != 3 {
+		t.Fatalf("queued %d tasks", p.queueLen())
+	}
+	for _, w := range []int{350, 350, 500} {
+		task, _ := p.pop()
+		task.fn()
+		if p.devW != w {
+			t.Fatalf("width %d, want %d", p.devW, w)
+		}
+	}
+	p.sched.end, p.lastFrame = time.Now(), time.Now()
+	p.sched.cost = time.Second
+	p.SendInput(platform.ResizeEvent{W: 550, H: 200})
+	if d := p.layoutDelay(); d != 0 {
+		t.Fatalf("host resize delayed %v", d)
+	}
+	p.cur = &docState{parsing: true, start: time.Now()}
+	if d := p.layoutDelay(); d != 0 {
+		t.Fatalf("host resize during parsing delayed %v", d)
+	}
+	p.cur = nil
+	p.hidden = true
+	if p.layoutDelay() == 0 {
+		t.Fatal("hidden page lost throttling")
+	}
+	p.hidden = false
+	p.sched.resized = false
+	if p.layoutDelay() == 0 {
+		t.Fatal("ordinary frames lost throttling")
+	}
+}
