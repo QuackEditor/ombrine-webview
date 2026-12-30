@@ -1,17 +1,19 @@
 // Command zipalign aligns the stored entries of a zip file, as the
 // Android SDK's zipalign does for an APK: it is used by android/build.sh
-// where the SDK's build-tools lack zipalign (Termux on a phone), and its
-// output is byte-identical to `zipalign -f -p 4 IN OUT` from build-tools
-// 37.0.0, so a phone build matches a desktop one.
+// where the SDK's build-tools lack zipalign (Termux on a phone). For the
+// archives it accepts (no zip64, no data descriptors: what aapt2 and zip
+// write for an APK) its output is byte-identical to `zipalign -f [-p] 4
+// IN OUT` from build-tools 37.0.0, so a phone build matches a desktop one.
 //
 //	go run ./cmd/zipalign [-f] [-p] 4 IN.apk OUT.apk
 //
 // Each stored (uncompressed) entry's data starts at a multiple of the
 // alignment (4), or of 4 KiB for a stored .so with -p (as the SDK tool), so Android can
 // map native libraries straight from the APK. Padding goes as zero bytes
-// at the end of the entry's local extra field. Compressed entries,
-// central-directory records and the archive comment are copied
-// unchanged, with offsets fixed up. Entries are kept in their order.
+// at the end of the entry's local extra field; empty directory entries
+// are not padded. Compressed entries and central-directory records are
+// copied unchanged, with offsets fixed up, and entries keep their order.
+// Like the SDK tool, it drops the archive comment.
 package main
 
 import (
@@ -79,34 +81,43 @@ const (
 	centralLen = 46
 	endLen     = 22
 	soPage     = 4096
-	maxEntries = 1 << 16
+	// maxSize bounds input and output, so that offsets fit in a 32-bit
+	// int and in the zip format's 32-bit fields.
+	maxSize = 1<<31 - 1<<20
 )
 
 var le = binary.LittleEndian
 
 // align returns zip file z with its stored entries aligned. It accepts
 // only what an APK build writes: no zip64, no multi-disk archives, no
-// data descriptors after stored entries, entries in central-directory
-// order without gaps or overlaps.
+// data descriptors, entries in central-directory order without gaps or
+// overlaps.
 func align(z []byte, alignment int, pageAlign bool) ([]byte, error) {
+	if len(z) > maxSize {
+		return nil, errors.New("archive too large")
+	}
 	end, err := findEnd(z)
 	if err != nil {
 		return nil, err
 	}
+	// off returns a 32-bit offset or size field as an int, if it lies
+	// within z (and so is not the zip64 marker 0xffffffff).
+	off := func(b []byte) (int, bool) {
+		v := le.Uint32(b)
+		return int(v), uint64(v) <= uint64(len(z))
+	}
 	disk, cdDisk := le.Uint16(z[end+4:]), le.Uint16(z[end+6:])
 	n, total := int(le.Uint16(z[end+8:])), int(le.Uint16(z[end+10:]))
-	cdSize, cdOff := int(le.Uint32(z[end+12:])), int(le.Uint32(z[end+16:]))
+	cdSize, ok1 := off(z[end+12:])
+	cdOff, ok2 := off(z[end+16:])
 	if disk != 0 || cdDisk != 0 || n != total {
 		return nil, errors.New("multi-disk archives are not supported")
 	}
-	if n == 0xffff || cdOff == 0xffffffff || cdSize == 0xffffffff {
-		return nil, errors.New("zip64 is not supported")
+	if n == 0xffff || !ok1 || !ok2 {
+		return nil, errors.New("zip64 or bad central directory bounds")
 	}
 	if cdOff > end || cdSize != end-cdOff {
 		return nil, errors.New("bad central directory bounds")
-	}
-	if n > maxEntries {
-		return nil, errors.New("too many entries")
 	}
 
 	var out, cd bytes.Buffer
@@ -119,18 +130,21 @@ func align(z []byte, alignment int, pageAlign bool) ([]byte, error) {
 		}
 		flags := le.Uint16(z[p+8:])
 		method := le.Uint16(z[p+10:])
-		csize := int(le.Uint32(z[p+20:]))
+		csize, ok1 := off(z[p+20:])
 		nameLen := int(le.Uint16(z[p+28:]))
 		extraLen := int(le.Uint16(z[p+30:]))
 		commentLen := int(le.Uint16(z[p+32:]))
-		lho := int(le.Uint32(z[p+42:]))
+		lho, ok2 := off(z[p+42:])
 		recLen := centralLen + nameLen + extraLen + commentLen
 		if p+recLen > end {
 			return nil, fmt.Errorf("entry %d: central directory record overruns", i)
 		}
 		name := string(z[p+centralLen : p+centralLen+nameLen])
-		if csize == 0xffffffff || lho == 0xffffffff {
-			return nil, errors.New("zip64 is not supported")
+		if !ok1 || !ok2 {
+			return nil, fmt.Errorf("%s: zip64 or bad offsets", name)
+		}
+		if flags&0x8 != 0 {
+			return nil, fmt.Errorf("%s: data descriptors are not supported", name)
 		}
 		if lho != next {
 			return nil, fmt.Errorf("%s: entries out of order or with gaps", name)
@@ -145,20 +159,10 @@ func align(z []byte, alignment int, pageAlign bool) ([]byte, error) {
 		if dataEnd > cdOff || dataEnd < dataOff {
 			return nil, fmt.Errorf("%s: data overruns", name)
 		}
-		descLen := 0
-		if flags&0x8 != 0 {
-			if method == 0 {
-				return nil, fmt.Errorf("%s: data descriptor on a stored entry", name)
-			}
-			descLen = descriptorLen(z[dataEnd:cdOff])
-			if descLen == 0 {
-				return nil, fmt.Errorf("%s: bad data descriptor", name)
-			}
-		}
-		next = dataEnd + descLen
+		next = dataEnd
 
 		pad := 0
-		if method == 0 {
+		if method == 0 && !(csize == 0 && strings.HasSuffix(name, "/")) {
 			a := alignment
 			if pageAlign && strings.HasSuffix(name, ".so") {
 				a = soPage
@@ -171,8 +175,8 @@ func align(z []byte, alignment int, pageAlign bool) ([]byte, error) {
 
 		// The local header with its extra field grown by pad zero bytes.
 		newLHO := out.Len()
-		if newLHO > 0xfffffffe-len(z) { // keep offsets in 32 bits
-			return nil, errors.New("archive too large")
+		if newLHO+pad+(next-lho) > maxSize {
+			return nil, errors.New("aligned archive too large")
 		}
 		hdr := make([]byte, localLen)
 		copy(hdr, z[lho:lho+localLen])
@@ -192,10 +196,14 @@ func align(z []byte, alignment int, pageAlign bool) ([]byte, error) {
 		return nil, errors.New("unexpected bytes between entries and central directory")
 	}
 	newCDOff := out.Len()
+	if newCDOff+cd.Len()+endLen > maxSize {
+		return nil, errors.New("aligned archive too large")
+	}
 	out.Write(cd.Bytes())
-	tail := make([]byte, len(z)-end)
+	tail := make([]byte, endLen)
 	copy(tail, z[end:])
 	le.PutUint32(tail[16:], uint32(newCDOff))
+	le.PutUint16(tail[20:], 0) // no comment, as the SDK tool writes
 	out.Write(tail)
 	return out.Bytes(), nil
 }
@@ -216,16 +224,4 @@ func findEnd(z []byte) (int, error) {
 		}
 	}
 	return 0, errors.New("no end of central directory record")
-}
-
-// descriptorLen returns the length of the data descriptor at the start
-// of b (with or without its optional signature), or 0.
-func descriptorLen(b []byte) int {
-	if len(b) >= 16 && le.Uint32(b) == 0x08074b50 {
-		return 16
-	}
-	if len(b) >= 12 {
-		return 12
-	}
-	return 0
 }

@@ -241,16 +241,17 @@ You need:
 
 - Go (the version in `go.mod`), Python 3, `zip`, and a JDK 17 or later (only
   `javac` and `keytool` are used);
-- an Android SDK with exactly these packages, which the script checks for:
+- an Android SDK with these packages:
   - `build-tools;37.0.0` (`aapt2`, `d8`, `zipalign`, `apksigner`);
   - `platforms;android-37.0` (`android.jar`, used for compiling only).
 
-  Or no SDK at all, as [on a phone with Termux](#on-the-phone-itself-termux):
-  without `ANDROID_SDK`, the script takes `aapt2`, `d8` and `apksigner`
-  from `PATH`, aligns with [`cmd/zipalign`](../cmd/zipalign) (whose output
-  is byte-identical to the SDK's `zipalign`), and downloads Google's
-  `platforms;android-37.0` archive once, checked against
-  [`android/platform.lock`](../android/platform.lock).
+  Or no SDK at all, as [on a phone with Termux](#on-the-phone-itself-termux).
+  Each tool the SDK does not provide (all of them without `ANDROID_SDK`)
+  comes from elsewhere: `aapt2`, `d8` and `apksigner` from `PATH`;
+  `zipalign` is [`cmd/zipalign`](../cmd/zipalign), whose output for our
+  APKs is byte-identical to the SDK's; and `android.jar` comes from
+  Google's `platforms;android-37.0` archive, downloaded once and checked
+  against [`android/platform.lock`](../android/platform.lock).
 
   Install them with the SDK's `sdkmanager`:
 
@@ -340,19 +341,29 @@ never change once releases are published.
 An Android phone can build and install its own Ombrine, with no
 computer, in [Termux](https://termux.dev/) (a Linux terminal app). The
 build makes an arm64 APK signed with the phone's own development key.
+Releases after 0.6.0 build this way; 0.6.0 and older need the SDK.
 
-1. Install the tools and get the source:
+1. Install Termux from [F-Droid](https://f-droid.org/packages/com.termux/)
+   or from its [GitHub releases](https://github.com/termux/termux-app/releases)
+   (the `arm64-v8a` APK). Termux targets an old Android version on
+   purpose, so Play Protect may say "Unsafe app blocked": tap **More
+   details**, then **Install anyway**.
+2. In Termux, upgrade first, then install the tools and get the source:
 
    ```sh
+   pkg upgrade
    pkg install git golang openjdk-21 python zip aapt2 d8 apksigner
+   termux-setup-storage
    git clone https://github.com/ombrine/ombrine
    cd ombrine
    ```
 
-   Check out a release tag (`git checkout v0.6.0`) to build that release.
-   If Termux's Go is older than the version in `go.mod`, Go fetches the
-   right toolchain the first time (`GOTOOLCHAIN=auto`).
-2. Build:
+   Press Enter at the questions about configuration files, to keep the
+   current ones. Without the upgrade, `aapt2` can fail with `CANNOT LINK
+   EXECUTABLE`. `termux-setup-storage` asks for access to your files, for
+   step 4. If Termux's Go is older than the version in `go.mod`, run
+   `pkg upgrade` again.
+3. Build:
 
    ```sh
    sh android/build.sh
@@ -361,24 +372,33 @@ build makes an arm64 APK signed with the phone's own development key.
    In Termux the script builds only `arm64-v8a`. The first build also
    downloads the Android platform (64 MiB, checked against
    [`android/platform.lock`](../android/platform.lock), kept in
-   `~/.cache/ombrine/android`) and the emoji font. If Android stops
-   Termux during the Go build, limit Go's memory and threads, for example
-   `GOMEMLIMIT=2000MiB GOMAXPROCS=4 sh android/build.sh`.
-3. Install: run `termux-setup-storage` once, copy the APK to Downloads
-   (`cp android/out/ombrine.apk ~/storage/downloads/`), open it in the
-   Files app, and allow installing apps if Android asks.
+   `~/.cache/ombrine/android`), the emoji font and Go modules. If Android
+   stops Termux during the Go build, limit Go's memory and threads, for
+   example `GOMEMLIMIT=2000MiB GOMAXPROCS=4 sh android/build.sh`.
+4. Install: copy the APK to Downloads,
+
+   ```sh
+   cp android/out/ombrine.apk ~/storage/downloads/
+   ```
+
+   then in the Files app open **Internal storage › Download ›
+   ombrine.apk** (the Downloads shortcut may not list a file copied
+   from Termux yet). Allow Files to install apps when Android asks. Play
+   Protect may offer to send the app to Google for a scan; **Install
+   without scanning** keeps it on the phone.
 
 **The signing key.** The phone signs with its development key
 (`~/.config/ombrine/android-dev.p12`, see [Signing](#signing)). Keep that
 file: later builds signed with it update the app in place, and history,
 passwords and settings are kept. Published releases are signed with the
 project's key, and Android refuses to update an app signed with one key
-with an APK signed with the other. So going from the official app to your
-own build, or back, means uninstalling first, which deletes the profile.
+with an APK signed with another (it says the app was not installed). So
+going from the official app to your own build, or back, means
+uninstalling first, which deletes the profile.
 
-Termux's `aapt2` and `d8` need not be the exact `build-tools;37.0.0`
-versions, so a phone build may not be byte-identical to a release: it is
-for running your own build. To check a release, build on a computer (see
+A phone build is for running your own copy, not for checking a release:
+Termux's Go carries Termux's patches, and its JDK may be another version,
+so the APK is not byte-identical to a release built on a computer (see
 [Reproducibility](#reproducibility)).
 
 ### Reproducibility

@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"hash/crc32"
 	"io"
 	"math/rand"
@@ -21,24 +22,26 @@ func testZip(t testing.TB, seed int64) []byte {
 		if i%2 == 1 {
 			method = zip.Deflate
 		}
-		h := &zip.FileHeader{Name: n, Method: method}
-		if method == zip.Store {
-			// Sizes up front: a stored entry without a data descriptor.
-			h.CompressedSize64 = uint64(len(data))
-			h.UncompressedSize64 = uint64(len(data))
-			h.CRC32 = crc(data)
-			fw, err := w.CreateRaw(h)
-			if err != nil {
-				t.Fatal(err)
-			}
+		// Sizes up front, as zip and aapt2 write them: no data descriptor.
+		raw := data
+		if method == zip.Deflate {
+			var c bytes.Buffer
+			fw, _ := flate.NewWriter(&c, flate.DefaultCompression)
 			fw.Write(data)
-		} else {
-			fw, err := w.CreateHeader(h)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fw.Write(data)
+			fw.Close()
+			raw = c.Bytes()
 		}
+		h := &zip.FileHeader{Name: n, Method: method, CRC32: crc(data),
+			CompressedSize64: uint64(len(raw)), UncompressedSize64: uint64(len(data))}
+		fw, err := w.CreateRaw(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fw.Write(raw)
+	}
+	// An empty directory entry: stored, never padded.
+	if _, err := w.CreateRaw(&zip.FileHeader{Name: "assets/", Method: zip.Store}); err != nil {
+		t.Fatal(err)
 	}
 	w.SetComment("c")
 	if err := w.Close(); err != nil {
@@ -59,7 +62,7 @@ func TestAlign(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(zin.File) != len(zout.File) || zout.Comment != "c" {
+		if len(zin.File) != len(zout.File) || zout.Comment != "" {
 			t.Fatalf("seed %d: entries or comment changed", seed)
 		}
 		for i, f := range zout.File {
@@ -70,7 +73,7 @@ func TestAlign(t *testing.T) {
 			if !bytes.Equal(a, b) {
 				t.Fatalf("seed %d: %s content changed", seed, f.Name)
 			}
-			if f.Method == zip.Store {
+			if f.Method == zip.Store && f.Name != "assets/" {
 				off, err := f.DataOffset()
 				if err != nil {
 					t.Fatal(err)
@@ -94,6 +97,16 @@ func TestAlign(t *testing.T) {
 
 func TestAlignRejectsBadInput(t *testing.T) {
 	in := testZip(t, 1)
+	// Data descriptors (Go's zip writer adds them) are refused, never
+	// aligned differently from the SDK tool.
+	var dd bytes.Buffer
+	w := zip.NewWriter(&dd)
+	fw, _ := w.Create("x")
+	fw.Write([]byte("hello"))
+	w.Close()
+	if _, err := align(dd.Bytes(), 4, true); err == nil {
+		t.Error("accepted a data descriptor")
+	}
 	for _, bad := range [][]byte{nil, []byte("PK"), in[:len(in)/2], append(append([]byte{}, in...), 0)} {
 		if _, err := align(bad, 4, true); err == nil {
 			t.Errorf("accepted a %d-byte bad input", len(bad))

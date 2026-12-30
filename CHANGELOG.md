@@ -12,8 +12,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Build Ombrine for Android on the phone itself, in Termux:
   `android/build.sh` no longer needs the Android SDK when `aapt2`, `d8`
   and `apksigner` are installed, aligns with a new `cmd/zipalign`
-  (byte-identical to the SDK's), and fetches the pinned Android platform
-  ([building](docs/building.md#on-the-phone-itself-termux)).
+  (byte-identical to the SDK's for our APKs), and fetches the pinned
+  Android platform ([building](docs/building.md#on-the-phone-itself-termux)).
 
 ## [0.6.0] - 2026-12-30
 

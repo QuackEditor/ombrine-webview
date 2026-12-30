@@ -16,7 +16,8 @@
 #
 # Without an SDK (Termux: pkg install aapt2 d8 apksigner), aapt2, d8 and
 # apksigner come from PATH, zipalign is cmd/zipalign (byte-identical to
-# the SDK's), and android/platform.py fetches the pinned android.jar.
+# the SDK's for our APKs), and android/platform.py fetches the pinned
+# android.jar. Each tool the SDK lacks falls back the same way.
 #
 # Environment:
 #   ANDROID_SDK    SDK root with build-tools/$BUILD_TOOLS and platforms/$PLATFORM
@@ -63,7 +64,7 @@ tool() {
 AAPT2=$(tool aapt2); D8=$(tool d8); APKSIGNER=$(tool apksigner)
 command -v javac >/dev/null || die "javac (a JDK, 17 or later) is required (Termux: pkg install openjdk-21)"
 command -v zip >/dev/null || { echo "build.sh: zip is required" >&2; exit 1; }
-command -v python3 >/dev/null || { echo "build.sh: python3 is required for the emoji font" >&2; exit 1; }
+command -v python3 >/dev/null || { echo "build.sh: python3 is required (emoji font, Android platform download)" >&2; exit 1; }
 if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
   SOURCE_DATE_EPOCH=$(git -C "$repo" log -1 --format=%ct 2>/dev/null || echo 0)
 fi
@@ -82,7 +83,7 @@ fi
 # android.jar: the SDK's, else the pinned platform download (platform.lock).
 PSDK=$ANDROID_SDK
 if [ -z "$PSDK" ] || [ ! -f "$PSDK/platforms/$PLATFORM/android.jar" ]; then
-  [ "$PLATFORM" = android-37.0 ] || die "no SDK platform $PLATFORM (set ANDROID_SDK)"
+  [ "$PLATFORM" = android-37.0 ] || die "no android.jar for PLATFORM=$PLATFORM: install that platform in ANDROID_SDK, or use the default android-37.0"
   PSDK=$OUT/sdk
   python3 "$repo/android/platform.py" "$PSDK"
 fi
