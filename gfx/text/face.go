@@ -225,7 +225,7 @@ func newSFNTFace(data []byte, idx int, meta *fontMeta) (face *sfntFace, err erro
 		if err != nil {
 			return nil, err
 		}
-		m, err := readMeta(d)
+		m, _, err := readMeta(d)
 		if err != nil {
 			return nil, err
 		}

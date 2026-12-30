@@ -361,6 +361,11 @@ func emojiFace(list []Face, mf *MatchedFace, base rune) Face {
 func (db *FontDB) emojiFace(r rune, weight int, style Style, stretch int) Face {
 	db.mu.Lock()
 	defer db.mu.Unlock()
+	if key := db.preferred["emoji"]; key != "" {
+		if e := db.matchCovering(db.familyFaces(key), r, weight, StyleNormal, stretch, true); e != nil {
+			return e.face
+		}
+	}
 	for _, p := range db.plat.generic["emoji"] {
 		fs := db.familyFaces(db.famKey(p))
 		if e := db.matchCovering(fs, r, weight, StyleNormal, stretch, true); e != nil {

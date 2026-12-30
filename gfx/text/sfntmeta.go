@@ -154,13 +154,13 @@ func u32(b []byte, i int) uint32 {
 	return binary.BigEndian.Uint32(b[i:])
 }
 
-func readMeta(d *sfntDir) (fontMeta, error) {
+func readMeta(d *sfntDir) (fontMeta, []byte, error) {
 	var m fontMeta
 	m.Weight = 400
 	m.Width = 5
 	name, err := d.table("name", maxNameTable)
 	if err != nil {
-		return m, err
+		return m, nil, err
 	}
 	parseNames(name, &m)
 	os2, err := d.table("OS/2", 4096)
@@ -213,7 +213,7 @@ func readMeta(d *sfntDir) (fontMeta, error) {
 	if m.TypoFamily != "" {
 		m.Family = m.TypoFamily
 	}
-	return m, nil
+	return m, name, nil
 }
 
 func parseNames(b []byte, m *fontMeta) {

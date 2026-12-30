@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,7 +79,9 @@ type FontDB struct {
 	gen      uint64 // bumped whenever faces are added (see Generation)
 	// parent is set for document databases (NewDocumentDB): system and
 	// embedded faces come from it, entries holds only web fonts
-	parent *FontDB
+	parent    *FontDB
+	preferred map[string]string // CSS generic -> host-selected family key
+	missing   func(rune)        // optional asynchronous fallback request
 	// DefaultFamily is used when no family in a list matches (CSS UA default).
 	DefaultFamily string
 
@@ -258,6 +261,91 @@ func (db *FontDB) SetSystemFontDirs(dirs []string) {
 	db.scanned = false
 }
 
+// SetSystemFontFiles replaces system discovery with the exact files supplied
+// by an embedder. Each generic (e.g. "monospace") can prefer the first
+// family of one of those paths. Directories and globs are never expanded.
+// Missing or invalid files are skipped. Embedded faces and document web
+// fonts remain available. Call on the root database, including for changes
+// while documents are open. Hosts must invalidate their pages after changes.
+func (db *FontDB) SetSystemFontFiles(files []string, generics map[string]string) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.parent != nil {
+		return
+	}
+	db.dirs, db.system, db.scanned = nil, false, true
+	system := func(e *faceEntry) bool { return e.origin == 1 }
+	db.entries = slices.DeleteFunc(db.entries, system)
+	for k, faces := range db.byKey {
+		if kept := slices.DeleteFunc(faces, system); len(kept) != 0 {
+			db.byKey[k] = kept
+		} else {
+			delete(db.byKey, k)
+		}
+	}
+	clear(db.byFile)
+	clear(db.fallback)
+	db.coverIdx = false
+	db.gen++
+
+	families := make(map[string]string)
+	for _, path := range files[:min(len(files), maxScanFontFiles)] {
+		if path == "" || families[path] != "" {
+			continue
+		}
+		families[path] = db.indexSystemFile(path)
+	}
+	db.preferred = make(map[string]string)
+	for generic, path := range generics {
+		if key := families[path]; key != "" {
+			db.preferred[normKey(generic)] = key
+		}
+	}
+}
+
+func (db *FontDB) indexSystemFile(path string) string {
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	start := len(db.entries)
+	db.indexFile(path)
+	if len(db.entries) == start {
+		return ""
+	}
+	return db.entries[start].key
+}
+
+// AddFallbackFile appends a host-resolved font to an explicit file set.
+// Existing faces stay loaded. Report whether pages need a new layout.
+func (db *FontDB) AddFallbackFile(path string) bool {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.preferred == nil || path == "" || len(db.entries) >= maxScanFontFiles {
+		return false
+	}
+	for _, e := range db.entries {
+		if e.path == path {
+			return false
+		}
+	}
+	if db.indexSystemFile(path) == "" {
+		return false
+	}
+	clear(db.fallback)
+	db.gen++
+	return true
+}
+
+// SetMissingGlyphHandler lets an embedder supply fallback files on demand.
+// The handler runs on uncached system fallback misses under the root lock.
+// It may only enqueue a request, never block or call back into the database.
+func (db *FontDB) SetMissingGlyphHandler(handler func(rune)) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	db.missing = handler
+	clear(db.fallback)
+}
+
 func normKey(s string) string {
 	s = strings.TrimSpace(strings.ToLower(s))
 	s = strings.Trim(s, `"'`)
@@ -341,7 +429,7 @@ func (db *FontDB) indexFile(path string) {
 		if !hasRenderableGlyphs(d) {
 			continue
 		}
-		m, err := readMeta(d)
+		m, nameRaw, err := readMeta(d)
 		if err != nil || m.Family == "" {
 			continue
 		}
@@ -358,7 +446,7 @@ func (db *FontDB) indexFile(path string) {
 		db.addEntry(e)
 		// Index localized family names (CSS font-family) and localized
 		// full/PostScript names (CSS @font-face local()).
-		if nameRaw, err := d.table("name", maxNameTable); err == nil && len(nameRaw) > 0 {
+		if len(nameRaw) > 0 {
 			db.indexLocalizedNames(e, nameRaw)
 		}
 		// file references: Android's fonts.xml, the bundled emoji font
@@ -654,6 +742,11 @@ func (db *FontDB) lookupFamily(name string) []*faceEntry {
 		key = g
 	}
 	if prefs, ok := db.plat.generic[key]; ok {
+		if first := db.preferred[key]; first != "" {
+			if fs := db.familyFaces(first); len(fs) > 0 {
+				return fs
+			}
+		}
 		for _, p := range prefs {
 			if fs := db.familyFaces(db.famKey(p)); len(fs) > 0 {
 				return fs
@@ -945,6 +1038,9 @@ func (db *FontDB) fallbackForCJK(r rune, weight int, style Style, stretch int, l
 		}
 	}
 	db.fallback[k] = found
+	if found == nil && db.missing != nil {
+		db.missing(r)
+	}
 	if db.debugFonts && db.debugLogCount < 64 {
 		fam, path, idx := "<none>", "", 0
 		if found != nil {
