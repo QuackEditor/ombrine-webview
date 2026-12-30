@@ -509,6 +509,10 @@
           "name": "TestCommitLocal"
         },
         {
+          "package": "./tabproc/broker",
+          "name": "TestDocumentCookie"
+        },
+        {
           "package": "./tabproc/proto",
           "name": "TestAudioOutRejects"
         },
@@ -527,6 +531,10 @@
         {
           "package": "./tabproc/proto",
           "name": "TestPermStateAutoplay"
+        },
+        {
+          "package": "./tabproc/proto",
+          "name": "TestDocCookieCodec"
         },
         {
           "package": "./tabproc/host",
@@ -677,6 +685,16 @@
         {
           "package": "./tabproc/host",
           "name": "TestTabAudioMuteAndAudible",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestTabDocumentCookie",
           "goos": [
             "linux",
             "darwin",

@@ -77,6 +77,8 @@ const (
 	KMediaSession          // notification (tab to parent): MediaSession, for the OS media controls (mediasession.go)
 	KMediaAction           // notification (parent to tab): MediaAction, from the OS media controls (mediasession.go)
 	KMediaArtwork          // notification (tab to parent): the session's artwork, a PNG (empty: none; mediasession.go)
+	KCookieGet             // call (tab to parent): DocCookie; reply: the document's script-visible cookies (cookie.go)
+	KCookieSet             // call (tab to parent): DocCookie with Line; empty reply once stored (cookie.go)
 )
 
 // Command ops (KCommand).

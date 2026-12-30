@@ -1,16 +1,13 @@
 # tabproc TODO
 
-- **document.cookie does not work in tab processes** (dogfood
-  2026-12-30): the tab's netload.Loader has no Jar, so webapi's
-  getCookie returns "" and setCookie drops the write. Sites that set
-  cookies from script break: AWS WAF's challenge (amazon.fr from a
-  challenged address) reloads until "Max challenge attempts exceeded",
-  where single-process mode passes. Needs a call to the browser (as
-  KDialog) carrying the document ID; the browser scopes the read and
-  write from its own document record (URL, top-level site, partition,
-  same-site ancestors), never from the tab's claim, and leaves HttpOnly
-  cookies out. Check localStorage and the other storage APIs the same
-  way.
+- document.cookie goes to the browser (broker/cookie.go): one round
+  trip per read, uncached, cut at 96 KiB of cookies (one process
+  returns them all). A cache in the tab would need the browser to
+  invalidate it on every jar change (responses, other tabs). The
+  Storage Access API's unpartitioned cookies (engine/storageaccess.go)
+  are not carried. Still to check: localStorage, sessionStorage,
+  IndexedDB and the Cache API have no profile in a tab process (kept
+  in its memory, not shared with other tabs or saved?).
 - `broker/navdownload.go` copies the engine's download decision
   (engine/downloads.go `mustDownload`, `canRender`, `bookType`,
   `isComic`). Engine: export it from a small shared package so the two

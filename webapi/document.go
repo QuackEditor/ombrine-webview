@@ -642,7 +642,13 @@ func (w *Window) siteForCookies(u *url.URL) *url.URL {
 func (w *Window) getCookie(d *dom.Document) string {
 	u := cookieURL(d)
 	ld := w.host.Loader()
-	if u == nil || ld == nil || ld.Jar == nil || d != w.doc || w.effOrigin().IsOpaque() {
+	if u == nil || ld == nil || d != w.doc || w.effOrigin().IsOpaque() {
+		return ""
+	}
+	if ld.Jar == nil {
+		if rc, ok := ld.Remote.(netload.RemoteCookies); ok && w.wk == nil {
+			return rc.DocumentCookie(w.ctx, u) // a sandboxed tab: the browser's jar
+		}
 		return ""
 	}
 	if j, ok := ld.Jar.(*netload.CookieJar); ok {
@@ -661,7 +667,13 @@ func (w *Window) getCookie(d *dom.Document) string {
 func (w *Window) setCookie(d *dom.Document, line string) {
 	u := cookieURL(d)
 	ld := w.host.Loader()
-	if u == nil || ld == nil || ld.Jar == nil || d != w.doc || w.effOrigin().IsOpaque() {
+	if u == nil || ld == nil || d != w.doc || w.effOrigin().IsOpaque() {
+		return
+	}
+	if ld.Jar == nil {
+		if rc, ok := ld.Remote.(netload.RemoteCookies); ok && w.wk == nil {
+			rc.SetDocumentCookie(w.ctx, u, line)
+		}
 		return
 	}
 	if j, ok := ld.Jar.(*netload.CookieJar); ok {

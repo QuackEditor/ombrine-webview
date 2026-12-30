@@ -14,6 +14,16 @@ type RemoteNet interface {
 	FetchStream(context.Context, *Request) (*Response, *Stream, error)
 }
 
+// RemoteCookies is implemented by a RemoteNet whose owner keeps the
+// cookie jar (a sandboxed tab: the browser holds the profile's
+// cookies). document.cookie then goes to it for the document the
+// context names (WithClient) at its current URL; the owner scopes it
+// from its own record of that document, never from the caller's word.
+type RemoteCookies interface {
+	DocumentCookie(ctx context.Context, docURL *url.URL) string
+	SetDocumentCookie(ctx context.Context, docURL *url.URL, line string)
+}
+
 var ErrRemoteUnsupported = errors.New("netload: operation unavailable with remote networking")
 
 type clientKey struct{}

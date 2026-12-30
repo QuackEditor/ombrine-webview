@@ -676,6 +676,20 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		var w wire.Writer
 		w.U64(uint64(id))
 		r.Reply(proto.KOpaqueClient, w.Out())
+	case proto.KCookieGet, proto.KCookieSet:
+		// document.cookie: scoped by the broker from its own record of
+		// the document (broker/cookie.go)
+		c, err := proto.DecodeDocCookie(m.Payload)
+		if err != nil || m.ID == 0 || m.Kind == proto.KCookieGet && c.Line != "" {
+			t.fail(errors.New("host: bad document cookie"))
+			return
+		}
+		if m.Kind == proto.KCookieSet {
+			t.net.SetDocumentCookie(broker.DocID(c.Doc), c.URL, c.Line)
+			r.Reply(proto.KCookieSet, nil)
+			return
+		}
+		r.Reply(proto.KCookieGet, proto.EncodeCookieReply(t.net.DocumentCookie(broker.DocID(c.Doc), c.URL)))
 	case proto.KMediaSession:
 		if err := t.mediaSessionMsg(m); err != nil { // mediasession.go
 			t.fail(fmt.Errorf("host: bad media session: %w", err))

@@ -129,7 +129,11 @@ func FuzzDecoders(f *testing.F) {
 	f.Add(EncodeOpenTab(OpenTab{URL: "https://a/", Initiator: "https://b/"}))
 	f.Add(EncodeDownload(Download{URL: "https://a/f", Method: "POST", Body: []byte("x=1")}))
 	f.Add(PointerLock{On: true, Origin: "https://a"}.Encode())
+	f.Add(DocCookie{Doc: 1, URL: "https://a/p", Line: "k=v"}.Encode())
+	f.Add(EncodeCookieReply("a=1; b=2"))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		DecodeDocCookie(b)
+		DecodeCookieReply(b)
 		DecodePointerLock(b)
 		DecodeFrameGone(b)
 		DecodeProcName(b)
