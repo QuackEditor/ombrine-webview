@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Ombrine</title>
+<link rel="icon" href="icon-48.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="wasm_exec.js"></script>
+<script defer src="launch.js"></script>
+</head>
+<body>
+<canvas id="browsergo" aria-label="Ombrine"></canvas>
+<main>
+<section>
+<img width="64" height="64" alt="" src="icon-128.png">
+<h1>Open in Ombrine</h1>
+<form>
+<label for="address">Website address</label>
+<div>
+<input id="address" placeholder="https://example.org/" required autofocus autocomplete="off" spellcheck="false">
+<button>Open</button>
+</div>
+<p>Allow access to this HTTPS site and its www address. Your browser may remember this choice. Ombrine sends no login cookies.</p>
+<button type="button" id="demo">Explore the offline demo</button>
+</form>
+<p role="status"></p>
+</section>
+</main>
+</body>
+</html>

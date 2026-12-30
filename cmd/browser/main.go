@@ -33,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"browser/contentblock"
 	"browser/engine"
 	"browser/gfx/text"
 	"browser/html"
@@ -49,6 +50,8 @@ import (
 	_ "browser/tabproc/tab" // the tab process role
 	"browser/ui"
 )
+
+var standaloneWeb bool // set at startup in web_js.go
 
 func main() {
 	// The sandboxed GPU helper role (exact argv and fd layout set up by
@@ -279,6 +282,13 @@ func main() {
 				inst = listenInstance(prof.Dir(), ui.OpenExternal) // later launches hand their URLs over (instance.go)
 			}
 			stopSig := quitOnSignal(prof) // kill or Ctrl+C: windows closed as by Ctrl+Q, the profile saved (profilerun.go)
+			// A standalone file should start offline. Use the embedded
+			// blocker rules without downloading filter lists on each open.
+			if standaloneWeb {
+				var unsubscribe func()
+				cfg.ContentBlock, unsubscribe = contentblock.NewForProfile(prof, nil)
+				defer unsubscribe()
+			}
 			runErr = ui.Run(cfg)
 			sig = stopSig()
 			inst.close()

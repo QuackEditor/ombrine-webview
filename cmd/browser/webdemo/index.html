@@ -22,7 +22,7 @@
   <section class="cards">
     <article><h2>Parsing</h2><p>HTML5 tree builder, CSS cascade and selectors level 4, all in Go.</p></article>
     <article><h2>Layout</h2><p>Block, inline, flex, grid and tables, painted by our own rasterizer.</p></article>
-    <article><h2>Network</h2><p>HTTP/1.1, HTTP/2 and TLS run in the module; a WebSocket relay carries the bytes.</p></article>
+    <article><h2>Network</h2><p>The standalone file uses your browser’s Fetch API. External pages must allow cross-origin reads (CORS).</p></article>
   </section>
   <section class="grid">
     <div style="--h:10">A</div><div style="--h:60">B</div><div style="--h:120">C</div>
@@ -32,7 +32,7 @@
   <ul>
     <li><a href="page2.html">A second built-in page</a> (tables, transforms, text)</li>
     <li><a href="about:version">about:version</a></li>
-    <li><a href="https://example.org/">example.org</a> and <a href="https://en.wikipedia.org/wiki/WebAssembly">Wikipedia</a> (needs the relay)</li>
+    <li><a href="https://example.org/">example.org</a> and <a href="https://en.wikipedia.org/wiki/WebAssembly">Wikipedia</a> (server demo with relay)</li>
   </ul>
 </main>
 <footer>Served from inside the wasm module at http://demo.test/</footer>

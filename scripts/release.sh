@@ -38,6 +38,8 @@ Targets:
   macos-universal  ombrine-V-macos.zip (Ombrine.app, arm64 + amd64)
   macos-arm64      ombrine-V-macos-arm64.zip (Apple silicon only)
   macos-amd64      ombrine-V-macos-amd64.zip (Intel only)
+  chromium         ombrine-V-chromium.zip (unpacked extension)
+  wasm             ombrine-V-wasm.html (optional standalone demo)
   web              ombrine-V-web-linux-amd64.tar.gz,
                    ombrine-V-web-linux-arm64.tar.gz,
                    ombrine-V-web-macos.zip (universal tools),
@@ -55,8 +57,8 @@ Targets:
                    it themselves)
   desktop          linux-amd64 linux-arm64 windows-amd64 windows-arm64
                    macos-universal deb-amd64
-  all              desktop + android-unsigned (ios runs on macOS with
-                   Xcode; web is separate)
+  all              desktop + chromium + android-unsigned (ios runs on macOS
+                   with Xcode; wasm and web are separate)
 
 Options:
   -v VERSION   release version, e.g. 0.1.0 (default: git describe of the
@@ -163,7 +165,7 @@ writesums() {
 }
 
 # verify_dir DIR: check SHA256SUMS, BUILDINFO.txt, exact top-level file
-# coverage, and licence files inside archives.
+# coverage, licence files and the Chromium extension layout.
 verify_dir() {
 	d=$1
 	[ -d "$d" ] || die "no such directory: $d"
@@ -190,6 +192,14 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 		for req in LICENSE THIRD_PARTY_NOTICES.md; do
 			printf '%s\n' "$names" | grep -Fxq "$req" || die "$f is missing $req"
 		done
+		case $f in
+		*/ombrine-*-chromium.zip)
+			# Load unpacked needs manifest.json at the extraction root.
+			for req in manifest.json background.js index.html launch.js style.css \
+				icon-48.png icon-128.png wasm_exec.js browser.wasm.gz; do
+				printf '%s\n' "$entries" | grep -Fxq "$req" || die "$f is missing $req at the archive root"
+			done ;;
+		esac
 	done
 	note "verified $d ($(wc -l <"$d/SHA256SUMS" | tr -d ' ') files)"
 }
@@ -404,11 +414,12 @@ add_target() {
 }
 for t in "$@"; do
 	case $t in
-	linux-amd64 | linux-arm64 | windows-amd64 | windows-arm64 | macos-universal | macos-arm64 | macos-amd64 | web | android-unsigned | android | ios | deb-amd64)
+	linux-amd64 | linux-arm64 | windows-amd64 | windows-arm64 | macos-universal | macos-arm64 | macos-amd64 | wasm | chromium | web | android-unsigned | android | ios | deb-amd64)
 		add_target "$t" ;;
 	desktop | all)
 		for d in linux-amd64 linux-arm64 windows-amd64 windows-arm64 macos-universal deb-amd64; do add_target "$d"; done
 		if [ "$t" = all ]; then
+			add_target chromium
 			add_target android-unsigned
 		fi ;;
 	sign-apk) die "sign-apk must come first: scripts/release.sh sign-apk -keystore FILE APK" ;;
@@ -477,7 +488,10 @@ gover=$(cd "$repo" && "$GO" env GOVERSION 2>/dev/null) ||
 	die "'$GO env GOVERSION' failed: Go $gomodver is required (install it, or let the go command download it)"
 [ "$gover" = "go$gomodver" ] || die "Go $gomodver is required (go.mod), got $gover"
 
-if want web; then
+if want wasm || want chromium; then
+	need python3 "Python 3, for WebAssembly packaging"
+fi
+if want web || want wasm || want chromium; then
 	goroot=$(cd "$repo" && "$GO" env GOROOT)
 	cmp -s "$goroot/lib/wasm/wasm_exec.js" "$repo/cmd/wasmdemo/wasm_exec.js" ||
 		die "cmd/wasmdemo/wasm_exec.js differs from $goroot/lib/wasm/wasm_exec.js"
@@ -936,6 +950,20 @@ build_web_windows() { # build_web_windows WASM_GZ
 	publish "$run/$name" "$name"
 }
 
+build_chromium() {
+	wasmgz=$(build_wasm)
+	name=ombrine-$version-chromium.zip
+	x python3 cmd/wasmdemo/chromium.py "$wasmgz" "$version" "$run/$name"
+	publish "$run/$name" "$name"
+}
+
+build_wasm_html() {
+	wasmgz=$(build_wasm)
+	name=ombrine-$version-wasm.html
+	x python3 cmd/wasmdemo/standalone.py "$wasmgz" "$run/$name"
+	publish "$run/$name" "$name"
+}
+
 build_web() {
 	wasmgz=$(build_wasm)
 	build_web_linux amd64 "$wasmgz"
@@ -1039,6 +1067,8 @@ for t in $targets; do
 	deb-amd64) build_deb amd64 ;;
 	macos-universal) build_macos "ombrine-$version-macos.zip" arm64 amd64 ;;
 	macos-arm64 | macos-amd64) build_macos "ombrine-$version-$t.zip" "${t#macos-}" ;;
+	wasm) build_wasm_html ;;
+	chromium) build_chromium ;;
 	web) build_web ;;
 	android-unsigned) build_android unsigned ;;
 	android)

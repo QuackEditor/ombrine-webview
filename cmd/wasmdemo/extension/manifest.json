@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Ombrine",
+  "version": "0.0.0",
+  "description": "Open Ombrine in a tab and browse selected HTTPS sites with its WebAssembly engine.",
+  "icons": {"48": "icon-48.png", "128": "icon-128.png"},
+  "action": {"default_title": "Open Ombrine"},
+  "background": {"service_worker": "background.js"},
+  "optional_host_permissions": ["https://*/*"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src https: http:">
+<title>Ombrine · WebAssembly</title>
+<style>
+  body { margin: 0; background: #102b40; color: #eff8fa; font: 16px/1.5 system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  main { position: fixed; inset: 0; display: grid; place-content: center; padding: 2rem;
+         text-align: center; background: #102b40; }
+  main[hidden] { display: none; }
+  h1 { margin: 0; font-size: 2rem; }
+  p { color: #85e6d0; max-width: 36rem; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<canvas id="browsergo" aria-label="Ombrine"></canvas>
+<main><h1>Ombrine</h1><p role="status">Starting Ombrine…</p>
+<noscript>Enable JavaScript to run Ombrine.</noscript></main>
+<pre hidden id="licenses">$notices</pre>
+<script>$runtime</script>
+<script id="module" type="application/octet-stream">$payload</script>
+<script>
+"use strict";
+const splash = document.querySelector("main");
+const message = splash.querySelector("p");
+globalThis.browserGo = {hostFetch: true};
+globalThis.browserGoStats = {};
+
+async function boot() {
+  if (typeof DecompressionStream !== "function" || typeof WebAssembly === "undefined")
+    throw new Error("Open this file in a browser with WebAssembly and gzip DecompressionStream support.");
+
+  const go = new Go();
+  go.argv = ["browser", "-no-first-run", "http://demo.test/"];
+  go.env = { HOME: "/home/web", LANG: (navigator.language || "en-US").replace("-", "_") + ".UTF-8" };
+
+  // Decode whole base64 groups on demand and stream the module into the
+  // compiler without keeping a second, uncompressed copy in JavaScript.
+  const data = document.getElementById("module");
+  let text = data.textContent;
+  data.textContent = "";
+  data.remove();
+  let offset = 0;
+  const bytes = new ReadableStream({
+    pull(controller) {
+      const chunk = atob(text.slice(offset, offset + 65536));
+      const buf = new Uint8Array(chunk.length);
+      for (let i = 0; i < buf.length; i++) buf[i] = chunk.charCodeAt(i);
+      controller.enqueue(buf);
+      offset += 65536;
+      if (offset >= text.length) {
+        text = "";
+        controller.close();
+      }
+    }
+  });
+  const wasm = bytes.pipeThrough(new DecompressionStream("gzip"));
+  const response = new Response(wasm, {headers: {"Content-Type": "application/wasm"}});
+  const result = await WebAssembly.instantiateStreaming(response, go.importObject);
+  splash.hidden = true;
+  await go.run(result.instance);
+  message.textContent = "Ombrine closed. Reload this file to start again.";
+  splash.hidden = false;
+}
+boot().catch(error => {
+  message.textContent = "Ombrine could not start. " + error;
+  splash.hidden = false;
+  console.error(error);
+});
+</script>
+</body>
+</html>

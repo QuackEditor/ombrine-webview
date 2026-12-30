@@ -769,6 +769,9 @@ func (l *Loader) httpHop(ctx context.Context, req *Request, u *url.URL, earlier 
 	return h, nil
 }
 
+// hostFetch is installed at startup only by the standalone WebAssembly page.
+var hostFetch func(*http.Request, netClass) (*http.Response, error)
+
 // doShared sends hreq for a request of network class class in network
 // partition part (credentialed or not: anon), trying the connection pools
 // of stricter classes first (transportClasses); every pool is the
@@ -776,6 +779,11 @@ func (l *Loader) httpHop(ctx context.Context, req *Request, u *url.URL, earlier 
 func (l *Loader) doShared(hreq *http.Request, class netClass, part string, anon bool, h2 h2Profile, ua string, u *url.URL, body []byte) (*http.Response, error) {
 	if l.client != nil {
 		return l.client.Do(hreq)
+	}
+	if hostFetch != nil {
+		if resp, err := hostFetch(hreq, class); err != http.ErrSkipAltProtocol {
+			return resp, err
+		}
 	}
 	classes := l.transportClasses(class, u.Hostname())
 	for i, c := range classes {

@@ -9,6 +9,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A Chromium extension, `ombrine-V-chromium.zip`, for running Ombrine
+  as WebAssembly in a tab with optional per-site access and no relay.
 - Styled range sliders: `::-webkit-slider-runnable-track` and
   `::-webkit-slider-thumb` now paint for `appearance: none` sliders,
   and pointer input follows the styled thumb's width. Contributed by
