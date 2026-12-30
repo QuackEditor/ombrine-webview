@@ -466,6 +466,10 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 	var layers []layout.PaintLayer
 	var planLo, planHi float64
 	switch {
+	case p.sched.resized:
+		// Paint the viewport directly. A moving divider invalidates the
+		// tile bands on every width change. Ordinary frames resume caching.
+		why = "embedded resize"
 	case p.cfg.NoTileCache || p.directPaint.Load():
 		why = "disabled"
 	case w <= 0 || h <= 0 || !(dpr > 0):
