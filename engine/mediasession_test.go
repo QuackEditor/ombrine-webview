@@ -1,7 +1,12 @@
 package engine
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
@@ -55,4 +60,65 @@ navigator.mediaSession.setPositionState({duration: 200, position: 50, playbackRa
 	tp.MediaAction("bogus", 0) // ignored
 	tp.load(srv.URL + "/other")
 	tp.waitFor("no session", func(d *Doc) bool { return last().State == "none" })
+}
+
+// The session's artwork: the declared size nearest 512 px first, fetched
+// and decoded by the engine, at most 512 px on a side, and the same
+// image in later reports.
+func TestMediaSessionArtwork(t *testing.T) {
+	var mu sync.Mutex
+	var got []MediaSession
+	tp := newWebPage(t, func(c *Config) {
+		c.OnMediaSession = func(s MediaSession) {
+			mu.Lock()
+			got = append(got, s)
+			mu.Unlock()
+		}
+	})
+	last := func() MediaSession {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(got) == 0 {
+			return MediaSession{}
+		}
+		return got[len(got)-1]
+	}
+	big := image.NewRGBA(image.Rect(0, 0, 1024, 512))
+	for i := range big.Pix {
+		big.Pix[i] = 0xff
+	}
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, big); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/big.png", "/small.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(pngBytes.Bytes())
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<title>p</title><script>
+navigator.mediaSession.metadata = new MediaMetadata({title: "Song", artwork: [
+	{src: "/small.png", sizes: "96x96"}, {src: "/big.png", sizes: "1024x512"}]});
+navigator.mediaSession.playbackState = "playing";
+setTimeout(() => { navigator.mediaSession.setPositionState({duration: 200, position: 5}) }, 300);
+</script>`))
+		}
+	}))
+	defer srv.Close()
+	tp.load(srv.URL + "/")
+	tp.waitFor("the artwork", func(d *Doc) bool { return last().ArtworkImage != nil })
+	s := last()
+	if !slices.Equal(s.Artwork, []string{srv.URL + "/big.png", srv.URL + "/small.png"}) {
+		t.Errorf("artwork %q", s.Artwork)
+	}
+	if b := s.ArtworkImage.Bounds(); b.Dx() != 512 || b.Dy() != 256 {
+		t.Errorf("artwork image %v", b)
+	}
+	img := s.ArtworkImage
+	tp.waitFor("the position", func(d *Doc) bool { return last().HasPosition })
+	if last().ArtworkImage != img {
+		t.Error("the artwork image changed with the position")
+	}
 }

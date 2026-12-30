@@ -9,6 +9,7 @@ import (
 	"math"
 	"mime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -356,6 +357,58 @@ func mcLegacyVP9(e string) bool {
 	return e == "vp9" || e == "vp9.0"
 }
 
+// sessionArtwork returns the http(s) artwork URLs, best first for the
+// OS controls (declared size nearest 512 px, a small image last; the
+// page's order otherwise), at most maxSessionArtwork.
+func (w *Window) sessionArtwork(art []map[string]string) []string {
+	type cand struct {
+		u     string
+		score int
+	}
+	var cs []cand
+	for _, a := range art {
+		if u, err := w.resolveURL(a["src"]); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			cs = append(cs, cand{u.String(), artworkScore(a["sizes"])})
+		}
+	}
+	slices.SortStableFunc(cs, func(a, b cand) int { return a.score - b.score })
+	var out []string
+	for _, c := range cs[:min(len(cs), maxSessionArtwork)] {
+		out = append(out, c.u)
+	}
+	return out
+}
+
+// artworkScore ranks a MediaImage's sizes for the OS controls (lower is
+// better): the largest declared side, nearest 512 px; under 256 px
+// after every larger one, a larger one before a smaller one as far
+// away; "any" (a vector image) as 512; none as 300.
+func artworkScore(sizes string) int {
+	side := 0
+	for _, f := range strings.Fields(strings.ToLower(sizes)) {
+		if f == "any" {
+			side = max(side, 512)
+			continue
+		}
+		wd, ht, ok := strings.Cut(f, "x")
+		a, err1 := strconv.Atoi(wd)
+		b, err2 := strconv.Atoi(ht)
+		if ok && err1 == nil && err2 == nil && a > 0 && b > 0 && a < 1<<20 && b < 1<<20 {
+			side = max(side, a, b)
+		}
+	}
+	if side == 0 {
+		side = 300
+	}
+	if side < 256 {
+		return 1<<20 + (256 - side)
+	}
+	if side > 512 {
+		return (side - 512) / 2 // downscaling looks better than upscaling
+	}
+	return 512 - side
+}
+
 func (w *Window) parseArtwork(c *Call, v js.Value) []map[string]string {
 	o := v.Object()
 	if o == nil {
@@ -460,14 +513,7 @@ func (w *Window) MediaSession() MediaSessionInfo {
 			if md, ok := o.Host().(*mediaMetadata); ok {
 				hasMeta = true
 				info.Title, info.Artist, info.Album = clip(md.title, maxSessionText), clip(md.artist, maxSessionText), clip(md.album, maxSessionText)
-				for _, a := range md.artwork {
-					if len(info.Artwork) == maxSessionArtwork {
-						break
-					}
-					if u, err := w.resolveURL(a["src"]); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-						info.Artwork = append(info.Artwork, u.String())
-					}
-				}
+				info.Artwork = w.sessionArtwork(md.artwork)
 			}
 		}
 	}

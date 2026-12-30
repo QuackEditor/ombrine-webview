@@ -212,7 +212,14 @@ func faviconScore(n *dom.Node) (float64, bool) {
 // decodeFavicon decodes an icon response (worker goroutine). Raster decodes
 // go through process-wide decode admission (decodesched.go) and honor stop.
 func decodeFavicon(resp *netload.Response, res resource.Provider, pm *pageMem, stop func() bool) image.Image {
-	if resp == nil || !resp.OK() || len(resp.Body) == 0 || len(resp.Body) > maxFaviconBytes {
+	return decodeIconImage(resp, res, pm, stop, maxFaviconBytes, maxFaviconPixels, 32, maxFaviconSide)
+}
+
+// decodeIconImage decodes an image response of at most maxBytes and
+// maxPixels (SVG rendered at svgSide), downscaled to at most side
+// (favicons, media session artwork).
+func decodeIconImage(resp *netload.Response, res resource.Provider, pm *pageMem, stop func() bool, maxBytes, maxPixels, svgSide, side int) image.Image {
+	if resp == nil || !resp.OK() || len(resp.Body) == 0 || len(resp.Body) > maxBytes {
 		return nil
 	}
 	if stop != nil && stop() {
@@ -228,11 +235,11 @@ func decodeFavicon(resp *netload.Response, res resource.Provider, pm *pageMem, s
 		if err != nil || doc == nil || doc.DocumentElement() == nil {
 			return nil
 		}
-		return svg.RenderDocument(doc, 32, 32, res)
+		return svg.RenderDocument(doc, svgSide, svgSide, res)
 	}
 	lim := imagecodec.Limits{
-		MaxPixels: maxFaviconPixels, MaxWidth: 4096, MaxHeight: 4096, MaxInputBytes: maxFaviconBytes,
-		MaxFrames: 1, MaxTotalFramePixels: maxFaviconPixels,
+		MaxPixels: int64(maxPixels), MaxWidth: 4096, MaxHeight: 4096, MaxInputBytes: int64(maxBytes),
+		MaxFrames: 1, MaxTotalFramePixels: int64(maxPixels),
 	}
 	work := decodeBytes / 2
 	if info, err := imagecodec.DecodeInfo(b, imagecodec.Options{Limits: lim}); err == nil && info.Width > 0 && info.Height > 0 {
@@ -249,7 +256,7 @@ func decodeFavicon(resp *netload.Response, res resource.Provider, pm *pageMem, s
 	if err != nil || img == nil {
 		return nil
 	}
-	return downscaleIcon(img, maxFaviconSide)
+	return downscaleIcon(img, side)
 }
 
 // downscaleIcon box-filters img so that neither side exceeds side.
