@@ -28,6 +28,12 @@ installs it for your user (Linux: <code>~/.local/share/ombrine/app</code>, with
 an applications-menu entry and <code>~/.local/bin/ombrine</code>; macOS:
 <code>~/Applications</code>):</p>
 <pre><code>curl -fsSL https://ombrine.org/install.sh | sh</code></pre>
+<p>On Windows 10 and 11, in PowerShell:</p>
+<pre><code>irm https://ombrine.org/install.ps1 | iex</code></pre>
+<p>It checks the download the same way, then runs the x64 setup silently
+(on ARM PCs it unpacks the arm64 ZIP), all without administrator rights.
+Close Ombrine before you update. You can
+<a href="install.ps1">read this script</a> too.</p>
 <p>On Android, run the same command in
 <a href="{{.Blob}}docs/building.md#on-the-phone-itself-termux">Termux</a>: it
 builds Ombrine from source on the phone and leaves the APK in your

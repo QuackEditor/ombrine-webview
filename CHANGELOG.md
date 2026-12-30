@@ -19,6 +19,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   release on Linux and macOS, checked against the release list on
   ombrine.org, and builds Ombrine from source in Termux on Android
   ([download](https://ombrine.org/download.html#terminal)).
+- `irm https://ombrine.org/install.ps1 | iex` does the same on Windows 10
+  and 11: the x64 setup runs silently, ARM PCs get the arm64 ZIP with a
+  Start menu entry, Default apps registration and an uninstaller.
 - Android: a downloaded app (`.apk`) can be installed from Ombrine: after
   **Keep** and **Open anyway** it goes to Android's package installer,
   which asks you to allow installs from Ombrine the first time
