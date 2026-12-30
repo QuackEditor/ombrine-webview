@@ -5,10 +5,34 @@ All notable changes to Ombrine are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [0.6.0] - 2026-12-30
 
 ### Added
 
+- Sandboxed tab processes, an experiment that is off by default: check
+  **Run each tab in its own sandboxed process** in Settings › Privacy
+  and security, or start with `-tab-process`. Each new tab then runs
+  its pages in a process of its own, inside the system's sandbox, with
+  no access to your files, the network or other tabs. The browser
+  loads everything for it and checks what it may read of other sites,
+  and keeps the cookies, permissions, downloads and sound. On Linux
+  (namespaces, Landlock, seccomp, and no executable memory), Windows
+  (AppContainer at low integrity, no win32k calls or dynamic code),
+  macOS (Seatbelt) and Android (seccomp); iOS stays one process.
+  Dialogs, sign-in prompts, new tabs, downloads, the clipboard,
+  notifications, location, camera, microphone and screen sharing,
+  sound, Pointer Lock, fullscreen, touch, pinch zoom, context menus,
+  `about:search` and the system media controls work in them. Each tab
+  uses more memory. On Linux, `-tab-process-names` names each process
+  after its site (off by default: every local user could see it).
+  Sound in tab processes was reported by
+  [@drewwells](https://github.com/drewwells) in
+  [#33](https://github.com/ombrine/ombrine/issues/33).
+- The phone menu has the desktop's zoom, passwords and recently closed
+  tabs, with a **More** row and a sheet that scrolls.
+- An AltStore Classic and SideStore source for the iOS app, on
+  ombrine.org.
+- A hidden easter egg.
 - A Chromium extension, `ombrine-V-chromium.zip`, for running Ombrine
   as WebAssembly in a tab with optional per-site access and no relay.
 - System media controls: what a tab plays shows up where the system
@@ -39,6 +63,16 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Faster JavaScript and WebAssembly: the interpreter speeds up common
+  property, argument, number and string paths, Map and Set reuse and
+  weak references; WebAssembly speeds up reference calls, garbage-
+  collected objects and counted loops. Text shaping keeps half the
+  memory for its cache.
+- Site permissions sit together behind one site settings button in the
+  address bar, with JavaScript first; the separate JavaScript button
+  shows only while scripts are blocked everywhere.
+- The security model describes the update check and the revocation
+  list.
 - The AI assistant's YOLO warning now spells out what a page could make
   the assistant do while you are signed in (send messages in your name,
   buy things, delete your data, send what it read elsewhere, download
@@ -46,6 +80,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- On Android, the end of a scroll no longer reopens the on-screen
+  keyboard (as on `about:search` after a search), scrolling shows new
+  frames sooner, and a video playing in the background no longer stops
+  for good when another tab holds a paused one.
+- With assistive technology active, discarding a background tab frees
+  its page's memory again, instead of ending in "This page used too
+  much memory" ([#21](https://github.com/ombrine/ombrine/issues/21)).
+- Upright glyphs in vertical text no longer draw with another font when
+  a line uses many fonts.
 - Rounded borders with a transparent or differently colored side, such
   as the common CSS spinner, no longer break into separate arcs; joins
   between sides of different widths follow the width ratio as in
@@ -63,15 +106,6 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   buttons instead. Reduced motion turns the easing off.
   Contributed by [@stagas](https://github.com/stagas) in
   [#32](https://github.com/ombrine/ombrine/pull/32).
-- With `-tab-process`, pages play sound: the browser plays what the tab
-  process sends, shows the tab's speaker icon and applies the tab and
-  site mute itself. Tab processes now follow the Autoplay setting, and
-  the browser plays a tab's sound only after you click, type or touch in
-  it (or press play in the system's media controls), unless the setting
-  allows sound for the site. On macOS, a page that plays sound no longer
-  ends its tab process. Reported by
-  [@drewwells](https://github.com/drewwells) in
-  [#33](https://github.com/ombrine/ombrine/issues/33).
 - A CSS background image no longer stays missing, or stuck on an old
   frame of an animation, when a script took its element away, hid or
   moved it and put it back before the image arrived or the animation
@@ -163,7 +197,6 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   error stack that it shows.
 - A service worker stored in the profile runs only if its script has the
   site's own origin.
-- The security model describes the update check and the revocation list.
 
 ## [0.5.0] - 2026-12-28
 
