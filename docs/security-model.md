@@ -6,10 +6,14 @@ decide whether Ombrine fits their needs, and for reviewers who want to
 check our claims.
 
 In short: Ombrine is written in memory-safe Go and puts hard limits on
-what any page can do. But it runs every tab in **one process with no
-operating-system sandbox**. In Chromium or Firefox, a single bug in the
-engine usually gives an attacker control of one sandboxed process. In
-Ombrine, it can give them every tab and your user account.
+what any page can do. But by default it runs every tab in **one process
+with no operating-system sandbox**. In Chromium or Firefox, a single bug
+in the engine usually gives an attacker control of one sandboxed
+process. In Ombrine, it can give them every tab and your user account.
+Sandboxed tab processes are an experiment you can turn on (see
+[Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process)
+and [Tab isolation](tab-isolation.md)); this document describes the
+default.
 
 To report a vulnerability, see [.github/SECURITY.md](../.github/SECURITY.md).
 

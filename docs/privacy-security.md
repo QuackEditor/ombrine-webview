@@ -9,12 +9,14 @@ browser makes on its own, see [Privacy statement](privacy.md).
 
 ## Know the limits first
 
-- **Web pages aren't sandboxed.** All web pages run in one browser
-  process, without an operating system sandbox around them. On desktop, system video
-  codecs and GPU WebGL run in separate, sandboxed helper processes. A
-  bug in the browser could give a malicious page the same access to your
-  files as the browser has. Ombrine is written in memory-safe Go, which
-  rules out many classic exploits, but not all of them.
+- **Web pages aren't sandboxed by default.** All web pages run in one
+  browser process, without an operating system sandbox around them. On
+  desktop, system video codecs and GPU WebGL run in separate, sandboxed
+  helper processes. A bug in the browser could give a malicious page the
+  same access to your files as the browser has. Ombrine is written in
+  memory-safe Go, which rules out many classic exploits, but not all of
+  them. As an experiment, you can
+  [run each tab in its own sandboxed process](#run-each-tab-in-a-sandboxed-process).
 - **No extensions or sync in the desktop and mobile apps.** Blocking, passwords and passkeys are built
   in. To move your data, use
   [an encrypted backup](profiles-containers.md#back-up-and-restore-a-profile).
@@ -413,6 +415,10 @@ Details:
   private window lasts until the private windows close.
 - Headless runs (`-headless`, `-dump`, `-o`) and `-mcp` behave as Chrome
   does, whatever the setting (see [Command line](command-line.md)).
+- In a [tab process](#run-each-tab-in-a-sandboxed-process), the browser
+  also holds back a tab's sound until you click, type or touch in the
+  tab, or press play in the system's media controls, unless the setting
+  allows sound for the site.
 
 ### 3D graphics and the GPU
 
@@ -514,6 +520,39 @@ sites you allow are allowed only until the private windows close.
 
 The `BROWSER_HWCODEC` environment variable overrides all of this (see
 [Command line](command-line.md)).
+
+### Run each tab in a sandboxed process
+
+This is an experiment, off by default. When you turn it on, each new tab
+runs its pages in a process of its own, inside the operating system's
+sandbox. Such a process can't open your files, reach the network or
+talk to other tabs. It asks the browser for everything, and the browser
+checks each request: which pages the tab may load, what it may read of
+other sites, its cookies, permissions, downloads and sound. If a bug
+lets a page take over its tab, the page is still shut in that process.
+
+To turn it on, open **Settings › Privacy and security** and check **Run
+each tab in its own sandboxed process**. It applies to tabs you open
+afterwards. On the desktop you can also start Ombrine with
+`-tab-process` (see [Command line](command-line.md)). It works on Linux,
+Windows, macOS and Android, not on iOS, where an app can only run as one
+process.
+
+What to expect:
+
+- Private tabs stay in the browser process, as do the browser's own
+  pages (settings, downloads, passwords, the new tab page).
+- Saved passwords aren't filled in, and printing and the inspector
+  don't work, in such tabs yet. Downloads of `blob:` links aren't
+  supported yet.
+- Each tab process uses memory of its own, about 60 MB for a small
+  page.
+- If a tab process can't start, the tab says so, and **Reload** tries
+  again. Ombrine never quietly runs the tab in the browser process
+  instead. On Linux, the sandbox needs unprivileged user namespaces,
+  which some distributions, such as recent Ubuntu, restrict.
+- If a tab process crashes, only that tab shows it: its last image,
+  dimmed, with the crash message. **Reload** starts a new process.
 
 ## Understand certificate errors
 

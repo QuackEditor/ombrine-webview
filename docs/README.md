@@ -12,7 +12,7 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 |---|---|
 | [Getting started](getting-started.md) | Install on Linux, Windows, macOS or Android, choose your privacy settings on the first start, bring your bookmarks, take the toolbar tour, and change the language. |
 | [iPhone and iPad](ios-install.md) | Sign and install the app, use VoiceOver, and find downloads in Files. |
-| [Browsing](browsing.md) | Tabs, groups, vertical tabs, private windows, session restore, bookmarks, history, search, reader view, TalkBack, right-click and copy controls, and Deep run. |
+| [Browsing](browsing.md) | Tabs, groups, vertical tabs, sound and the system media controls, private windows, session restore, bookmarks, history, search, reader view, TalkBack, right-click and copy controls, and Deep run. |
 | [Files, printing and PDF](files-and-printing.md) | Ebooks, Markdown, code, data tables and trees, background downloads, notifications, saving pages, printing, PDF export and forms. |
 | [Images and comics](gallery.md) | Image controls, local galleries, slideshows and reading CBZ comics. |
 | [Keyboard shortcuts](shortcuts.md) | Every shortcut, with the macOS keys. |
@@ -22,7 +22,7 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 
 | Chapter | What's in it |
 |---|---|
-| [Privacy and security](privacy-security.md) | Starting points, secure DNS, HTTPS-Only mode, phishing and malware warnings, cookies, location and other permissions, certificates and clearing your data. |
+| [Privacy and security](privacy-security.md) | Starting points, secure DNS, HTTPS-Only mode, phishing and malware warnings, cookies, location and other permissions, certificates, clearing your data and sandboxed tab processes. |
 | [JavaScript](javascript.md) | The JavaScript button and site controls, blocking scripts per site or everywhere. |
 | [Content blocker](content-blocker.md) | The content blocking menu, filter lists, your own filters, and fixing a site that breaks. |
 | [Passwords and passkeys](passwords.md) | Saving, filling, importing and exporting passwords, the primary password, and passkeys. |

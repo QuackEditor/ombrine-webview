@@ -1,8 +1,10 @@
 # Tab isolation: one sandboxed process per tab
 
-Status: **in progress, not used by the browser yet.** Decisions taken
-2026-12-28. Until this ships, Ombrine runs all web content in one
-process, as [security-model.md](security-model.md) describes.
+Status: **in progress; an experiment, off by default.** Decisions
+taken 2026-12-28. Until this ships, Ombrine runs all web content in one
+process by default, as [security-model.md](security-model.md)
+describes; users can turn tab processes on (see
+[Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process)).
 
 Done so far (step 2, partly): the portable sandbox (`platform/sandbox`,
 tested on Linux, macOS and Windows), the wire protocol, the frame
@@ -53,7 +55,12 @@ top-level origin last changed, or pressed play in the system's media
 controls, unless the setting allows sound for the site or the site may
 use the camera or the microphone (tabproc/host/autoplay.go). A
 compromised tab can still play sound after any input, where the
-setting's block modes want a click on the media itself. It stays off
+setting's block modes want a click on the media itself. A tab's media
+session reaches the system's media controls through the browser, named
+with the site the browser committed; its artwork comes as a PNG of at
+most 512 pixels a side and 120 KiB, which the browser decodes with
+those limits and encodes again itself, so the system only ever decodes
+the browser's own PNG (tabproc/host/mediasession.go). It stays off
 by default. If a
 tab process cannot start (for example where unprivileged user
 namespaces are restricted, as on recent Ubuntu), the tab says so and

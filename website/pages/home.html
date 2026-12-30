@@ -15,6 +15,9 @@ developer tools for inspecting pages and debugging JavaScript, faster
 scripts, JSON modules, and browser controls that follow the system text
 size on Android and iOS. Focus indicators, form-field text and buttons
 inside links work better.</p>
+<p><a href="features.html#next">Coming in 0.6</a>: sandboxed tab processes
+as an experiment, media in the system's media controls, and Pointer Lock
+for games.</p>
 <p class="shot">{{img .Root "docs/images/browsing.png" "Ombrine showing an article, with tabs and the bookmarks bar" false}}</p>
 </div>
 </section>
@@ -70,7 +73,8 @@ everyday sites work well. Please know its limits before you rely on it.</p>
 <ul>
 <li><strong>Web pages share one process.</strong> They are isolated from each
 other by the engine, not by an operating-system sandbox. On desktop, system video codecs
-and accelerated WebGL run in sandboxed helper processes.</li>
+and accelerated WebGL run in sandboxed helper processes. Sandboxed tab
+processes are <a href="features.html#next">coming as an experiment</a>.</li>
 <li><strong>Slower on heavy web apps.</strong> JavaScript and WebAssembly run
 in interpreters, without a JIT compiler.</li>
 <li><strong>WebGL runs in software by default,</strong> so 3D-heavy pages are

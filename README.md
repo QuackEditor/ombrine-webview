@@ -132,7 +132,10 @@ everyday sites work well. Please know its limits before you rely on it:
   Their safety comes from memory-safe parsing and strict limits, not from
   isolating pages in separate processes. Desktop video codecs and GPU
   drivers run in sandboxed helper processes. Android uses a separate
-  media process; iOS video decoding runs in the app process. See the
+  media process; iOS video decoding runs in the app process. Running
+  each tab in its own sandboxed process is an experiment in the
+  development version, off by default (see
+  [tab isolation](docs/tab-isolation.md)). See the
   [security model](docs/security-model.md).
 - **Slower on heavy web apps.** JavaScript and WebAssembly run in
   interpreters, without a JIT compiler.

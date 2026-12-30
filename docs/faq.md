@@ -76,8 +76,11 @@ whose bounds checks and memory management prevent many memory errors.
 Native video codecs and GPU drivers remain exceptions. Be aware of
 its limits:
 
-- It runs as one process, with no operating-system sandbox around pages. A
-  serious bug could reach your files with your user's rights.
+- By default it runs as one process, with no operating-system sandbox
+  around pages. A serious bug could reach your files with your user's
+  rights. Running each tab in its own sandboxed process is an experiment
+  you can turn on (see
+  [Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process)).
 - It's young, and has had far less testing and review than the big
   browsers.
 

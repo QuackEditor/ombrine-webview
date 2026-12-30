@@ -836,7 +836,8 @@ is a fixture timing issue, not a failure.
 ## 3. Deliberate trade-offs
 
 - **Web content in one process, with no OS sandbox and no process-level
-  site isolation.** This is the pure-Go, no-cgo design. Go memory safety,
+  site isolation** (by default: sandboxed tab processes are an opt-in
+  experiment, docs/tab-isolation.md). This is the pure-Go, no-cgo design. Go memory safety,
   depth and allocation caps, fuzzing, per-window JS runtimes and
   per-document origin checks stand in for it (user-facing explanation:
   docs/security-model.md). The exceptions are native drivers and codecs:

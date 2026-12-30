@@ -1,8 +1,8 @@
 # Browsing
 
 This chapter covers everyday browsing: the address bar, tabs and windows,
-private windows, bookmarks, history, finding text, scrolling, zoom, dark
-mode and reader view.
+sound and video, private windows, bookmarks, history, finding text,
+scrolling, zoom, dark mode and reader view.
 
 ![Ombrine with four tabs and the bookmarks bar](images/browsing.png)
 
@@ -183,6 +183,43 @@ saying "This page used too much memory". As a last resort, when nothing is
 left in the background and the system is about to close the browser, the
 tab you are looking at is stopped the same way. Reload it to try again.
 
+## Play sound and video
+
+A tab that plays sound shows a speaker icon. Click the icon to mute the
+tab, and click it again to unmute it. To mute every tab of a site, now
+and the next times you visit, right-click a tab and choose **Mute site**.
+
+What plays also shows up where your system shows media, with its title,
+artist and picture (when the site gives them) and the site's name:
+
+- **Android:** the notification shade and the lock screen.
+- **Linux:** the media controls of GNOME, KDE and other desktops that
+  support MPRIS, and the media keys.
+- **Windows:** the media overlay of the volume keys and of the quick
+  settings, and the media keys.
+- **macOS:** Now Playing in Control Center and the menu bar, the media
+  keys and AirPods.
+
+From there you can play, pause, seek, and skip to the next or previous
+track when the site supports it. Choosing the media opens its tab. A
+private tab shows only "Private tab", without its title or picture.
+
+YouTube and YouTube Music keep playing when you switch to another tab or
+minimize the window.
+
+Sites can't start sound or video by themselves unless you allow it: see
+[Autoplay](privacy-security.md#autoplay).
+
+## When a game hides the pointer
+
+Games and 3D viewers can hide the mouse pointer and follow its movement
+after you click in the page (Pointer Lock). A notice then names the site:
+"*site* has hidden your cursor. Press Esc to show your cursor". **Esc**
+always brings the pointer back, and so does switching to another tab or
+window. A site in a background tab can't hide the pointer. This works on
+Linux (X11, and Wayland desktops with pointer constraints), Windows and
+macOS.
+
 ## Open windows
 
 - **New window:** Ctrl+N, or ☰ › **New window**.
@@ -329,6 +366,10 @@ To animate mouse-wheel scrolling instead, turn on Settings › Appearance ›
 **Smooth scrolling**. The change takes effect right away in open tabs. It
 stays off while your system's reduced-motion accessibility setting is on,
 and never turns off smooth scrolling requested by a page itself.
+
+On touch screens, pages follow your finger. To try three-line jumps
+instead while you drag or the page coasts, turn on Settings › Appearance
+› **Stepped touch scrolling** (experimental).
 
 ### Emoji
 
