@@ -131,6 +131,8 @@ type Window struct {
 	notifEvs          map[uint32]func(int)
 	downloadHandlers  [2]func(uint32, string)
 	mediaHandler      func(string, float64) // mediacontrols.go
+	mediaArt          []byte                // the artwork the shell has (mediacontrols.go), under notifMu
+	mediaArtSent      bool
 	pendingDownloads  bool
 	startingDownloads bool
 	pendingWake       [2]bool

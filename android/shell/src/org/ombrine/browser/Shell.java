@@ -723,9 +723,11 @@ final class Shell {
             case Wire.G_MEDIA_SESSION: {
                 final int state = d.u32(), actions = d.u32(), hasPos = d.u32(), dur = d.u32(), pos = d.u32(), rate = d.u32();
                 final String mTitle = d.str(4096), mArtist = d.str(4096), mAlbum = d.str(4096);
-                if (state < 0 || state > 2) break;
+                final int artMode = d.u32();
+                final byte[] art = artMode == 2 ? d.bytes(768 << 10) : null;
+                if (state < 0 || state > 2 || artMode < 0 || artMode > 2) break;
                 main.post(new Runnable() { public void run() {
-                    media.update(state, actions, hasPos != 0, dur & 0xffffffffL, pos & 0xffffffffL, rate / 1000f, mTitle, mArtist, mAlbum);
+                    media.update(state, actions, hasPos != 0, dur & 0xffffffffL, pos & 0xffffffffL, rate / 1000f, mTitle, mArtist, mAlbum, artMode, art);
                 } });
                 break;
             }

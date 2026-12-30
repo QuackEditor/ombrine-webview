@@ -12,6 +12,8 @@ package darwin
 // parts in mediacontrols.go).
 
 import (
+	"bytes"
+	"image/png"
 	"math"
 	"sync"
 	"unicode/utf8"
@@ -37,6 +39,14 @@ type nowPlayingState struct {
 	loaded, ok bool
 	targets    bool               // the command handlers are installed
 	keys       map[string]uintptr // MediaPlayer's NSString key constants
+	art        npArtwork
+}
+
+// npArtwork is the session's artwork as an MPMediaItemArtwork (main
+// thread only).
+type npArtwork struct {
+	png     []byte  // the browser's PNG it was made from
+	artwork uintptr // retained; 0 for none
 }
 
 var nowPlaying nowPlayingState
@@ -120,7 +130,8 @@ func (np *nowPlayingState) load() bool {
 	}
 	np.keys = map[string]uintptr{}
 	for _, k := range []string{"MPMediaItemPropertyTitle", "MPMediaItemPropertyArtist", "MPMediaItemPropertyAlbumTitle",
-		"MPMediaItemPropertyPlaybackDuration", "MPNowPlayingInfoPropertyElapsedPlaybackTime", "MPNowPlayingInfoPropertyPlaybackRate"} {
+		"MPMediaItemPropertyPlaybackDuration", "MPNowPlayingInfoPropertyElapsedPlaybackTime", "MPNowPlayingInfoPropertyPlaybackRate",
+		"MPMediaItemPropertyArtwork"} {
 		p, err := purego.Dlsym(h, k)
 		if err != nil || p == 0 || deref(p) == 0 {
 			np.fail("MediaPlayer: missing " + k)
@@ -161,6 +172,7 @@ func (np *nowPlayingState) publish() {
 		if s.State == "none" {
 			msg(center, "setNowPlayingInfo:", uintptr(0))
 			msg(center, "setPlaybackState:", npState(s))
+			np.setArtwork(nil)
 			return
 		}
 		info := msg(class("NSMutableDictionary"), "dictionary")
@@ -177,6 +189,7 @@ func (np *nowPlayingState) publish() {
 		if s.Album != "" {
 			set("MPMediaItemPropertyAlbumTitle", nsString(npText(s.Album)))
 		}
+		set("MPMediaItemPropertyArtwork", np.setArtwork(s.Artwork))
 		if s.HasPosition && finiteNP(s.Duration) && finiteNP(s.Position) && finiteNP(s.Rate) {
 			set("MPMediaItemPropertyPlaybackDuration", num(s.Duration))
 			set("MPNowPlayingInfoPropertyElapsedPlaybackTime", num(s.Position))
@@ -189,6 +202,47 @@ func (np *nowPlayingState) publish() {
 		msg(center, "setNowPlayingInfo:", info)
 		msg(center, "setPlaybackState:", npState(s))
 	})
+}
+
+// setArtwork makes the MPMediaItemArtwork for the browser's PNG (nil:
+// none) unless it has it already, and returns it (0 for none; main
+// thread, in an autorelease pool).
+func (np *nowPlayingState) setArtwork(p []byte) uintptr {
+	a := &np.art
+	if a.artwork != 0 && bytes.Equal(p, a.png) || a.artwork == 0 && len(p) == 0 {
+		return a.artwork
+	}
+	if a.artwork != 0 {
+		msg(a.artwork, "release")
+	}
+	a.png, a.artwork = p, 0
+	cfg, err := png.DecodeConfig(bytes.NewReader(p))
+	if len(p) == 0 || len(p) > 1<<20 || err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 512 || cfg.Height > 512 {
+		return 0
+	}
+	img := msg(msg(class("NSImage"), "alloc"), "initWithData:", nsData(p)) // +1, kept by the block
+	if img == 0 {
+		np.fail("NSImage initWithData")
+		return 0
+	}
+	// The handler may run on any thread, after the session changed:
+	// it returns its own image (+0), released with the block.
+	blk, err := newBlockFn("@@?{CGSize=dd}", blockFn{
+		fn:      func(_, _, _ uintptr) uintptr { return img },
+		dispose: func() { msg(img, "release") },
+	})
+	if err != nil {
+		msg(img, "release")
+		np.fail("artwork block: " + err.Error())
+		return 0
+	}
+	size := nsSize{float64(cfg.Width), float64(cfg.Height)}
+	a.artwork = msg(msg(class("MPMediaItemArtwork"), "alloc"), "initWithBoundsSize:requestHandler:", size, blk) // copies blk
+	blockReleaseFn(blk)
+	if a.artwork == 0 {
+		np.fail("MPMediaItemArtwork initWithBoundsSize")
+	}
+	return a.artwork
 }
 
 func finiteNP(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 && f <= 1e9 }

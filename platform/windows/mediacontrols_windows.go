@@ -8,6 +8,7 @@ package windows
 // handler (portable parts in mediacontrols.go).
 
 import (
+	"bytes"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -92,6 +93,7 @@ func (w *Window) mediaLoop() {
 	}
 	var ctl, updater, handler uintptr
 	var token int64
+	var thumb smtcThumb // the artwork the updater has
 	defer func() {
 		if ctl != 0 {
 			if token != 0 {
@@ -158,7 +160,7 @@ func (w *Window) mediaLoop() {
 		m.mu.Lock()
 		s := m.sess
 		m.mu.Unlock()
-		if op, hr := smtcPublish(ctl, updater, s); op != "" {
+		if op, hr := smtcPublish(ctl, updater, s, &thumb); op != "" {
 			fail(op, hr)
 		}
 	}
@@ -167,9 +169,49 @@ func (w *Window) mediaLoop() {
 // nanSeek is the seek time of actions without one (NaN).
 var nanSeek = func() float64 { var z float64; return z / z }()
 
+// smtcThumb is the artwork last given to the display updater.
+type smtcThumb struct {
+	set bool
+	png []byte
+}
+
+var (
+	shlwapi                                = syscall.NewLazyDLL("shlwapi.dll")
+	procSHCreateMemStream                  = shlwapi.NewProc("SHCreateMemStream")
+	procCreateRandomAccessStreamOverStream = shcore.NewProc("CreateRandomAccessStreamOverStream")
+)
+
+// smtcThumbnail makes a RandomAccessStreamReference over a copy of png
+// (the browser's PNG; the caller releases it), or returns the call
+// that failed.
+func smtcThumbnail(png []byte) (ref uintptr, op string, res uintptr) {
+	if len(png) == 0 || procSHCreateMemStream.Find() != nil || procCreateRandomAccessStreamOverStream.Find() != nil {
+		return 0, "thumbnail streams unavailable", 0
+	}
+	ist, _, _ := procSHCreateMemStream.Call(uintptr(unsafe.Pointer(&png[0])), uintptr(len(png))) // copies png
+	if ist == 0 {
+		return 0, "SHCreateMemStream", 0
+	}
+	defer comRelease(&ist)
+	var ras uintptr
+	if hr, _, _ := procCreateRandomAccessStreamOverStream.Call(ist, 0, uintptr(unsafe.Pointer(&iidRandomAccessStream)), uintptr(unsafe.Pointer(&ras))); failed(hr) || ras == 0 {
+		return 0, "CreateRandomAccessStreamOverStream", hr
+	}
+	defer comRelease(&ras)
+	f, err := wgcFactory(rasReferenceClass, &iidRASReferenceStatics)
+	if err != nil {
+		return 0, "RandomAccessStreamReference", 0
+	}
+	defer comRelease(&f)
+	if hr := comCall(f, vtRASRefCreateFromStream, ras, uintptr(unsafe.Pointer(&ref))); failed(hr) {
+		return 0, "CreateFromStream", hr
+	}
+	return ref, "", 0
+}
+
 // smtcPublish shows s; it returns the first call that failed ("" if
-// none) and its HRESULT.
-func smtcPublish(ctl, updater uintptr, s osmedia.Session) (op string, res uintptr) {
+// none) and its HRESULT. thumb is the artwork the updater has.
+func smtcPublish(ctl, updater uintptr, s osmedia.Session, thumb *smtcThumb) (op string, res uintptr) {
 	// call is for value arguments only (no pointers: see music below).
 	call := func(name string, obj uintptr, slot int, args ...uintptr) {
 		if hr := comCall(obj, slot, args...); failed(hr) && op == "" {
@@ -181,6 +223,7 @@ func smtcPublish(ctl, updater uintptr, s osmedia.Session) (op string, res uintpt
 		if updater != 0 {
 			call("ClearAll", updater, vtUpdaterClearAll)
 			call("Update", updater, vtUpdaterUpdate)
+			*thumb = smtcThumb{}
 		}
 		call("put_IsEnabled", ctl, vtSMTCPutIsEnabled, 0)
 		return
@@ -212,6 +255,19 @@ func smtcPublish(ctl, updater uintptr, s osmedia.Session) (op string, res uintpt
 			op, res = "put_Artist", hr
 		}
 		comRelease(&music)
+	}
+	if !thumb.set || !bytes.Equal(thumb.png, s.Artwork) {
+		var ref uintptr // none: a null reference clears it
+		if len(s.Artwork) > 0 {
+			var o string
+			var h uintptr
+			if ref, o, h = smtcThumbnail(s.Artwork); o != "" && op == "" {
+				op, res = o, h
+			}
+		}
+		call("put_Thumbnail", updater, vtUpdaterPutThumbnail, ref)
+		comRelease(&ref)
+		*thumb = smtcThumb{set: true, png: s.Artwork}
 	}
 	call("Update", updater, vtUpdaterUpdate)
 	return

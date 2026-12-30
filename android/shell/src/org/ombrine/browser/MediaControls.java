@@ -5,6 +5,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -28,16 +30,31 @@ final class MediaControls {
     private final Shell shell;
     private MediaSession session;
     private Notification current; // the media notification, null without a session
+    private Bitmap art;           // the session's artwork, null without one
     private boolean dismissed;    // swiped away while paused: shown again when it plays
 
     MediaControls(Shell shell) { this.shell = shell; }
+
+    /** Decodes the artwork PNG, null if it is not one of at most 512 px a side. */
+    static Bitmap decodeArt(byte[] png) {
+        if (png == null || png.length == 0) return null;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(png, 0, png.length, o);
+        if (o.outWidth < 1 || o.outHeight < 1 || o.outWidth > 512 || o.outHeight > 512) return null;
+        return BitmapFactory.decodeByteArray(png, 0, png.length);
+    }
 
     /** The media notification, if any (PlaybackService shows it instead of its own). */
     Notification current() { return current; }
 
     /** Applies a MEDIA_SESSION. */
     void update(int state, int actions, boolean hasPos, long durMs, long posMs, float rate,
-                String title, String artist, String album) {
+                String title, String artist, String album, int artMode, byte[] artPNG) {
+        // artMode: 0 the artwork is unchanged, 1 none, 2 artPNG (the
+        // browser's own PNG, at most 512 px a side)
+        if (artMode == 1 || state == 0) art = null;
+        if (artMode == 2) art = decodeArt(artPNG);
         Context c = shell.app;
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (state == 0) {
@@ -85,6 +102,7 @@ final class MediaControls {
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, album);
         if (hasPos) md.putLong(MediaMetadata.METADATA_KEY_DURATION, durMs);
+        if (art != null) md.putBitmap(MediaMetadata.METADATA_KEY_ART, art);
         session.setMetadata(md.build());
         session.setActive(true);
 
@@ -100,6 +118,7 @@ final class MediaControls {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_TRANSPORT);
         if (!album.isEmpty()) b.setSubText(album);
+        if (art != null) b.setLargeIcon(art);
         int[] compact = new int[3];
         int n = 0;
         if (has(actions, PREV)) {

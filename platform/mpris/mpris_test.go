@@ -3,6 +3,8 @@ package mpris
 import (
 	"context"
 	"math"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +148,7 @@ func TestPlayer(t *testing.T) {
 		t.Errorf("set position %v", a.seek)
 	}
 	call(playerIface, "SetPosition", "ox", dbus.ObjectPath("/org/ombrine/track/999"), int64(5e6)) // another track
-	call(playerIface, "SetPosition", "ox", track, int64(500e6))                                  // past the end
+	call(playerIface, "SetPosition", "ox", track, int64(500e6))                                   // past the end
 	noAction(t, acts)
 
 	// Bad arguments are errors, never actions.
@@ -204,5 +206,57 @@ func TestNoConnectWithoutSession(t *testing.T) {
 	case <-dialed:
 		t.Fatal("dialed without a session")
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// The artwork is the browser's PNG in a file of the player's own, only
+// the user's; a new one replaces it, and closing removes it.
+func TestArtwork(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	pl, _, peer, _ := startPlayer(t)
+	meta := func() map[string]any {
+		out := map[string]any{}
+		if entries, ok := getAll(t, peer, playerIface)["Metadata"].([]dbus.DictEntry); ok {
+			for _, e := range entries {
+				out[e.Key.(string)] = e.Value.(dbus.Variant).Value
+			}
+		}
+		return out
+	}
+	if _, ok := meta()["mpris:artUrl"]; ok {
+		t.Fatal("artwork without one")
+	}
+	art := func(b []byte) string {
+		t.Helper()
+		pl.SetMediaSession(osmedia.Session{Title: "Song", State: "playing", Actions: []string{"pause"}, Artwork: b})
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if u, _ := meta()["mpris:artUrl"].(string); u != "" {
+				pu, err := url.Parse(u)
+				if err != nil || pu.Scheme != "file" {
+					t.Fatalf("artUrl %q", u)
+				}
+				if got, err := os.ReadFile(pu.Path); err == nil && string(got) == string(b) {
+					fi, _ := os.Stat(pu.Path)
+					if fi.Mode().Perm() != 0o600 {
+						t.Errorf("mode %v", fi.Mode())
+					}
+					return pu.Path
+				}
+			}
+		}
+		t.Fatal("no artwork file")
+		return ""
+	}
+	first := art([]byte("\x89PNG one"))
+	second := art([]byte("\x89PNG two"))
+	if first == second {
+		t.Fatal("the same file for new artwork")
+	}
+	if _, err := os.Stat(first); !os.IsNotExist(err) {
+		t.Errorf("the old artwork file stayed: %v", err)
+	}
+	pl.Close()
+	if _, err := os.Stat(second); !os.IsNotExist(err) {
+		t.Errorf("the artwork file stayed after Close: %v", err)
 	}
 }
