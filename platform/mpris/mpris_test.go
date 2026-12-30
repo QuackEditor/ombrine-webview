@@ -146,7 +146,7 @@ func TestPlayer(t *testing.T) {
 		t.Errorf("set position %v", a.seek)
 	}
 	call(playerIface, "SetPosition", "ox", dbus.ObjectPath("/org/ombrine/track/999"), int64(5e6)) // another track
-	call(playerIface, "SetPosition", "ox", track, int64(500e6))                                  // past the end
+	call(playerIface, "SetPosition", "ox", track, int64(500e6))                                   // past the end
 	noAction(t, acts)
 
 	// Bad arguments are errors, never actions.
