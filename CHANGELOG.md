@@ -15,6 +15,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (byte-identical to the SDK's for our APKs), and fetches the pinned
   Android platform ([building](docs/building.md#on-the-phone-itself-termux)).
   A build names itself after `git describe`.
+- `curl -fsSL https://ombrine.org/install.sh | sh` installs the latest
+  release on Linux and macOS, checked against the release list on
+  ombrine.org, and builds Ombrine from source in Termux on Android
+  ([download](https://ombrine.org/download.html#terminal)).
 - Android: a downloaded app (`.apk`) can be installed from Ombrine: after
   **Keep** and **Open anyway** it goes to Android's package installer,
   which asks you to allow installs from Ombrine the first time

@@ -344,6 +344,11 @@ build makes an APK for the phone's CPU, signed with the phone's own
 development key.
 Releases after 0.6.0 build this way; 0.6.0 and older need the SDK.
 
+Once Termux is installed (step 1), `curl -fsSL https://ombrine.org/install.sh | sh`
+runs steps 2 to 4 for you: it updates Termux's packages (keeping your
+configuration files), gets or updates the source in `~/ombrine`, builds,
+and copies the APK to Downloads. By hand:
+
 1. Install Termux from [F-Droid](https://f-droid.org/packages/com.termux/)
    or from its [GitHub releases](https://github.com/termux/termux-app/releases)
    (the `arm64-v8a` APK). You can download it in Ombrine: tap the
