@@ -48,11 +48,13 @@ navigator.mediaSession.setActionHandler("previoustrack", () => {
 		t.Fatal(err)
 	}
 	var s MediaSession
-	for s.Title != "Song" {
+	// The page reports as it goes: wait for both handlers, not just the
+	// title.
+	for s.Title != "Song" || len(s.Actions) < 2 {
 		select {
 		case s = <-got:
 		case <-time.After(20 * time.Second):
-			t.Fatal("no media session")
+			t.Fatalf("no full media session: %+v", s)
 		}
 	}
 	if s.Artist != "Band" || s.State != "playing" || s.Origin != srv.URL || len(s.Actions) != 2 || s.Actions[0] != "previoustrack" || s.Actions[1] != "nexttrack" {
