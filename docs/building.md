@@ -245,6 +245,13 @@ You need:
   - `build-tools;37.0.0` (`aapt2`, `d8`, `zipalign`, `apksigner`);
   - `platforms;android-37.0` (`android.jar`, used for compiling only).
 
+  Or no SDK at all, as [on a phone with Termux](#on-the-phone-itself-termux):
+  without `ANDROID_SDK`, the script takes `aapt2`, `d8` and `apksigner`
+  from `PATH`, aligns with [`cmd/zipalign`](../cmd/zipalign) (whose output
+  is byte-identical to the SDK's `zipalign`), and downloads Google's
+  `platforms;android-37.0` archive once, checked against
+  [`android/platform.lock`](../android/platform.lock).
+
   Install them with the SDK's `sdkmanager`:
 
   ```sh
@@ -327,6 +334,52 @@ never change once releases are published.
   certificate (`apksigner verify --print-certs`) next to the download, so
   users can check it. This key is separate from the release's
   `SHA256SUMS`, which is not signed (see [releasing.md](releasing.md)).
+
+### On the phone itself (Termux)
+
+An Android phone can build and install its own Ombrine, with no
+computer, in [Termux](https://termux.dev/) (a Linux terminal app). The
+build makes an arm64 APK signed with the phone's own development key.
+
+1. Install the tools and get the source:
+
+   ```sh
+   pkg install git golang openjdk-21 python zip aapt2 d8 apksigner
+   git clone https://github.com/ombrine/ombrine
+   cd ombrine
+   ```
+
+   Check out a release tag (`git checkout v0.6.0`) to build that release.
+   If Termux's Go is older than the version in `go.mod`, Go fetches the
+   right toolchain the first time (`GOTOOLCHAIN=auto`).
+2. Build:
+
+   ```sh
+   sh android/build.sh
+   ```
+
+   In Termux the script builds only `arm64-v8a`. The first build also
+   downloads the Android platform (64 MiB, checked against
+   [`android/platform.lock`](../android/platform.lock), kept in
+   `~/.cache/ombrine/android`) and the emoji font. If Android stops
+   Termux during the Go build, limit Go's memory and threads, for example
+   `GOMEMLIMIT=2000MiB GOMAXPROCS=4 sh android/build.sh`.
+3. Install: run `termux-setup-storage` once, copy the APK to Downloads
+   (`cp android/out/ombrine.apk ~/storage/downloads/`), open it in the
+   Files app, and allow installing apps if Android asks.
+
+**The signing key.** The phone signs with its development key
+(`~/.config/ombrine/android-dev.p12`, see [Signing](#signing)). Keep that
+file: later builds signed with it update the app in place, and history,
+passwords and settings are kept. Published releases are signed with the
+project's key, and Android refuses to update an app signed with one key
+with an APK signed with the other. So going from the official app to your
+own build, or back, means uninstalling first, which deletes the profile.
+
+Termux's `aapt2` and `d8` need not be the exact `build-tools;37.0.0`
+versions, so a phone build may not be byte-identical to a release: it is
+for running your own build. To check a release, build on a computer (see
+[Reproducibility](#reproducibility)).
 
 ### Reproducibility
 
