@@ -36,6 +36,10 @@ below for why EU alternative app marketplaces cannot install unsigned
   Ombrine. Return to the app to continue, or retry interrupted transfers
   from Downloads if iOS closed the app.
 - **Not yet supported:** sound, camera, and microphone.
+- **No tab processes:** iOS lets an app run as one process only, so
+  pages are not isolated from each other and from your saved data as
+  they can be on other systems. See "Why iOS stays single-process" in
+  [Tab isolation](tab-isolation.md).
 - **Downloads** appear in Files under On My iPhone or On My iPad → Ombrine.
   This includes downloads from private tabs. The browser keeps a separate
   copy. Deleting one copy leaves the other in place. Choose Open in the

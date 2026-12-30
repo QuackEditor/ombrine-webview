@@ -377,7 +377,7 @@ func inertFilterGroup(items []ditem, i int, gen int) bool {
 		m := inkMargin(it) + reach
 		r := it.rect
 		r = geom.Rect{Min: geom.Pt(r.Min.X-m, r.Min.Y-m), Max: geom.Pt(r.Max.X+m, r.Max.Y+m)}
-		r = xformRect(it.sp.worldMatrix(gen), r)
+		r = xformRect(it.sp.paintMatrix(gen), r)
 		if !finiteRect(r) || r.Max.X > 0 && r.Max.Y > 0 {
 			return false
 		}
@@ -523,7 +523,7 @@ func (t *Tree) hoistableSwept(view geom.Rect, up, down float64) bool {
 	memo := t.clipMemoMap()
 	grow := func(it *ditem, r geom.Rect, mx, my float64) (geom.Rect, bool) {
 		r = geom.Rect{Min: geom.Pt(r.Min.X-mx, r.Min.Y-my), Max: geom.Pt(r.Max.X+mx, r.Max.Y+my)}
-		r = xformRect(it.sp.worldMatrix(gen), r)
+		r = xformRect(it.sp.paintMatrix(gen), r)
 		if cb, ok := clipDocBounds(it.clip, gen, memo); ok && finiteRect(r) {
 			// (clipped out: an empty rectangle, which overlaps nothing)
 			if r = r.Intersect(cb); r.Empty() {
@@ -1263,7 +1263,7 @@ func clipDocBounds(c *clipNode, gen int, memo map[*clipNode]clipBound) (geom.Rec
 	}
 	for i := len(chain) - 1; i >= 0; i-- {
 		x := chain[i]
-		r := x.sp.worldMatrix(gen).TransformRect(x.rect)
+		r := x.sp.paintMatrix(gen).TransformRect(x.rect)
 		if finiteRect(r) {
 			r = geom.Rect{Min: geom.Pt(r.Min.X-1, r.Min.Y-1), Max: geom.Pt(r.Max.X+1, r.Max.Y+1)}
 			if acc.ok {
@@ -1325,7 +1325,7 @@ func (t *Tree) VolatileItems() []VolatileRect {
 		r := it.rect
 		m := inkMargin(it)
 		r = geom.Rect{Min: geom.Pt(r.Min.X-m, r.Min.Y-m), Max: geom.Pt(r.Max.X+m, r.Max.Y+m)}
-		out = append(out, VolatileRect{Rect: it.sp.worldMatrix(gen).TransformRect(r), Sig: t.volatileSig(it, gen)})
+		out = append(out, VolatileRect{Rect: it.sp.paintMatrix(gen).TransformRect(r), Sig: t.volatileSig(it, gen)})
 	}
 	return out
 }
@@ -1563,8 +1563,17 @@ func (t *Tree) volatileSig(it *ditem, gen int) uint64 {
 		h.ws(a.Value)
 	}
 	if r.kind == replRange && t.r != nil && b.Style.Appearance == css.AppearanceNone {
-		h.wu(t.styleHash(t.r.PseudoBox(n, css.PseudoSliderTrack)))
-		h.wu(t.styleHash(t.r.PseudoBox(n, css.PseudoSliderThumb)))
+		for _, ps := range [...]*css.ComputedStyle{r.track, r.thumb} {
+			h.wu(t.styleHash(ps))
+			if ps != nil {
+				// styleHash skips geometry normally represented by layout boxes.
+				hashReflect(&h, reflect.ValueOf(ps.Display), 0)
+				hashReflect(&h, reflect.ValueOf(ps.Width), 0)
+				hashReflect(&h, reflect.ValueOf(ps.Height), 0)
+				hashReflect(&h, reflect.ValueOf(ps.MarginTop), 0)
+				h.unhashable()
+			}
+		}
 		h.ws(n.Value())
 	}
 	if r.isPlace && t.r != nil {
@@ -1614,11 +1623,11 @@ var treeNonce atomic.Uint64
 
 func (t *Tree) hashItem(h *hasher, it *ditem, gen int) {
 	h.wb(byte(it.kind))
-	writeMatrix(h, it.sp.worldMatrix(gen))
+	writeMatrix(h, it.sp.paintMatrix(gen))
 	writeRect(h, it.rect)
 	for c, n := it.clip, 0; c != nil && n < 256; c, n = c.parent, n+1 {
 		h.wb(0xc1)
-		writeMatrix(h, c.sp.worldMatrix(gen))
+		writeMatrix(h, c.sp.paintMatrix(gen))
 		writeRect(h, c.rect)
 		for _, p := range c.radii {
 			writeF(h, p.X)

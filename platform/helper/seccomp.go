@@ -37,6 +37,8 @@ const (
 	offArg0  = 16
 	offArg0H = 20
 	offArg1  = 24 // low word; fcntl and ioctl commands are 32-bit
+	offArg2  = 32 // low word; mmap and mprotect take prot as an int
+	protExec = 0x4
 )
 
 // Errno values used by the filter (identical on every Linux arch we support).
@@ -117,6 +119,10 @@ type SeccompOptions struct {
 	// confines paths): opening files and looking up paths fail with
 	// EACCES; only descriptors opened before stay usable.
 	NoFiles bool
+	// NoExec: mmap and mprotect asking for PROT_EXEC fail with EPERM
+	// (no new executable memory: no injected machine code). The program
+	// and its libraries are mapped before the filter.
+	NoExec bool
 }
 
 // The policy. Order matters for speed only: the filter is a linear chain
@@ -216,6 +222,7 @@ const maxInsns = 4096
 //     signal sent to it): EPERM;
 //   - new sockets and connections: EACCES;
 //   - with NoFiles, opening files and looking up paths: EACCES;
+//   - with NoExec, mmap and mprotect with PROT_EXEC: EPERM;
 //   - the kill list: the process is killed (SIGSYS);
 //   - the allowlist: allowed;
 //   - anything else: EPERM (or SIGSYS with o.Trap).
@@ -329,6 +336,18 @@ func BuildSeccomp(a *Arch, o SeccompOptions) ([]Insn, error) {
 	}
 	for _, s := range seccompKill {
 		add(s, ret(RetKillProcess))
+	}
+	if o.NoExec {
+		// prot is arg 2 of both (pkey_mprotect is not in the tables: EPERM)
+		noExec := []Insn{
+			stmt(bpfLdAbsW, offArg2),
+			stmt(bpfAndK, protExec),
+			jmp(bpfJeqK, 0, 0, 1),
+			ret(RetAllow),
+			ret(errno(errEPERM)),
+		}
+		add("mmap", noExec...)
+		add("mprotect", noExec...)
 	}
 	if o.NoFiles {
 		for _, s := range seccompPathCalls {

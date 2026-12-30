@@ -359,7 +359,7 @@ func (b *Browser) containerEntries(none bool, skip string, act func(id string)) 
 
 // linkContainerEntry is the link context menu's "Open link in container
 // ▸" row (nil: not offered).
-func (b *Browser) linkContainerEntry(t *tab, link, initiator string) []menuEntry {
+func (b *Browser) linkContainerEntry(t *tab, link string, from engine.NewTabRequest) []menuEntry {
 	if b.isTabPrivate(t) || b.containers() == nil {
 		return nil
 	}
@@ -375,7 +375,7 @@ func (b *Browser) linkContainerEntry(t *tab, link, initiator string) []menuEntry
 			// the link (no initiator, as for a private window)
 			r := engine.NewTabRequest{URL: link}
 			if id == cur {
-				r.Initiator = initiator
+				r.Initiator, r.Opener = from.Initiator, from.Opener
 			}
 			b.withContainer(id, func() { b.jsFromOpener(t, func() { b.openTabFromPage(r) }) }) // jstier.go: same container only
 			if at >= 0 && at < len(b.tabs) {

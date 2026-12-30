@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -289,9 +290,17 @@ func Profile(pol *Policy, extra ...string) string {
 	b.WriteString(BaseProfile)
 	if pol != nil {
 		var ok []string
-		for _, p := range pol.ReadOnly {
-			if strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "\"\\\n") {
+		add := func(p string) {
+			if strings.HasPrefix(p, "/") && !strings.ContainsAny(p, "\"\\\n") && !slices.Contains(ok, p) {
 				ok = append(ok, p)
+			}
+		}
+		for _, p := range pol.ReadOnly {
+			add(p)
+			// Seatbelt matches real paths: a directory behind a symbolic
+			// link (/var is /private/var) needs its resolved path too.
+			if r, err := filepath.EvalSymlinks(p); err == nil && r != p {
+				add(r)
 			}
 		}
 		if len(ok) > 0 { // never a bare (allow file-read*): that is every file
@@ -384,6 +393,7 @@ func run(f Flags, spec RoleSpec) {
 		s.Fail(err)
 	}
 	pol, err := spec.Policy(&f)
+	os.Unsetenv("HOME") // it served the policy only (policyEnv); the role gets Policy.Env
 	if err != nil {
 		s.Fail(fmt.Errorf("policy: %w", err))
 	}

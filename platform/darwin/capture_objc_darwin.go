@@ -320,7 +320,9 @@ func blockID(blk uintptr) uintptr {
 	return *(*uintptr)(audioPtr(blk + blockIDOffset))
 }
 
-func blockInvoke(blk, a1, a2, a3 uintptr) {
+// blockInvoke returns 0 for blocks that return an integer status
+// (MPRemoteCommandHandlerStatusSuccess); void blocks ignore it.
+func blockInvoke(blk, a1, a2, a3 uintptr) uintptr {
 	defer func() { recover() }()
 	id := blockID(blk)
 	blockMu.Lock()
@@ -329,6 +331,7 @@ func blockInvoke(blk, a1, a2, a3 uintptr) {
 	if fn != nil {
 		fn(a1, a2, a3)
 	}
+	return 0
 }
 
 func blockCopyHelper(dst, src uintptr) {}

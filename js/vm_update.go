@@ -215,6 +215,36 @@ func quickPropertyUpdate(o *Object, f *frame, c []int32, stack []Value) int {
 	op := c[4]
 	switch op {
 	case opInc, opDec:
+	case opConst:
+		if len(c) < 11 || c[6] != opMul {
+			return 0
+		}
+		v := f.code.consts[c[5]]
+		if v.kind != KindNumber {
+			return 0
+		}
+		x = v.num
+		put = 7
+		op = opMul
+	case opFArgGetProp:
+		if len(c) < 14 || c[6] != opGetProp || c[9] != opAdd && c[9] != opSub {
+			return 0
+		}
+		r := stack[f.base+c[5]]
+		if r.kind != KindObject || r.obj() != o {
+			return 0
+		}
+		read := &f.code.ics[c[8]]
+		if o.flags&ofExotic != 0 || o.shape != read.shape || o.shape.version != read.version || read.holder != nil {
+			return 0
+		}
+		v := o.slots[read.slot]
+		if v.kind != KindNumber {
+			return 0
+		}
+		x = v.num
+		put = 10
+		op = c[9]
 	case opGetArg, opGetLocal, opInt:
 		if len(c) < 11 || c[6] != opAdd && c[6] != opSub {
 			return 0
@@ -250,6 +280,8 @@ func quickPropertyUpdate(o *Object, f *frame, c []int32, stack []Value) int {
 	}
 	if op == opInc || op == opAdd {
 		slot.num += x
+	} else if op == opMul {
+		slot.num *= x
 	} else {
 		slot.num -= x
 	}

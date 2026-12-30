@@ -236,6 +236,8 @@ type Window struct {
 	hidden           bool
 	media            *mediaState        // media elements (media.go)
 	mediaSession     *mediaSessionState // navigator.mediaSession (media_misc.go)
+	mediaSessionSeq  uint64             // orders elements' audible playback (media_misc.go)
+	mediaSessionLast string             // the last report (media_misc.go)
 	adoptedSheets    js.Value
 	selectionObj     *js.Object
 	selChangeQueued  bool

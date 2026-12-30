@@ -165,15 +165,15 @@ func finiteRect(r geom.Rect) bool {
 // world returns the base transform combined with sp's world matrix.
 func (p *painter) world(sp *spatial) geom.Matrix {
 	if p.relStop != nil {
-		m, _ := spatialRelative(sp, p.relStop)
+		m, _ := spatialRelative(sp, p.relStop, p.gen)
 		return p.base.Mul(m)
 	}
-	return p.base.Mul(sp.matrix(p.gen, true))
+	return p.base.Mul(sp.paintMatrix(p.gen))
 }
 
 // docRect maps a rect in sp's space to document coordinates (bounding box).
 func (p *painter) docRect(sp *spatial, r geom.Rect) geom.Rect {
-	return xformRect(sp.matrix(p.gen, true), r)
+	return xformRect(sp.paintMatrix(p.gen), r)
 }
 
 func (p *painter) visibleItem(it *ditem) bool {
@@ -240,7 +240,31 @@ func computeInkMargin(it *ditem) float64 {
 		m += cs.OutlineWidth + math.Abs(cs.OutlineOffset)
 	case dReplaced:
 		if b.repl != nil && b.repl.kind == replRange {
-			m = math.Max(m, 8) // the 16px thumb overhangs a thin track
+			m = 8 // native thumb
+			if b.repl.track != nil || b.repl.thumb != nil {
+				content := makeGeom(cs, it.rect, b.border, b.padding).content
+				// The endpoints bound all intermediate thumb positions.
+				track, left := b.repl.sliderRects(content, 0)
+				_, right := b.repl.sliderRects(content, 1)
+				m = math.Max(m, partOverhang(it.rect, track, b.repl.track))
+				m = math.Max(m, partOverhang(it.rect, left.Union(right), b.repl.thumb))
+			}
+		}
+	}
+	return m
+}
+
+func partOverhang(box, part geom.Rect, ps *css.ComputedStyle) float64 {
+	if ps == nil || part.Empty() || ps.Display.IsNone() || ps.Visibility != css.VisibilityVisible {
+		return 0
+	}
+	left, top := box.Min.X-part.Min.X, box.Min.Y-part.Min.Y
+	right, bottom := part.Max.X-box.Max.X, part.Max.Y-box.Max.Y
+	m := max(left, right, top, bottom)
+	for _, s := range ps.BoxShadow {
+		if !s.Inset {
+			edge := max(left-s.OffsetX, right+s.OffsetX, top-s.OffsetY, bottom+s.OffsetY)
+			m = max(m, edge+1.5*s.Blur+max(0, s.Spread))
 		}
 	}
 	return m

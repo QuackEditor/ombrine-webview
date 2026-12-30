@@ -53,6 +53,7 @@ const (
 	sAXAction       = 24
 	sAXAck          = 25
 	sDownloadAction = 28 // private u32, action u32, id str
+	sMediaAction    = 29 // action u32 (mediacontrols.go), seek ms u32 (0xffffffff: none)
 	sDebug          = 22 // kind u32; 1 fd (a pipe the browser writes the dump into)
 )
 
@@ -77,6 +78,7 @@ const (
 	gVideoLayers   = 117 // count u32 (0..4), then count × {id, dst(4), clip(4), flags, z}
 	gAccessibility = 119
 	gDownloads     = 121 // status JSON str
+	gMediaSession  = 122 // state u32, actions u32, hasPos u32, duration ms u32, position ms u32, rate×1000 i32, title str, artist str, album str
 	gSecure        = 118 // on u32 (1 sets FLAG_SECURE, 0 clears it)
 )
 

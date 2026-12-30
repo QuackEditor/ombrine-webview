@@ -13,4 +13,8 @@
     <string name="continue_temporary">Continuer en session temporaire</string>
     <string name="channel_playback">Lecture multimédia</string>
     <string name="playback_title">Ombrine lit du son</string>
+    <string name="media_previous">Précédent</string>
+    <string name="media_play">Lecture</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_next">Suivant</string>
 </resources>

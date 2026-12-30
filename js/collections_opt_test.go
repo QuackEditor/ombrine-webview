@@ -539,3 +539,44 @@ func TestOrderedMapZeroAllocLookup(t *testing.T) {
 		t.Fatalf("expected 0 allocs/run for Map get/has, got %.2f", allocs)
 	}
 }
+
+func TestOrderedMapClearReuse(t *testing.T) {
+	m := newOrderedMap()
+	fill := func(n int) {
+		for i := range n {
+			m.set(Int(i), String("payload"))
+		}
+	}
+	fill(96)
+	m.clear()
+	if m.entries != nil || m.buckets != nil {
+		t.Fatal("retained medium table on first clear")
+	}
+	fill(96)
+	m.delete(Int(4))
+	entries, buckets := m.entries, m.buckets
+	m.clear()
+	if len(m.entries) != 0 || cap(m.entries) != cap(entries) || len(m.buckets) != len(buckets) || m.size != 0 || m.used != 0 {
+		t.Fatal("failed to reset reusable table")
+	}
+	for _, e := range entries {
+		if e != (mapEntry{}) {
+			t.Fatal("retained entry")
+		}
+	}
+	for _, b := range buckets {
+		if b != 0 {
+			t.Fatal("retained bucket")
+		}
+	}
+	for i := range 96 {
+		if handled, added := m.setNoGrow(Int(i), Int(i)); !handled || !added {
+			t.Fatalf("failed to refill at %d", i)
+		}
+	}
+	fill(1024)
+	m.clear()
+	if m.entries != nil || m.buckets != nil {
+		t.Fatal("retained oversized table")
+	}
+}

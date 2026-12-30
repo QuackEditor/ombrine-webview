@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"browser/internal/origin"
 	"browser/tabproc/broker"
 	"browser/tabproc/proto"
 	"browser/tabproc/wire"
@@ -192,7 +193,7 @@ func (t *Tab) pointerLockMsg(m wire.Msg) {
 		return
 	}
 	t.grant(&t.pl, q, t.o.OnPointerLock, func() bool {
-		_, known := t.net.Docs.Find(func(d broker.Doc) bool { return d.Origin != "" && d.Origin == q.Origin })
+		_, known := t.net.Docs.Find(func(d broker.Doc) bool { return docOrigin(d) == q.Origin })
 		return known
 	}, func() { t.mux.Notify(proto.KPointerUnlock, nil) })
 }
@@ -204,10 +205,39 @@ func (t *Tab) fullscreenMsg(m wire.Msg) {
 	if !ok {
 		return
 	}
+	top, ok := t.net.Docs.Top()
+	if ok && q.On && docOrigin(top) == q.Origin {
+		// The notice names the site of the URL the browser committed: a
+		// tab can make its record opaque (OpaqueClient), not change it.
+		q.Origin = noticeOrigin(top)
+	}
 	t.grant(&t.fs, q, t.o.OnFullscreen, func() bool {
-		top, ok := t.net.Docs.Top()
-		return ok && top.Origin != "" && top.Origin == q.Origin && !t.fs.reentryBlocked()
+		top2, ok2 := t.net.Docs.Top()
+		return ok && ok2 && top2.ID == top.ID && noticeOrigin(top2) == q.Origin && !t.fs.reentryBlocked()
 	}, func() { t.notifyFullscreen(false) })
+}
+
+// docOrigin is a document's origin as the engine reports it: "null"
+// for an opaque one (a data: page, a sandboxed frame: OpaqueClient
+// records them), which the UI's notice shows with no site.
+func docOrigin(d broker.Doc) string {
+	if d.Origin == "" {
+		return "null"
+	}
+	return d.Origin
+}
+
+// noticeOrigin is the site the browser's notices name for a document:
+// that of its committed http(s) URL even when the document is opaque
+// (a CSP-sandboxed page; a record a tab made opaque), "null" for a
+// local one (data:, about:blank).
+func noticeOrigin(d broker.Doc) string {
+	if d.URL != nil && (d.URL.Scheme == "http" || d.URL.Scheme == "https") {
+		if o := origin.FromURL(d.URL); !o.IsOpaque() {
+			return o.Serialize()
+		}
+	}
+	return docOrigin(d)
 }
 
 // endPointerLock and endFullscreen end the states on a commit, or for

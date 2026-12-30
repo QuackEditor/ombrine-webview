@@ -14,4 +14,8 @@
     <string name="continue_temporary">在临时会话中继续</string>
     <string name="channel_playback">媒体播放</string>
     <string name="playback_title">Ombrine 正在播放音频</string>
+    <string name="media_previous">上一首</string>
+    <string name="media_play">播放</string>
+    <string name="media_pause">暂停</string>
+    <string name="media_next">下一首</string>
 </resources>

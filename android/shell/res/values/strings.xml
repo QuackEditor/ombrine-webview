@@ -15,4 +15,8 @@
     <string name="profile_busy">Ombrine is still closing. Your profile is in use, so this session is temporary and private: nothing will be saved.</string>
     <string name="retry">Retry</string>
     <string name="continue_temporary">Continue in a temporary session</string>
+    <string name="media_previous">Previous</string>
+    <string name="media_play">Play</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_next">Next</string>
 </resources>

@@ -134,6 +134,39 @@ func (d *Docs) Remove(id DocID) {
 	}
 }
 
+// makeOpaque takes the origin of the tab's document id (and, for a
+// sandbox, of its frames: the sandbox passes down).
+func (d *Docs) makeOpaque(id DocID, sandbox bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	v, ok := d.docs[id]
+	if !ok {
+		return ErrDenied
+	}
+	v.Origin = ""
+	v.Sandbox = v.Sandbox || sandbox
+	d.docs[id] = v
+	if !v.Sandbox {
+		return nil
+	}
+	done := map[DocID]bool{id: true}
+	for i := 0; i < MaxDocs; i++ {
+		changed := false
+		for k, c := range d.docs {
+			if !done[k] && done[c.Parent] {
+				c.Origin, c.Sandbox = "", true
+				d.docs[k] = c
+				done[k] = true
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return nil
+}
+
 // replaceAll makes v the only document: a tab hosts one top-level
 // document, so a new one revokes every earlier document and frame.
 func (d *Docs) replaceAll(v Doc) (DocID, error) {
@@ -331,8 +364,32 @@ func (n *Net) nextNav() uint64 {
 // tab makes without the network (data:, about:blank): the previous
 // document's authority ends there, as do older navigation tokens and
 // running top-level fetches. It returns the document's ID.
-func (n *Net) CommitLocal() (DocID, error) {
+func (n *Net) CommitLocal() (DocID, error) { return n.commitLocal(0) }
+
+// NavGen returns the top-level navigation generation: it changes with
+// each navigation the browser asks for, each top-level fetch and each
+// local commit.
+func (n *Net) NavGen() uint64 {
 	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.navGen
+}
+
+// CommitLocalAt is CommitLocal only while no navigation began since
+// generation gen (NavGen): ErrDenied after one.
+func (n *Net) CommitLocalAt(gen uint64) (DocID, error) {
+	if gen == 0 {
+		return 0, ErrDenied
+	}
+	return n.commitLocal(gen)
+}
+
+func (n *Net) commitLocal(gen uint64) (DocID, error) {
+	n.mu.Lock()
+	if gen != 0 && gen != n.navGen {
+		n.mu.Unlock()
+		return 0, ErrDenied
+	}
 	clear(n.tokens)
 	n.nextNav()
 	n.histUntil, n.sourceView = time.Time{}, nil // a history grant ends here too
@@ -559,6 +616,9 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 			q.Initiator = &url.URL{Scheme: "about", Opaque: "blank"}
 			q.NoReferrer = true
 			q.Credentials = netload.CredentialsOmit
+			// its address space is its own (a sandboxed page's URL) or
+			// its creator's (data:, about:): not public by its origin
+			q.InitiatorAddressSpace = n.docSpace(d)
 		}
 		site := netload.CookiePartitionKey(top.URL)
 		for i := 0; i < MaxDocs; i++ {
@@ -804,6 +864,62 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		resp.Client = uint64(id)
 	}
 	return resp, s, nil
+}
+
+// OpaqueClient records that the engine made a document opaque: with id,
+// the tab's record id loses its origin in place (its ID stays); without,
+// a new opaque record for a frame under parent the browser fetched
+// nothing for (data:, a sandboxed about:blank or srcdoc), with the
+// frame's URL when it is data:, about: or blob: (else about:blank). An
+// opaque record has less authority than any other: it is never
+// refused for that reason, only for an unknown document or the
+// documents limit.
+func (n *Net) OpaqueClient(parent, id DocID, sandbox bool, claimed string) (DocID, error) {
+	n.mu.Lock() // as commits and revocations
+	defer n.mu.Unlock()
+	if id != 0 {
+		return id, n.Docs.makeOpaque(id, sandbox)
+	}
+	if parent == 0 {
+		return 0, ErrDenied // a tab has one top-level record
+	}
+	u := &url.URL{Scheme: "about", Opaque: "blank"}
+	if c, err := url.Parse(claimed); err == nil && claimed != "" {
+		switch strings.ToLower(c.Scheme) {
+		case "data", "about", "blob":
+			u = c
+		}
+	}
+	return n.Docs.add(Doc{URL: u, Parent: parent, Sandbox: sandbox})
+}
+
+// docSpace is the address space of an opaque document's requests: that
+// of the nearest document of the chain with a network URL (the browser
+// recorded it from a response: claimed URLs of opaque records are never
+// http, https or file). Public if there is none.
+func (n *Net) docSpace(d Doc) netload.AddressSpace {
+	for i := 0; i < MaxDocs; i++ {
+		if d.URL != nil {
+			switch strings.ToLower(d.URL.Scheme) {
+			case "http", "https":
+				if n.Loader != nil {
+					return n.Loader.HostAddressSpace(d.URL.Hostname())
+				}
+				return netload.AddressPublic
+			case "file":
+				return netload.AddressLoopback
+			}
+		}
+		if d.Parent == 0 {
+			break
+		}
+		p, ok := n.Docs.Get(d.Parent)
+		if !ok {
+			break
+		}
+		d = p
+	}
+	return netload.AddressPublic
 }
 
 // RevokeFrame removes a frame and its descendants from this tab. Unknown

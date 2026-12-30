@@ -709,7 +709,7 @@ type funcState struct {
 type stateSites struct {
 	templates   []*templateSite
 	regexps     []*regexpSite
-	globalCases map[*switchTable]map[any]int32
+	globalCases map[*switchTable]*globalCaseIndex
 }
 
 // noBody and noState are the body and state of every function that is

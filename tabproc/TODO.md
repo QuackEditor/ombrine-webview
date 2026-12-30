@@ -5,24 +5,9 @@
   `isComic`). Engine: export it from a small shared package so the two
   cannot drift (a type the engine downloads but the broker commits
   gives a tab that origin's authority).
-- `about:search` is an internal page, so with tab processes it runs in
-  the browser process, and it shows HTML fetched from the search
-  engine. Its result links already go to a tab process with an opaque
-  initiator; the page itself should render in a tab process, or the
-  results be reduced to text and links the browser draws.
 - History steps get a 15 s browser-class grant limited to URLs the tab
   committed; a per-entry record (as the engine's session history) would
   be tighter.
-- Opaque frames under a web page (an iframe with `sandbox` without
-  `allow-same-origin`, a `data:` iframe) get client 0 from the engine,
-  so the broker refuses their subresources (images, scripts inside them
-  do not load; fail-closed). Give them an opaque broker record (the
-  engine reports the frame; the broker records it opaque under its
-  parent) and have the engine use it.
-- Pointer Lock and fullscreen refuse opaque documents (a data: page, a
-  sandboxed iframe with allow-pointer-lock): the broker records them
-  with no origin, where the engine reports "null". Allow them once the
-  broker records opaque frames (see above), naming no site.
 - Input coalescing, if added in tabproc, must sum MouseEvent.DX/DY
   (locked pointer moves).
 - Windows: frames.release is a no-op (Linux frees hidden tabs' frame
@@ -43,14 +28,19 @@
 - Device IDs a page sees (engine's per-origin hashing) use the tab's
   in-memory salt: they change when the tab process restarts. The
   browser could hand stable per-origin handles instead.
-- User-installed fonts (`~/.local/share/fonts`, `~/Library/Fonts`):
-  the sandbox lets a tab read them, but the tab gets no HOME and so
-  never scans them; single-process mode uses them. Pass the font
-  directories to the tab (Init) instead of having it recompute them.
-- macOS: the MobileAsset font glob (`/System/Library/AssetsV2/
-  com_apple_MobileAsset_Font*`, downloadable CJK faces) needs a listing
-  of AssetsV2, which the tab's profile denies: tabs miss those fonts.
-  Pass the expanded directories to the tab instead (as for user fonts).
-- Android: touch input (SendTouch, TouchScroll, long press, the touch
-  selection) is not forwarded to tab processes (ui/remotepage_stubs.go):
-  pages in a tab process cannot be scrolled or tapped on a phone yet.
+- Windows: tab processes scan only the system fonts, not the user's
+  (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`): the AppContainer cannot
+  read them. (Linux, Android and macOS tabs get the font directories
+  from the sandbox, user fonts and expanded MobileAsset globs included.)
+- Touch input: taps, pans, flings, raw touch events with their answers,
+  pinch and double-tap zoom, long press and the touch selection are
+  forwarded (host/touch.go, host/menu.go). Still a stub:
+  TouchPanImmediate (false: a pan always waits for the page's answer).
+- Context menu: "Inspect" (ContextInspect) answers nothing for a page
+  in a tab process (no inspector across processes yet).
+- DisplayScale (engine.Config) does not reach tab processes: a PDF in a
+  zoomed tab draws its viewer's chrome at the page zoom, not at 100%.
+- Audio output plays in the browser (host/audio.go, issue #33). Not
+  yet: the browser's own autoplay gate (a compromised tab plays without
+  a click), a per-tab mute or audible indicator (none in single-process
+  mode either), samples in shared memory instead of 64 KiB messages.

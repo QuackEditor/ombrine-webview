@@ -147,6 +147,27 @@ func TestSeccompDecisions(t *testing.T) {
 		if got := evalBPF(t, p, 9999, a.Audit); got != errno(errEPERM) {
 			t.Errorf("%s: unknown nr = %#x, want EPERM", a.Name, got)
 		}
+		// NoExec: no executable memory; without it (GPU roles) allowed.
+		px, err := BuildSeccomp(a, SeccompOptions{PID: pid, NoExec: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			name string
+			prot uint64
+			want uint32
+		}{
+			{"mmap", 3, RetAllow}, {"mmap", 1, RetAllow}, {"mmap", 0, RetAllow},
+			{"mmap", 5, errno(errEPERM)}, {"mmap", 7, errno(errEPERM)}, {"mmap", 4, errno(errEPERM)},
+			{"mprotect", 3, RetAllow}, {"mprotect", 5, errno(errEPERM)}, {"mprotect", 1<<32 | 4, errno(errEPERM)},
+		} {
+			if got := evalBPF(t, px, n(c.name), a.Audit, 0, 4096, c.prot); got != c.want {
+				t.Errorf("%s NoExec %s prot %#x = %#x, want %#x", a.Name, c.name, c.prot, got, c.want)
+			}
+			if got := evalBPF(t, p, n(c.name), a.Audit, 0, 4096, c.prot); got != RetAllow {
+				t.Errorf("%s %s prot %#x = %#x without NoExec", a.Name, c.name, c.prot, got)
+			}
+		}
 		// PID 0: no signals at all.
 		p0, _ := BuildSeccomp(a, SeccompOptions{})
 		if got := evalBPF(t, p0, n("kill"), a.Audit, 0, 0); got != errno(errEPERM) {

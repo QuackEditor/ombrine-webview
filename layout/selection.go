@@ -512,32 +512,26 @@ func (t *Tree) RangeRects(startNode *dom.Node, startOff int, endNode *dom.Node, 
 	return out
 }
 
-// fragDocRect maps a rect in the line fragment space of IFC root b to
-// document coordinates.
-func fragDocRect(b *Box, r geom.Rect, gen int) geom.Rect {
-	sp := b.csp
-	if sp == nil {
-		sp = b.sp
+// fragSpace is the coordinate space of line fragments in IFC root b.
+func fragSpace(b *Box) *spatial {
+	if b.csp != nil {
+		return b.csp
 	}
-	if sp == nil {
-		return r
-	}
-	return sp.worldMatrix(gen).TransformRect(r)
+	return b.sp
 }
 
-// fragDocRectOuter is fragDocRect with any enclosing foreignObject outer
-// transform applied (foreignquery.go).
 func (t *Tree) fragDocRectOuter(b *Box, r geom.Rect, gen int) geom.Rect {
-	if t.outer == nil {
-		return fragDocRect(b, r, gen)
+	m := fragSpace(b).worldMatrix(gen)
+	if t.outer != nil {
+		m = t.outer.Mul(m)
 	}
-	sp := b.csp
-	if sp == nil {
-		sp = b.sp
-	}
-	m := *t.outer
-	if sp != nil {
-		m = m.Mul(sp.worldMatrix(gen))
+	return m.TransformRect(r)
+}
+
+func (t *Tree) caretDocRect(sp *spatial, r geom.Rect) geom.Rect {
+	m := sp.paintMatrix(t.nextGen())
+	if t.outer != nil {
+		m = t.outer.Mul(m)
 	}
 	return m.TransformRect(r)
 }
@@ -568,13 +562,12 @@ func (t *Tree) CaretRect(node *dom.Node, offset int) geom.Rect {
 	}
 	for ; el != nil; el = el.ParentElement() {
 		if b := t.boxOf[el]; b != nil {
-			gen := t.queryGen()
 			h := b.Style.FontSize * 1.2
 			if lh := t.lc; lh != nil {
 				h = lh.lineHeight(b.Style, lh.font(b.Style))
 			}
 			r := geom.RectXYWH(b.ax+b.contentX(), b.ay+b.contentY(), 1, h)
-			return t.docRectOf(b, r, gen)
+			return t.caretDocRect(b.sp, r)
 		}
 	}
 	return geom.Rect{}
@@ -669,10 +662,9 @@ func (t *Tree) caretInText(tn *dom.Node, off int) (geom.Rect, bool) {
 	if best == nil {
 		return geom.Rect{}, false
 	}
-	gen := t.queryGen()
 	ox, oy := fragOrigin(best, root)
 	r := geom.RectXYWH(ox+best.x+bestX, oy+best.y, 1, best.h)
-	return t.fragDocRectOuter(root, r, gen), true
+	return t.caretDocRect(fragSpace(root), r), true
 }
 
 // TextPositionAt returns the DOM text position (text node and UTF-16

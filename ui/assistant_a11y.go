@@ -601,9 +601,9 @@ func (b *Browser) assistPanelAX(btn axBtnFunc, kids []a11y.NodeID, rest []a11y.N
 	}
 	if d := b.as.md.dlg; d != nil {
 		card, check, cancel, enable := b.yoloDialogRect(l)
-		dlg := a11y.Node{ID: axAssistYolo, Role: a11y.RoleAlertDialog, Name: i18n.T("assistant_mode.yolo_title", "Turn on YOLO mode?"), NameFrom: a11y.NameFromAttribute,
+		dlg := a11y.Node{ID: axAssistYolo, Role: a11y.RoleAlertDialog, Name: i18n.T("assistant_mode.yolo_title", "Let the assistant act without asking?"), NameFrom: a11y.NameFromAttribute,
 			Description: yoloWarningText(), States: a11y.StateShowing | a11y.StateModal, Bounds: b.dev(win(card))}
-		ck := button(axAssistYoloChk, "yolo:check", i18n.T("assistant_mode.yolo_risks", "I understand the risks"), check)
+		ck := button(axAssistYoloChk, "yolo:check", yoloRisksText(), check)
 		ck.Role = a11y.RoleCheckBox
 		ck.States |= a11y.StateCheckable
 		if d.ticked {

@@ -820,7 +820,7 @@ func (t *Tree) HighlightRects() []HighlightRect {
 	gen := t.queryGen()
 	out := make([]HighlightRect, 0, len(x.local))
 	for _, l := range x.local {
-		out = append(out, HighlightRect{Rect: fragDocRect(l.root, l.r, gen), Index: l.idx})
+		out = append(out, HighlightRect{Rect: fragSpace(l.root).paintMatrix(gen).TransformRect(l.r), Index: l.idx})
 	}
 	x.docRects, x.docKey, x.docOK = out, key, true
 	return out

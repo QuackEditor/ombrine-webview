@@ -159,7 +159,8 @@ type Config struct {
 	OnURL         func(url string)
 	// WebNavigation, if set, is offered each top-level navigation to a
 	// URL that is not an internal page or a file (http, https, data,
-	// view-source, blob...) before the page starts it: true means the
+	// view-source, blob...), or to about:search (its results come from
+	// the web), before the page starts it: true means the
 	// caller takes it over (a page kept for internal pages, whose web
 	// navigations run in a sandboxed tab process) and this page does not
 	// load it. initiator is the document that started it, nil for the
@@ -172,6 +173,19 @@ type Config struct {
 	// OnFrameGone reports the broker document of a discarded frame.
 	// Called on the page loop; used by tabproc to withdraw its authority.
 	OnFrameGone func(client uint64)
+	// OpaqueClient, when set, gives a document the engine made opaque
+	// its own opaque broker record: id, the record its response came
+	// with, loses its origin (the same ID comes back); with id 0, a new
+	// record under the parent's (a frame nothing was fetched for).
+	// sandbox: the opacity passes to its frames. 0: none (its requests
+	// then go without a client). Called on the page loop; may block
+	// briefly (tabproc asks the browser).
+	OpaqueClient func(parent, id uint64, sandbox bool, url string) uint64
+	// SearchFetch, when set, makes about:search's request (terms q,
+	// result offset) for the page: tabproc asks the browser, as a tab
+	// process has no network of its own. The page still parses the
+	// response and builds the results page itself.
+	SearchFetch func(ctx context.Context, q, offset string) (*netload.Response, error)
 	// OnSecurity, called right before every OnURL with the same URL,
 	// reports the security state of what the address bar shows: an
 	// error page instead of the site's document (no padlock), a TLS or
@@ -239,6 +253,10 @@ type Config struct {
 	// Chromium's tab audio indicator. It keeps reporting while the page
 	// is muted (SetAudioMuted). nil: not reported (media_audio.go).
 	OnAudible func(audible bool)
+	// OnMediaSession reports the page's media session for the OS media
+	// controls when it changes (on the page goroutine; mediasession.go).
+	// The UI runs their actions with Page.MediaAction.
+	OnMediaSession func(MediaSession)
 	// OnCaretRect reports the caret rectangle of the focused editable
 	// element in device pixels of the page viewport (IME placement); ok
 	// is false when no editable element has focus. Deduplicated.
@@ -406,6 +424,7 @@ type Config struct {
 
 // Page is one browsing context (a tab).
 type Page struct {
+	msess           mediaSessions // the OS media controls (mediasession.go; page goroutine)
 	inspectProfiler atomic.Pointer[inspectProfile]
 	debugPause      atomic.Pointer[inspectDebug]
 	debugClock      atomic.Pointer[inspectDebugClock]

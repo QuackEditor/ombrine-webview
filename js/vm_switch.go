@@ -563,6 +563,13 @@ func (c *compiler) globalSwitch(cases []*syntax.SwitchCase) bool {
 	return n >= minSwitchConstMap
 }
 
+// A successful index uses exactly one map. Each runtime binds its own
+// global constants even when several runtimes share the switch table.
+type globalCaseIndex struct {
+	symbols map[*Symbol]int32
+	mixed   map[any]int32
+}
+
 // Global const cells cannot be redeclared or written after initialization.
 // Looking up those cells never runs script. If even one case is unresolved,
 // still in the TDZ, mutable or a property, leave the original ordered tests
@@ -573,23 +580,56 @@ func (vm *vm) globalSwitchTarget(fc *FuncCode, t *switchTable, disc Value) int {
 		// The body may be shared between runtimes. Only the FuncCode's
 		// own state can retain these keys, including Symbol identities.
 		if fc.globalCases == nil {
-			fc.sites().globalCases = make(map[*switchTable]map[any]int32)
+			fc.sites().globalCases = make(map[*switchTable]*globalCaseIndex)
 		}
 		index = vm.globalSwitchIndex(fc, t)
 		fc.globalCases[t] = index // nil also remembers a failed attempt
 	}
-	if index != nil {
-		if k, ok := switchIndexKey(disc); ok {
-			if pc, ok := index[k]; ok {
+	if index == nil {
+		return int(t.cases[0].test)
+	}
+	if index.symbols != nil {
+		if disc.kind == KindSymbol {
+			if pc, ok := index.symbols[disc.sym()]; ok {
 				return int(pc)
 			}
-			return int(t.noMatch)
 		}
+		return int(t.noMatch)
+	}
+	if k, ok := switchIndexKey(disc); ok {
+		if pc, ok := index.mixed[k]; ok {
+			return int(pc)
+		}
+		return int(t.noMatch)
 	}
 	return int(t.cases[0].test)
 }
 
-func (vm *vm) globalSwitchIndex(fc *FuncCode, t *switchTable) map[any]int32 {
+func (vm *vm) globalSwitchIndex(fc *FuncCode, t *switchTable) *globalCaseIndex {
+	// Immutable symbol cases require only identity comparisons. Keep mixed
+	// switches on the general path, including any failed binding checks.
+	symbols := true
+	for _, c := range t.cases {
+		b := vm.rt.globalLex[fc.names[c.idx].name]
+		if b == nil || !b.isConst {
+			return nil
+		}
+		if b.v.kind != KindSymbol {
+			symbols = false
+			break
+		}
+	}
+	if symbols {
+		vm.rt.alloc(64 * len(t.cases))
+		index := make(map[*Symbol]int32, len(t.cases))
+		for _, c := range t.cases {
+			k := vm.rt.globalLex[fc.names[c.idx].name].v.sym()
+			if _, dup := index[k]; !dup {
+				index[k] = c.body
+			}
+		}
+		return &globalCaseIndex{symbols: index}
+	}
 	var index map[any]int32
 	for _, c := range t.cases {
 		b := vm.rt.globalLex[fc.names[c.idx].name]
@@ -608,7 +648,7 @@ func (vm *vm) globalSwitchIndex(fc *FuncCode, t *switchTable) map[any]int32 {
 			index[k] = c.body
 		}
 	}
-	return index
+	return &globalCaseIndex{mixed: index}
 }
 
 // Equality of these Go keys agrees with ===, including object and Symbol

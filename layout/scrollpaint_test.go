@@ -38,3 +38,37 @@ func TestFractionalScrollMovesLinesTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestFractionalScrollPaintSpace(t *testing.T) {
+	p := layoutHTML(t, `<!doctype html><style>
+body{margin:0} #sc{overflow:hidden;height:100px;transform-origin:0 0;transform:scale(.5,10)}
+#child{width:300px;height:200.6px;background:red;transform:translateX(0)}
+</style><div id=sc><div id=child>text</div></div>`, 200, 160)
+	p.tr.vp.DPR = 1
+	sc, child := p.doc.GetElementByID("sc"), p.doc.GetElementByID("child")
+	initial := p.tr.CaretRect(child, 0)
+	p.tr.SetScroll(sc, 1.4, .44)
+	if r, ok := p.tr.BorderBox(child); !ok || math.Abs(r.Min.Y+4.4) > 1e-6 || math.Abs(r.Min.X+.7) > 1e-6 {
+		t.Fatalf("exact border box = %v", r)
+	}
+	if r := p.tr.CaretRect(child, 0); r != initial.Translate(-1, -4) {
+		t.Errorf("caret = %v, want %v", r, initial.Translate(-1, -4))
+	}
+	if l, ok := p.tr.TransformLayerInfo(child); !ok || l.ParentWorld.E != -1 || l.ParentWorld.F != -4 {
+		t.Errorf("layer parent = %v, ok=%v", l.ParentWorld, ok)
+	}
+}
+
+func TestFractionalScrollLimit(t *testing.T) {
+	p := layoutHTML(t, `<style>#sc{overflow:hidden;height:100px}</style><div id=sc><div id=child style="height:200.6px">text</div></div>`, 200, 160)
+	p.tr.vp.DPR = 1
+	sc, child := p.doc.GetElementByID("sc"), p.doc.GetElementByID("child")
+	initial := p.tr.CaretRect(child, 0)
+	p.tr.SetScroll(sc, 0, 101)
+	if _, y := p.tr.ScrollPosition(sc); math.Abs(y-100.6) > 1e-6 {
+		t.Fatalf("scrollTop = %g", y)
+	}
+	if r := p.tr.CaretRect(child, 0); r != initial.Translate(0, -100) {
+		t.Errorf("caret = %v, want %v", r, initial.Translate(0, -100))
+	}
+}

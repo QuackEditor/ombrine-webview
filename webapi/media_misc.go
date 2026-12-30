@@ -7,9 +7,13 @@ package webapi
 // systems: always NotSupportedError, as a browser without EME CDMs).
 
 import (
+	"fmt"
 	"math"
 	"mime"
+	"slices"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"browser/js"
 	"browser/media/mstream"
@@ -17,17 +21,42 @@ import (
 )
 
 // MediaSessionHost is an optional Host extension notified when the page's
-// Media Session metadata or playback state changes (OS media overlays,
-// window title badges).
+// Media Session changes (the OS media controls).
 type MediaSessionHost interface {
-	MediaSessionChanged(title, artist, album, state string)
+	MediaSessionChanged(MediaSessionInfo)
 }
+
+// MediaSessionInfo is a window's media session as the OS controls show
+// it. State is "none" (no controls: no metadata and no media that
+// played audibly), "paused" or "playing". Actions are those the
+// controls may offer: the page's handlers and the defaults the browser
+// applies to the active media element (MediaSessionDefault).
+type MediaSessionInfo struct {
+	Title, Artist, Album string
+	Artwork              []string // absolute URLs (at most maxSessionArtwork)
+	State                string
+	Actions              []string
+	// Position in seconds at the time of the report, advancing at Rate
+	// while playing; HasPosition false when unknown (a live stream).
+	Duration, Position, Rate float64
+	HasPosition              bool
+}
+
+const (
+	maxSessionArtwork = 4
+	maxSessionText    = 512 // bytes of a title, artist or album
+)
 
 type mediaSessionState struct {
 	metadata js.Value
 	state    string
 	handlers map[string]js.Value
 	obj      *js.Object
+	// setPositionState (pos at posAt, advancing at rate while
+	// playing); hasPos false when cleared or never set.
+	hasPos         bool
+	dur, pos, rate float64
+	posAt          time.Time
 }
 
 type mediaMetadata struct {
@@ -101,6 +130,7 @@ func (w *Window) installMediaMisc() {
 		md := mdh(c)
 		md.artwork = w.parseArtwork(c, v)
 		md.artObj = js.Undefined
+		w.mediaSessionUpdate()
 	})
 
 	ms := w.DefineClass("MediaSession", "", nil, 0)
@@ -148,6 +178,7 @@ func (w *Window) installMediaMisc() {
 		} else {
 			st.handlers[a] = h
 		}
+		w.mediaSessionUpdate()
 		return js.Undefined
 	})
 	ms.Method("setPositionState", 0, func(c *Call) js.Value {
@@ -161,7 +192,10 @@ func (w *Window) installMediaMisc() {
 				return w.toNum(v)
 			}
 			d, p, r := num("duration", math.NaN()), num("position", 0), num("playbackRate", 1)
-			if math.IsNaN(d) || d < 0 {
+			if math.IsNaN(p) || math.IsInf(p, 0) || math.IsNaN(r) || math.IsInf(r, 0) {
+				c.TypeError("Failed to execute 'setPositionState' on 'MediaSession': The provided double value is non-finite.")
+			}
+			if math.IsNaN(d) || d < 0 { // +Inf: a live stream
 				c.TypeError("Failed to execute 'setPositionState' on 'MediaSession': The provided duration cannot be less than zero.")
 			}
 			if p < 0 || p > d {
@@ -170,7 +204,11 @@ func (w *Window) installMediaMisc() {
 			if r == 0 {
 				c.TypeError("Failed to execute 'setPositionState' on 'MediaSession': The provided playbackRate cannot be equal to zero.")
 			}
+			st.hasPos, st.dur, st.pos, st.rate, st.posAt = true, d, p, r, time.Now()
+		} else {
+			st.hasPos = false // no argument clears it
 		}
+		w.mediaSessionUpdate()
 		return js.Undefined
 	})
 	ms.PromiseMethod("setMicrophoneActive", 1, func(c *Call) js.Value { return w.ResolvedPromise(js.Undefined) })
@@ -355,40 +393,164 @@ func (w *Window) parseArtwork(c *Call, v js.Value) []map[string]string {
 	return out
 }
 
-// mediaSessionUpdate reports the Media Session state to the host.
+// sessionMedia returns the media element the session's controls act
+// on: of those that played audibly, a playing one, else the one that
+// played last (nil: none).
+func (w *Window) sessionMedia() *mediaEl {
+	if w.media == nil {
+		return nil
+	}
+	var best *mediaEl
+	w.media.each(func(m *mediaEl) {
+		// Detached media (new Audio(url).play()) counts too; media
+		// removed from its document is forgotten (mediaEl.removed).
+		audible := !m.paused && !m.muted && m.volume > 0
+		if audible && !m.sessionAudible {
+			w.mediaSessionSeq++
+			m.sessionSeq = w.mediaSessionSeq // started playing audibly
+		}
+		m.sessionAudible = audible
+		if m.sessionSeq == 0 {
+			return
+		}
+		switch {
+		case best == nil:
+			best = m
+		case best.paused != m.paused:
+			if !m.paused {
+				best = m
+			}
+		case m.sessionSeq > best.sessionSeq:
+			best = m
+		}
+	})
+	return best
+}
+
+// mediaSessionUpdate reports the Media Session to the host when it
+// changed.
 func (w *Window) mediaSessionUpdate() {
 	h, ok := w.host.(MediaSessionHost)
 	if !ok {
 		return
 	}
+	info := w.MediaSession()
+	key := fmt.Sprintf("%#v", info)
+	if info.HasPosition {
+		// The position advances by itself: report it again only when
+		// it jumps (a seek), not for playback going on.
+		key = fmt.Sprintf("%q %q %q %q %v %.0f %s %v %v", info.Title, info.Artist, info.Album, info.Artwork, info.Actions, info.Duration, info.State, info.Rate, math.Round(info.Position))
+	}
+	if key == w.mediaSessionLast {
+		return
+	}
+	w.mediaSessionLast = key
+	h.MediaSessionChanged(info)
+}
+
+// MediaSession returns the window's media session now.
+func (w *Window) MediaSession() MediaSessionInfo {
+	var info MediaSessionInfo
 	st := w.mediaSession
-	title, artist, album := "", "", ""
-	state := ""
+	m := w.sessionMedia()
+	hasMeta := false
 	if st != nil {
 		if o := st.metadata.Object(); o != nil {
 			if md, ok := o.Host().(*mediaMetadata); ok {
-				title, artist, album = md.title, md.artist, md.album
+				hasMeta = true
+				info.Title, info.Artist, info.Album = clip(md.title, maxSessionText), clip(md.artist, maxSessionText), clip(md.album, maxSessionText)
+				for _, a := range md.artwork {
+					if len(info.Artwork) == maxSessionArtwork {
+						break
+					}
+					if u, err := w.resolveURL(a["src"]); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+						info.Artwork = append(info.Artwork, u.String())
+					}
+				}
 			}
 		}
-		state = st.state
 	}
-	if state == "none" || state == "" {
-		state = "paused"
-		if w.media != nil {
-			w.media.each(func(m *mediaEl) {
-				if !m.paused {
-					state = "playing"
-				}
-			})
+	switch {
+	case m != nil && !m.paused && !m.endedPlayback():
+		info.State = "playing"
+	case m != nil:
+		info.State = "paused"
+	case hasMeta && st.state != "none":
+		info.State = st.state // a page playing by other means (Web Audio)
+	default:
+		info.State = "none"
+		return MediaSessionInfo{State: "none"}
+	}
+	if st != nil && hasMeta && st.state != "none" {
+		info.State = st.state // the page's own word, when it gives one
+	}
+	if st != nil {
+		for _, a := range sessionActions {
+			if _, ok := st.handlers[a]; ok {
+				info.Actions = append(info.Actions, a)
+			}
 		}
 	}
-	h.MediaSessionChanged(title, artist, album, state)
+	if m != nil {
+		for _, a := range []string{"play", "pause", "seekbackward", "seekforward", "seekto", "stop"} {
+			if !slices.Contains(info.Actions, a) {
+				info.Actions = append(info.Actions, a)
+			}
+		}
+	}
+	slices.SortFunc(info.Actions, func(a, b string) int { return slices.Index(sessionActions, a) - slices.Index(sessionActions, b) })
+	switch {
+	case st != nil && st.hasPos:
+		info.HasPosition, info.Duration, info.Rate = true, st.dur, st.rate
+		info.Position = st.pos
+		if info.State == "playing" {
+			info.Position += time.Since(st.posAt).Seconds() * st.rate
+		}
+		info.Position = math.Max(0, math.Min(info.Position, info.Duration))
+	case m != nil && !math.IsNaN(m.duration) && !math.IsInf(m.duration, 0) && m.duration > 0:
+		info.HasPosition, info.Duration, info.Rate = true, m.duration, m.rate
+		info.Position = math.Max(0, math.Min(m.position(), m.duration))
+	}
+	if info.HasPosition && !(finite(info.Duration, info.Position, info.Rate) && info.Duration <= maxSessionSeconds &&
+		math.Abs(info.Rate) <= 16) {
+		// A live stream (infinite duration) or out of the controls'
+		// range: no position.
+		info.HasPosition, info.Duration, info.Position, info.Rate = false, 0, 0, 0
+	}
+	if info.State != "playing" {
+		info.Rate = 0
+	}
+	return info
+}
+
+// maxSessionSeconds bounds the durations the controls get.
+const maxSessionSeconds = 1e9
+
+// sessionActions are the actions the OS controls know, in order.
+var sessionActions = []string{"play", "pause", "previoustrack", "nexttrack", "seekbackward", "seekforward", "seekto", "skipad", "stop"}
+
+// clip cuts s to at most n bytes, on a character boundary.
+func clip(s string, n int) string {
+	s = strings.ToValidUTF8(s, "\uFFFD") // lone surrogates
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // MediaSessionAction runs a Media Session action handler (media keys);
 // it reports false when the page set none (the engine then applies the
 // default action to the active media element).
 func (w *Window) MediaSessionAction(action string) bool {
+	return w.MediaSessionActionAt(action, math.NaN())
+}
+
+// MediaSessionActionAt is MediaSessionAction with the seekto action's
+// time (seconds; NaN for other actions).
+func (w *Window) MediaSessionActionAt(action string, seekTime float64) bool {
 	st := w.mediaSession
 	if st == nil {
 		return false
@@ -402,12 +564,47 @@ func (w *Window) MediaSessionAction(action string) bool {
 	defer func() { w.mediaActionDepth-- }()
 	d := w.rt.NewObject()
 	_ = d.Set(w.rt, "action", Str(action))
+	if action == "seekto" && !math.IsNaN(seekTime) {
+		_ = d.Set(w.rt, "seekTime", js.Number(seekTime))
+	}
 	if _, err := w.rt.Call(h, js.Undefined, d.Value()); err != nil {
 		w.reportException(err)
 	}
 	w.PerformMicrotaskCheckpoint()
 	return true
 }
+
+// MediaSessionDefault applies an action the page has no handler for to
+// the session's media element (sessionMedia), as the OS controls ask.
+// It reports false when there is none or the action has no default.
+func (w *Window) MediaSessionDefault(action string, seekTime float64) bool {
+	m := w.sessionMedia()
+	if m == nil {
+		return false
+	}
+	switch action {
+	case "play":
+		w.MediaCommand(m.n, "play", 0)
+	case "pause", "stop":
+		w.MediaCommand(m.n, "pause", 0)
+	case "seekbackward":
+		w.MediaCommand(m.n, "seekby", -sessionSeekStep)
+	case "seekforward":
+		w.MediaCommand(m.n, "seekby", sessionSeekStep)
+	case "seekto":
+		if math.IsNaN(seekTime) || seekTime < 0 {
+			return false
+		}
+		w.MediaCommand(m.n, "seek", seekTime)
+	default:
+		return false
+	}
+	return true
+}
+
+// sessionSeekStep is the default seek of seekbackward and seekforward
+// (seconds), as Chromium's.
+const sessionSeekStep = 10
 
 var _ = strings.TrimSpace
 

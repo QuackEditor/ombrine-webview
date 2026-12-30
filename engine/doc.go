@@ -30,6 +30,8 @@ import (
 type docState struct {
 	client      uint64
 	frameClient uint64 // broker-issued ID; never inherited by blank documents
+	opaqueAsked bool   // opaqueClient ran (responseClient runs twice per frame)
+	frameKept   bool   // frameClient is not the response's: an opaque record, or one passed on (commitFrame)
 
 	certificateChain netload.CertificateChain
 	disabledRoot     bool
@@ -495,8 +497,8 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	if ds.org.IsZero() {
 		ds.org = origin.NewOpaque()
 	}
-	if !ds.org.IsOpaque() && creator != nil && (aboutName(u) == "blank" || aboutName(u) == "srcdoc") {
-		ds.client = creator.client
+	if creator != nil && (aboutName(u) == "blank" || aboutName(u) == "srcdoc") && (!ds.org.IsOpaque() || ds.org.SameOrigin(creator.org)) {
+		ds.client = creator.client // also an opaque creator's own record: the same origin
 	}
 	if clientNext != 0 && !ds.org.IsOpaque() && aboutName(u) != "blank" && aboutName(u) != "srcdoc" {
 		ds.client = clientNext // as responseClient, which runs after
@@ -761,6 +763,7 @@ func (ds *docState) destroy() {
 	}
 	ds.unloaded = true
 	ds.frameGone()
+	ds.p.mediaSessionGone(ds) // mediasession.go
 	if ds.unwatchSite != nil {
 		defer ds.unwatchSite()
 		defer close(ds.siteDone)
@@ -830,13 +833,40 @@ func (ds *docState) responseClient(resp *netload.Response) {
 	if resp == nil {
 		return
 	}
-	if ds.parent != nil {
-		ds.frameClient = resp.Client
+	if ds.parent != nil && !ds.frameKept {
+		ds.frameClient = resp.Client // (a second pass keeps the opaque record opaqueClient got)
 	}
 	if !ds.org.IsOpaque() && aboutName(ds.url) != "blank" && aboutName(ds.url) != "srcdoc" {
 		ds.client = resp.Client
 	}
+	ds.opaqueClient(resp.Client)
 	ds.ctx = netload.WithClient(ds.ctx, ds.client)
+}
+
+// opaqueClient gives an opaque document its own opaque broker record
+// (Config.OpaqueClient): its subresources load with no origin's
+// authority, instead of not at all. A top-level document needs the
+// record its response came with (a data: page has the tab's own).
+func (ds *docState) opaqueClient(id uint64) {
+	f := ds.p.cfg.OpaqueClient
+	if f == nil || !ds.org.IsOpaque() || ds.parent == nil && id == 0 || ds.client != 0 || ds.opaqueAsked {
+		return // (an opaque document's client is only ever its own record or its creator's; asked once)
+	}
+	ds.opaqueAsked = true
+	var parent uint64
+	if ds.parent != nil {
+		parent = ds.parent.client
+		if parent == 0 && id == 0 && ds.parent.parent != nil {
+			return // under a frame with no record of its own
+		}
+	}
+	sandbox := ds.sandbox.on && !ds.sandbox.sameOrigin
+	if c := f(parent, id, sandbox, ds.url.String()); c != 0 {
+		ds.client = c
+		if ds.parent != nil {
+			ds.frameClient, ds.frameKept = c, true
+		}
+	}
 }
 
 func (ds *docState) loadResponse(resp *netload.Response) {

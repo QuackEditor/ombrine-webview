@@ -148,27 +148,37 @@ func sideTrapezoid(g boxGeom, i int) *gfx.Path {
 // sideClip partitions the border ring by side (top, right, bottom, left).
 func sideClip(g boxGeom, i int) *gfx.Path {
 	o, in := g.border, g.padding
-	// extend the outer corners outward along the diagonals so that
-	// anti-aliasing at the outer edge is not clipped
-	const e = 2
-	ox0, oy0, ox1, oy1 := o.Min.X-e, o.Min.Y-e, o.Max.X+e, o.Max.Y+e
-	// A rounded ring extends inside the padding rectangle at the
-	// corners. Divide adjacent sides through the arc centers so the
-	// clips cover those pixels too, even for a fully circular border.
-	r := g.rPadding
-	outer := [4]geom.Point{geom.Pt(ox0, oy0), geom.Pt(ox1, oy0), geom.Pt(ox1, oy1), geom.Pt(ox0, oy1)}
-	inner := [4]geom.Point{
-		geom.Pt(in.Min.X+r[0].X, in.Min.Y+r[0].Y),
-		geom.Pt(in.Max.X-r[1].X, in.Min.Y+r[1].Y),
-		geom.Pt(in.Max.X-r[2].X, in.Max.Y-r[2].Y),
-		geom.Pt(in.Min.X+r[3].X, in.Max.Y-r[3].Y),
-	}
+	r := g.rPadding.Normalized(in.W(), in.H())
+	outer := [4]geom.Point{o.Min, geom.Pt(o.Max.X, o.Min.Y), o.Max, geom.Pt(o.Min.X, o.Max.Y)}
+	inner := [4]geom.Point{in.Min, geom.Pt(in.Max.X, in.Min.Y), in.Max, geom.Pt(in.Min.X, in.Max.Y)}
+
+	// Keep the join on the line from the border corner to the padding
+	// corner. Continue to the chord between the inner arc's endpoints:
+	// |dx|/rx + |dy|/ry = 1. The chord and the segment joining the two
+	// clips' inner points lie inside the convex rounded padding box.
+	// With a zero-width neighbor the line follows the outside edge.
 	j := (i + 1) % 4
+	for _, k := range [2]int{i, j} {
+		d := inner[k].Sub(outer[k])
+		if r[k].X > 0 && r[k].Y > 0 && (d.X != 0 || d.Y != 0) {
+			t := 1 / (math.Abs(d.X)/r[k].X + math.Abs(d.Y)/r[k].Y)
+			inner[k] = inner[k].Add(d.Mul(t))
+		}
+	}
+
+	// Extend outside the box for antialiasing without tilting the joins.
+	const e = 2
+	extended := [4]geom.Point{
+		geom.Pt(o.Min.X-e, o.Min.Y-e), geom.Pt(o.Max.X+e, o.Min.Y-e),
+		geom.Pt(o.Max.X+e, o.Max.Y+e), geom.Pt(o.Min.X-e, o.Max.Y+e),
+	}
 	p := gfx.NewPath()
-	p.MoveTo(outer[i].X, outer[i].Y)
+	p.MoveTo(extended[i].X, extended[i].Y)
+	p.LineTo(extended[j].X, extended[j].Y)
 	p.LineTo(outer[j].X, outer[j].Y)
 	p.LineTo(inner[j].X, inner[j].Y)
 	p.LineTo(inner[i].X, inner[i].Y)
+	p.LineTo(outer[i].X, outer[i].Y)
 	p.Close()
 	return p
 }

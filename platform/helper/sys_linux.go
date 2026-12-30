@@ -691,6 +691,21 @@ func RunProbes(o ProbeOptions) []uint32 {
 	} else {
 		res = append(res, ProbeSkipped, ProbeSkipped, ProbeSkipped, ProbeSkipped)
 	}
+	if o.Seccomp && o.NoExec {
+		b, err := syscall.Mmap(-1, 0, 4096, syscall.PROT_READ|syscall.PROT_EXEC, syscall.MAP_ANON|syscall.MAP_PRIVATE)
+		if err == nil {
+			syscall.Munmap(b)
+		}
+		res = append(res, code(err))
+		if b, err = syscall.Mmap(-1, 0, 4096, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_ANON|syscall.MAP_PRIVATE); err != nil {
+			res = append(res, ProbeSkipped)
+		} else {
+			res = append(res, code(syscall.Mprotect(b, syscall.PROT_READ|syscall.PROT_EXEC)))
+			syscall.Munmap(b)
+		}
+	} else {
+		res = append(res, ProbeSkipped, ProbeSkipped)
+	}
 	return res
 }
 

@@ -14,4 +14,8 @@
     <string name="continue_temporary">Продолжить во временном сеансе</string>
     <string name="channel_playback">Воспроизведение медиа</string>
     <string name="playback_title">Ombrine воспроизводит звук</string>
+    <string name="media_previous">Назад</string>
+    <string name="media_play">Воспроизвести</string>
+    <string name="media_pause">Пауза</string>
+    <string name="media_next">Далее</string>
 </resources>

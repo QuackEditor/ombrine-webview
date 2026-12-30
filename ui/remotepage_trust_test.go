@@ -3,7 +3,9 @@ package ui
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,6 +247,40 @@ func TestRemoteInternalDataToTabProcess(t *testing.T) {
 		_, ok := b.cur().page.(*remotePage)
 		return ok && b.cur().title == "dat"
 	})
+}
+
+// A search typed in a tab showing an internal page goes to a tab
+// process, which builds the results; the browser makes the request and
+// the address bar shows the terms.
+func TestRemoteInternalSearchToTabProcess(t *testing.T) {
+	skipNoTabProcess(t)
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("q") == "gopher" {
+			hits.Add(1)
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<div class="result"><h2 class="result__title"><a class="result__a" href="https://go.dev/">Go</a></h2></div>`))
+	}))
+	defer srv.Close()
+	old := engine.SearchEndpoint
+	engine.SearchEndpoint = srv.URL + "/html/"
+	defer func() { engine.SearchEndpoint = old }()
+	h := newKbdHarness(t, "about:blank")
+	h.onUI(func(b *Browser) { b.openNewTab() })
+	h.waitFor("in-process new tab page", func(b *Browser) bool {
+		_, ok := b.cur().page.(*engine.Page)
+		return ok
+	})
+	h.onUI(func(b *Browser) { b.navigateInput(b.cur(), engine.SearchURL("gopher")) })
+	h.waitFor("results in a tab process", func(b *Browser) bool {
+		_, ok := b.cur().page.(*remotePage)
+		return ok && strings.HasPrefix(b.cur().title, "gopher") && b.cur().url == "about:search?q=gopher"
+	})
+	if hits.Load() != 1 {
+		t.Errorf("%d searches", hits.Load())
+	}
 }
 
 // skipNoTabProcess skips a test that starts tab processes where this

@@ -130,6 +130,7 @@ type Window struct {
 	notifID           uint32
 	notifEvs          map[uint32]func(int)
 	downloadHandlers  [2]func(uint32, string)
+	mediaHandler      func(string, float64) // mediacontrols.go
 	pendingDownloads  bool
 	startingDownloads bool
 	pendingWake       [2]bool
@@ -455,6 +456,8 @@ func (w *Window) handle(m msg) {
 				fn(action, id)
 			}
 		}
+	case sMediaAction:
+		w.mediaAction(m.p) // mediacontrols.go
 	case sNotifyEv:
 		if id, ev, ok := parsePair(m.p); ok {
 			w.notifyEvent(uint32(id), ev)

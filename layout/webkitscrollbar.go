@@ -211,7 +211,11 @@ func (p *painter) paintCustomScrollbars(b *Box, sp *sbParts, pad geom.Rect, cw, 
 			p.customBar(b, sp, bar, false, cw, sw, b.scrollX())
 		}
 		if vw > 0 && hh > 0 {
-			p.paintPart(b, sp.corner, geom.Rect{Min: geom.Pt(pad.Max.X-vw, pad.Max.Y-hh), Max: pad.Max})
+			corner := geom.Rect{Min: geom.Pt(pad.Max.X-vw, pad.Max.Y-hh), Max: pad.Max}
+			p.c.Save()
+			p.c.ClipRect(corner)
+			p.paintPart(b, sp.corner, corner)
+			p.c.Restore()
 		}
 		return
 	}
@@ -232,6 +236,9 @@ func (p *painter) customBar(b *Box, sp *sbParts, bar geom.Rect, vertical bool, c
 	if bar.Empty() {
 		return
 	}
+	p.c.Save()
+	defer p.c.Restore()
+	p.c.ClipRect(bar)
 	p.paintPart(b, sp.bar, bar)
 	track := bar
 	if ts := sp.track; ts != nil {

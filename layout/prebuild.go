@@ -149,7 +149,7 @@ func (w *cleanWalk) visit(n *dom.Node, depth int, under bool) bool {
 		// the DOM children of a replaced element are its content,
 		// not boxes (subStats decides which ones may be reused)
 		if ok && ob.repl != nil && isControl(ob.repl.kind) {
-			ok = controlMatches(n, ob)
+			ok = controlMatches(w.r, n, ob)
 		}
 		if ok && !under {
 			ob.clean = w.p.stamp

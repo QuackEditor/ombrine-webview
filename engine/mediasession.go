@@ -1,0 +1,168 @@
+//go:build !quack
+
+package engine
+
+import (
+	"math"
+	"slices"
+
+	"browser/webapi"
+)
+
+// The OS media controls (notification shade, lock screen, media keys
+// and headsets): the page reports the media session of one of its
+// documents (Config.OnMediaSession) and runs the controls' actions in
+// it (Page.MediaAction).
+
+// MediaSession is a page's media session as the OS controls show it.
+// State is "none" (no controls), "paused" or "playing"; Actions are
+// those the controls may offer ("play", "pause", "previoustrack",
+// "nexttrack", "seekbackward", "seekforward", "seekto", "skipad",
+// "stop"). Position (seconds, at the time of the report) advances at
+// Rate while playing; HasPosition is false when unknown. Origin is the
+// serialized origin of the document ("null" when opaque).
+type MediaSession struct {
+	Title, Artist, Album     string
+	Artwork                  []string
+	State                    string
+	Actions                  []string
+	Duration, Position, Rate float64
+	HasPosition              bool
+	Origin                   string
+}
+
+// MediaSessionChanged implements webapi.MediaSessionHost.
+func (h webHost) MediaSessionChanged(info webapi.MediaSessionInfo) {
+	if ds := h.ds; ds != nil && !ds.unloaded {
+		ds.p.mediaSessionChanged(ds, info)
+	}
+}
+
+type mediaSessionDoc struct {
+	ds   *docState
+	info webapi.MediaSessionInfo
+	seq  uint64 // when it last started playing
+}
+
+// mediaSessions are the page's documents with a media session (on the
+// page goroutine).
+type mediaSessions struct {
+	docs  []mediaSessionDoc
+	seq   uint64
+	owner *docState // whose session the controls show
+	last  *MediaSession
+}
+
+// maxMediaSessionDocs bounds the documents tracked (frames).
+const maxMediaSessionDocs = 64
+
+func (p *Page) mediaSessionChanged(ds *docState, info webapi.MediaSessionInfo) {
+	ms := &p.msess
+	i := slices.IndexFunc(ms.docs, func(d mediaSessionDoc) bool { return d.ds == ds })
+	switch {
+	case info.State == "none":
+		if i >= 0 {
+			ms.docs = slices.Delete(ms.docs, i, i+1)
+		}
+	case i >= 0:
+		if info.State == "playing" && ms.docs[i].info.State != "playing" {
+			ms.seq++
+			ms.docs[i].seq = ms.seq
+		}
+		ms.docs[i].info = info
+	default:
+		if len(ms.docs) == maxMediaSessionDocs {
+			ms.docs = slices.Delete(ms.docs, 0, 1)
+		}
+		ms.seq++
+		ms.docs = append(ms.docs, mediaSessionDoc{ds: ds, info: info, seq: ms.seq})
+	}
+	p.reportMediaSession()
+}
+
+// mediaSessionGone forgets a document that unloads.
+func (p *Page) mediaSessionGone(ds *docState) {
+	ms := &p.msess
+	if i := slices.IndexFunc(ms.docs, func(d mediaSessionDoc) bool { return d.ds == ds }); i >= 0 {
+		ms.docs = slices.Delete(ms.docs, i, i+1)
+		p.reportMediaSession()
+	}
+}
+
+// reportMediaSession picks the session the controls show, of the
+// current top-level document's tree (a playing one first, then the
+// top-level document's, then the one that reported last) and reports
+// it when it changed.
+func (p *Page) reportMediaSession() {
+	ms := &p.msess
+	var best *mediaSessionDoc
+	for i := range ms.docs {
+		d := &ms.docs[i]
+		if d.ds.unloaded || d.ds.top() != p.cur {
+			continue // not shown (in the back/forward cache, or leaving)
+		}
+		switch {
+		case best == nil:
+			best = d
+		case (d.info.State == "playing") != (best.info.State == "playing"):
+			if d.info.State == "playing" {
+				best = d
+			}
+		case (d.ds.parent == nil) != (best.ds.parent == nil):
+			if d.ds.parent == nil {
+				best = d
+			}
+		case d.seq > best.seq:
+			best = d
+		}
+	}
+	cur := &MediaSession{State: "none"}
+	ms.owner = nil
+	if best != nil {
+		ms.owner = best.ds
+		i := best.info
+		cur = &MediaSession{Title: i.Title, Artist: i.Artist, Album: i.Album, Artwork: i.Artwork, State: i.State, Actions: i.Actions,
+			Duration: i.Duration, Position: i.Position, Rate: i.Rate, HasPosition: i.HasPosition, Origin: best.ds.org.Serialize()}
+	}
+	if (ms.last == nil && cur.State == "none") || (ms.last != nil && sameMediaSession(ms.last, cur)) {
+		return // nothing new (a page never had a session: nothing to remove)
+	}
+	ms.last = cur
+	if f := p.cfg.OnMediaSession; f != nil {
+		f(*cur)
+	}
+}
+
+func sameMediaSession(a, b *MediaSession) bool {
+	return a.Title == b.Title && a.Artist == b.Artist && a.Album == b.Album && slices.Equal(a.Artwork, b.Artwork) &&
+		a.State == b.State && slices.Equal(a.Actions, b.Actions) && a.Duration == b.Duration && a.Position == b.Position &&
+		a.Rate == b.Rate && a.HasPosition == b.HasPosition && a.Origin == b.Origin
+}
+
+// MediaAction runs an action of the OS media controls in the document
+// whose session they show: the page's handler for it, else the
+// default on its media element (play, pause, stop, seeks). seekTime is
+// the seekto action's time in seconds (NaN otherwise). Safe from any
+// goroutine.
+func (p *Page) MediaAction(action string, seekTime float64) {
+	if !slices.Contains([]string{"play", "pause", "previoustrack", "nexttrack", "seekbackward", "seekforward", "seekto", "skipad", "stop"}, action) {
+		return
+	}
+	if action == "seekto" && (math.IsNaN(seekTime) || math.IsInf(seekTime, 0) || seekTime < 0) {
+		return
+	}
+	p.post("media session", func() {
+		ds := p.msess.owner
+		if ds == nil || ds.unloaded {
+			return
+		}
+		w, ok := ds.win.(*webWindow)
+		if !ok {
+			return
+		}
+		if !w.MediaSessionActionAt(action, seekTime) {
+			w.MediaSessionDefault(action, seekTime)
+		}
+		p.invalidate() // a paused video's controls, the new position
+	})
+}

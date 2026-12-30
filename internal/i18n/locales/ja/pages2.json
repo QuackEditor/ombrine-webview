@@ -39,5 +39,11 @@
   "aboutombrine.title": {"en": "Ombrine", "ja": "Ombrine"},
   "aboutombrine.art_alt": {"en": "Ombrine fish swimming in an ink disc", "ja": "インクの円盤の中を泳ぐ魚（Ombrine）"},
   "aboutombrine.card": {"en": "Ombrine (Argyrosomus regius). Up to 2 m long. Drums to find its friends. This browser is smaller, quieter, and sends no drumming to anyone.", "ja": "Ombrine (Argyrosomus regius)。体長は最大 2 m。仲間を探すために太鼓のように鳴きます。このブラウザはもっと小さく、静かで、誰にも鳴き声を送ることはありません。"},
-  "aboutombrine.croak": {"en": "Croak", "ja": "鳴き声"}
+  "aboutombrine.croak": {"en": "Croak", "ja": "鳴き声"},
+  "aboutzombo.title": {"en": "Anything is possible", "ja": "なんでもできる"},
+  "aboutzombo.art_alt": {"en": "Rings spinning forever", "ja": "回り続けるリング"},
+  "aboutzombo.hello": {"en": "Hello, internet friends.", "ja": "こんにちは、インターネットの友だち。"},
+  "aboutzombo.welcome": {"en": "You can do anything in Ombrine.", "ja": "Ombrine では、なんでもできる。"},
+  "aboutzombo.limit": {"en": "Anything at all. The only limit is yourself.", "ja": "本当になんでも。限界はあなた自身だけ。"},
+  "aboutzombo.nod": {"en": "A nod to zombo.com (1999), with a wave to xkcd 3338, “Internet Friends”.", "ja": "zombo.com（1999年）へのオマージュと、xkcd 3338「Internet Friends」へのあいさつ。"}
 }
