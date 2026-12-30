@@ -467,6 +467,14 @@ func buildRoot(p *Policy) error {
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
 		root = "/mnt"
 	}
+	// The tmpfs below hides what was under root: keep a handle on the
+	// host's directory, so that a policy path inside it (a font folder
+	// under /tmp) is still found and bound through the handle.
+	hidden := -1
+	if fd, err := syscall.Open(root, oPath|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0); err == nil {
+		hidden = fd
+		defer syscall.Close(fd)
+	}
 	if err := syscall.Mount("tmpfs", root, "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, "size=1m,nr_inodes=4096,mode=0755"); err != nil {
 		return fmt.Errorf("tmpfs root: %w", err)
 	}
@@ -485,7 +493,14 @@ func buildRoot(p *Policy) error {
 	// bind mounts src at the same path in the new root; absent sources
 	// are skipped.
 	bind := func(src string, ro bool) error {
-		st, err := os.Stat(src)
+		host := src // where the source is found now
+		if rest, ok := strings.CutPrefix(src, root+"/"); ok {
+			if hidden < 0 {
+				return nil
+			}
+			host = "/proc/self/fd/" + strconv.Itoa(hidden) + "/" + rest
+		}
+		st, err := os.Stat(host)
 		if err != nil {
 			return nil
 		}
@@ -498,7 +513,7 @@ func buildRoot(p *Policy) error {
 			return fmt.Errorf("mount point %s: %w", src, err)
 		}
 		t := in(src)
-		if err := syscall.Mount(src, t, "", syscall.MS_BIND|syscall.MS_REC, ""); err != nil {
+		if err := syscall.Mount(host, t, "", syscall.MS_BIND|syscall.MS_REC, ""); err != nil {
 			return fmt.Errorf("bind %s: %w", src, err)
 		}
 		fl := uintptr(syscall.MS_BIND | syscall.MS_REMOUNT | syscall.MS_NOSUID)
@@ -511,7 +526,7 @@ func buildRoot(p *Policy) error {
 		// Keep the source mount's locked flags: a remount that clears
 		// them fails with EPERM inside a user namespace.
 		var sf syscall.Statfs_t
-		if syscall.Statfs(src, &sf) == nil {
+		if syscall.Statfs(host, &sf) == nil {
 			for _, m := range [][2]uintptr{{1, syscall.MS_RDONLY}, {2, syscall.MS_NOSUID}, {4, syscall.MS_NODEV},
 				{8, syscall.MS_NOEXEC}, {1024, syscall.MS_NOATIME}, {2048, syscall.MS_NODIRATIME}, {4096, syscall.MS_RELATIME}} {
 				if uintptr(sf.Flags)&m[0] != 0 {
