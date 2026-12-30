@@ -11,6 +11,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A Chromium extension, `ombrine-V-chromium.zip`, for running Ombrine
   as WebAssembly in a tab with optional per-site access and no relay.
+- System media controls: what a tab plays shows up where the system
+  shows media (Android's notification shade and lock screen, GNOME and
+  KDE through MPRIS, the Windows media overlay, macOS Now Playing), with
+  the page's title, artist and artwork, and the site's name. Play,
+  pause, seek, next and previous, media keys and headsets control it. A
+  private tab shows only "Private tab", without artwork.
 - Styled range sliders: `::-webkit-slider-runnable-track` and
   `::-webkit-slider-thumb` now paint for `appearance: none` sliders,
   and pointer input follows the styled thumb's width. Contributed by
