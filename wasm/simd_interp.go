@@ -208,7 +208,7 @@ func simdRun(fc *fastCtx, code []instr, pc int, r, h []uint64, mem []byte) int {
 
 		// ---- constants, shuffles, lanes ----
 		case opV128Const:
-			p := fc.brTable[in.b : in.b+4 : in.b+4]
+			p := fc.cf.brTable[in.b : in.b+4 : in.b+4]
 			r[in.a], h[in.a] = uint64(p[0])|uint64(p[1])<<32, uint64(p[2])|uint64(p[3])<<32
 		case opI8x16Shuffle:
 			if pc >= len(code) {

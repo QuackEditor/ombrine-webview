@@ -15,7 +15,7 @@ import (
 //     b = address slot | lane<<24, c = vector slot.
 //   - store lane: a = vector, b = address slot | lane<<24, c = offset.
 //   - v128.const: a = dest, b = index of 4 words (low word first) in the
-//     aux pool (fc.brTable). Splats of constants become v128.const.
+//     aux pool (fc.cf.brTable). Splats of constants become v128.const.
 //   - i8x16.shuffle: a = dest, b, c = sources, followed by an opSIMDExt
 //     holding the 16 lane indices, 5 bits each (lanes 0-5 in a, 6-11 in
 //     b, 12-15 in c), which the shuffle skips. Most shuffles are

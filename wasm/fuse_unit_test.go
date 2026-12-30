@@ -1,10 +1,12 @@
 package wasm
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"math/rand"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -220,5 +222,148 @@ func TestNearestInline(t *testing.T) {
 		if want := uint64(math.Float32bits(quiet32(float32(math.RoundToEven(float64(x)))))); r[0].Bits != want {
 			t.Fatalf("f32.nearest(%#x) = %#x, want %#x", b32, r[0].Bits, want)
 		}
+	}
+}
+
+// Compare both directions with plain IR, including overlap, a trap after
+// two successful writes, and the exact number of back-edge polls.
+func TestFuseByteLoop(t *testing.T) {
+	for _, back := range []bool{false, true} {
+		a := new(fuAsm).o(0x03, 0x40)
+		step := func(op byte) {
+			order := [2]uint32{0, 1}
+			if back {
+				order = [2]uint32{1, 0}
+			}
+			for _, i := range order {
+				a.get(i).c32(1).o(op).set(i)
+			}
+		}
+		if back {
+			step(0x6b)
+		}
+		a.get(0).get(1).mem(0x2d, 0, 0).mem(0x3a, 0, 0)
+		if !back {
+			step(0x6a)
+		}
+		a.get(2).c32(1).o(0x6b).tee(2).o(0x0d, 0, 0x0b).get(0).get(1).get(2)
+		types := []byte{genI32, genI32, genI32}
+		bin := fuSeedModule(1, fuSeedFunc{params: types, results: types, body: a})
+		for _, args := range [][3]int32{{10, 9, 7}, {9, 10, 7}, {65534, 10, 4}, {10, 65534, 4}, {2, 10, 4}, {10, 2, 4}, {65534, 2, 0}} {
+			var want []Value
+			var wantErr string
+			var wantPolls int
+			var wantMem []byte
+			for _, plain := range []bool{true, false} {
+				m, err := Compile(bin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				m.plainIR = plain
+				polls := 0
+				inst, err := NewStore(Config{PollInterval: 2, Poll: func() error { polls++; return nil }}).Instantiate(m, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mem := inst.mem.Bytes()
+				first := args[0]
+				if back {
+					first--
+				}
+				before := mem[first]
+				res, err := inst.Export("f0").(*Func).Call(ValueI32(args[0]), ValueI32(args[1]), ValueI32(args[2]))
+				if mem[first] == before {
+					t.Fatalf("back=%v args=%v: first destination byte unchanged", back, args)
+				}
+				op := uint16(opCopyByteForward)
+				if back {
+					op = opCopyByteBackward
+				}
+				if fuseOps(m)[op] == plain {
+					t.Fatalf("plain=%v: unexpected IR for %s", plain, opName(op))
+				}
+				if plain {
+					want, wantErr, wantPolls, wantMem = res, fuseErrKey(err), polls, inst.mem.Bytes()
+				} else if !slices.Equal(res, want) || fuseErrKey(err) != wantErr || polls != wantPolls || !bytes.Equal(inst.mem.Bytes(), wantMem) {
+					t.Fatalf("back=%v args=%v: got %v, %v, %d polls, want %v, %s, %d polls, memory equal=%v", back, args, res, err, polls, want, wantErr, wantPolls, bytes.Equal(inst.mem.Bytes(), wantMem))
+				}
+			}
+		}
+	}
+}
+
+func TestFuseLoad8UBrNe(t *testing.T) {
+	// Return one for equality. The offset must not wrap, and the comparison
+	// must use all 32 bits of the local even though the load is only a byte.
+	for _, reverse := range []bool{false, true} {
+		a := new(fuAsm).o(0x02, 0x40)
+		if reverse {
+			a.get(1)
+		}
+		a.get(0).mem(0x2d, 0, 1)
+		if !reverse {
+			a.get(1)
+		}
+		a.o(0x47, 0x0d, 0).c32(1).o(0x0f, 0x0b).c32(0)
+		m, err := Compile(fuSeedModule(1, fuSeedFunc{params: []byte{genI32, genI32}, results: []byte{genI32}, body: a}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst, err := NewStore(Config{}).Instantiate(m, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst.mem.Bytes()[1] = 42
+		for _, tc := range []struct{ arg, want int32 }{{42, 1}, {298, 0}} {
+			if got := call(t, inst, "f0", ValueI32(0), ValueI32(tc.arg))[0].I32(); got != tc.want {
+				t.Fatalf("compare with %d: got %d", tc.arg, got)
+			}
+		}
+		if !fuseOps(m)[opLoad8UBrNe] {
+			t.Fatal("byte comparison did not fuse")
+		}
+		if _, err := inst.Export("f0").(*Func).Call(ValueI32(-1), ValueI32(42)); err != trap(TrapMemoryOutOfBounds) {
+			t.Fatalf("offset overflow: %v", err)
+		}
+	}
+}
+
+func TestMaskedTableLoad(t *testing.T) {
+	// base + ((index & mask) << 1) wraps in i32 before the memory check.
+	a := new(fuAsm).get(0).get(1).get(2).o(0x71).c32(1).o(0x74, 0x6a).mem(0x2f, 1, 0)
+	m, err := Compile(fuSeedModule(1, fuSeedFunc{params: []byte{genI32, genI32, genI32}, results: []byte{genI32}, body: a}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := NewStore(Config{}).Instantiate(m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(inst.mem.Bytes(), []byte{0x34, 0xfe})
+	if got := call(t, inst, "f0", ValueI32(-2), ValueI32(9), ValueI32(7))[0].I32(); got != 0xfe34 {
+		t.Fatalf("load = %#x", got)
+	}
+	if !fuseOps(m)[opLoad16UMasked] {
+		t.Fatal("masked table load did not fuse")
+	}
+	if _, err := inst.Export("f0").(*Func).Call(ValueI32(65533), ValueI32(1), ValueI32(1)); err != trap(TrapMemoryOutOfBounds) {
+		t.Fatalf("straddling load: %v", err)
+	}
+}
+
+// Opening a try inside a loop binds the start of the handler's protected
+// range. A branch to the outer loop must not fold across this boundary.
+func TestByteLoopHandlerBoundary(t *testing.T) {
+	tr := translator{numLocals: 3, ctrls: []ctrlFrame{{kind: ckLoop}, {kind: ckTry}}, codeLimit: 10}
+	tr.emit(opLoad8U, 3, 1, 0)
+	tr.emit(opStore8, 3, 0, 0)
+	tr.openHandler(tr.cur())
+	tr.emit(opI32AddImm, 0, 0, 1)
+	tr.emit(opI32AddImm, 1, 1, 1)
+	tr.emit(opI32IncBrNeImm, 2, 0, 0)
+	tr.code[4].d = 0xffff
+	tr.fuseByteLoop(0)
+	if len(tr.code) != 5 {
+		t.Fatal("byte loop fused across a try boundary")
 	}
 }
