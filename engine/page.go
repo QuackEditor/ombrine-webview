@@ -477,9 +477,10 @@ type Page struct {
 	// inputMu serializes SendInput; pendingMove is the event of the
 	// queued, not yet handled pointer-move task (nil: none), which later
 	// moves overwrite (move coalescing, SendInput).
-	inputMu     sync.Mutex
-	pendingMove *platform.MouseEvent
-	pendingDrag *platform.DragEvent // queued external drag move (extdrag.go)
+	inputMu       sync.Mutex
+	pendingResize *platform.Event // consecutive embedded resizes share one input task
+	pendingMove   *platform.MouseEvent
+	pendingDrag   *platform.DragEvent // queued external drag move (extdrag.go)
 	// pendingWheel is the queued, not yet handled wheel task's event
 	// (nil: none); later wheel events with the same modifiers and delta
 	// mode add their deltas to it (wheel coalescing, SendInput).
@@ -924,6 +925,22 @@ func (p *Page) SendInput(ev platform.Event) {
 	gcActive(ev) // gcboost.go
 	p.inputMu.Lock()
 	defer p.inputMu.Unlock()
+	// The host already paces embedded resize requests. If a prior layout
+	// is still running, render only the last size before the next input.
+	if p.cfg.Embedded != nil {
+		if size, ok := ev.(platform.ResizeEvent); ok {
+			if size.W <= 0 || size.H <= 0 || size.W > 16384 || size.H > 16384 {
+				return
+			}
+			if p.pendingResize != nil {
+				*p.pendingResize = ev
+				return
+			}
+			p.pendingResize = &ev
+		} else {
+			p.pendingResize = nil
+		}
+	}
 	if p.vv.on { // viewport.go: through the visual viewport
 		var ok bool
 		if ev, ok = p.vvInput(ev); !ok {
@@ -997,6 +1014,9 @@ func (p *Page) SendInput(ev platform.Event) {
 	if p.post("user-interaction", func() {
 		p.inputMu.Lock()
 		p.discrete--
+		if p.pendingResize == &ev {
+			p.pendingResize = nil
+		}
 		p.inputMu.Unlock()
 		p.handleInput(ev)
 	}) {

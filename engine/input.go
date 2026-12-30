@@ -229,6 +229,7 @@ func (p *Page) resize(w, h int) {
 	}
 	p.comp.invalidate()
 	p.devW, p.devH = w, h
+	p.sched.resized = p.cfg.Embedded != nil
 	if p.cur != nil {
 		p.cur.viewportChanged()
 	}

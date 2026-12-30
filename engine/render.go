@@ -250,6 +250,7 @@ const (
 
 // renderSched is the rendering-step scheduling state of a page.
 type renderSched struct {
+	resized  bool          // the embedding host has already paced this frame
 	end      time.Time     // when the last full rendering step ended
 	cost     time.Duration // duration of the last full rendering step
 	laidOut  uint64        // generation of the last document laid out by a step
@@ -271,6 +272,11 @@ func (p *Page) parsingDoc() (*docState, bool) {
 // layoutDelay returns how long to wait, from now, before a full
 // rendering step is due (0: due now).
 func (p *Page) layoutDelay() time.Duration {
+	// A visible embedded resize is paced by the host. Don't impose a
+	// second frame interval, parser delay or expensive-layout backoff.
+	if p.sched.resized && !p.hidden {
+		return 0
+	}
 	now := time.Now()
 	wait := frameInterval - now.Sub(p.lastFrame)
 	ds, parsing := p.parsingDoc()
@@ -364,6 +370,7 @@ func (p *Page) maybeRender(force bool) bool {
 	p.sched.cb = 0
 	p.gpuHintFrame() // gpuhint.go
 	p.safely("render", p.renderStep)
+	p.sched.resized = false
 	p.safely("platform", p.afterRender)
 	p.sched.end = time.Now()
 	p.sched.cost = max(p.sched.end.Sub(start)-p.sched.cb, 0)
