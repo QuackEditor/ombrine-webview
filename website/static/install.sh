@@ -31,8 +31,8 @@ REPO=https://github.com/ombrine/ombrine
 say() { printf '%s\n' "ombrine: $*"; }
 die() { printf '%s\n' "ombrine: $*" >&2; exit 1; }
 
-fetch() { # fetch URL FILE
-	curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1" || die "could not download $1"
+fetch() { # fetch URL FILE MAXBYTES
+	curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --max-filesize "$3" -o "$2" "$1" || die "could not download $1"
 }
 
 sha256() {
@@ -74,7 +74,7 @@ download_checked() {
 	want=$(manifest_file "$1" "$3") || true
 	[ -n "$want" ] || die "$3 is not in the release list of $SITE"
 	say "downloading $3"
-	fetch "$REPO/releases/download/v$2/$3" "$4"
+	fetch "$REPO/releases/download/v$2/$3" "$4" "${want%% *}"
 	size=$(wc -c <"$4" | tr -d ' ')
 	hash=$(sha256 "$4")
 	[ "$size $hash" = "$want" ] || die "$3 does not match the release list of $SITE: not installed"
@@ -102,7 +102,12 @@ safe_path() {
 tmp= stage= oldp= restore_old= restore_dest=
 cleanup() {
 	if [ -n "$restore_old" ] && [ -e "$restore_old" ] && [ ! -e "$restore_dest" ]; then
-		mv "$restore_old" "$restore_dest" && say "kept your earlier install in $restore_dest"
+		if mv "$restore_old" "$restore_dest"; then
+			say "kept your earlier install in $restore_dest"
+		else
+			say "your earlier install is in $restore_old"
+			oldp=
+		fi
 	fi
 	for d in "$tmp" "$stage" "$oldp"; do
 		if [ -n "$d" ]; then rm -rf "$d"; fi
@@ -120,12 +125,14 @@ install_linux() { # MANIFEST VERSION TMP
 		flavor=-static # musl (Alpine): the static build
 	fi
 
-	data=${XDG_DATA_HOME:-$HOME/.local/share}
+	data=${XDG_DATA_HOME:-${HOME%/}/.local/share}
+	while :; do case $data in */) data=${data%/} ;; *) break ;; esac; done
 	# the app goes in its own folder: ombrine/profile (the browser's
 	# profile) is beside it and never touched
 	dest=${OMBRINE_DIR:-$data/ombrine/app}
 	while :; do case $dest in */) dest=${dest%/} ;; *) break ;; esac; done
-	bin=$HOME/.local/bin
+	bin=${HOME%/}/.local/bin
+	[ "$dest" != "$bin" ] || die "the install folder cannot be $bin"
 	for p in "$dest" "$data" "$bin"; do
 		safe_path "$p" || die "unusable path $p: it must be absolute, plain (no //, /./, /../) and without \" \` \$ % | & ; ' * ? # [ or control characters"
 	done
@@ -266,10 +273,12 @@ build_termux() { # MANIFEST VERSION
 
 main() {
 	command -v curl >/dev/null 2>&1 || die "need curl"
+	case ${HOME:-} in /?*) ;; *) die "HOME must be an absolute path" ;; esac
+	export GIT_TERMINAL_PROMPT=0 # fail, never wait for a password
 	tmp=$(mktemp -d 2>/dev/null || mktemp -d -t ombrine)
 	trap cleanup EXIT
 	trap 'exit 1' INT TERM HUP
-	fetch "$SITE/release.json" "$tmp/release.json"
+	fetch "$SITE/release.json" "$tmp/release.json" 65536
 	ver=$(release_version "$tmp/release.json")
 	expires=$(manifest_get "$tmp/release.json" expires)
 	today=$(date -u +%Y%m%d)
