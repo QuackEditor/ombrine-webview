@@ -69,6 +69,11 @@ var dlReg struct {
 // newDownloadManager creates the manager (tests replace it).
 var newDownloadManager = download.NewManager
 
+// syncInstallable tells the download package which downloads the
+// platform's package installer takes (Android: apk), before a manager
+// is made: the host is connected by then.
+func syncInstallable() { download.SetInstallable(platform.InstallableDownloadExts()...) }
+
 // window returns the window that shows prompts and dialogs (the first
 // open window of the profile).
 func (s *dlShared) window() *Browser {
@@ -184,6 +189,7 @@ func (b *Browser) initDownloads() {
 		if d, err := profile.DefaultCacheDir(); err == nil {
 			protected = append(protected, d)
 		}
+		syncInstallable()
 		s.m = newDownloadManager(download.Config{
 			Loader:         b.loader,
 			Dir:            func() string { return prof.Prefs().Get().DownloadDir },

@@ -9,6 +9,9 @@
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37"/>
 
   <uses-permission android:name="android.permission.INTERNET"/>
+  <!-- Lets a confirmed .apk download go to the system installer, which
+       still asks the user to allow installs from Ombrine. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <!-- Requested at runtime only after the user allows a site in Ombrine's own prompt -->

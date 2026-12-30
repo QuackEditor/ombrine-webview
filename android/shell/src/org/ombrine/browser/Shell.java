@@ -1197,6 +1197,7 @@ final class Shell {
     }
 
     private static String viewType(String mime, String name) {
+        if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) return Intents.APK_MIME;
         if (mime != null && !mime.isEmpty() && !mime.equals("application/octet-stream")) return mime;
         int dot = name.lastIndexOf('.');
         String t = dot < 0 ? null

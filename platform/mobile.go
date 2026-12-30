@@ -96,6 +96,16 @@ func HasSharedDownloads() bool {
 	return h != nil && h.Publisher != nil
 }
 
+// InstallableDownloadExts lists the extensions (lower case, no dot) of
+// downloads that OpenFile may hand to the system's package installer:
+// apk on Android, none elsewhere.
+func InstallableDownloadExts() []string {
+	if h := hostsvc.Get(); h != nil {
+		return append([]string(nil), h.Installable...)
+	}
+	return nil
+}
+
 // PublishDownload copies the finished download at path into the system's
 // shared Downloads collection under name (Android: MediaStore Downloads;
 // the copy is visible only once complete). It blocks until done:

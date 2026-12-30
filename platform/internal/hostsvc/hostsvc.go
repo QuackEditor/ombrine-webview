@@ -65,7 +65,11 @@ type Host struct {
 	Notifier  Notifier
 	Opener    Opener
 	Publisher Publisher
-	Languages func() []string
+	// Installable lists the file extensions (lower case, no dot) of
+	// downloads that Opener may hand to the system's package installer
+	// (Android: apk). The installer asks for its own permission.
+	Installable []string
+	Languages   func() []string
 	// Audio opens an audio output stream (platform.OpenAudio); errors
 	// wrap ptypes.ErrNoAudio when the host has no output for it.
 	Audio func(ptypes.AudioConfig) (ptypes.AudioStream, error)

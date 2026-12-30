@@ -257,7 +257,12 @@ public final class SecurityReviewTest {
 
         // Open-file type checks
         check(Intents.blockedOpenType("application/vnd.android.package-archive", "app.bin"), "apk MIME blocked");
-        check(Intents.blockedOpenType("application/octet-stream", "app.apk"), "apk ext blocked");
+        check(Intents.blockedOpenType("application/octet-stream", "app.apk"), "apk ext without the APK type blocked");
+        check(Intents.blockedOpenType("text/html", "APP.APK"), "apk ext with another type blocked");
+        check(!Intents.blockedOpenType(Intents.APK_MIME, "app.apk"), "apk with the APK type allowed (installer)");
+        check(!Intents.blockedOpenType(Intents.APK_MIME, "App.Apk"), "apk ext is case-insensitive");
+        check(Intents.blockedOpenType(Intents.APK_MIME, "app.apks"), "apks blocked");
+        check(Intents.blockedOpenType(Intents.APK_MIME, "app.apk.so"), "so blocked");
         check(Intents.blockedOpenType("application/octet-stream", "APP.AAB"), "aab ext blocked");
         check(Intents.blockedOpenType("*/*", "doc.pdf"), "wildcard MIME blocked");
         check(Intents.blockedOpenType("image/*", "a.png"), "subtype wildcard blocked");

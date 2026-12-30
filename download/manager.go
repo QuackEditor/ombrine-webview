@@ -887,7 +887,8 @@ func (m *Manager) OpenWith(id int64, confirmed bool, open func(string) error) er
 	declared, execContent := j.it.MIME, j.execContent
 	m.mu.Unlock()
 	name := filepath.Base(p)
-	if IsExecutable(name) || execContent || executableMIMEs[normalizeMIME(declared)] {
+	inst := isInstallable(fileExt(name))
+	if IsExecutable(name) || execContent || executableMIMEs[normalizeMIME(declared)] && !inst {
 		return ErrExecutable
 	}
 	if DangerOf(name) != DangerNone && !confirmed {
@@ -903,7 +904,8 @@ func (m *Manager) OpenWith(id int64, confirmed bool, open func(string) error) er
 	// the file may have changed since it was downloaded: look at what is
 	// there now (fable-sec3 DL-3: the OS may pick the handler from the
 	// content)
-	if executableMagic(name, fileHead(p)) {
+	head := fileHead(p)
+	if executableMagic(name, head) || inst && !installableOK(name, declared, head) {
 		return ErrExecutable
 	}
 	return open(p)

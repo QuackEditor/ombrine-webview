@@ -78,9 +78,11 @@ func (w *Window) androidHost() *hostsvc.Host {
 		Notifier:  notifier{w},
 		Opener:    opener{w},
 		Publisher: publisher{w},
-		Languages: androidenv.Locales,
-		Audio:     w.openAudio, // audio.go
-		Capture:   androidCapture{w},
+		// a confirmed APK download goes to the package installer
+		Installable: []string{"apk"},
+		Languages:   androidenv.Locales,
+		Audio:       w.openAudio, // audio.go
+		Capture:     androidCapture{w},
 	}
 }
 

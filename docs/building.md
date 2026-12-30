@@ -346,9 +346,12 @@ Releases after 0.6.0 build this way; 0.6.0 and older need the SDK.
 
 1. Install Termux from [F-Droid](https://f-droid.org/packages/com.termux/)
    or from its [GitHub releases](https://github.com/termux/termux-app/releases)
-   (the `arm64-v8a` APK). Termux targets an old Android version on
-   purpose, so Play Protect may say "Unsafe app blocked": tap **More
-   details**, then **Install anyway**.
+   (the `arm64-v8a` APK). You can download it in Ombrine: tap the
+   finished download, then **Keep** and **Open anyway**, and allow
+   installs from Ombrine when Android asks (releases after 0.6.0; with
+   0.6.0, open it from the Files app). Termux targets an old Android
+   version on purpose, so Play Protect may say "Unsafe app blocked": tap
+   **More details**, then **Install anyway**.
 2. In Termux, upgrade first, then install the tools and get the source:
 
    ```sh
@@ -387,7 +390,9 @@ Releases after 0.6.0 build this way; 0.6.0 and older need the SDK.
    ombrine.apk** (the Downloads shortcut may not list a file copied
    from Termux yet). Allow Files to install apps when Android asks. Play
    Protect may offer to send the app to Google for a scan; **Install
-   without scanning** keeps it on the phone.
+   without scanning** keeps it on the phone. Without `VERSION_NAME`, the
+   app is named after `git describe` (`0.6.0-9-ge83c2f324`, `-dirty` with
+   local changes), so you can tell which code it runs.
 
 **The signing key.** The phone signs with its development key
 (`~/.config/ombrine/android-dev.p12`, see [Signing](#signing)). Keep that

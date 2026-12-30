@@ -14,6 +14,16 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `apksigner` are installed, aligns with a new `cmd/zipalign`
   (byte-identical to the SDK's for our APKs), and fetches the pinned
   Android platform ([building](docs/building.md#on-the-phone-itself-termux)).
+  A build names itself after `git describe`.
+- Android: a downloaded app (`.apk`) can be installed from Ombrine: after
+  **Keep** and **Open anyway** it goes to Android's package installer,
+  which asks you to allow installs from Ombrine the first time
+  ([files](docs/files-and-printing.md#download-files)).
+
+### Changed
+
+- The warning for risky downloads says they can harm your "device", not
+  your "computer".
 
 ## [0.6.0] - 2026-12-30
 

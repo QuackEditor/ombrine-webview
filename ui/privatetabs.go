@@ -208,6 +208,7 @@ func (b *Browser) privateTabDownloads() *download.Manager {
 	if d, err := profile.DefaultCacheDir(); err == nil {
 		protected = append(protected, d)
 	}
+	syncInstallable()
 	m := newDownloadManager(download.Config{
 		Loader:         l,
 		Dir:            func() string { return p.Prefs().Get().DownloadDir },

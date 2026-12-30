@@ -20,8 +20,16 @@ final class Intents {
     static final int MAX_DISPLAY_NAME = 512;
 
     private static final Set<String> BLOCKED_EXTS = new HashSet<>(Arrays.asList(
-            "apk", "aab", "xapk", "apks", "dex", "odex", "vdex", "so", "jar"
+            "aab", "xapk", "apks", "dex", "odex", "vdex", "so", "jar"
     ));
+
+    /**
+     * The APK type. A single .apk with exactly this type may be opened: the
+     * system package installer takes it, behind its own per-app "install
+     * unknown apps" permission. The browser already asked the user to keep
+     * it and to confirm opening it, and checked that it is a zip.
+     */
+    static final String APK_MIME = "application/vnd.android.package-archive";
 
     private static final Set<String> BLOCKED_MIMES = new HashSet<>(Arrays.asList(
             "application/vnd.android.package-archive",
@@ -122,6 +130,7 @@ final class Intents {
             if (dot >= 0 && dot + 1 < safe.length()) {
                 String ext = safe.substring(dot + 1).toLowerCase(Locale.ROOT);
                 if (BLOCKED_EXTS.contains(ext)) return true;
+                if (ext.equals("apk")) return !APK_MIME.equals(mime);
             }
         }
         if (mime == null || mime.isEmpty() || mime.length() > 128) return true;
