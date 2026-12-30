@@ -51,7 +51,8 @@ manifest_get() {
 
 # manifest_file FILE NAME: "SIZE SHA256" of a release file, or nothing.
 manifest_file() {
-	entry=$(tr -d '\n' <"$1" | grep -o '{[^{}]*"name"[[:space:]]*:[[:space:]]*"'"$2"'"[^{}]*}' | head -n 1) || true
+	re=$(printf '%s' "$2" | sed 's/[].[*^$\\]/\\&/g')
+	entry=$(tr -d '\n' <"$1" | grep -o '{[^{}]*"name"[[:space:]]*:[[:space:]]*"'"$re"'"[^{}]*}' | head -n 1) || true
 	size=$(printf '%s' "$entry" | sed -n 's/.*"size"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
 	hash=$(printf '%s' "$entry" | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{64\}\)".*/\1/p')
 	[ -n "$size" ] && [ -n "$hash" ] && printf '%s %s\n' "$size" "$hash"
@@ -79,6 +80,27 @@ download_checked() {
 	say "checked: size and SHA-256 match the release list"
 }
 
+# The install marker: a folder is replaced only if this installer made it.
+MARK=.ombrine-install
+
+# safe_path PATH: only characters that need no quoting in a desktop
+# entry, sed or the shell (letters, digits, / . _ - + @ and space).
+safe_path() {
+	case $1 in *[!A-Za-z0-9/._+@\ -]*) return 1 ;; esac
+}
+
+# cleanup, on exit: put an earlier install back if the swap failed
+# halfway, then remove the staging folders.
+tmp= stage= oldp= restore_old= restore_dest=
+cleanup() {
+	if [ -n "$restore_old" ] && [ -e "$restore_old" ] && [ ! -e "$restore_dest" ]; then
+		mv "$restore_old" "$restore_dest" && say "kept your earlier install in $restore_dest"
+	fi
+	for d in "$tmp" "$stage" "$oldp"; do
+		if [ -n "$d" ]; then rm -rf "$d"; fi
+	done
+}
+
 install_linux() { # MANIFEST VERSION TMP
 	case $(uname -m) in
 	x86_64 | amd64) arch=amd64 ;;
@@ -89,33 +111,54 @@ install_linux() { # MANIFEST VERSION TMP
 	if ! ldd --version 2>&1 | grep -qi glibc && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
 		flavor=-static # musl (Alpine): the static build
 	fi
-	name=ombrine-$2-linux-$arch$flavor.tar.gz
-	download_checked "$1" "$2" "$name" "$3/$name"
 
 	data=${XDG_DATA_HOME:-$HOME/.local/share}
 	dest=${OMBRINE_DIR:-$data/ombrine}
-	case $dest in /*) ;; *) die "OMBRINE_DIR must be an absolute path" ;; esac
-	# replace only an earlier Ombrine install, never another folder
-	if [ -e "$dest" ] && [ ! -f "$dest/ombrine" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
-		die "$dest exists and is not an Ombrine install: set OMBRINE_DIR to another folder"
-	fi
-	mkdir -p "$3/x" "$(dirname "$dest")"
-	tar -xzf "$3/$name" -C "$3/x"
-	[ -x "$3/x/ombrine" ] || die "the archive has no ombrine program"
-	# swap in the new copy; the old one goes only once the new one is there
-	new=$dest.new.$$ old=$dest.old.$$
-	mv "$3/x" "$new" 2>/dev/null || { cp -R "$3/x" "$new"; }
-	if [ -e "$dest" ]; then mv "$dest" "$old"; fi
-	mv "$new" "$dest"
-	rm -rf "$old"
-
+	while :; do case $dest in */) dest=${dest%/} ;; *) break ;; esac; done
+	case $dest in /?*) ;; *) die "OMBRINE_DIR must be an absolute path, not /" ;; esac
 	bin=$HOME/.local/bin
+	for p in "$dest" "$data" "$bin"; do
+		safe_path "$p" || die "unusual characters in $p: use letters, digits and / . _ - + @ or set OMBRINE_DIR"
+	done
+	case $HOME/ in "$dest"/*) die "OMBRINE_DIR cannot be your home folder or above it" ;; esac
+	# replace only a folder this installer made (or an empty one)
+	if [ -e "$dest" ] || [ -L "$dest" ]; then
+		if [ ! -d "$dest" ] || [ -L "$dest" ]; then
+			die "$dest exists and is not an Ombrine install: set OMBRINE_DIR to another folder"
+		fi
+		if [ ! -f "$dest/$MARK" ]; then
+			[ -r "$dest" ] && [ -z "$(ls -A "$dest")" ] ||
+				die "$dest exists and is not an Ombrine install from this script: set OMBRINE_DIR to another folder"
+		fi
+	fi
+
+	name=ombrine-$2-linux-$arch$flavor.tar.gz
+	download_checked "$1" "$2" "$name" "$3/$name"
+
+	parent=$(dirname "$dest")
+	mkdir -p "$parent"
+	# stage next to the target (same file system), under fresh names
+	stage=$(mktemp -d "$parent/.ombrine-new.XXXXXX")
+	tar -xzf "$3/$name" -C "$stage"
+	[ -f "$stage/ombrine" ] && [ -x "$stage/ombrine" ] || die "the archive has no ombrine program"
+	: >"$stage/$MARK"
+	if [ -e "$dest" ]; then
+		oldp=$(mktemp -d "$parent/.ombrine-old.XXXXXX")
+		restore_old=$oldp/ombrine restore_dest=$dest
+		mv "$dest" "$restore_old"
+	fi
+	mv "$stage" "$dest"
+	restore_old= stage=
+	if [ -n "$oldp" ]; then rm -rf "$oldp"; fi
+	oldp=
+
 	mkdir -p "$bin"
 	ln -sf "$dest/ombrine" "$bin/ombrine"
 	apps=$data/applications
 	mkdir -p "$apps"
 	sed "s|^Exec=ombrine |Exec=\"$dest/ombrine\" |" "$dest/share/applications/org.ombrine.Ombrine.desktop" \
-		>"$apps/org.ombrine.Ombrine.desktop"
+		>"$apps/org.ombrine.Ombrine.desktop.tmp"
+	mv "$apps/org.ombrine.Ombrine.desktop.tmp" "$apps/org.ombrine.Ombrine.desktop"
 	(cd "$dest/share" && find icons -type f) | while read -r f; do
 		mkdir -p "$data/$(dirname "$f")"
 		cp "$dest/share/$f" "$data/$f"
@@ -137,10 +180,20 @@ install_macos() { # MANIFEST VERSION TMP
 	[ -d "$3/x/Ombrine.app" ] || die "the archive has no Ombrine.app"
 	apps=$HOME/Applications
 	mkdir -p "$apps"
+	# stage next to the target, then swap; the earlier app is kept beside
+	# it until the new one is in place, and put back on failure
+	stage=$(mktemp -d "$apps/.ombrine-new.XXXXXX")
+	ditto "$3/x/Ombrine.app" "$stage/Ombrine.app"
 	if [ -e "$apps/Ombrine.app" ]; then
-		mv "$apps/Ombrine.app" "$3/Ombrine.app.old"
+		oldp=$(mktemp -d "$apps/.ombrine-old.XXXXXX")
+		restore_old=$oldp/Ombrine.app restore_dest=$apps/Ombrine.app
+		mv "$apps/Ombrine.app" "$restore_old"
 	fi
-	mv "$3/x/Ombrine.app" "$apps/Ombrine.app"
+	mv "$stage/Ombrine.app" "$apps/Ombrine.app"
+	restore_old=
+	rm -rf "$stage"
+	if [ -n "$oldp" ]; then rm -rf "$oldp"; fi
+	stage= oldp=
 	say "installed Ombrine $2 in $apps/Ombrine.app"
 	say "start it from Launchpad or Spotlight, or run: open -a Ombrine"
 }
@@ -149,16 +202,25 @@ build_termux() { # MANIFEST VERSION
 	ref=${OMBRINE_REF:-}
 	if [ -z "$ref" ]; then
 		case $2 in
-		0.[0-6].*) ref=main ;; # 0.6.0 and older need the SDK to build
+		0.[0-5].* | 0.6.0) ref=main ;; # 0.6.0 and older need the SDK to build
 		*) ref=v$2 ;;
 		esac
+	fi
+	case $ref in -* | *[!A-Za-z0-9._/-]*) die "bad OMBRINE_REF '$ref'" ;; esac
+	src=$HOME/ombrine
+	if [ -d "$src/.git" ]; then
+		url=$(git -C "$src" config remote.origin.url || true)
+		case $url in "$REPO" | "$REPO.git") ;; *)
+			die "$src is a clone of '$url', not $REPO: move it away first" ;;
+		esac
+	elif [ -e "$src" ]; then
+		die "$src exists and is not a git clone: move it away first"
 	fi
 	say "updating Termux packages (this can take a while)"
 	# answers for dpkg's questions: keep the current configuration files
 	pkg upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold </dev/null
 	pkg install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
 		git golang openjdk-21 python zip aapt2 d8 apksigner </dev/null
-	src=$HOME/ombrine
 	if [ -d "$src/.git" ]; then
 		say "updating the source in $src"
 		git -C "$src" fetch --tags origin </dev/null
@@ -166,7 +228,7 @@ build_termux() { # MANIFEST VERSION
 		say "getting the source into $src"
 		git clone "$REPO" "$src" </dev/null
 	fi
-	git -C "$src" -c advice.detachedHead=false checkout -q "$ref" </dev/null || die "no branch or tag $ref"
+	git -C "$src" -c advice.detachedHead=false checkout -q "$ref" -- </dev/null || die "no branch or tag $ref (or local changes in $src)"
 	case $ref in v*) ;; *) git -C "$src" merge -q --ff-only "origin/$ref" </dev/null ;; esac
 	say "building Ombrine from $ref ($(git -C "$src" describe --tags --always))"
 	(cd "$src" && sh android/build.sh) </dev/null
@@ -189,7 +251,7 @@ build_termux() { # MANIFEST VERSION
 main() {
 	command -v curl >/dev/null 2>&1 || die "need curl"
 	tmp=$(mktemp -d 2>/dev/null || mktemp -d -t ombrine)
-	trap 'rm -rf "$tmp"' EXIT
+	trap cleanup EXIT
 	trap 'exit 1' INT TERM HUP
 	fetch "$SITE/release.json" "$tmp/release.json"
 	ver=$(release_version "$tmp/release.json")
