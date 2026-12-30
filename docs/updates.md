@@ -105,7 +105,7 @@ Select-String -SimpleMatch 'ombrine-VERSION-windows-amd64-setup.exe' .\SHA256SUM
 The two hashes must be the same. Anything else means the file is not the
 one that was published: don't use it, and download it again.
 
-Replace `VERSION` with the release's version number, for example `0.4.0`.
+Replace `VERSION` with the release's version number, for example `0.6.0`.
 
 As an optional extra check: if the release notes on GitHub also show the
 checksum of your file, compare it with the one you computed. It's the

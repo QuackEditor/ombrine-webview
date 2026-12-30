@@ -19,6 +19,7 @@ own sources. For GitHub we use the default branch and the release marked
 latest. A recent commit shows development activity even between releases.
 “Not stated” means the sources we checked did not give an answer.
 It says nothing about whether work has stopped.
+Ombrine's own row is kept current with each release.
 
 | Project | Website | Main languages | Page JavaScript | Last commit | Release and date |
 |---|---|---|---|---|---|
@@ -42,7 +43,7 @@ It says nothing about whether work has stopped.
 | Toile (Soie) | [lab.slitaz.org/toile](https://lab.slitaz.org/toile/) | C99 | QuickJS | 2026-12-24 | 1.6 · 2026-12-20 |
 | Wisp | [github.com/mcirsta/wisp](https://github.com/mcirsta/wisp) | C, C++ | Stub | 2026-11-12 | 0.1 · 2026-02-05 |
 | w3m (Debian fork) | [github.com/tats/w3m](https://github.com/tats/w3m) | C | Not stated | 2023-07-18 | Not stated |
-| Ombrine | [ombrine.org](https://ombrine.org/) | Go | Own interpreter | 2026-12-27 | 0.3.0 · 2026-12-27 |
+| Ombrine | [ombrine.org](https://ombrine.org/) | Go | Own interpreter | 2026-12-30 | 0.6.0 · 2026-12-30 |
 
 Web Platform Tests (WPT) numbers below come from the projects.
 One file can contain many subtests. A reference test compares rendered
@@ -230,7 +231,7 @@ with the copyright notice, and the dates above cover only this fork.
 Ombrine uses its own Go engines for HTML5 parsing, CSS layout
 (including flexbox and grid) and interpreted JavaScript.
 It runs on Linux, Windows and macOS, with Android and iOS previews.
-A full WPT run on the 0.3.0 release candidate passed 97.6% of about
+A full WPT run before the 0.3.0 release passed 97.6% of about
 1.5 million subtests ([WPT measurements](../testdata/wpt/README.md)),
-and 0.3.0 passes 97 of the 100 numbered Acid3 tests.
-The Apache-2.0 project released [0.3.0](../CHANGELOG.md) on December 27.
+and since 0.4.0 Ombrine passes all 100 numbered Acid3 tests.
+The Apache-2.0 project released [0.6.0](../CHANGELOG.md) on December 30.

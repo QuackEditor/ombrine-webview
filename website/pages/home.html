@@ -70,8 +70,8 @@ everyday sites work well. Please know its limits before you rely on it.</p>
 <li><strong>Web pages share one process by default.</strong> They are
 isolated from each other by the engine, not by an operating-system sandbox,
 unless you turn on <a href="features.html#new">sandboxed tab processes</a>,
-an experiment. On desktop, system video codecs and accelerated WebGL run in
-sandboxed helper processes.</li>
+an experiment. On desktop, system video codecs run in sandboxed helper processes,
+and so does GPU WebGL on Linux.</li>
 <li><strong>Slower on heavy web apps.</strong> JavaScript and WebAssembly run
 in interpreters, without a JIT compiler.</li>
 <li><strong>WebGL runs in software by default,</strong> so 3D-heavy pages are
