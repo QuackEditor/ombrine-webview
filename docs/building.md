@@ -340,7 +340,8 @@ never change once releases are published.
 
 An Android phone can build and install its own Ombrine, with no
 computer, in [Termux](https://termux.dev/) (a Linux terminal app). The
-build makes an arm64 APK signed with the phone's own development key.
+build makes an APK for the phone's CPU, signed with the phone's own
+development key.
 Releases after 0.6.0 build this way; 0.6.0 and older need the SDK.
 
 1. Install Termux from [F-Droid](https://f-droid.org/packages/com.termux/)
@@ -369,7 +370,8 @@ Releases after 0.6.0 build this way; 0.6.0 and older need the SDK.
    sh android/build.sh
    ```
 
-   In Termux the script builds only `arm64-v8a`. The first build also
+   In Termux the script builds only for the device's own CPU (`arm64-v8a`,
+   or `x86_64` on an x86 Chromebook or emulator). The first build also
    downloads the Android platform (64 MiB, checked against
    [`android/platform.lock`](../android/platform.lock), kept in
    `~/.cache/ombrine/android`), the emoji font and Go modules. If Android

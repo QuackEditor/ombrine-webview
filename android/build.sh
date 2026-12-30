@@ -26,7 +26,7 @@
 #   ANDROID_FONT_CACHE  verified emoji download (default: android/out/fonts)
 #   BUILD_TOOLS    pinned build-tools version (default 37.0.0)
 #   PLATFORM       pinned platform (default android-37.0)
-#   ABIS           ABIs to build (default "arm64-v8a x86_64"; in Termux, arm64-v8a)
+#   ABIS           ABIs to build (default "arm64-v8a x86_64"; in Termux, the device's own)
 #   OUT            output directory (default android/out in the repo; git-ignored)
 #   VERSION_NAME   versionName (default: 0.0.0-dev)
 #   VERSION_CODE   versionCode (default: 1)
@@ -44,9 +44,11 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 ANDROID_SDK=${ANDROID_SDK:-}
 BUILD_TOOLS=${BUILD_TOOLS:-37.0.0}
 PLATFORM=${PLATFORM:-android-37.0}
-case ${PREFIX:-} in
-  */com.termux/*) ABIS=${ABIS:-arm64-v8a} ;;
-  *)              ABIS=${ABIS:-arm64-v8a x86_64} ;;
+# In Termux, build only for the device's own CPU.
+case ${PREFIX:-}:$(uname -m) in
+  */com.termux/*:x86_64) ABIS=${ABIS:-x86_64} ;;
+  */com.termux/*:*)      ABIS=${ABIS:-arm64-v8a} ;;
+  *)                     ABIS=${ABIS:-arm64-v8a x86_64} ;;
 esac
 OUT=${OUT:-$repo/android/out}
 VERSION_NAME=${VERSION_NAME:-0.0.0-dev}
@@ -77,8 +79,12 @@ if [ -n "$BT" ] && [ -x "$BT/zipalign" ]; then
   ZIPALIGN=$BT/zipalign
 else
   ZIPALIGN=$OUT/tools/zipalign
+  # On an Android host (Termux) a static linux binary: android/amd64
+  # would need cgo, and linux binaries run on Android.
+  zgoos=$("$GO" env GOHOSTOS)
+  [ "$zgoos" = android ] && zgoos=linux
   echo "go build cmd/zipalign"
-  (cd "$repo" && GOOS= GOARCH= "$GO" build -trimpath -o "$ZIPALIGN" ./cmd/zipalign)
+  (cd "$repo" && GOOS=$zgoos GOARCH= "$GO" build -trimpath -o "$ZIPALIGN" ./cmd/zipalign)
 fi
 # android.jar: the SDK's, else the pinned platform download (platform.lock).
 PSDK=$ANDROID_SDK
