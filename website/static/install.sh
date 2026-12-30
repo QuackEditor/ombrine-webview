@@ -6,7 +6,8 @@
 # Linux and macOS: downloads the latest release from GitHub and checks its
 # size and SHA-256 against the release list on ombrine.org (a second host:
 # a changed file on GitHub alone is caught), then installs it for the
-# current user. Linux: ~/.local/share/ombrine, with ~/.local/bin/ombrine
+# current user. Linux: ~/.local/share/ombrine/app (beside the profile,
+# which it never touches), with ~/.local/bin/ombrine
 # and an applications-menu entry. macOS: ~/Applications/Ombrine.app.
 #
 # Android, in Termux: builds Ombrine from source on the phone (see
@@ -15,7 +16,7 @@
 #
 # Run it again to update. Nothing runs in the background and nothing
 # updates itself. Settings:
-#   OMBRINE_DIR      Linux install folder (default ~/.local/share/ombrine)
+#   OMBRINE_DIR      Linux install folder (default ~/.local/share/ombrine/app)
 #   OMBRINE_REF      Termux: git branch or tag to build (default: the
 #                    latest release that builds in Termux, else main)
 #
@@ -83,10 +84,17 @@ download_checked() {
 # The install marker: a folder is replaced only if this installer made it.
 MARK=.ombrine-install
 
-# safe_path PATH: only characters that need no quoting in a desktop
-# entry, sed or the shell (letters, digits, / . _ - + @ and space).
+# safe_path PATH: no characters that a desktop entry's Exec, sed or the
+# shell would treat specially, no control characters, and a plain
+# absolute path (no //, /./ or /../), so the checks below are not fooled.
 safe_path() {
-	case $1 in *[!A-Za-z0-9/._+@\ -]*) return 1 ;; esac
+	case $1 in
+	/?*) ;;
+	*) return 1 ;;
+	esac
+	case $1 in
+	*[\"\`\$%\|\&\;\'*?#\\[]* | *[[:cntrl:]]* | *//* | */./* | */../* | */. | */..) return 1 ;;
+	esac
 }
 
 # cleanup, on exit: put an earlier install back if the swap failed
@@ -113,14 +121,22 @@ install_linux() { # MANIFEST VERSION TMP
 	fi
 
 	data=${XDG_DATA_HOME:-$HOME/.local/share}
-	dest=${OMBRINE_DIR:-$data/ombrine}
+	# the app goes in its own folder: ombrine/profile (the browser's
+	# profile) is beside it and never touched
+	dest=${OMBRINE_DIR:-$data/ombrine/app}
 	while :; do case $dest in */) dest=${dest%/} ;; *) break ;; esac; done
-	case $dest in /?*) ;; *) die "OMBRINE_DIR must be an absolute path, not /" ;; esac
 	bin=$HOME/.local/bin
 	for p in "$dest" "$data" "$bin"; do
-		safe_path "$p" || die "unusual characters in $p: use letters, digits and / . _ - + @ or set OMBRINE_DIR"
+		safe_path "$p" || die "unusable path $p: it must be absolute, plain (no //, /./, /../) and without \" \` \$ % | & ; ' * ? # [ or control characters"
 	done
-	case $HOME/ in "$dest"/*) die "OMBRINE_DIR cannot be your home folder or above it" ;; esac
+	home=$(cd "$HOME" && pwd -P) || die "cannot read your home folder"
+	case $HOME/ in "$dest"/*) die "the install folder cannot be your home folder or above it" ;; esac
+	case $home/ in "$dest"/*) die "the install folder cannot be your home folder or above it" ;; esac
+	if [ -d "$dest" ]; then
+		real=$(cd "$dest" && pwd -P) || die "cannot read $dest"
+		case $home/ in "$real"/*) die "the install folder cannot be your home folder or above it" ;; esac
+		[ ! -e "$dest/profile" ] || die "$dest holds a browser profile: set OMBRINE_DIR to another folder"
+	fi
 	# replace only a folder this installer made (or an empty one)
 	if [ -e "$dest" ] || [ -L "$dest" ]; then
 		if [ ! -d "$dest" ] || [ -L "$dest" ]; then
