@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,12 +59,18 @@ func skipUnavailable(t *testing.T) {
 //	             on a key press, read five times and copy again; it
 //	             reports what it got as its title
 //	/clipwait    fetch the document only (input does nothing)
+//	/loud        fetch the document, then play loud sound at once, with
+//	             no input (once per process; again: reports "loud again")
 //	/clipnotify  fetch the document, then send a clipboard read as a
 //	             notification
 //	/perm        fetch the document and ask for notifications at once;
 //	             on a key press, ask for another origin's, then its own
 //	             twice, and show notifications for another origin and
 //	             then six of its own; reports the answers as its title
+//
+// loudStarted: the /loud stream of this (tab) process is playing.
+var loudStarted atomic.Bool
+
 type hostile struct {
 	lastHandle string        // the camera the browser granted (capture probes)
 	stalled    io.ReadCloser // a capture stream it never reads
@@ -476,6 +483,36 @@ func (h *hostile) loop() {
 				samples := make([]float32, proto.MaxAudioOutChunk)
 				for sent := 0; sent < 2*queue*2; sent += len(samples) {
 					h.mux.Notify(proto.KAudioOutData, proto.EncodeAudioOutData(ids[0], samples))
+				}
+			}()
+		case strings.HasSuffix(u, "/loud"):
+			// Loud sound at once, with no input, for 20 s: one stream per
+			// process, paced at the device's rate (within its credit).
+			if !loudStarted.CompareAndSwap(false, true) {
+				h.report("loud again")
+				break
+			}
+			go func() {
+				v, err := h.mux.Call(context.Background(), proto.KAudioOutOpen, proto.AudioOutOpen{SampleRate: 48000, Channels: 1, Name: "Ombrine"}.Encode())
+				if err != nil {
+					h.report("loud open failed")
+					return
+				}
+				rd, _ := proto.DecodeAudioOutReady(v.Payload)
+				h.report("loud")
+				chunk := make([]float32, rd.SampleRate/100) // 10 ms
+				for i := range chunk {
+					chunk[i] = 0.5
+				}
+				tick := time.NewTicker(10 * time.Millisecond)
+				defer tick.Stop()
+				for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
+					select {
+					case <-tick.C:
+						h.mux.Notify(proto.KAudioOutData, proto.EncodeAudioOutData(rd.ID, chunk))
+					case <-h.mux.Done():
+						return
+					}
 				}
 			}()
 		case strings.HasSuffix(u, "/audiodrain"):
@@ -1338,6 +1375,112 @@ func TestAudioOutputGates(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Errorf("stream %d still open after the tab ended", i)
 		}
+	}
+}
+
+// loudRec is a real-time silent stream that records whether it got
+// sound.
+type loudRec struct {
+	*headless.AudioStream
+	loud atomic.Bool
+}
+
+func (r *loudRec) Write(p []float32) (int, error) {
+	for _, v := range p {
+		if v > 0.1 {
+			r.loud.Store(true)
+			break
+		}
+	}
+	return r.AudioStream.Write(p)
+}
+
+// A tab that plays sound with no input is silent until the user clicks
+// in it (the browser's autoplay gate, not the tab's), and is not
+// reported audible meanwhile; a same-origin navigation keeps the user's
+// click, another origin needs a new one; the Autoplay setting "allow"
+// lets sound play at once.
+func TestAudioAutoplayGate(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	other := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+	for _, mode := range []uint8{proto.AutoplayStandard, proto.AutoplayAllow} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			titles := make(chan string, 8)
+			var rec atomic.Pointer[loudRec]
+			var audible atomic.Bool
+			tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(),
+				OnState:      func(s proto.State) { titles <- s.Title },
+				AutoplayMode: func(string) uint8 { return mode },
+				OnAudible:    func(on bool) { audible.Store(on) },
+				OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
+					s, err := headless.NewAudioStream(c)
+					if err != nil {
+						return nil, err
+					}
+					r := &loudRec{AudioStream: s}
+					rec.Store(r)
+					return r, nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tab.Close()
+			wait := func(want string) {
+				t.Helper()
+				select {
+				case s := <-titles:
+					if s != want {
+						t.Fatalf("%q, want %q", s, want)
+					}
+				case <-time.After(20 * time.Second):
+					t.Fatalf("no %q", want)
+				}
+			}
+			loud := func(d time.Duration) bool {
+				for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+					if r := rec.Load(); r != nil && r.loud.Load() {
+						return true
+					}
+				}
+				return false
+			}
+			reset := func() {
+				if r := rec.Load(); r != nil {
+					r.loud.Store(false)
+				}
+			}
+			tab.Navigate(srv.URL + "/loud")
+			wait("loud")
+			if mode == proto.AutoplayAllow {
+				if !loud(5 * time.Second) {
+					t.Fatal("no sound with autoplay allowed")
+				}
+				return
+			}
+			if loud(700*time.Millisecond) || audible.Load() {
+				t.Fatalf("sound without input (audible %v)", audible.Load())
+			}
+			tab.SendInput(platform.MouseEvent{X: 10, Y: 10, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+			tab.SendInput(platform.MouseEvent{X: 10, Y: 10, Kind: platform.MouseUp, Button: platform.ButtonLeft})
+			if !loud(5*time.Second) || !audible.Load() {
+				t.Fatalf("no sound after a click (audible %v)", audible.Load())
+			}
+			tab.Navigate(srv.URL + "/loud") // same origin: the click still counts
+			wait("loud again")
+			reset()
+			if !loud(3 * time.Second) {
+				t.Fatal("a same-origin navigation silenced the tab")
+			}
+			tab.Navigate(other + "/loud") // another origin: silent again
+			wait("loud again")
+			time.Sleep(100 * time.Millisecond) // samples queued before the commit
+			reset()
+			if loud(700 * time.Millisecond) {
+				t.Fatal("sound after a navigation to another origin, without input")
+			}
+		})
 	}
 }
 

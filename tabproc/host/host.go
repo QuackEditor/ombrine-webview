@@ -132,6 +132,10 @@ type Options struct {
 	// what it plays itself, muted or not, whatever the tab claims; the
 	// last report after the tab ended says not audible (audio.go).
 	OnAudible func(audible bool)
+	// AutoplayMode returns the Autoplay setting (proto.Autoplay*) for a
+	// top-level document at topURL: sent to the tab, and the browser's
+	// own gate on the tab's sound (autoplay.go). nil: no gate.
+	AutoplayMode func(topURL string) uint8
 	// Mute, if set, is the tab's mute (Tab.SetAudioMuted sets it): a
 	// flag the caller keeps for the tab's processes, in effect from the
 	// process's first sound.
@@ -205,6 +209,8 @@ type Tab struct {
 	media   mediaState      // mediasession.go
 	audio   audioOutState   // audio.go
 	audible audible.Monitor // audio.go: sound and the tab mute
+	// autoplay: the browser's autoplay gate (autoplay.go)
+	autoplay autoplayGate
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -253,7 +259,8 @@ func Start(o Options) (*Tab, error) {
 		if t.closed {
 			return
 		}
-		t.permCommitted() // perm.go
+		t.autoplayCommitted() // autoplay.go: before the permission state goes
+		t.permCommitted()     // perm.go
 		if o.ProcessNames {
 			// Under stateMu: of two commits racing here, the newest
 			// record is the name sent last.
@@ -890,6 +897,7 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 				st = t.o.PermState(top.Origin)
 				st.Origin = top.Origin
 			}
+			st.Autoplay = t.autoplayOf(top) // autoplay.go
 			t.permSeq++
 			st.Seq = t.permSeq
 			perms = st.Encode()

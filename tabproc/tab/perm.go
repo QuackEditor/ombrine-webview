@@ -69,6 +69,19 @@ type perms struct {
 	notify map[uint64]func(engine.NotificationEvent)
 }
 
+// autoplayMode is the engine's mode for a proto.Autoplay* value.
+func autoplayMode(a uint8) engine.AutoplayMode {
+	switch a {
+	case proto.AutoplayAllow:
+		return engine.AutoplayAllow
+	case proto.AutoplayBlockAudio:
+		return engine.AutoplayBlockAudio
+	case proto.AutoplayBlockAll:
+		return engine.AutoplayBlockAll
+	}
+	return engine.AutoplayStandard // Unset too: what the engine uses without a profile
+}
+
 func toggle(d uint8) profile.Toggle {
 	switch d {
 	case proto.DecisionAllow:
@@ -88,6 +101,10 @@ func (t *tab) permState(s proto.PermState) {
 		return // sent before the state applied last
 	}
 	t.perm.seq = s.Seq
+	// The Autoplay setting of the committed document, for its page: the
+	// tab has one page (engine/autoplay.go; the browser also holds back
+	// sound itself, host/autoplay.go).
+	engine.ForceAutoplayMode(autoplayMode(s.Autoplay))
 	if s.Origin != "" && s.Origin == t.perm.origin {
 		// The same site again (its decisions changed): set only what
 		// changed, so a page's grants and watches are kept otherwise

@@ -256,3 +256,15 @@ func TestFrameGone(t *testing.T) {
 		}
 	}
 }
+
+func TestPermStateAutoplay(t *testing.T) {
+	s := PermState{Origin: "https://a", Camera: DecisionBlock, Autoplay: AutoplayBlockAudio, Seq: 7}
+	got, err := DecodePermState(s.Encode())
+	if err != nil || got != s {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	s.Autoplay = AutoplayBlockAll + 1
+	if _, err := DecodePermState(s.Encode()); err == nil {
+		t.Fatal("an unknown autoplay setting decoded")
+	}
+}

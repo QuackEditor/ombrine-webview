@@ -97,7 +97,8 @@ func (t *Tab) RefreshPermissions() {
 			t.perm.mu.Unlock()
 		}
 	}
-	t.captureRefresh() // capture.go
+	t.captureRefresh()  // capture.go
+	t.autoplayRefresh() // autoplay.go
 	t.perm.mu.Lock()
 	t.permChangedLocked()
 	t.perm.mu.Unlock()
@@ -111,6 +112,9 @@ func (t *Tab) sendPermState() {
 	if top, ok := t.topSite(); ok && t.o.PermState != nil {
 		st = t.o.PermState(top.Origin)
 		st.Origin = top.Origin
+	}
+	if top, ok := t.net.Docs.Top(); ok {
+		st.Autoplay = t.autoplayOf(top) // autoplay.go
 	}
 	t.permSeq++ // under stateMu, as for a document's head
 	st.Seq = t.permSeq

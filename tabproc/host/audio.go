@@ -215,7 +215,7 @@ func (st *audioOutStream) play() {
 			n := min(len(c), slice)
 			var err error
 			if !flushed {
-				_, err = st.s.Write(st.t.audible.Filter(c[:n], &st.quiet, st.t.o.OnAudible))
+				_, err = st.s.Write(st.filter(c[:n]))
 			} else {
 				n = len(c) // flushed while it was written: the rest goes too
 			}
@@ -233,6 +233,21 @@ func (st *audioOutStream) play() {
 			c = c[n:]
 		}
 	}
+}
+
+// filter is what the device plays of samples: silence while the
+// browser's autoplay gate holds the tab's sound back (autoplay.go; not
+// audible either), else as the tab mute and audible watch make it.
+func (st *audioOutStream) filter(samples []float32) []float32 {
+	if st.t.soundAllowed() {
+		return st.t.audible.Filter(samples, &st.quiet, st.t.o.OnAudible)
+	}
+	if cap(st.quiet) < len(samples) {
+		st.quiet = make([]float32, len(samples))
+	}
+	q := st.quiet[:len(samples)]
+	clear(q)
+	return q
 }
 
 // reports sends the play position while the stream is open, also while

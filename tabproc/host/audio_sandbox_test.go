@@ -284,8 +284,8 @@ document.title = "ready"
 	mute.Store(true)
 	w := newWatcher()
 	tab, err := Start(Options{W: 200, H: 200, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
-		Mute: &mute,
-		OnAudible:  func(on bool) { mu.Lock(); reports = append(reports, on); mu.Unlock() },
+		Mute:      &mute,
+		OnAudible: func(on bool) { mu.Lock(); reports = append(reports, on); mu.Unlock() },
 		OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
 			hs, err := headless.NewAudioStream(c)
 			if err != nil {
@@ -344,5 +344,44 @@ document.title = "ready"
 	defer mu.Unlock()
 	if len(reports) != 2 || !reports[0] || reports[1] {
 		t.Fatalf("audible reports %v, want [true false]", reports)
+	}
+}
+
+// The tab's page follows the browser's Autoplay setting for its site:
+// with "allow", a page's AudioContext runs with no input; with the
+// standard policy it waits for a click.
+func TestTabAutoplaySetting(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><script>
+const c = new AudioContext()
+c.resume()
+setTimeout(() => { document.title = c.state }, 500)
+</script>`))
+	}))
+	defer srv.Close()
+	for _, c := range []struct {
+		mode uint8
+		want string
+	}{{proto.AutoplayAllow, "running"}, {proto.AutoplayStandard, "suspended"}} {
+		w := newWatcher()
+		tab, err := Start(Options{W: 100, H: 100, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+			AutoplayMode: func(string) uint8 { return c.mode }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tab.Navigate(srv.URL + "/"); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		w.until(t, "the context's state", func(s proto.State, _ *image.RGBA) bool {
+			got = s.Title
+			return s.Title == "running" || s.Title == "suspended"
+		})
+		if got != c.want {
+			t.Errorf("mode %d: AudioContext %s, want %s", c.mode, got, c.want)
+		}
+		tab.Close()
 	}
 }

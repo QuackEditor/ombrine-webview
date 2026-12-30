@@ -44,10 +44,17 @@ never opens the system's audio (`platform.DisableAudioOutput`; on macOS
 CoreAudio crashed it, issue #33): its streams play in the browser
 process, which opens them under its own name, accepts at most eight per
 tab, and takes samples only within a fixed credit per stream (at most
-1 MiB of memory each; more ends the tab). The page's autoplay rules
-are the engine's, in the tab: a compromised tab can play sound without
-a click, as in one process a page could after one. It stays off by
-default. If a
+1 MiB of memory each; more ends the tab). The browser also shows the
+tab's speaker icon and applies the tab mute to those samples itself
+(internal/audible). The tab's engine applies the Autoplay setting the
+browser sends for its site; the browser itself plays the tab's sound
+only once the user has clicked, typed or touched in the tab since its
+top-level origin last changed, or pressed play in the system's media
+controls, unless the setting allows sound for the site or the site may
+use the camera or the microphone (tabproc/host/autoplay.go). A
+compromised tab can still play sound after any input, where the
+setting's block modes want a click on the media itself. It stays off
+by default. If a
 tab process cannot start (for example where unprivileged user
 namespaces are restricted, as on recent Ubuntu), the tab says so and
 Reload tries again: it never quietly runs in the browser process. A

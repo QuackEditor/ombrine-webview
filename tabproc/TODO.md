@@ -42,5 +42,6 @@
   zoomed tab draws its viewer's chrome at the page zoom, not at 100%.
 - Audio output plays in the browser (host/audio.go, issue #33), which
   also shows the speaker icon and applies the tab mute (internal/audible).
-  Not yet: the browser's own autoplay gate (a compromised tab plays
-  without a click), samples in shared memory instead of 64 KiB messages.
+  The browser's own autoplay gate is coarser than the engine's block
+  modes (host/autoplay.go: any input since the origin changed). Not yet:
+  samples in shared memory instead of 64 KiB messages.

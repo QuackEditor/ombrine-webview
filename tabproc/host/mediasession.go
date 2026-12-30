@@ -89,5 +89,6 @@ func (t *Tab) MediaAction(action string, seekTime float64) error {
 	if action != "seekto" {
 		seekTime = math.NaN()
 	}
+	t.autoplayMediaAction(action) // autoplay.go
 	return t.mux.Notify(proto.KMediaAction, proto.MediaAction{Action: uint8(i), Seek: seekTime}.Encode())
 }
