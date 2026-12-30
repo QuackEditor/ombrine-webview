@@ -55,9 +55,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   buttons instead. Reduced motion turns the easing off.
   Contributed by [@stagas](https://github.com/stagas) in
   [#32](https://github.com/ombrine/ombrine/pull/32).
-- With `-tab-process` on macOS, a page that plays sound no longer ends
-  its tab process: tab processes have no sound output yet, so media in
-  them plays silently. Reported by
+- With `-tab-process`, pages play sound: the browser plays what the tab
+  process sends, shows the tab's speaker icon and applies the tab and
+  site mute itself. On macOS, a page that plays sound no longer ends its
+  tab process. Reported by
   [@drewwells](https://github.com/drewwells) in
   [#33](https://github.com/ombrine/ombrine/issues/33).
 - A CSS background image no longer stays missing, or stuck on an old

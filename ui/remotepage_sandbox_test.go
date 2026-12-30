@@ -126,6 +126,32 @@ func TestRemoteTab(t *testing.T) {
 	}
 }
 
+// A page made for a muted tab is muted before its tab process starts,
+// and so is the process a reload starts after a crash.
+func TestRemotePageStartsMuted(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()}, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	old := p.current()
+	if old == nil || !old.AudioMuted() {
+		t.Fatal("the tab process started unmuted")
+	}
+	old.Kill()
+	deadline := time.Now().Add(10 * time.Second)
+	for !p.isCrashed() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	p.Reload()
+	if cur := p.current(); cur == nil || cur == old || !cur.AudioMuted() {
+		t.Fatal("the restarted tab process is not muted")
+	}
+}
+
 // Closing a page while Reload starts a new tab process for it (after a
 // crash) leaves no process running.
 func TestRemoteCloseDuringRestart(t *testing.T) {
@@ -133,7 +159,7 @@ func TestRemoteCloseDuringRestart(t *testing.T) {
 		t.Skip(why)
 	}
 	for _, delay := range []time.Duration{0, 5 * time.Millisecond, 20 * time.Millisecond} {
-		p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()}, false)
+		p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()}, false, false)
 		if err != nil {
 			t.Fatal(err)
 		}

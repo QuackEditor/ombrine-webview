@@ -618,7 +618,8 @@ func (b *Browser) newTabPage(t *tab) Page {
 	// not passed to a tab process yet).
 	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
 		cfg, _ := b.tabPageConfig(t)
-		p, err := newRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames)) // on an error, a page that says so
+		// muted from the start: syncMute only reaches it once started
+		p, err := newRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames), b.tabMuted(t)) // on an error, a page that says so
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
 		}
@@ -632,6 +633,8 @@ func (b *Browser) newTabPage(t *tab) Page {
 			p.Close()
 			t.page = w.newInternalPage(t)
 			w.mediaTabGone(t) // the tab process's session goes
+			t.x.muteSent = 0  // tabaudio.go: the new page is told
+			w.syncMute(t)
 			t.page.Navigate(u)
 		}
 		return p
@@ -655,6 +658,8 @@ func (b *Browser) newInternalPage(t *tab) *engine.Page {
 				}
 				t.page = w.newTabPage(t)
 				self.Close()
+				t.x.muteSent = 0 // tabaudio.go: the new page is told
+				w.syncMute(t)
 				if rp, ok := t.page.(*remotePage); ok && initiator != nil && !searchPageURL(u) {
 					// A link of the internal page (search results come
 					// from the web): its authority, not the browser's.

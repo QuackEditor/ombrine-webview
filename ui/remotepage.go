@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"browser/engine"
@@ -68,7 +69,13 @@ type remotePage struct {
 	// mediaMu orders media session reports with the crash's "none"
 	// (remotepage_media.go): a report that passed its check is queued
 	// before the crash's.
-	mediaMu  sync.Mutex
+	mediaMu sync.Mutex
+	// audibleMu orders the audible reports (remotepage_audio.go);
+	// audibleOn is the last one the UI got.
+	audibleMu sync.Mutex
+	audibleOn bool
+	// mute is the tab mute, shared with each tab process (host.Options.Mute).
+	mute     atomic.Bool
 	permStop func()              // ends engine.WatchPermissions
 	capture  engine.CaptureState // the tab's open devices (remotepage_capture.go), under mu
 	cfg      engine.Config
@@ -121,14 +128,16 @@ type earlyExit struct {
 	e   host.Exit
 }
 
-// newRemotePage starts a page in a tab process. If the process cannot
-// start, the page says so (the user asked for sandboxed tabs: it does
-// not quietly run in this process); Reload tries again.
-func newRemotePage(cfg engine.Config, names bool) (*remotePage, error) {
+// newRemotePage starts a page in a tab process, muted if muted (the
+// tab's mute, in effect before the process plays anything). If the
+// process cannot start, the page says so (the user asked for sandboxed
+// tabs: it does not quietly run in this process); Reload tries again.
+func newRemotePage(cfg engine.Config, names, muted bool) (*remotePage, error) {
 	p := &remotePage{cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
 	if p.zoom == 0 {
 		p.zoom = 1
 	}
+	p.mute.Store(muted)
 	if err := p.start(); err != nil {
 		p.failed(err)
 		return p, err
@@ -165,6 +174,7 @@ func (p *remotePage) start() error {
 	p.startGen++
 	gen := p.startGen
 	p.mu.Unlock()
+	p.audibleReset() // whatever an earlier process reported
 	t, err := host.Start(host.Options{SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
@@ -174,6 +184,7 @@ func (p *remotePage) start() error {
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
 		OnPointerLock: p.cfg.OnPointerLock, OnFullscreen: p.cfg.OnFullscreen,
+		Mute: &p.mute, OnAudible: func(on bool) { p.audible(gen, on) }, // remotepage_audio.go
 		OnMediaSession:   func(s host.MediaSession) { p.mediaSession(gen, s) },                  // remotepage_media.go
 		OnContextMenu:    func(m proto.ContextMenu, o host.Opener) { p.contextMenu(gen, m, o) }, // remotepage_menu.go
 		OnTouchSelection: func(s proto.TouchSelection) { p.touchSelection(gen, s) },
@@ -188,6 +199,7 @@ func (p *remotePage) start() error {
 		OnCommit: p.onCommit,
 	})
 	if err != nil {
+		p.audibleReset() // what it played before it failed
 		return err
 	}
 	p.mu.Lock()
@@ -513,7 +525,8 @@ func (p *remotePage) onExit(gen uint64, e host.Exit) {
 	}
 	p.crashed, p.crashURL = dim, e.URL
 	p.mu.Unlock()
-	p.endMenus() // remotepage_menu.go
+	p.endMenus()     // remotepage_menu.go
+	p.audibleReset() // remotepage_audio.go
 	c := p.cfg
 	if c.OnMediaSession != nil {
 		p.mediaMu.Lock()
@@ -556,6 +569,7 @@ func (p *remotePage) Close() {
 		t.Close()
 	}
 	p.endMenus()
+	p.audibleReset() // as an engine page's close
 }
 
 func (p *remotePage) Navigate(u string) { p.navigate(u, nil, "") }
