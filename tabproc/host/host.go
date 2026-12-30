@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"browser/internal/audible"
 	"browser/internal/ddgsearch"
 	"browser/netload"
 	"browser/platform"
@@ -126,6 +127,15 @@ type Options struct {
 	// OpenAudio opens an output stream for the tab's sound (default:
 	// platform.OpenAudioOrSilent).
 	OpenAudio func(platform.AudioConfig) (platform.AudioStream, error)
+	// OnAudible reports (any goroutine, in order) when the tab's sound
+	// starts or stops, as engine.Config.OnAudible: the browser watches
+	// what it plays itself, muted or not, whatever the tab claims; the
+	// last report after the tab ended says not audible (audio.go).
+	OnAudible func(audible bool)
+	// Mute, if set, is the tab's mute (Tab.SetAudioMuted sets it): a
+	// flag the caller keeps for the tab's processes, in effect from the
+	// process's first sound.
+	Mute *atomic.Bool
 	// OnContextMenu shows the page's context menu (menu.go): only after
 	// the user asked for one, with the page and frame addresses checked
 	// against the browser's own records.
@@ -188,12 +198,13 @@ type Tab struct {
 	pl   pointerLock // pointerlock.go
 	// permSeq numbers the PermStates sent (under stateMu).
 	permSeq uint64
-	fs      pointerLock   // fullscreen (pointerlock.go)
-	touch   touchState    // touch.go
-	menu    menuState     // menu.go
-	search  searchState   // search.go
-	media   mediaState    // mediasession.go
-	audio   audioOutState // audio.go
+	fs      pointerLock     // fullscreen (pointerlock.go)
+	touch   touchState      // touch.go
+	menu    menuState       // menu.go
+	search  searchState     // search.go
+	media   mediaState      // mediasession.go
+	audio   audioOutState   // audio.go
+	audible audible.Monitor // audio.go: sound and the tab mute
 	// hidden: SetVisible(false) (no positions, no paste)
 	hidden atomic.Bool
 }
@@ -225,6 +236,9 @@ func Start(o Options) (*Tab, error) {
 		return nil, err
 	}
 	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
+	if o.Mute != nil {
+		t.audible.ShareMute(o.Mute)
+	}
 	t.clip.busy = make(chan struct{}, 1)
 	t.clip.reading = make(chan struct{}, 1)
 	t.perm.streams = make(chan struct{}, maxLocationStreams)

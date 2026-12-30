@@ -40,7 +40,7 @@
   in a tab process (no inspector across processes yet).
 - DisplayScale (engine.Config) does not reach tab processes: a PDF in a
   zoomed tab draws its viewer's chrome at the page zoom, not at 100%.
-- Audio output plays in the browser (host/audio.go, issue #33). Not
-  yet: the browser's own autoplay gate (a compromised tab plays without
-  a click), a per-tab mute or audible indicator (none in single-process
-  mode either), samples in shared memory instead of 64 KiB messages.
+- Audio output plays in the browser (host/audio.go, issue #33), which
+  also shows the speaker icon and applies the tab mute (internal/audible).
+  Not yet: the browser's own autoplay gate (a compromised tab plays
+  without a click), samples in shared memory instead of 64 KiB messages.

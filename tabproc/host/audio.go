@@ -62,6 +62,7 @@ type audioOutStream struct {
 	// held until the device's call returns (Close needs neither).
 	draining, ctlBusy chan struct{}
 	reportMu          sync.Mutex // one report at a time, in order
+	quiet             []float32  // silence played while the tab is muted (play)
 }
 
 // audioName: the tab may only use the names the engine uses.
@@ -214,7 +215,7 @@ func (st *audioOutStream) play() {
 			n := min(len(c), slice)
 			var err error
 			if !flushed {
-				_, err = st.s.Write(c[:n])
+				_, err = st.s.Write(st.t.audible.Filter(c[:n], &st.quiet, st.t.o.OnAudible))
 			} else {
 				n = len(c) // flushed while it was written: the rest goes too
 			}
@@ -406,8 +407,19 @@ func (t *Tab) audioOutCtl(m wire.Msg, r wire.Responder) error {
 	return nil
 }
 
+// SetAudioMuted mutes or unmutes the tab's sound in the browser, as
+// engine.Page.SetAudioMuted: the tab keeps playing and is not told.
+func (t *Tab) SetAudioMuted(muted bool) { t.audible.SetMuted(muted) }
+
+// AudioMuted reports the tab's mute (Options.Mute's, if set).
+func (t *Tab) AudioMuted() bool { return t.audible.Muted() }
+
+// Audible reports whether the tab's sound plays now (Options.OnAudible).
+func (t *Tab) Audible() bool { return t.audible.Audible() }
+
 // closeAudioOut closes every stream: the tab ended.
 func (t *Tab) closeAudioOut() {
+	defer t.audible.Stop(t.o.OnAudible) // after the last write: not audible
 	t.audio.mu.Lock()
 	t.audio.ended = true
 	var all []*audioOutStream

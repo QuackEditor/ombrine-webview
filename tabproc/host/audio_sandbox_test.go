@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -253,5 +254,95 @@ a.oncanplaythrough = () => { document.title = "ready" }
 	}
 	if len(streams) == 0 || !loud {
 		t.Errorf("%d streams, sound %v", len(streams), loud)
+	}
+}
+
+// The tab mute and the speaker icon of a sandboxed tab are the
+// browser's: muted, the device gets silence while the tab is still
+// reported audible; unmuted, its sound plays; the tab's end reports
+// not audible.
+func TestTabAudioMuteAndAudible(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<!doctype html><body style="margin:0;height:300px"><script>
+onclick = () => {
+	const c = new AudioContext()
+	const o = c.createOscillator()
+	o.connect(c.destination)
+	o.start()
+	c.resume().then(() => { document.title = "playing" })
+}
+document.title = "ready"
+</script>`))
+	}))
+	defer srv.Close()
+	var mu sync.Mutex
+	var streams []*recStream
+	var reports []bool
+	var mute atomic.Bool
+	mute.Store(true)
+	w := newWatcher()
+	tab, err := Start(Options{W: 200, H: 200, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		Mute: &mute,
+		OnAudible:  func(on bool) { mu.Lock(); reports = append(reports, on); mu.Unlock() },
+		OpenAudio: func(c platform.AudioConfig) (platform.AudioStream, error) {
+			hs, err := headless.NewAudioStream(c)
+			if err != nil {
+				return nil, err
+			}
+			r := &recStream{AudioStream: hs, name: c.Name}
+			mu.Lock()
+			streams = append(streams, r)
+			mu.Unlock()
+			return r, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.Navigate(srv.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "the page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	tab.SendInput(platform.MouseEvent{X: 50, Y: 50, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+	tab.SendInput(platform.MouseEvent{X: 50, Y: 50, Kind: platform.MouseUp, Button: platform.ButtonLeft})
+	w.until(t, "the sound starting", func(s proto.State, _ *image.RGBA) bool { return s.Title == "playing" })
+	played := func() (n int, loud bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, r := range streams {
+			r.mu.Lock()
+			n += r.samples
+			loud = loud || r.loud
+			r.mu.Unlock()
+		}
+		return n, loud
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for !tab.Audible() || func() bool { n, _ := played(); return n < 24000 }() {
+		if time.Now().After(deadline) {
+			n, _ := played()
+			t.Fatalf("muted: audible %v, %d samples played", tab.Audible(), n)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, loud := played(); loud {
+		t.Fatal("a muted tab's sound reached the device")
+	}
+	tab.SetAudioMuted(false)
+	if mute.Load() {
+		t.Fatal("SetAudioMuted did not set the shared flag")
+	}
+	for _, loud := played(); !loud; _, loud = played() {
+		if time.Now().After(deadline) {
+			t.Fatal("no sound after unmuting")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	tab.Close()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(reports) != 2 || !reports[0] || reports[1] {
+		t.Fatalf("audible reports %v, want [true false]", reports)
 	}
 }
