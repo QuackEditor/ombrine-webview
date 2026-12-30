@@ -1,5 +1,13 @@
 package ui
 
+import (
+	"net/url"
+
+	"browser/engine"
+	"browser/profile"
+	"browser/tabproc/proto"
+)
+
 // The speaker icon and tab mute for a tab process: the browser plays
 // the tab's sound itself (tabproc/host/audio.go), so it watches and
 // mutes it there, whatever the tab process does.
@@ -43,4 +51,27 @@ func (p *remotePage) audibleReset() {
 	if p.cfg.OnAudible != nil {
 		p.cfg.OnAudible(false)
 	}
+}
+
+// autoplayMode is the Autoplay setting for a tab process's top-level
+// document at topURL (host.Options.AutoplayMode): as an in-browser page
+// of this profile would use (engine.AutoplayModeForURL).
+func (p *remotePage) autoplayMode(topURL string) uint8 {
+	u, err := url.Parse(topURL)
+	if err != nil {
+		u = nil
+	}
+	var ps *profile.PrefStore
+	if p.cfg.Profile != nil {
+		ps = p.cfg.Profile.Prefs()
+	}
+	switch engine.AutoplayModeForURL(ps, u) {
+	case engine.AutoplayAllow:
+		return proto.AutoplayAllow
+	case engine.AutoplayBlockAudio:
+		return proto.AutoplayBlockAudio
+	case engine.AutoplayBlockAll:
+		return proto.AutoplayBlockAll
+	}
+	return proto.AutoplayStandard
 }

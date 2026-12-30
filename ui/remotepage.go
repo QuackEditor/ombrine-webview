@@ -184,7 +184,7 @@ func (p *remotePage) start() error {
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
 		OnPointerLock: p.cfg.OnPointerLock, OnFullscreen: p.cfg.OnFullscreen,
-		Mute: &p.mute, OnAudible: func(on bool) { p.audible(gen, on) }, // remotepage_audio.go
+		Mute: &p.mute, OnAudible: func(on bool) { p.audible(gen, on) }, AutoplayMode: p.autoplayMode, // remotepage_audio.go
 		OnMediaSession:   func(s host.MediaSession) { p.mediaSession(gen, s) },                  // remotepage_media.go
 		OnContextMenu:    func(m proto.ContextMenu, o host.Opener) { p.contextMenu(gen, m, o) }, // remotepage_menu.go
 		OnTouchSelection: func(s proto.TouchSelection) { p.touchSelection(gen, s) },

@@ -57,8 +57,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   [#32](https://github.com/ombrine/ombrine/pull/32).
 - With `-tab-process`, pages play sound: the browser plays what the tab
   process sends, shows the tab's speaker icon and applies the tab and
-  site mute itself. On macOS, a page that plays sound no longer ends its
-  tab process. Reported by
+  site mute itself. Tab processes now follow the Autoplay setting, and
+  the browser plays a tab's sound only after you click, type or touch in
+  it (or press play in the system's media controls), unless the setting
+  allows sound for the site. On macOS, a page that plays sound no longer
+  ends its tab process. Reported by
   [@drewwells](https://github.com/drewwells) in
   [#33](https://github.com/ombrine/ombrine/issues/33).
 - A CSS background image no longer stays missing, or stuck on an old
