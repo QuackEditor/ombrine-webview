@@ -26,7 +26,8 @@ import (
 //   - Block audio: muted video may autoplay; sound needs a direct gesture
 //     (the element's controls, or play() / resume() while the frame has
 //     transient activation). An earlier click elsewhere does not count.
-//   - Block audio and video (the default): the autoplay attribute is
+//   - Block audio and video (the default, also for pages without a
+//     profile): the autoplay attribute is
 //     ignored (the poster or first frame loads, as with preload=metadata,
 //     and the default controls are shown so a click plays the video);
 //     play() needs a direct gesture, even muted.
@@ -41,9 +42,9 @@ import (
 // Neither is a private-local section, so a private window starts from
 // the regular profile's setting and an exception set from a private
 // window's site information stays in its in-memory prefs
-// (profile/privatelink.go). Pages without a profile, and processes that
-// call ForceAutoplayMode (test harnesses, headless output), use their
-// own mode. A page reads the setting once per top-level document: a
+// (profile/privatelink.go). Pages without a profile use Block audio and
+// video, the strictest; processes that call ForceAutoplayMode (test
+// harnesses, headless output) use their own mode. A page reads the setting once per top-level document: a
 // change applies from the next navigation or reload.
 
 // AutoplayMode is an autoplay setting.
@@ -267,9 +268,9 @@ func AutoplayModeFor(ps *profile.PrefStore, site string) AutoplayMode {
 }
 
 // AutoplayModeForURL is the mode a page of this process would use for a
-// top-level document at u with the profile settings ps (nil: no
-// profile): for a page in a tab process, which the browser decides, as
-// autoplayMode does here (a local or internal page: Chromium's policy).
+// top-level document at u with the profile settings ps: for a page in a
+// tab process, which the browser decides, as autoplayMode does here
+// (nil ps: no profile, the strictest mode).
 func AutoplayModeForURL(ps *profile.PrefStore, u *url.URL) AutoplayMode {
 	if autoplayNoGesture.Load() {
 		return AutoplayAllow
@@ -277,8 +278,8 @@ func AutoplayModeForURL(ps *profile.PrefStore, u *url.URL) AutoplayMode {
 	if m := forcedAutoplayMode(); m != AutoplayUnset {
 		return m
 	}
-	if ps == nil || u == nil || u.Scheme != "http" && u.Scheme != "https" {
-		return AutoplayStandard
+	if ps == nil {
+		return AutoplayBlockAll
 	}
 	return AutoplayModeFor(ps, jsSiteOf(u, nil))
 }
@@ -294,8 +295,11 @@ func (ds *docState) autoplayMode() AutoplayMode {
 	}
 	top := ds.topDoc()
 	if !top.autoplayKnown {
-		m := AutoplayStandard
-		if pr := ds.p.cfg.Profile; pr != nil && top.ipage == nil && !top.viewSource && top.pdf == nil {
+		m := AutoplayBlockAll // no profile: the strictest
+		switch pr := ds.p.cfg.Profile; {
+		case top.ipage != nil || top.viewSource || top.pdf != nil:
+			m = AutoplayStandard // the browser's own pages
+		case pr != nil:
 			m = AutoplayModeFor(pr.Prefs(), top.jsSite)
 		}
 		top.autoplay, top.autoplayKnown = m, true

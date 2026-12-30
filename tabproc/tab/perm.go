@@ -74,12 +74,12 @@ func autoplayMode(a uint8) engine.AutoplayMode {
 	switch a {
 	case proto.AutoplayAllow:
 		return engine.AutoplayAllow
+	case proto.AutoplayStandard:
+		return engine.AutoplayStandard
 	case proto.AutoplayBlockAudio:
 		return engine.AutoplayBlockAudio
-	case proto.AutoplayBlockAll:
-		return engine.AutoplayBlockAll
 	}
-	return engine.AutoplayStandard // Unset too: what the engine uses without a profile
+	return engine.AutoplayBlockAll // Unset too: the strictest, as without a profile
 }
 
 func toggle(d uint8) profile.Toggle {
