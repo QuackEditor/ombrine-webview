@@ -260,6 +260,7 @@ func Start(o Options) (*Tab, error) {
 			return
 		}
 		t.autoplayCommitted() // autoplay.go: before the permission state goes
+		t.mediaCommitted()    // mediasession.go
 		t.permCommitted()     // perm.go
 		if o.ProcessNames {
 			// Under stateMu: of two commits racing here, the newest
@@ -678,6 +679,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 	case proto.KMediaSession:
 		if err := t.mediaSessionMsg(m); err != nil { // mediasession.go
 			t.fail(fmt.Errorf("host: bad media session: %w", err))
+		}
+	case proto.KMediaArtwork:
+		if err := t.mediaArtworkMsg(m); err != nil { // mediasession.go
+			t.fail(fmt.Errorf("host: bad media artwork: %w", err))
 		}
 	case proto.KSearch:
 		if err := t.searchMsg(m, r); err != nil { // search.go

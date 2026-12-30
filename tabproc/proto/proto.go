@@ -76,6 +76,7 @@ const (
 	KSearchLocal           // notification (parent to tab): u64, the local record of a search page a history step returned to (search.go)
 	KMediaSession          // notification (tab to parent): MediaSession, for the OS media controls (mediasession.go)
 	KMediaAction           // notification (parent to tab): MediaAction, from the OS media controls (mediasession.go)
+	KMediaArtwork          // notification (tab to parent): the session's artwork, a PNG (empty: none; mediasession.go)
 )
 
 // Command ops (KCommand).

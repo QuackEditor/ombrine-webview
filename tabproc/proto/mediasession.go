@@ -21,6 +21,10 @@ const (
 	MaxMediaText = 512
 	// maxMediaSeconds bounds a duration or position (about 31 years).
 	maxMediaSeconds = 1e9
+	// MaxArtworkPNG bounds KMediaArtwork's PNG, and MaxArtworkSide its
+	// sides: a tab sends a smaller image when one does not fit.
+	MaxArtworkPNG  = 120 << 10
+	MaxArtworkSide = 512
 )
 
 // MediaSession is the tab's media session for the OS controls. The

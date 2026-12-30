@@ -84,6 +84,7 @@ type navToken struct {
 const maxNavTokens = 16
 
 type tab struct {
+	artwork  image.Image // the media session's, last sent (page goroutine; artwork.go)
 	shm      []byte
 	mux      *wire.Mux
 	muxReady chan struct{} // closed once mux is set (handle waits for it)
@@ -332,6 +333,10 @@ func (t *tab) start(in proto.Init) error {
 		OpaqueClient: t.opaqueClient,
 		SearchFetch:  t.searchFetch, // search.go
 		OnMediaSession: func(s engine.MediaSession) { // the OS media controls
+			if s.ArtworkImage != t.artwork { // artwork.go; before the session it goes with
+				t.artwork = s.ArtworkImage
+				t.mux.Notify(proto.KMediaArtwork, artworkPNG(s.ArtworkImage))
+			}
 			t.mux.Notify(proto.KMediaSession, proto.MediaSession{Title: s.Title, Artist: s.Artist, Album: s.Album, State: s.State,
 				Actions: s.Actions, Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition}.Fit().Encode())
 		},
