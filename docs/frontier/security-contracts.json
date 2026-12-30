@@ -413,6 +413,280 @@
       ]
     },
     {
+      "id": "EXEC-10",
+      "impact": "P1",
+      "title": "Sandboxed tab processes: browser-side authority",
+      "invariant": "A tab process acts only with authority the browser recorded: navigation tokens and document records, CORS/CORP/opaque-response filtering and cookie removal in the broker, browser-recorded input for clipboard, permissions, capture, fullscreen, pointer lock and search, and bounded, validated messages (audio credit, media metadata, artwork PNG) before anything reaches the OS.",
+      "paths": [
+        "tabproc/broker/broker.go",
+        "tabproc/broker/policy.go",
+        "tabproc/proto/proto.go",
+        "tabproc/host/host.go",
+        "tabproc/host/mediasession.go",
+        "tabproc/host/autoplay.go",
+        "tabproc/host/audio.go",
+        "tabproc/host/perm.go"
+      ],
+      "tests": [
+        {
+          "package": "./tabproc/broker",
+          "name": "TestAuthority"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestNavTokensRandom"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestNavTokenSuperseded"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestNavigationRevokes"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestRevokeFrame"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestHistoryStep"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestAuthPromptEndsWithDocument"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestCORSInParent"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestNoCORSInParent"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestCOEPInParent"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestCORPRedirectHops"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestFramePolicyInParent"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestOpaqueReviewBypasses"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestNoCORSReviewCases"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestCORSResponseView"
+        },
+        {
+          "package": "./tabproc/proto",
+          "name": "TestResponseCookiesStayInBrowser"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestNavigationRequestShape"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestIssuedTokenSupersedesInflight"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestTokenCheckedBeforeSupersession"
+        },
+        {
+          "package": "./tabproc/broker",
+          "name": "TestCommitLocal"
+        },
+        {
+          "package": "./tabproc/proto",
+          "name": "TestAudioOutRejects"
+        },
+        {
+          "package": "./tabproc/proto",
+          "name": "TestMenuDecodeRejects"
+        },
+        {
+          "package": "./tabproc/proto",
+          "name": "TestTouchDecodeRejects"
+        },
+        {
+          "package": "./tabproc/proto",
+          "name": "TestMediaSessionFit"
+        },
+        {
+          "package": "./tabproc/proto",
+          "name": "TestPermStateAutoplay"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestDecodeArtwork"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestMediaArtworkMsg"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestMediaCommitDropsPending"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestAutoplayGateOpaque"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestAutoplayGateCalls"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestAutoplayGateModePerDocument"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestMenuLeastAuthority"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestMenuPasteAllowsOneRead"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestDownloadRequestShape"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestWithoutSecretHeaders"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestNavigateRefusesPrivilegedSchemes"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestOpenTabRefusesMalformedURLs"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestLockSyncRefusal"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestEscapeDuringGrant"
+        },
+        {
+          "package": "./tabproc/hostiletest",
+          "name": "TestClipboardGates",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/hostiletest",
+          "name": "TestPermissionGates",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/hostiletest",
+          "name": "TestCaptureGates",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/hostiletest",
+          "name": "TestAudioOutputGates",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/hostiletest",
+          "name": "TestAudioAutoplayGate",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/hostiletest",
+          "name": "TestSearchNotGranted",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/hostiletest",
+          "name": "TestSearchStaleHistoryStep",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/hostiletest",
+          "name": "TestFullscreenRelabelledTop",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestTabMediaArtwork",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        },
+        {
+          "package": "./tabproc/host",
+          "name": "TestTabAudioMuteAndAudible",
+          "goos": [
+            "linux",
+            "darwin",
+            "windows"
+          ],
+          "suite": "native"
+        }
+      ]
+    },
+    {
       "id": "AUTH-01",
       "title": "Effective origin identity",
       "impact": "P2",
