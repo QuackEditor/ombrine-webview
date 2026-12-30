@@ -183,7 +183,12 @@ The helper is locked down before it handles any page data:
 
 Where the system does not allow these namespaces (some distributions
 disable them for unprivileged users), the GPU is not used unless you
-explicitly allow a reduced sandbox in Settings.
+explicitly allow a reduced sandbox in Settings. Every Linux helper also
+needs Landlock: on a kernel built without it (Raspberry Pi OS's, for
+example) no helper starts, so WebGL stays on the software renderer,
+video uses Ombrine's own decoders and tab processes can't start. That
+loses speed, not safety: nothing that would run in a helper runs in
+the browser process instead.
 
 Pages never talk to the helper. Ombrine validates every WebGL call
 itself, exactly as in software mode, translates page shaders into its

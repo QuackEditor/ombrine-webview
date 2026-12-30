@@ -550,7 +550,9 @@ What to expect:
 - If a tab process can't start, the tab says so, and **Reload** tries
   again. Ombrine never quietly runs the tab in the browser process
   instead. On Linux, the sandbox needs unprivileged user namespaces,
-  which some distributions, such as recent Ubuntu, restrict.
+  which some distributions, such as recent Ubuntu, restrict, and
+  Landlock, which some kernels leave out (Raspberry Pi OS's, for
+  example): there, tab processes can't start.
 - If a tab process crashes, only that tab shows it: its last image,
   dimmed, with the crash message. **Reload** starts a new process.
 
