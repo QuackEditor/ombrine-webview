@@ -992,3 +992,73 @@ func TestIOSBundleRendering(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitSystemFontFiles(t *testing.T) {
+	dir := t.TempDir()
+	ui := filepath.Join(dir, "ui[1].ttc")
+	mono := filepath.Join(dir, "mono.ttf")
+	writeFile(t, ui, buildTTC(
+		renamed(t, goregular.TTF, "Host UI", "Regular"),
+		renamed(t, gobold.TTF, "Host UI", "Bold")))
+	writeFile(t, mono, renamed(t, gomono.TTF, "Host Code", "Regular"))
+	writeFile(t, filepath.Join(dir, "other.ttf"), renamed(t, goregular.TTF, "Unlisted", "Regular"))
+	db := NewFontDBDirs([]string{dir})
+	doc := db.NewDocumentDB()
+	if _, err := doc.AddWebFont("Document", goregular.TTF, WebFontDescriptor{}); err != nil {
+		t.Fatal(err)
+	}
+	db.SetSystemFontFiles([]string{ui, mono, mono, dir, filepath.Join(dir, "*.ttf"), "missing"},
+		map[string]string{"system-ui": ui, "sans-serif": ui, "monospace": mono})
+	if len(db.byKey["host code"]) != 1 || doc.HasLocalFont("Unlisted Regular") || slices.Contains(doc.Families(), "Unlisted") {
+		t.Fatal("indexed duplicate or unlisted font", db.Families())
+	}
+	for family, want := range map[string]string{"sans-serif": "Host UI", "system-ui": "Host UI", "monospace": "Host Code", "Document": "Document"} {
+		f := doc.Match([]string{family}, 400, StyleNormal, 100)
+		if got := primaryFamily(f); got != want {
+			t.Fatalf("%s resolved to %s, want %s", family, got, want)
+		}
+		checkRenders(t, f)
+	}
+	bold := doc.Match([]string{"system-ui"}, 700, StyleNormal, 100)
+	if synthetic, _ := syntheticFlags(bold); synthetic || !doc.HasLocalFont("Host UI Bold") || baseFace(bold).Weight() < 600 {
+		t.Fatalf("collection bold local=%t weight=%d", doc.HasLocalFont("Host UI Bold"), baseFace(bold).Weight())
+	}
+	gen := doc.Generation()
+	db.SetSystemFontFiles([]string{mono}, map[string]string{"system-ui": mono})
+	if doc.Generation() == gen || doc.HasLocalFont("Host UI Bold") || primaryFamily(doc.Match([]string{"system-ui"}, 400, StyleNormal, 100)) != "Host Code" {
+		t.Fatal("stale system font after replacement")
+	}
+	db.SetSystemFontFiles(nil, nil)
+	if doc.HasLocalFont("Host Code Regular") || primaryFamily(doc.Match([]string{"Document"}, 400, StyleNormal, 100)) != "Document" {
+		t.Fatal("clearing system faces affected web fonts or left stale faces")
+	}
+	checkRenders(t, doc.Match([]string{"system-ui"}, 400, StyleNormal, 100))
+}
+
+func TestExplicitSystemFontFallback(t *testing.T) {
+	db := NewFontDBDirs(nil)
+	db.SetSystemFontFiles(nil, nil)
+	const ch = '漢'
+	var requests []rune
+	db.SetMissingGlyphHandler(func(r rune) { requests = append(requests, r) })
+	for range 2 {
+		if db.fallbackFor(ch, 400, StyleNormal, 100) != nil {
+			t.Fatal("unexpected fallback")
+		}
+	}
+	if !slices.Equal(requests, []rune{ch}) {
+		t.Fatalf("misses %U", requests)
+	}
+	path := filepath.Join(t.TempDir(), "fallback.ttf")
+	writeFile(t, path, fontWithRunes(t, goregular.TTF, "Host CJK", "Regular", [2]rune{ch, ch}))
+	if !db.AddFallbackFile(path) || db.AddFallbackFile(path) {
+		t.Fatal("fallback file must be added once")
+	}
+	if f := db.fallbackFor(ch, 400, StyleNormal, 100); f == nil || f.Family() != "Host CJK" {
+		t.Fatal("cached miss survived replacement")
+	}
+	db.SetSystemFontFiles(nil, nil)
+	if db.fallbackFor(ch, 400, StyleNormal, 100) != nil {
+		t.Fatal("cached hit survived replacement")
+	}
+}

@@ -171,6 +171,16 @@ func (ds *docState) webFonts() *docFonts {
 	return ds.wfonts
 }
 
+// FontsChanged schedules a new layout after the embedder replaces the
+// system fonts of a shared FontDB. Existing documents keep their web fonts.
+func (p *Page) FontsChanged() {
+	p.post("rendering", func() {
+		for _, ds := range p.allDocs() {
+			ds.fontsChanged()
+		}
+	})
+}
+
 // maxNotedFontFamilies bounds the families fontsChanged records for the
 // next layout (more: it lays out from scratch).
 const maxNotedFontFamilies = 64

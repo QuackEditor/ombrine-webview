@@ -263,10 +263,10 @@ document.fonts.ready.then(function(s){ console.log('ready ' + [...s][0].status +
 func TestWebFontDisplay(t *testing.T) {
 	shortDisplay(t, 80*time.Millisecond, 400*time.Millisecond)
 	for _, c := range []struct {
-		display              string
-		hiddenAtStart        bool // block period at the start
-		visibleAfterShort    bool
-		usedWhenLate         bool // font arriving after the long limit is used
+		display           string
+		hiddenAtStart     bool // block period at the start
+		visibleAfterShort bool
+		usedWhenLate      bool // font arriving after the long limit is used
 	}{
 		{"auto", true, false, true},
 		{"block", true, false, true},
@@ -529,4 +529,27 @@ func TestWebFontLimits(t *testing.T) {
 		t.Errorf("width %v", w)
 	}
 	_ = context.Background
+}
+
+func TestHostFontChangeRelayout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wfbox.ttf")
+	if err := os.WriteFile(path, fontFile(t, "wfbox.ttf"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fonts := text.NewFontDBDirs(nil)
+	s := newFontServer(t)
+	s.page("/p", wfHead+`</style><span id=t style="font-family:system-ui">AAAA</span>`)
+	tp := newTestPage(t, false, func(c *Config) { c.Fonts = fonts })
+	tp.load(s.URL + "/p")
+	before := tp.width("t")
+	fonts.SetSystemFontFiles([]string{path}, map[string]string{"system-ui": path})
+	tp.FontsChanged()
+	if w := tp.width("t"); !near(w, 24) || near(before, 24) {
+		t.Fatalf("widths before/after %v %v", before, w)
+	}
+	fonts.SetSystemFontFiles(nil, nil)
+	tp.FontsChanged()
+	if w := tp.width("t"); !near(w, before) {
+		t.Fatalf("width after reset %v, want %v", w, before)
+	}
 }
