@@ -40,6 +40,15 @@
       },
       "versions": [
         {
+          "version": "0.6.0",
+          "buildVersion": "600",
+          "date": "2026-12-30T12:49:11Z",
+          "localizedDescription": "Faster WebAssembly and JavaScript, YouTube keeps playing in the background, site permissions behind one button in the address bar, the phone menu gains zoom and recently closed tabs, and text and security fixes.",
+          "downloadURL": "https://github.com/ombrine/ombrine/releases/download/v0.6.0/ombrine-0.6.0-ios-unsigned.ipa",
+          "size": 45300851,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "0.5.0",
           "buildVersion": "500",
           "date": "2026-12-28T05:17:30Z",
