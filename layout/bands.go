@@ -1118,6 +1118,19 @@ func docInk(it *ditem, wm geom.Matrix) geom.Rect {
 		if b := it.box; b != nil && b.repl != nil && b.repl.kind == replVideo {
 			return everything // the poster is not clipped to the box (object-fit)
 		}
+	case dScrollbars:
+		// a box's scrollbars paint their edge strips only: a scroll
+		// container spanning the page whose bars come and go (its
+		// overflow changing with an animation) must not dirty all of it
+		if it.box != nil {
+			var parts [4]geom.Rect
+			switch scrollbarParts(it, &parts) {
+			case 0:
+				return xformRect(wm, geom.Rect{Min: r.Min, Max: r.Min})
+			case 1:
+				r = parts[0]
+			}
+		}
 	case dTableBorders:
 		if b := it.box; b != nil && b.tableRes() != nil {
 			w := 0.0
@@ -1675,14 +1688,36 @@ func (t *Tree) hashItem(h *hasher, it *ditem, gen int) {
 		h.wu(t.styleHash(r.Style))
 	}
 	if b := it.box; b != nil {
-		t.hashBox(h, b)
+		t.hashBox(h, b, scrollPainted(it))
 	}
 	if fr := it.fr; fr != nil {
 		t.hashFrag(h, fr)
 	}
 }
 
-func (t *Tree) hashBox(h *hasher, b *Box) {
+// scrollPainted reports whether item it paints its box's scroll offset
+// or scrollable extent: scrollbars do, and form controls (a textarea's
+// text, a list box's rows). A box's decorations do not
+// (background-attachment: local paints as scroll), and the items of its
+// content carry the scroll offset in their matrix. Leaving it out of the
+// other items' hashes keeps a scroll container whose extent changes every
+// frame (an animated descendant overflowing it, as on YouTube's mobile
+// watch page) from repainting every band it spans.
+func scrollPainted(it *ditem) bool {
+	if it.kind == dScrollbars {
+		return true
+	}
+	b := it.box
+	if b.repl != nil {
+		return true
+	}
+	if n := b.Node; n != nil && (n.IsHTMLElement("input") || n.IsHTMLElement("textarea") || n.IsHTMLElement("select")) {
+		return true
+	}
+	return false
+}
+
+func (t *Tree) hashBox(h *hasher, b *Box, scroll bool) {
 	h.wb(byte(b.kind))
 	h.wb(byte(b.pseudo))
 	h.wu(t.styleHash(b.Style))
@@ -1690,10 +1725,12 @@ func (t *Tree) hashBox(h *hasher, b *Box) {
 	writeF(h, b.H)
 	writeEdges(h, b.border)
 	writeEdges(h, b.padding)
-	writeF(h, b.scrollX())
-	writeF(h, b.scrollY())
-	writeF(h, b.scrollW())
-	writeF(h, b.scrollH())
+	if scroll {
+		writeF(h, b.scrollX())
+		writeF(h, b.scrollY())
+		writeF(h, b.scrollW())
+		writeF(h, b.scrollH())
+	}
 	writeF(h, b.sbW())
 	writeF(h, b.sbH())
 	t.hashParts(h, b.customSB()) // custom scrollbars (webkitscrollbar.go)

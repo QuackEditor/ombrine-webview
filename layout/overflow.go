@@ -175,7 +175,7 @@ func (t *Tree) overflowOf(b *Box, depth int, pos ovPos) geom4 {
 			continue
 		}
 		if transformed {
-			m := localTransform(c)
+			m := t.ovTransform(c)
 			r := m.TransformRect(geom.Rect{Min: geom.Pt(co.x0, co.y0), Max: geom.Pt(co.x1, co.y1)})
 			co = geom4{r.Min.X, r.Min.Y, r.Max.X, r.Max.Y}
 		}
@@ -400,7 +400,7 @@ func (t *Tree) replayOvEsc(b *Box, pos ovPos) bool {
 			continue
 		}
 		if hasTransform(c.Style) && c.kind != kindInline && c.kind != kindText {
-			m := localTransform(c)
+			m := t.ovTransform(c)
 			r := m.TransformRect(geom.Rect{Min: geom.Pt(co.x0, co.y0), Max: geom.Pt(co.x1, co.y1)})
 			co = geom4{r.Min.X, r.Min.Y, r.Max.X, r.Max.Y}
 		}
@@ -410,9 +410,33 @@ func (t *Tree) replayOvEsc(b *Box, pos ovPos) bool {
 	return true
 }
 
+// ovTransform is c's transform as scrollable overflow counts it: its
+// base (un-animated) transform while a running animation or transition
+// drives it (style.Resolver.TransformBase). A turning loading spinner
+// then neither changes its scroller's scroll range every frame nor makes
+// a scroller of a container it barely overflows when rotated (each such
+// change laid the page out again and repainted the whole scroller); the
+// next layout after the animation ends counts the final transform.
+func (t *Tree) ovTransform(c *Box) geom.Matrix {
+	if t.r != nil && t.r.TransformBase != nil && c.Node != nil {
+		if base, ok := t.r.TransformBase(c.Node); ok && base != nil {
+			if !hasTransform(base) {
+				return geom.Identity
+			}
+			return styleTransform(c, base)
+		}
+	}
+	return localTransform(c)
+}
+
 // localTransform returns c's transform in its own border-box coordinates.
 func localTransform(c *Box) geom.Matrix {
-	cs := c.Style
+	return styleTransform(c, c.Style)
+}
+
+// styleTransform returns the transform of style cs for box c in c's own
+// border-box coordinates.
+func styleTransform(c *Box, cs *css.ComputedStyle) geom.Matrix {
 	w, h := c.W, c.H
 	ox := fc.LengthOr(cs.TransformOrigin.X, w, w/2)
 	oy := fc.LengthOr(cs.TransformOrigin.Y, h, h/2)

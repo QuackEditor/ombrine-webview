@@ -383,6 +383,28 @@ func (tl *Timeline) Style(n *dom.Node, base *css.ComputedStyle) *css.ComputedSty
 	return tl.Apply(n, base)
 }
 
+// LiveTransformBase returns n's base (un-animated) style when a running
+// animation or transition drives its transform (transform, translate,
+// rotate or scale); ok is false otherwise. Layout counts such a box in
+// scrollable overflow with its base transform, so that a turning loading
+// spinner does not change its scroller's scroll range every frame.
+func (tl *Timeline) LiveTransformBase(n *dom.Node) (base *css.ComputedStyle, ok bool) {
+	if tl == nil || n == nil {
+		return nil, false
+	}
+	st := tl.elems[n]
+	if st == nil || !st.live || st.base == nil {
+		return nil, false
+	}
+	for _, p := range st.props {
+		switch p {
+		case "transform", "translate", "rotate", "scale":
+			return st.base, true
+		}
+	}
+	return nil, false
+}
+
 // Animated reports whether n currently has animated values.
 func (tl *Timeline) Animated(n *dom.Node) bool {
 	if tl == nil {

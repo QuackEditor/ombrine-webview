@@ -49,6 +49,7 @@ func (ds *docState) installTimeline() {
 	tl.SetResolver(ds.res)
 	ds.anim = tl
 	ds.res.Override = tl.Apply
+	ds.res.TransformBase = tl.LiveTransformBase
 	// styles computed before the hook existed never reached the
 	// timeline: recompute them (and relayout) once
 	ds.res.InvalidateStyles()
