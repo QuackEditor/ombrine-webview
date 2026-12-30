@@ -774,6 +774,9 @@ func DecodeImageAll(data []byte) (*Animation, error)       // animated images; l
 type Face interface{ Metrics() Metrics /*Ascent, Descent, LineGap, XHeight, CapHeight, UnderlinePos/Thickness*/; ... }
 type FontDB struct{...}    // embedded Go fonts (x/image/font/gofont data) as guaranteed fallback + system fonts from DefaultFontDirs() (Linux: /usr/share/fonts, /usr/local/share/fonts, ~/.fonts, ~/.local/share/fonts; Windows and macOS font dirs; TTF/OTF/TTC/OTC/dfont parsed by gfx/text/sfnt in pure Go); @font-face web fonts (TTF/OTF/WOFF/WOFF2) added at runtime
 func NewFontDB() *FontDB; (db) NewDocumentDB() *FontDB; AddWebFont(family string, data []byte, d WebFontDescriptor) (Face, error); AddPendingWebFont(...) (*WebFace, error)
+// Embedders can use NewFontDBDirs(nil) with an explicit file list in place of directory discovery.
+// SetMissingGlyphHandler queues optional host fallback requests. After replacing files, call Page.FontsChanged on live pages.
+func (db *FontDB) SetSystemFontFiles(files []string, generics map[string]string)
 func (db *FontDB) Match(families []string, weight int, style Style, stretch int) Face   // CSS font matching incl. generic families serif/sans-serif/monospace/system-ui
 func Shape(face Face, size float64, s string, opts ShapeOptions) Glyphs  // OpenType GSUB/GPOS shaping (gfx/text/ot), per-run fallback across faces, features, variations, RTL, letter/word spacing
 func (g Glyphs) Path(origin geom.Point) *gfx.Path                       // outlines for gfx fill
