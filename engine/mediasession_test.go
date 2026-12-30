@@ -7,8 +7,10 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -120,5 +122,79 @@ setTimeout(() => { navigator.mediaSession.setPositionState({duration: 200, posit
 	tp.waitFor("the position", func(d *Doc) bool { return last().HasPosition })
 	if last().ArtworkImage != img {
 		t.Error("the artwork image changed with the position")
+	}
+}
+
+// The page chose the artwork, so its CSP applies to the fetch, as to
+// any image: img-src, the default-src fallback and redirects.
+func TestMediaSessionArtworkCSP(t *testing.T) {
+	var pngBytes bytes.Buffer
+	png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 8, 8)))
+	var mu sync.Mutex
+	hits := map[string]int{}
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits["other"+r.URL.Path]++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(pngBytes.Bytes())
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/art.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(pngBytes.Bytes())
+		case "/redir.png":
+			http.Redirect(w, r, other.URL+"/redirected.png", http.StatusFound)
+		default:
+			w.Header().Set("Content-Security-Policy", r.URL.Query().Get("csp"))
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<title>p</title><script>
+navigator.mediaSession.metadata = new MediaMetadata({title: "Song", artwork: [{src: ` + "`" + `${new URLSearchParams(location.search).get("art")}` + "`" + `}]});
+navigator.mediaSession.playbackState = "playing";
+setTimeout(() => { document.title = "done" }, 1500);
+</script>`))
+		}
+	}))
+	defer srv.Close()
+	for _, c := range []struct {
+		name, csp, art, hit string
+		allowed            bool
+	}{
+		{"img-src none", "img-src 'none'", srv.URL + "/art.png", "/art.png", false},
+		{"default-src fallback", "default-src 'self' 'unsafe-inline'", other.URL + "/fallback.png", "other/fallback.png", false},
+		{"redirect to a blocked host", "img-src 'self'", srv.URL + "/redir.png", "other/redirected.png", false},
+		{"allowed", "img-src 'self'", srv.URL + "/art.png", "/art.png", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got atomic.Pointer[MediaSession]
+			tp := newWebPage(t, func(cfg *Config) {
+				cfg.OnMediaSession = func(s MediaSession) { got.Store(&s) }
+			})
+			mu.Lock()
+			clear(hits)
+			mu.Unlock()
+			tp.load(srv.URL + "/?csp=" + url.QueryEscape(c.csp) + "&art=" + url.QueryEscape(c.art))
+			if c.allowed {
+				tp.waitFor("the artwork", func(d *Doc) bool { s := got.Load(); return s != nil && s.ArtworkImage != nil })
+			} else {
+				tp.waitFor("the page", func(d *Doc) bool { return d.Document().Title() == "done" })
+				if s := got.Load(); s == nil || s.Title != "Song" {
+					t.Fatalf("no session: %+v", s)
+				} else if s.ArtworkImage != nil {
+					t.Error("blocked artwork shown")
+				}
+			}
+			mu.Lock()
+			n := hits[c.hit]
+			mu.Unlock()
+			if c.allowed != (n > 0) {
+				t.Errorf("%s fetched %d times", c.hit, n)
+			}
+		})
 	}
 }

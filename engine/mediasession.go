@@ -171,9 +171,9 @@ func sameMediaSession(a, b *MediaSession) bool {
 }
 
 // mediaArtwork returns the artwork image at u for ds's session, if it
-// arrived; else it fetches it (an image subresource of ds, as a
-// favicon: the page's CSP does not apply), and reports the session
-// again when it has it.
+// arrived; else it fetches it (an image subresource of ds, under its
+// CSP img-src, redirects included: the page chose the URL), and reports
+// the session again when it has it.
 func (p *Page) mediaArtwork(ds *docState, u string) image.Image {
 	a := &p.msess.art
 	if a.ds == ds && a.url == u {
@@ -191,7 +191,7 @@ func (p *Page) mediaArtwork(ds *docState, u string) image.Image {
 	stop := ds.decodeStop(false)
 	var img image.Image
 	var sub *future
-	ds.withFetchCSP(cspReq{skip: true}, func() { sub = ds.fetchSub(pu, netload.DestImage) })
+	sub = ds.fetchSub(pu, netload.DestImage) // the page chose it: its img-src applies (Media Session "fetch image")
 	fut := ds.decodeAfter(sub, func(f *future) {
 		defer func() {
 			if r := recover(); r != nil {
