@@ -14,7 +14,7 @@ const (
 	// DangerNone: the file type is not known to be dangerous.
 	DangerNone Danger = iota
 	// DangerFile: dangerous file type, Chromium's "This type of file can
-	// harm your computer". The download needs the user's explicit Keep
+	// harm your device". The download needs the user's explicit Keep
 	// before it completes.
 	DangerFile
 )

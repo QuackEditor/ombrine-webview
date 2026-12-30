@@ -118,7 +118,7 @@ Other downloads may need to start again.
 Some downloads wait for you before they finish. The Downloads button shows a
 warning badge, and the bubble offers **Keep** or **Discard**:
 
-- **This type of file can harm your computer**: programs, scripts and other
+- **This type of file can harm your device**: programs, scripts and other
   types that can run code.
 - An insecure (`http:`) download started from a secure page.
 

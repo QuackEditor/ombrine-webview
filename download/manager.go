@@ -167,7 +167,7 @@ var (
 	ErrNotFound     = errors.New("download: no such download")
 	ErrBusy         = errors.New("download: not possible in the current state")
 	ErrExecutable   = errors.New("download: this type of file is never opened by the browser; open it from its folder")
-	ErrNeedsConfirm = errors.New("download: this type of file can harm your computer; confirm to open it")
+	ErrNeedsConfirm = errors.New("download: this type of file can harm your device; confirm to open it")
 	ErrMissing      = errors.New("download: the file was moved or deleted")
 	errTooMany      = errors.New("too many downloads at once")
 	errBlockedAuto  = errors.New("automatic downloads are blocked for this site")

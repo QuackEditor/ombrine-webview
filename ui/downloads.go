@@ -1175,7 +1175,7 @@ func (b *Browser) paintDownloads(dirty image.Rectangle) image.Rectangle {
 			sy += dlLineH
 		}
 		if b.dl.confirm == it.ID {
-			p.text(i18n.T("downloads.harmful", "This type of file can harm your computer."), rl.nameHit.Min.X, p.baseline(box.Max.Y-52, dlLineH), rl.nameHit.W(), colWarn)
+			p.text(i18n.T("downloads.harmful", "This type of file can harm your device."), rl.nameHit.Min.X, p.baseline(box.Max.Y-52, dlLineH), rl.nameHit.W(), colWarn)
 		}
 		for _, h := range rl.acts {
 			if h.r == rl.nameHit {
