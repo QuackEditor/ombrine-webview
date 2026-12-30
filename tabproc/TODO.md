@@ -1,5 +1,16 @@
 # tabproc TODO
 
+- **document.cookie does not work in tab processes** (dogfood
+  2026-12-30): the tab's netload.Loader has no Jar, so webapi's
+  getCookie returns "" and setCookie drops the write. Sites that set
+  cookies from script break: AWS WAF's challenge (amazon.fr from a
+  challenged address) reloads until "Max challenge attempts exceeded",
+  where single-process mode passes. Needs a call to the browser (as
+  KDialog) carrying the document ID; the browser scopes the read and
+  write from its own document record (URL, top-level site, partition,
+  same-site ancestors), never from the tab's claim, and leaves HttpOnly
+  cookies out. Check localStorage and the other storage APIs the same
+  way.
 - `broker/navdownload.go` copies the engine's download decision
   (engine/downloads.go `mustDownload`, `canRender`, `bookType`,
   `isComic`). Engine: export it from a small shared package so the two
