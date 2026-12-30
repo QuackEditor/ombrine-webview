@@ -34,16 +34,33 @@
 	function Say([string]$m) { Write-Host "ombrine: $m" }
 	function Fail([string]$m) { throw "ombrine: $m" }
 
-	# Download Url to File, refusing more than Max bytes.
+	# Download Url to File, refusing more than Max bytes. Redirects are
+	# followed by hand (at most 5), each to an https URL.
 	function Get-Capped([string]$Url, [string]$File, [long]$Max) {
-		$req = [System.Net.HttpWebRequest]::Create($Url)
-		$req.UserAgent = 'ombrine-install'
-		$req.AllowAutoRedirect = $true
-		$req.Timeout = 60000
-		$req.ReadWriteTimeout = 60000
-		try { $resp = $req.GetResponse() } catch { Fail "could not download ${Url}: $($_.Exception.Message)" }
+		$u = $Url
+		$resp = $null
+		for ($hop = 0; $hop -le 5; $hop++) {
+			if (-not $u.StartsWith('https://')) { Fail "$Url was redirected away from HTTPS" }
+			$req = [System.Net.HttpWebRequest]::Create($u)
+			$req.UserAgent = 'ombrine-install'
+			$req.AllowAutoRedirect = $false
+			$req.Timeout = 60000
+			$req.ReadWriteTimeout = 60000
+			try { $resp = $req.GetResponse() } catch { Fail "could not download ${Url}: $($_.Exception.Message)" }
+			$code = [int]$resp.StatusCode
+			if ($code -ge 300 -and $code -lt 400) {
+				$loc = $resp.Headers['Location']
+				$resp.Close()
+				$resp = $null
+				if (-not $loc) { Fail "bad redirect from $u" }
+				$u = (New-Object System.Uri((New-Object System.Uri($u)), $loc)).AbsoluteUri
+				continue
+			}
+			break
+		}
+		if (-not $resp) { Fail "too many redirects for $Url" }
 		try {
-			if (-not $resp.ResponseUri.AbsoluteUri.StartsWith('https://')) { Fail "$Url was redirected away from HTTPS" }
+			if ([int]$resp.StatusCode -ne 200) { Fail "could not download ${Url}: HTTP $([int]$resp.StatusCode)" }
 			if ($resp.ContentLength -gt $Max) { Fail "$Url is larger than expected" }
 			$in = $resp.GetResponseStream()
 			$out = [System.IO.File]::Create($File)
@@ -65,12 +82,12 @@
 		if ($want.Count -ne 1) { Fail "$Name is not in the release list of $Site" }
 		[long]$size = $want[0].size
 		[string]$hash = $want[0].sha256
-		if ($size -le 0 -or $hash -notmatch '^[0-9a-f]{64}$') { Fail "bad entry for $Name in the release list" }
+		if ($size -le 0 -or $hash -cnotmatch '\A[0-9a-f]{64}\z') { Fail "bad entry for $Name in the release list" }
 		Say "downloading $Name"
 		Get-Capped "$Repo/releases/download/v$Version/$Name" $File $size
 		$got = (Get-Item -LiteralPath $File).Length
 		$gotHash = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
-		if ($got -ne $size -or $gotHash -ne $hash) { Fail "$Name does not match the release list of ${Site}: not installed" }
+		if ($got -ne $size -or $gotHash -cne $hash) { Fail "$Name does not match the release list of ${Site}: not installed" }
 		Say 'checked: size and SHA-256 match the release list'
 	}
 
@@ -78,19 +95,47 @@
 	function Assert-NotRunning([string]$Dir) {
 		$exe = Join-Path $Dir 'ombrine.exe'
 		$p = @(Get-Process -Name ombrine -ErrorAction SilentlyContinue | Where-Object {
-			try { $_.Path -eq $exe } catch { $false }
+			$path = $null
+			try { $path = $_.Path } catch { }
+			(-not $path) -or ($path -eq $exe)
 		})
 		if ($p.Count -gt 0) { Fail 'close Ombrine first, then run the command again' }
+	}
+
+	function Test-Reparse([string]$Path) {
+		$i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+		return $i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)
+	}
+
+	# Delete a folder tree without following junctions or links inside it
+	# (Windows PowerShell 5.1's Remove-Item -Recurse may follow them).
+	function Remove-Tree([string]$Path) {
+		$i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+		if (-not $i) { return }
+		if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+			if ($i.PSIsContainer) { [IO.Directory]::Delete($i.FullName, $false) } else { [IO.File]::Delete($i.FullName) }
+			return
+		}
+		if ($i.PSIsContainer) {
+			foreach ($c in @(Get-ChildItem -LiteralPath $i.FullName -Force)) { Remove-Tree $c.FullName }
+			[IO.Directory]::Delete($i.FullName, $false)
+		} else {
+			[IO.File]::Delete($i.FullName)
+		}
 	}
 
 	function Install-Setup($List, [string]$Version, [string]$Tmp, [string]$Dest) {
 		$name = "ombrine-$Version-windows-amd64-setup.exe"
 		$file = Join-Path $Tmp $name
 		Get-Checked $List $Version $name $file
+		Assert-NotRunning $Dest
 		Say 'running setup'
 		$p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
 		if ($p.ExitCode -ne 0) { Fail "setup failed (exit code $($p.ExitCode))" }
-		if (-not (Test-Path -LiteralPath (Join-Path $Dest 'ombrine.exe'))) { Fail 'setup did not install ombrine.exe' }
+		$arp = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ombrine' -ErrorAction SilentlyContinue
+		if (-not (Test-Path -LiteralPath (Join-Path $Dest 'ombrine.exe')) -or -not $arp -or [string]$arp.DisplayVersion -ne $Version) {
+			Fail 'setup did not finish; run it by hand to see why'
+		}
 	}
 
 	function Set-Reg([string]$Key, [string]$Name, $Value, [string]$Type = 'String') {
@@ -101,6 +146,26 @@
 		} else {
 			New-ItemProperty -LiteralPath $path -Name $Name -Value $Value -PropertyType $Type -Force | Out-Null
 		}
+	}
+
+	# Unpack Zip into Dir (new), refusing entries that leave it.
+	function Expand-Checked([string]$Zip, [string]$Dir) {
+		Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+		New-Item -ItemType Directory -Path $Dir | Out-Null
+		$root = [IO.Path]::GetFullPath($Dir).TrimEnd('\') + '\'
+		$z = [IO.Compression.ZipFile]::OpenRead($Zip)
+		try {
+			foreach ($e in $z.Entries) {
+				$target = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $e.FullName))
+				if (-not $target.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { Fail "bad path in the archive: $($e.FullName)" }
+				if ($e.FullName.EndsWith('/') -or $e.FullName.EndsWith('\')) {
+					New-Item -ItemType Directory -Path $target -Force | Out-Null
+					continue
+				}
+				New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($target)) -Force | Out-Null
+				[IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target, $false)
+			}
+		} finally { $z.Dispose() }
 	}
 
 	function Install-Zip($List, [string]$Version, [string]$Tmp, [string]$Dest) {
@@ -124,8 +189,9 @@
 		$stage = Join-Path $parent (".ombrine-new." + [guid]::NewGuid().ToString('N'))
 		$old = Join-Path $parent (".ombrine-old." + [guid]::NewGuid().ToString('N'))
 		$moved = $false
+		Assert-NotRunning $Dest
 		try {
-			Expand-Archive -LiteralPath $file -DestinationPath $stage
+			Expand-Checked $file $stage
 			if (-not (Test-Path -LiteralPath (Join-Path $stage 'ombrine.exe'))) { Fail 'the archive has no ombrine.exe' }
 			New-Item -ItemType File -Path (Join-Path $stage $Mark) | Out-Null
 			Set-Content -LiteralPath (Join-Path $stage 'uninstall.ps1') -Encoding UTF8 -Value $Uninstaller
@@ -142,8 +208,8 @@
 			}
 			throw
 		} finally {
-			if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-			if ($old -and (Test-Path -LiteralPath $old)) { Remove-Item -LiteralPath $old -Recurse -Force }
+			if (Test-Path -LiteralPath $stage) { Remove-Tree $stage }
+			if ($old -and (Test-Path -LiteralPath $old)) { Remove-Tree $old }
 		}
 
 		# The same entries setup writes (scripts/windows.nsi).
@@ -161,7 +227,8 @@
 		Set-Reg $arp 'DisplayVersion' $Version
 		Set-Reg $arp 'DisplayIcon' "`"$exe`",0"
 		Set-Reg $arp 'InstallLocation' $Dest
-		Set-Reg $arp 'UninstallString' ("powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"" + (Join-Path $Dest 'uninstall.ps1') + "`"")
+		$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+		Set-Reg $arp 'UninstallString' ("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"" + (Join-Path $Dest 'uninstall.ps1') + "`"")
 		Set-Reg $arp 'NoModify' 1 'DWord'
 		Set-Reg $arp 'NoRepair' 1 'DWord'
 		Set-Reg $prog '' 'Ombrine URL'
@@ -176,28 +243,39 @@
 		Set-Reg 'Software\RegisteredApplications' 'Ombrine' $caps
 	}
 
-	# Written next to an ARM install; Settings > Apps runs it.
+	# Written next to an ARM install; Settings > Apps runs it. Like setup's
+	# uninstaller it runs only from the install folder, removes
+	# ombrine.exe first (stopping if Ombrine is open), and deletes only
+	# the files it knows; your profile stays.
 	$Uninstaller = @'
-# Removes an Ombrine install made by install.ps1 (your profile stays).
 $ErrorActionPreference = 'Stop'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (-not (Test-Path -LiteralPath (Join-Path $dir '.ombrine-install'))) { throw 'not an Ombrine install made by install.ps1' }
-if (@(Get-Process -Name ombrine -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq (Join-Path $dir 'ombrine.exe') } catch { $false } }).Count -gt 0) { throw 'close Ombrine first' }
+$want = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Ombrine'
+if ($dir -ne $want -or -not (Test-Path -LiteralPath (Join-Path $dir '.ombrine-install'))) { throw "run the uninstaller from $want" }
+if ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$dir is a link" }
+try { [IO.File]::Delete((Join-Path $dir 'ombrine.exe')) } catch { throw 'close Ombrine, then uninstall again' }
 Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Ombrine.lnk') -ErrorAction SilentlyContinue
 Remove-ItemProperty -LiteralPath 'HKCU:\Software\RegisteredApplications' -Name 'Ombrine' -ErrorAction SilentlyContinue
 foreach ($k in 'Software\Ombrine\Capabilities', 'Software\Classes\OmbrineURL', 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Ombrine') {
 	if (Test-Path -LiteralPath "HKCU:\$k") { Remove-Item -LiteralPath "HKCU:\$k" -Recurse -Force }
 }
-if ((Test-Path -LiteralPath 'HKCU:\Software\Ombrine') -and @(Get-ChildItem -LiteralPath 'HKCU:\Software\Ombrine').Count -eq 0) { Remove-Item -LiteralPath 'HKCU:\Software\Ombrine' }
+$v = Get-Item -LiteralPath 'HKCU:\Software\Ombrine' -ErrorAction SilentlyContinue
+if ($v -and $v.SubKeyCount -eq 0 -and $v.ValueCount -eq 0) { Remove-Item -LiteralPath 'HKCU:\Software\Ombrine' }
 Set-Location -LiteralPath $env:TEMP
-Remove-Item -LiteralPath $dir -Recurse -Force
+foreach ($f in 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'fonts\Noto-COLRv1.ttf', 'fonts\OFL.txt', '.ombrine-install', 'uninstall.ps1') {
+	$p = Join-Path $dir $f
+	if (Test-Path -LiteralPath $p) { [IO.File]::Delete($p) }
+}
+foreach ($d in (Join-Path $dir 'fonts'), $dir) {
+	if ((Test-Path -LiteralPath $d) -and @(Get-ChildItem -LiteralPath $d -Force).Count -eq 0) { [IO.Directory]::Delete($d, $false) }
+}
 Write-Host 'Ombrine was removed. Your profile is in %LOCALAPPDATA%\Ombrine.'
 '@
 
 	if ([Environment]::OSVersion.Version.Major -lt 10) { Fail 'Ombrine needs Windows 10 or later' }
-	# GitHub and ombrine.org need TLS 1.2 (Windows PowerShell 5.1 may
-	# default to older protocols).
-	[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+	# TLS 1.2 exactly: Windows PowerShell 5.1 may default to older
+	# protocols, and Windows 10 has no TLS 1.3.
+	[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 	$arch = $null
 	try { $arch = [string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch { }
@@ -213,6 +291,7 @@ Write-Host 'Ombrine was removed. Your profile is in %LOCALAPPDATA%\Ombrine.'
 	$local = [Environment]::GetFolderPath('LocalApplicationData')
 	if (-not $local -or -not [IO.Path]::IsPathRooted($local)) { Fail 'cannot find your local application data folder' }
 	$dest = Join-Path $local 'Programs\Ombrine'
+	if ((Test-Reparse (Join-Path $local 'Programs')) -or (Test-Reparse $dest)) { Fail "$dest is a link: not installing through it" }
 
 	$tmp = Join-Path ([IO.Path]::GetTempPath()) ('ombrine-install.' + [guid]::NewGuid().ToString('N'))
 	New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -221,7 +300,7 @@ Write-Host 'Ombrine was removed. Your profile is in %LOCALAPPDATA%\Ombrine.'
 		Get-Capped "$Site/release.json" $listFile 65536
 		$list = Get-Content -LiteralPath $listFile -Raw -Encoding UTF8 | ConvertFrom-Json
 		[string]$version = $list.latest
-		if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { Fail "bad version '$version' in the release list" }
+		if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { Fail "bad version '$version' in the release list" }
 		$exp = [string]$list.expires
 		if ($exp -match '^\d{4}-\d{2}-\d{2}$' -and [DateTime]::UtcNow.ToString('yyyy-MM-dd') -gt $exp) {
 			Say "warning: the release list expired on $exp; check $Site for news"
