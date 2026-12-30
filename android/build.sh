@@ -28,7 +28,7 @@
 #   PLATFORM       pinned platform (default android-37.0)
 #   ABIS           ABIs to build (default "arm64-v8a x86_64"; in Termux, the device's own)
 #   OUT            output directory (default android/out in the repo; git-ignored)
-#   VERSION_NAME   versionName (default: 0.0.0-dev)
+#   VERSION_NAME   versionName (default: git describe, e.g. 0.6.0-15-g777e3cc, else 0.0.0-dev)
 #   VERSION_CODE   versionCode (default: 1)
 #   KEYSTORE       signing keystore (default: ~/.config/ombrine/android-dev.p12, created if missing)
 #   KS_ALIAS, KS_PASS   alias and apksigner password spec (default: dev key, pass:ombrine-dev)
@@ -41,6 +41,7 @@ export LC_ALL=C TZ=UTC
 export CGO_ENABLED=0 GOAMD64=v1 GOARM64=v8.0 GOEXPERIMENT='' GOWORK=off GOFIPS140=off
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
+die() { echo "build.sh: $*" >&2; exit 1; }
 ANDROID_SDK=${ANDROID_SDK:-}
 BUILD_TOOLS=${BUILD_TOOLS:-37.0.0}
 PLATFORM=${PLATFORM:-android-37.0}
@@ -51,10 +52,17 @@ case ${PREFIX:-}:$(uname -m) in
   *)                     ABIS=${ABIS:-arm64-v8a x86_64} ;;
 esac
 OUT=${OUT:-$repo/android/out}
-VERSION_NAME=${VERSION_NAME:-0.0.0-dev}
+# Default versionName: what git describe says (0.6.0-15-g777e3cc, with
+# -dirty for local changes), so a self-built app tells which code it is.
+if [ -z "${VERSION_NAME:-}" ]; then
+  VERSION_NAME=$(git -C "$repo" describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
+  VERSION_NAME=${VERSION_NAME:-0.0.0-dev}
+fi
+case $VERSION_NAME in *[!A-Za-z0-9._+-]*) die "VERSION_NAME may only use letters, digits and . _ + -" ;; esac
+COMMIT=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)
+case $COMMIT in *[!0-9a-f]*) COMMIT= ;; esac
 VERSION_CODE=${VERSION_CODE:-1}
 GO=${GO:-go}
-die() { echo "build.sh: $*" >&2; exit 1; }
 BT=
 [ -n "$ANDROID_SDK" ] && BT=$ANDROID_SDK/build-tools/$BUILD_TOOLS
 # tool NAME: the SDK's build-tools copy, else the one on PATH.
@@ -117,7 +125,8 @@ for abi in $ABIS; do
   mkdir -p "$stage/lib/$abi"
   echo "go build $goos/$goarch -> lib/$abi/libombrine.so"
   (cd "$repo" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$GO" build -tags "$tags" -trimpath -buildvcs=false \
-      -ldflags="-s -w -buildid=" -o "$stage/lib/$abi/libombrine.so" ./cmd/browser)
+      -ldflags="-s -w -buildid= -X browser/internal/buildinfo.Version=$VERSION_NAME -X browser/internal/buildinfo.Commit=$COMMIT" \
+      -o "$stage/lib/$abi/libombrine.so" ./cmd/browser)
 done
 
 # 2. the Java shell
