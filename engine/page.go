@@ -28,6 +28,7 @@ import (
 	"browser/dom"
 	"browser/download"
 	"browser/gfx/text"
+	"browser/internal/audible"
 	"browser/internal/csp"
 	"browser/netload"
 	"browser/platform"
@@ -437,7 +438,7 @@ type Page struct {
 	// audioWarned: the "no audio output" console warning was given
 	// (media.go)
 	audioWarned bool
-	audio       pageAudio // audible state and tab mute (media_audio.go)
+	audio       audible.Monitor // audible state and tab mute (media_audio.go)
 	vlayers     pageVideoLayers
 	// printDoc is the document of the open print session (BeginPrint;
 	// printjob.go), nil when none: the session stays bound to it
@@ -1195,7 +1196,7 @@ func (p *Page) signalClose(deadline time.Time, exit bool) {
 func (p *Page) postClose() {
 	p.postCloseOnce.Do(func() {
 		p.domBudget.Close()           // membudget.go: out of the process total
-		p.audio.stop(p.cfg.OnAudible) // media_audio.go
+		p.audio.Stop(p.cfg.OnAudible) // media_audio.go
 		p.emitVideoLayers(nil)        // videolayer.go
 		p.captureClose()              // capture.go
 		p.cbClose()                   // contentblock.go: its engine-change listener
