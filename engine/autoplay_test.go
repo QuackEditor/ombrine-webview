@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -444,5 +445,36 @@ document.documentElement.dataset.out = 'ready';
 				t.Errorf("stream playing = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// TestAutoplayModeForURL: the mode the browser gives a page in a tab
+// process is the one a page here would use.
+func TestAutoplayModeForURL(t *testing.T) {
+	prof := profile.OpenInMemory()
+	ps := prof.Prefs()
+	if err := SetAutoplaySiteMode(ps, "https://allowed.example", AutoplayAllow); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		ps   *profile.PrefStore
+		u    string
+		want AutoplayMode
+	}{
+		{ps, "https://allowed.example/a", AutoplayAllow},
+		{ps, "https://www.allowed.example/", AutoplayAllow},
+		{ps, "https://other.example/", DefaultAutoplayMode},
+		{ps, "about:blank", AutoplayStandard},
+		{nil, "https://allowed.example/", AutoplayStandard},
+	} {
+		u, _ := url.Parse(c.u)
+		if got := AutoplayModeForURL(c.ps, u); got != c.want {
+			t.Errorf("%s: %q, want %q", c.u, got, c.want)
+		}
+	}
+	ForceAutoplayMode(AutoplayStandard)
+	t.Cleanup(func() { ForceAutoplayMode(AutoplayUnset) })
+	if u, _ := url.Parse("https://allowed.example/"); AutoplayModeForURL(ps, u) != AutoplayStandard {
+		t.Error("a forced mode does not win")
 	}
 }

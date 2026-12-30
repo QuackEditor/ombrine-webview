@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -263,6 +264,23 @@ func AutoplayModeFor(ps *profile.PrefStore, site string) AutoplayMode {
 		return m
 	}
 	return AutoplayGlobalMode(ps)
+}
+
+// AutoplayModeForURL is the mode a page of this process would use for a
+// top-level document at u with the profile settings ps (nil: no
+// profile): for a page in a tab process, which the browser decides, as
+// autoplayMode does here (a local or internal page: Chromium's policy).
+func AutoplayModeForURL(ps *profile.PrefStore, u *url.URL) AutoplayMode {
+	if autoplayNoGesture.Load() {
+		return AutoplayAllow
+	}
+	if m := forcedAutoplayMode(); m != AutoplayUnset {
+		return m
+	}
+	if ps == nil || u == nil || u.Scheme != "http" && u.Scheme != "https" {
+		return AutoplayStandard
+	}
+	return AutoplayModeFor(ps, jsSiteOf(u, nil))
 }
 
 // autoplayMode is the mode of ds's page (loop goroutine), read once per
