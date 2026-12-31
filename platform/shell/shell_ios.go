@@ -28,3 +28,5 @@ func MarkFromWeb(path, sourceURL, referrerURL string) error {
 	}
 	return nil
 }
+
+func openBrowserURL(uri string) error { return ErrUnsupported }

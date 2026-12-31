@@ -708,6 +708,16 @@ final class Shell {
                 request(req, kind, flags, items, raw, m.fds);
                 break;
             }
+            case Wire.G_CHATGPT_LOGIN: {
+                final Uri login = Uri.parse(d.str(8192));
+                main.post(new Runnable() { public void run() {
+                    MainActivity a = act;
+                    if (a != null && !a.isDestroyed()) {
+                        a.startActivity(new Intent(a, ChatGPTLoginActivity.class).setData(login));
+                    }
+                }});
+                break;
+            }
             case Wire.G_OPEN_URI:
                 openURI(d.str(8192));
                 break;
@@ -1173,7 +1183,17 @@ final class Shell {
         final Uri u = Uri.parse(uri);
         if (u.getScheme() == null || !OPEN_SCHEMES.contains(u.getScheme().toLowerCase(Locale.ROOT))) return;
         main.post(new Runnable() { public void run() {
-            startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE));
+            Intent view = new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE);
+            // Authentication must be in another browser, even when Ombrine is the default.
+            if ("https".equals(u.getScheme()) && "auth.openai.com".equals(u.getHost())
+                    && "/api/accounts/authorize".equals(u.getPath())) {
+                Intent chooser = Intent.createChooser(view, "Choose a browser to sign in");
+                chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new android.content.ComponentName[]{
+                        new android.content.ComponentName(app, MainActivity.class)});
+                startActivity(chooser);
+            } else {
+                startActivity(view);
+            }
         }});
     }
 

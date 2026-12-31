@@ -78,6 +78,7 @@ const (
 	gVideoLayers   = 117 // count u32 (0..4), then count × {id, dst(4), clip(4), flags, z}
 	gAccessibility = 119
 	gDownloads     = 121 // status JSON str
+	gChatGPTLogin  = 123 // ChatGPT authorize URL str; Android dedicated login activity
 	gMediaSession  = 122 // state u32, actions u32, hasPos u32, duration ms u32, position ms u32, rate×1000 i32, title str, artist str, album str
 	gSecure        = 118 // on u32 (1 sets FLAG_SECURE, 0 clears it)
 )

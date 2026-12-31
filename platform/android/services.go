@@ -419,6 +419,14 @@ func (o opener) OpenURI(uri string) error {
 	return nil
 }
 
+// OpenChatGPTLogin starts the Android shell's private OAuth activity.
+func (o opener) OpenChatGPTLogin(uri string) error {
+	if !o.w.c.send(gChatGPTLogin, new(enc).str(uri).b) {
+		return errClosed
+	}
+	return nil
+}
+
 func (o opener) Share(title, text string) error {
 	if !o.w.c.send(gShare, new(enc).str(clipUTF8(title, 1000)).str(clipUTF8(text, 64<<10)).b) {
 		return errClosed

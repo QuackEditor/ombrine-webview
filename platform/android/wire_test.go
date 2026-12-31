@@ -273,3 +273,14 @@ func parseAll(p []byte) {
 	parseNetwork(p)
 	parseString(p, 4096)
 }
+
+func TestTakeAssistantPreedit(t *testing.T) {
+	w := &Window{}
+	w.ime.compose(imeText{text: "word"})
+	if got := w.TakeAssistantPreedit(); got != "word" {
+		t.Fatalf("preedit = %q", got)
+	}
+	if ev := w.ime.finish(); len(ev) != 0 {
+		t.Fatal("word replayed on finish")
+	}
+}

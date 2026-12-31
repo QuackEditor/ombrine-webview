@@ -132,6 +132,7 @@ Validation on the Go side (`messages.go`):
 | 106 | CLIP_SET | str |
 | 107 | REQUEST | req u32, kind u32, flags u32, n u32, n × str (answered by REPLY) |
 | 108 | OPEN_URI | str (mailto, tel, sms, geo, market, http, https only) |
+| 123 | CHATGPT_LOGIN | str (Android-only, dedicated OpenAI OAuth activity) |
 | 109 | SHARE | title str, text str |
 | 110 | NOTIFY | id u32, flags u32 (1 silent, 2 iOS download completion), title str, body str, source str |
 | 111 | NOTIFY_DONE | id u32 |

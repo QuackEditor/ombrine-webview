@@ -58,3 +58,7 @@ func withTimeout(fn func() error) error {
 		return errors.New("shell: timed out")
 	}
 }
+
+func openBrowserURL(uri string) error {
+	return withTimeout(func() error { return darwin.OpenBrowserURL(uri) })
+}
