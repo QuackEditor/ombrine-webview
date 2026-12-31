@@ -196,7 +196,7 @@ func (p *remotePage) start() error {
 		ConfirmProceed:   p.confirmProceed,                           // proceed.go
 		OnChooseFiles:    p.chooseFiles,                              // remotepage_files.go
 		OnTextInputState: p.textInputState, OnCaretRect: p.caretRect, // remotepage_textinput.go
-		OnSelectSheet: p.selectSheet, OnPickerSheet: p.pickerSheet, // remotepage_textinput.go
+		OnSelectSheet: p.selectSheetFn(), OnPickerSheet: p.pickerSheetFn(), // remotepage_textinput.go
 		Display:   disp,
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go

@@ -3,6 +3,7 @@ package ui
 import (
 	"testing"
 
+	"browser/engine"
 	"browser/tabproc/host"
 )
 
@@ -27,5 +28,19 @@ func TestRemoteSheetHandles(t *testing.T) {
 	}
 	if _, _, ok := p.sheetTarget(h2); ok {
 		t.Fatal("answered twice")
+	}
+}
+
+// A window without touch sheets gives the tab process none: the page
+// opens its own <select> popup.
+func TestRemoteSheetsOnlyForTouch(t *testing.T) {
+	p := &remotePage{}
+	if p.selectSheetFn() != nil || p.pickerSheetFn() != nil {
+		t.Fatal("sheets asked for in a window without them")
+	}
+	p.cfg.OnSelectSheet = func(engine.SelectSheet) {}
+	p.cfg.OnPickerSheet = func(engine.PickerSheet) {}
+	if p.selectSheetFn() == nil || p.pickerSheetFn() == nil {
+		t.Fatal("touch window without sheets")
 	}
 }

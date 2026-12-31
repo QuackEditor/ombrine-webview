@@ -132,6 +132,12 @@ func (t *Tab) deliverText() {
 	if t.hidden.Load() {
 		return // a hidden tab's editable is not the input method's
 	}
+	// as OnState: never after Close returned (it takes stateMu)
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	if t.closed {
+		return
+	}
 	if ti != nil && t.o.OnTextInputState != nil {
 		t.o.OnTextInputState(*ti)
 	}

@@ -149,3 +149,26 @@ func TestTextInputReportLimits(t *testing.T) {
 		t.Fatalf("%d reports delivered for a burst", got)
 	}
 }
+
+// No input method callback runs after Close returned.
+func TestTextInputNoCallbackAfterClose(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	tab := &Tab{o: Options{
+		OnTextInputState: func(TextInputReport) { mu.Lock(); calls++; mu.Unlock() },
+		OnCaretRect:      func(image.Rectangle, bool) { mu.Lock(); calls++; mu.Unlock() },
+	}}
+	tab.layout.W, tab.layout.H = 300, 200
+	tab.text.last = time.Now() // the reports wait for the gap
+	tab.textInput(wire.Msg{Payload: proto.TextInput{Focused: true, State: platform.TextInputState{CompStart: -1, CompEnd: -1}}.Encode()})
+	tab.caretRect(wire.Msg{Payload: proto.CaretRect{Rect: image.Rect(1, 1, 2, 2), OK: true}.Encode()})
+	tab.stateMu.Lock()
+	tab.closed = true // what Close records before it returns
+	tab.stateMu.Unlock()
+	time.Sleep(3 * textReportGap)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("%d callbacks after close", calls)
+	}
+}

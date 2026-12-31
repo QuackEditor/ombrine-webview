@@ -101,3 +101,20 @@ func (p *remotePage) PickerSheetDone(h uint64, value string) {
 		t.PickerSheetDone(id, value)
 	}
 }
+
+// selectSheetFn and pickerSheetFn: the sheet callbacks for the tab
+// process when this window shows sheets (touch); else nil, and the page
+// opens its own <select> popup.
+func (p *remotePage) selectSheetFn() func(*host.Tab, proto.SelectSheet) {
+	if p.cfg.OnSelectSheet == nil {
+		return nil
+	}
+	return p.selectSheet
+}
+
+func (p *remotePage) pickerSheetFn() func(*host.Tab, proto.PickerSheet) {
+	if p.cfg.OnPickerSheet == nil {
+		return nil
+	}
+	return p.pickerSheet
+}
