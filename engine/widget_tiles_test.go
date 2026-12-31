@@ -128,5 +128,5 @@ func TestWidgetRevisionReload(t *testing.T) {
 	if err := p.DeleteWidget(w.ID); err != nil {
 		t.Fatal(err)
 	}
-	title("Apps and games")
+	title("App Library")
 }

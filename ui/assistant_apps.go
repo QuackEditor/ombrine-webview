@@ -81,7 +81,7 @@ func (b *Browser) appDraftMenu(act func(func()) func()) []popItem {
 		add("edit-app", i18n.T("assistant_preview.edit", "Edit app with AI"), func() { b.editAppDraft(t, id) })
 	}
 	if b.phoneLayout() {
-		add("apps", i18n.T("internalpages_widgets.title", "Apps and games"), func() { b.openInternal("about:apps") })
+		add("apps", i18n.T("internalpages_widgets.title", "App Library"), func() { b.openInternal("about:apps") })
 	}
 	return items
 }
@@ -252,6 +252,6 @@ func (b *Browser) saveAppDraft(t *tab, d *appDraft) {
 	if b.newTabIn(d.id.Origin()+"/", d.container) != nil {
 		b.closeTab(b.tabIndex(t))
 	} else {
-		b.showToast(i18n.T("assistant_preview.saved", "Saved in Apps and games."))
+		b.showToast(i18n.T("assistant_preview.saved", "Saved in the App Library."))
 	}
 }

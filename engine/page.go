@@ -30,6 +30,7 @@ import (
 	"browser/gfx/text"
 	"browser/internal/audible"
 	"browser/internal/csp"
+	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/location"
@@ -49,6 +50,8 @@ type Sandbox struct {
 // page's event-loop goroutine; they must not block for long and must not
 // call back into the Page synchronously (posting is fine).
 type Config struct {
+	// OpenAppEditor opens the AI tab from a confirmed library action. Empty ID creates an app.
+	OpenAppEditor func(widgetid.ID)
 	RunWidgetTile WidgetTileRunner // desktop new-tab app processes
 	// WidgetStorage connects a sandboxed app document to its profile area.
 	WidgetStorage  func(client uint64) StorageArea

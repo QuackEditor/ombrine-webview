@@ -456,3 +456,58 @@ func TestPreviewTestMetadata(t *testing.T) {
 	}
 	check("edited", tests)
 }
+
+func TestLibraryPersistence(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.Create("Puzzle", Offline, nil, Made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Apply(w.ID, Change{Write: map[string][]byte{"index.html": []byte("original"), "js/game.js": []byte("void 0")}, PreviewTests: []PreviewTest{{Expect: "Start"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Get(w.ID)
+	if err = s.MarkOpened(w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetFavorite(w.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.Get(w.ID)
+	if before.Invalidated() != after.Invalidated() || !before.Changed.Equal(after.Changed) {
+		t.Fatal("preferences changed the revision")
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	saved, ok := s.Get(w.ID)
+	if !ok || !saved.Favorite || saved.LastOpened == 0 {
+		t.Fatal("missing preferences")
+	}
+	copy, err := s.Duplicate(w.ID, "Copy")
+	if err != nil || copy.ID == w.ID || copy.LastOpened != 0 || copy.Favorite {
+		t.Fatal(copy, err)
+	}
+	if _, err = s.Apply(copy.ID, Change{Write: map[string][]byte{"index.html": []byte("new")}}); err != nil {
+		t.Fatal(err)
+	}
+	if src, err := s.ReadFile(w.ID, "index.html"); err != nil || string(src) != "original" {
+		t.Fatal("changed original", err)
+	}
+	if checks, err := s.PreviewTests(copy.ID); err != nil || len(checks) != 1 || checks[0].Expect != "Start" {
+		t.Fatal(checks, err)
+	}
+	if data, err := s.ReadFile(copy.ID, "js/game.js"); err != nil || string(data) != "void 0" {
+		t.Fatal("missing companion", err)
+	}
+}

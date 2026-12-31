@@ -137,6 +137,10 @@ func classifyInput(s, goos string) Classified {
 		return r
 	}, s))
 	c := Classified{Text: s}
+	if strings.EqualFold(s, "ombrine://apps") || strings.EqualFold(s, "ombrine://apps/") {
+		c.Kind, c.URL = InputURL, "about:apps"
+		return c
+	}
 	if s == "" {
 		c.Kind, c.URL = InputEmpty, "about:blank"
 		return c

@@ -93,12 +93,12 @@ start, pause and reset buttons. Open a preview so I can try it.”
 2. Choose **Back to AI chat** from the preview menu to ask for a change.
    Each new preview replaces the previous one in that chat.
 3. Choose **Save as new app** from the preview menu. The browser opens the
-   saved version. You can reopen or rename it in **Apps and games**.
+   saved version. You can reopen or rename it in **App Library**.
 4. To revise a saved app, open it and choose **Edit app with AI**. When
    you send the first message, the selected provider receives the app’s
    source code. The editor does not include localStorage or IndexedDB
    records. Try the revised preview, then choose **Update app**. You can
-   undo a revision in **Apps and games**. Undo restores files and tests
+   undo a revision in **App Library**. Undo restores files and tests
    while keeping local progress.
 
 ### Build a game from one prompt
@@ -118,6 +118,7 @@ preview separately. Return to the AI tab for those steps.
 If the connection drops, Ombrine can retry an interrupted tool response
 before it displays answer text or executes the tool. If **Retry** appears,
 use it in the same tab to continue with the completed files and test results.
+If you reach the step limit, choose **Continue** to resume that build.
 Starting another message, closing the tab or restarting discards unfinished
 work. Chat history does not restore partially built projects.
 
@@ -161,7 +162,7 @@ saves the revised code and clears the old checks for that version. Choose
 
 ### Continue editing
 
-After a restart, open the saved app in **Apps and games**. The app can
+After a restart, open the saved app in **App Library**. The app can
 read progress it saved on this device. For example, a game can restore
 a high score if its code saves the score and reads it on startup.
 Choose **Edit app with AI** to continue. With **Save chats** enabled,
@@ -175,7 +176,7 @@ With **Save chats** off (the default), or if you deleted the chat,
 **Edit app with AI** starts a fresh conversation with the current code.
 Deleting the chat leaves the app and its version history intact.
 
-To revisit a checkpoint, open **Apps and games → Version history** and
+To revisit a checkpoint, open **App Library → Manage → Version history** and
 select **Restore** beside an older version. This creates a new version
 and keeps the app’s saved data. **Undo last change** reverses the restore.
 

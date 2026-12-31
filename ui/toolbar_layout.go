@@ -323,7 +323,7 @@ func (b *Browser) toolbarTooltip(name string) string {
 	case "assistant":
 		return i18n.T("toolbar_layout.assistant_tip", "AI assistant ({key})", "key", assistShortcut())
 	case "apps":
-		return i18n.T("internalpages_widgets.title", "Apps and games")
+		return i18n.T("internalpages_widgets.title", "App Library")
 	case "downloads":
 		return i18n.T("toolbar_layout.downloads_tip", "Downloads")
 	case "menu":

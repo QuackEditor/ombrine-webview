@@ -880,6 +880,20 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 	if tabProcessBuild && !cfg.PhoneUI && cfg.Profile != nil && cfg.ScriptingEnabled && !t.priv && !t.x.sandbox.On {
 		cfg.RunWidgetTile = widgetTileRunner(cfg.Profile, cfg.Loader)
 	}
+	if cfg.Profile != nil && !cfg.Profile.Private() && !t.priv && !t.x.sandbox.On {
+		cfg.OpenAppEditor = func(id widgetid.ID) {
+			t.postUser(func(w *Browser) {
+				if w.cur() != t || w.curPrivate() || (t.url != "about:apps" && !strings.HasPrefix(t.url, "about:apps?")) {
+					return
+				}
+				if id == "" {
+					w.openAITab(nil)
+				} else {
+					w.editAppDraft(t, id)
+				}
+			})
+		}
+	}
 	return cfg, sw
 }
 

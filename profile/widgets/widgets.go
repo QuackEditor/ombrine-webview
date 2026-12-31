@@ -89,6 +89,8 @@ const (
 type Widget struct {
 	// Each revision has a distinct lifetime, even across undo or reinstall.
 	invalidated chan struct{}
+	Favorite    bool        `json:"favorite,omitempty"`
+	LastOpened  int64       `json:"lastOpened,omitempty"`
 	Tile        string      `json:"tile,omitempty"` // optional new-tab size
 	ID          widgetid.ID `json:"id"`
 	Name        string      `json:"name"`

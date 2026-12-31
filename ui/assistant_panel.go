@@ -1617,7 +1617,7 @@ func (b *Browser) paintEmptyChat(p *painter, l assistLayout) {
 		lines = []string{i18n.T("assistant_tab.intro", "Ask a question or describe an app to build. Try “Make a timer with start, pause and reset buttons.”"),
 			i18n.T("assistant_tab.preview", "Try the offline preview, then return to this chat to ask for changes.")}
 		if !b.curPrivate() {
-			lines = append(lines, i18n.T("assistant_tab.save", "Choose Save as new app in the preview menu to keep it in Apps and games."))
+			lines = append(lines, i18n.T("assistant_tab.save", "Choose Save as new app in the preview menu to keep it in the App Library."))
 		}
 	}
 	for _, s := range lines {

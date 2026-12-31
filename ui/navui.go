@@ -73,6 +73,11 @@ func (b *Browser) applyURL(t *tab, s string) {
 	}
 	t.url = s
 	t.widgetBadge = b.widgetBadge(t, s)
+	if t.widgetBadge != "" && b.prof != nil && !b.isTabPrivate(t) && !b.prof.Private() && pageWidget(prev) != pageWidget(s) {
+		if store, err := b.prof.Widgets(); err == nil {
+			_ = store.MarkOpened(pageWidget(s))
+		}
+	}
 	b.dlTabNavigated(t, s) // downloads.go: drop prompts after cross-origin navigation
 	if t.print != nil {
 		// re-render the preview: it closes if the page navigated to
