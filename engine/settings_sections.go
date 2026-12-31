@@ -519,6 +519,8 @@ var clearKinds = []struct {
 	{"cookies", i18n.M("settings.clear_data.kind_cookies", "Cookies and other site data"), true},
 	{"cache", i18n.M("settings.clear_data.kind_cache", "Cached images and files"), true},
 	{"hsts", i18n.M("settings.clear_data.kind_hsts", "Learned HTTPS-only (HSTS) sites"), false},
+	// widget data is not browsing data: kept unless asked (docs/widgets.md)
+	{"widgets", i18n.M("settings.clear_data.kind_widgets", "Data of apps and games"), false},
 }
 
 // clearRanges are the time ranges of the dialog (Chromium's).
@@ -622,6 +624,12 @@ func clearCounter(c *SettingsContext, key string, since time.Time) string {
 			return i18n.T("settings.clear_data.entries_many", "More than {n} entries", "n", maxClearCount)
 		}
 		return i18n.T("settings.clear_data.entries", "{n, plural, one {# entry} other {# entries}}", "n", n)
+	case "widgets":
+		ws, err := prof.Widgets()
+		if err != nil || ws == nil || len(ws.List()) == 0 {
+			return none()
+		}
+		return i18n.T("settings.clear_data.widgets", "Saved games and settings of {n, plural, one {# app or game} other {# apps and games}}, from any time (they stay installed)", "n", len(ws.List()))
 	case "downloads":
 		if c.dm == nil {
 			return none()
@@ -772,6 +780,9 @@ func clearBrowsingData(prof *profile.Profile, dm *download.Manager, kind map[str
 		} else {
 			prof.History().DeleteVisits("", since, time.Now().Add(24*time.Hour))
 		}
+	}
+	if kind["widgets"] {
+		prof.ClearWidgetData() // all of it: storage has no times; the files stay
 	}
 	if kind["downloads"] && dm != nil {
 		if since.IsZero() {

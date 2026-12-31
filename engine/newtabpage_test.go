@@ -53,7 +53,9 @@ func TestNewTabPage(t *testing.T) {
 	}
 	var tiles []string
 	for _, a := range ntpElems(tp, "a") {
-		tiles = append(tiles, ntpAttr(a, "href"))
+		if ntpAttr(a, "class") == "tile" { // not the Widgets and games link
+			tiles = append(tiles, ntpAttr(a, "href"))
+		}
 	}
 	if len(tiles) != 2 || tiles[0] != "https://www.wikipedia.org/" || tiles[1] != "https://news.example/a" {
 		t.Errorf("tiles: %v", tiles)

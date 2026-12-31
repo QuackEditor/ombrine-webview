@@ -505,6 +505,9 @@ func (p *Page) renderStep() {
 	}
 	tree := ds.stepTree()
 	if tree != nil {
+		if len(ds.widgetTiles) > 0 {
+			ds.syncWidgetTiles(tree)
+		}
 		ds.updateFrameSizes()
 		ds.flushAutofocus(tree)
 	}

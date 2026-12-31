@@ -28,6 +28,9 @@ import (
 
 // docState is everything the engine keeps for one loaded document.
 type docState struct {
+	widgetDB    *widgetDatabase
+	widgetTiles map[*dom.Node]*widgetTile
+	activeTile  *dom.Node
 	client      uint64
 	frameClient uint64 // broker-issued ID; never inherited by blank documents
 	opaqueAsked bool   // opaqueClient ran (responseClient runs twice per frame)
@@ -761,6 +764,11 @@ func (ds *docState) destroy() {
 		ds.ipage.insp.clearResponsive()
 	}
 	ds.unloaded = true
+	ds.stopWidgetTiles()
+	if ds.widgetDB != nil {
+		ds.widgetDB.f.Close()
+		ds.widgetDB = nil
+	}
 	ds.frameGone()
 	ds.p.mediaSessionGone(ds) // mediasession.go
 	if ds.unwatchSite != nil {
@@ -870,6 +878,9 @@ func (ds *docState) opaqueClient(id uint64) {
 
 func (ds *docState) loadResponse(resp *netload.Response) {
 	ds.responseClient(resp)
+	if ds.parent == nil && resp.WidgetInvalidated != nil {
+		ds.watchWidget(resp.WidgetInvalidated)
+	}
 	ct := resp.ContentType
 	if ds.viewSource {
 		src, _ := resp.Text()
@@ -1098,6 +1109,9 @@ func (ds *docState) finishParsing() {
 	}
 	ds.parseDone = true
 	ds.parsing = false
+	if ds.parent == nil && !ds.textMode && aboutName(ds.url) == "newtab" && ds.p.cfg.RunWidgetTile != nil {
+		ds.bindWidgetTiles()
+	}
 	if ds.gallery != nil {
 		ds.gallery.render()
 	}

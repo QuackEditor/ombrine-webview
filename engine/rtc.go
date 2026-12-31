@@ -112,8 +112,8 @@ func (h webHost) RTCEnv() *pc.Env {
 	// webapi asks while the window is created, before the document is
 	// installed as current (Page.install), so only unloaded documents
 	// are refused here.
-	if ds == nil || ds.unloaded || ds.org.IsOpaque() || ds.ipage != nil || ds.viewSource || ds.pdf != nil {
-		return nil
+	if ds == nil || ds.unloaded || ds.org.IsOpaque() || ds.ipage != nil || ds.viewSource || ds.pdf != nil || ds.inWidget() {
+		return nil // widgets never get WebRTC, even with AllowInsecureContexts (widget.go)
 	}
 	p := ds.p
 	prefs := p.rtcPrefs()

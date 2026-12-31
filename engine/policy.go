@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"browser/internal/widgetid"
 	"browser/netload"
 )
 
@@ -59,6 +60,9 @@ func navigationAllowed(initiator, u *url.URL, topLevel bool) error {
 	if initiator == nil || u == nil {
 		return nil
 	}
+	if initiator.Scheme == widgetid.Scheme && !sameWidget(initiator, u) && !(u.Scheme == "about" && !topLevel && (aboutName(u) == "blank" || aboutName(u) == "srcdoc")) {
+		return errBlockedScheme
+	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https", "blob", "javascript":
 		return nil
@@ -82,6 +86,16 @@ func navigationAllowed(initiator, u *url.URL, topLevel bool) error {
 			return nil
 		}
 		return errBlockedFile
+	case widgetid.Scheme:
+		// within the widget, or opened by the browser's own widget pages
+		// (top level); netload's widget policy checks again (widget.go)
+		if sameWidget(initiator, u) {
+			return nil
+		}
+		if n := aboutName(initiator); topLevel && (n == "apps" || n == "newtab") {
+			return nil
+		}
+		return errBlockedScheme
 	case "about":
 		switch aboutName(u) {
 		case "blank":
@@ -91,7 +105,7 @@ func navigationAllowed(initiator, u *url.URL, topLevel bool) error {
 				return errBlockedScheme
 			}
 			return nil
-		case "search", "history", "bookmarks", "settings", "downloads", "passwords", "passkeys", "addresses", "welcome", "newtab", "version", "credits", "help", "ombrine", "serviceworkers", "webprofile":
+		case "search", "history", "bookmarks", "settings", "downloads", "passwords", "passkeys", "addresses", "welcome", "newtab", "version", "credits", "help", "ombrine", "serviceworkers", "webprofile", "apps":
 			// an internal page may link to further result pages and to
 			// the other internal pages
 			if topLevel && isInternalPage(initiator) {
@@ -120,6 +134,11 @@ func subresourceAllowed(initiator, u *url.URL) error {
 			return nil
 		}
 		return errBlockedFile
+	case widgetid.Scheme:
+		if sameWidget(initiator, u) {
+			return nil // a widget's own files
+		}
+		return errBlockedScheme
 	case "about":
 		if aboutName(u) == "blank" {
 			return nil

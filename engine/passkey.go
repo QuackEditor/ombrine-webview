@@ -356,7 +356,7 @@ const pkNoUVText = "This site requires you to verify your identity, and the brow
 // pkCaller checks the calling document and returns its RP ID.
 func (ds *docState) pkCaller(rpID string, rpSet bool, feat permFeature, create bool) (pkRP, *webauthn.Error) {
 	notAllowed := webauthn.Errorf("NotAllowedError", webauthn.MsgNotAllowed)
-	if ds == nil || !ds.current() || ds.unloading || ds.ipage != nil || ds.viewSource || ds.pdf != nil {
+	if ds == nil || !ds.current() || ds.unloading || ds.ipage != nil || ds.viewSource || ds.pdf != nil || ds.inWidget() {
 		return pkRP{}, notAllowed
 	}
 	if ds.org.IsOpaque() || !ds.secureContextChain() {

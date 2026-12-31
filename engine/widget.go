@@ -1,0 +1,62 @@
+package engine
+
+import (
+	"net/url"
+
+	"browser/internal/origin"
+	"browser/internal/widgetid"
+)
+
+// inWidget reports whether ds is a widget document (app://<id>,
+// docs/widgets.md) or is nested in one: about:blank, srcdoc, blob: and
+// sandboxed frames inside a widget keep its limits.
+//
+// app: is a secure context (netload.IsPotentiallyTrustworthy), so
+// widgets get Web Crypto and the other secure-context APIs, but the
+// powerful features below are refused to them whatever the user's
+// settings: a widget never gets camera, microphone, screen capture,
+// location, clipboard reading, notifications, passkeys or WebRTC
+// (which would dial the network past the widget egress policy).
+func (ds *docState) inWidget() bool {
+	for d, i := ds, 0; d != nil; d, i = d.parent, i+1 {
+		if i > maxPPDepth {
+			return true // fail closed
+		}
+		if !d.org.IsOpaque() && d.org.Scheme() == widgetid.Scheme {
+			return true
+		}
+	}
+	return false
+}
+
+// sameWidget reports whether initiator is a document of the widget u
+// belongs to (both app://<id> of the same id, valid).
+func sameWidget(initiator, u *url.URL) bool {
+	a, b := origin.FromURL(initiator), origin.FromURL(u)
+	return !a.IsOpaque() && a.Scheme() == widgetid.Scheme && a.SameOrigin(b)
+}
+
+// A document never survives an edit to the app it was loaded from.
+// Generation-scoped tasks cannot replace a page the user navigated to.
+func (ds *docState) watchWidget(ch <-chan struct{}) {
+	ctx := ds.ctx
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ch:
+			ds.post("navigation", func() {
+				if ds.unloaded || ds.p.cur != ds {
+					return
+				}
+				addr := "about:apps"
+				if l := ds.p.cfg.Loader; l != nil && l.Widgets != nil {
+					if _, ok := l.Widgets(ds.org.Serialize()); ok {
+						addr = ds.org.Serialize() + "/"
+					}
+				}
+				ds.p.navigate(navRequest{url: addr, userTyped: true})
+			})
+		}
+	}()
+}

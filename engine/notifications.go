@@ -287,7 +287,7 @@ func (ds *docState) notificationOrigin() string {
 	switch {
 	case ds == nil || !ds.current() || ds.unloading || ds.unloaded:
 		return ""
-	case ds.org.IsOpaque() || !ds.secureContextChain():
+	case ds.org.IsOpaque() || !ds.secureContextChain() || ds.inWidget():
 		return ""
 	case ds.viewSource || ds.ipage != nil || ds.pdf != nil:
 		return ""

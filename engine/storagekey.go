@@ -61,6 +61,17 @@ func (h *host) StorageBucket() storageBucket {
 		return nil
 	}
 	p := h.ds.p
+	if p.cfg.WidgetDatabase != nil && h.ds.org.Scheme() == "app" && key.FirstParty() {
+		top := h.ds.top()
+		if top.widgetDB == nil {
+			f := p.cfg.WidgetDatabase(top.client)
+			if f == nil {
+				return nil
+			}
+			top.widgetDB = &widgetDatabase{f}
+		}
+		return top.widgetDB
+	}
 	if prof := p.cfg.Profile; prof != nil && key.TopSite != "" {
 		if b := prof.StorageBucket(key); b != nil {
 			return b
@@ -75,6 +86,14 @@ func (h *host) StorageBucket() storageBucket {
 	}
 	return nil
 }
+
+// App replicas expose only the database backed by the browser.
+type widgetDatabase struct{ f *idb.Factory }
+
+func (b *widgetDatabase) IndexedDB() *idb.Factory  { return b.f }
+func (b *widgetDatabase) Estimate() (int64, int64) { return b.f.Usage(), idb.ReplicaLimit }
+func (b *widgetDatabase) Persisted() bool          { return true }
+func (b *widgetDatabase) Persist() bool            { return true }
 
 // Limits of a page's memory buckets.
 const (

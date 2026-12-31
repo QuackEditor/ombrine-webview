@@ -1143,6 +1143,9 @@ func (pr provider) Canvas(n *dom.Node) *image.RGBA {
 			return img
 		}
 	}
+	if tile := pr.ds.widgetTiles[n]; tile != nil {
+		return tile.img
+	}
 	return pr.ds.win.CanvasBitmap(n)
 }
 

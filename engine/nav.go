@@ -16,6 +16,7 @@ import (
 	"browser/dom"
 	"browser/internal/csp"
 	"browser/internal/origin"
+	"browser/internal/widgetid"
 	"browser/netload"
 )
 
@@ -195,7 +196,7 @@ func FixupURL(s string) string {
 	if i := strings.Index(s, ":"); i > 0 {
 		scheme := strings.ToLower(s[:i])
 		switch scheme {
-		case "http", "https", "file", "data", "about", "javascript", "view-source", "blob":
+		case "http", "https", "file", "data", "about", "javascript", "view-source", "blob", widgetid.Scheme:
 			return s
 		}
 		// host:port
@@ -350,6 +351,14 @@ func (p *Page) navigate(req navRequest) {
 				from = &url.URL{Scheme: "about", Opaque: "blank"} // never the browser's own authority
 			}
 		}
+		// Only the two browser-owned launch pages may hand an app
+		// link to a fresh tab process as a browser navigation.
+		if u.Scheme == widgetid.Scheme && from != nil {
+			if !isInternalPage(from) || navigationAllowed(from, u, true) != nil || req.source != nil && req.source.parent != nil {
+				return
+			}
+			from = nil
+		}
 		if p.cfg.WebNavigation(u.String(), from) {
 			return // taken over (Config.WebNavigation)
 		}
@@ -421,7 +430,7 @@ func (p *Page) navigate(req navRequest) {
 		}
 		req.viewSource = true
 		u = iu
-	case "http", "https", "file", "data", "about", "blob":
+	case "http", "https", "file", "data", "about", "blob", widgetid.Scheme:
 	default:
 		fail(fmt.Errorf("unsupported URL scheme %q", truncateUTF8(u.Scheme, 64)))
 		return
@@ -491,7 +500,7 @@ func (p *Page) navigate(req navRequest) {
 	nreq := netload.Request{URL: u, Method: req.method, Body: req.body, Dest: netload.DestDocument, Initiator: req.initiator,
 		InitiatorAddressSpace: req.source.initiatorSpace()}
 	req.refApply(&nreq) // referrer policy and source (referrer.go)
-	if u.Scheme == "file" && req.initiator != nil && isInternalPage(req.initiator) && (req.source == nil || req.source.parent == nil) {
+	if (u.Scheme == "file" || u.Scheme == widgetid.Scheme) && req.initiator != nil && isInternalPage(req.initiator) && (req.source == nil || req.source.parent == nil) {
 		// a top-level file: navigation the policy allowed from an internal
 		// page (history, bookmarks, a download's folder) is the browser's
 		// own: netload's file: check treats it as browser-initiated

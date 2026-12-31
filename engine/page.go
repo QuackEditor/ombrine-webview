@@ -34,6 +34,7 @@ import (
 	"browser/platform"
 	"browser/platform/location"
 	"browser/profile"
+	"browser/profile/idb"
 	"browser/profile/vault"
 )
 
@@ -48,6 +49,10 @@ type Sandbox struct {
 // page's event-loop goroutine; they must not block for long and must not
 // call back into the Page synchronously (posting is fine).
 type Config struct {
+	RunWidgetTile WidgetTileRunner // desktop new-tab app processes
+	// WidgetStorage connects a sandboxed app document to its profile area.
+	WidgetStorage  func(client uint64) StorageArea
+	WidgetDatabase func(client uint64) *idb.Factory
 	// Width and Height are the viewport size in device pixels.
 	Width, Height int
 	// DPR is the device pixel ratio / zoom factor (default 1).
@@ -836,6 +841,9 @@ func (p *Page) SetVisible(visible bool) {
 			return
 		}
 		p.hidden = !visible
+		if !visible && p.cur != nil {
+			p.cur.stopWidgetTiles()
+		}
 		if !visible {
 			p.unlockPointer(true) // pointerlock.go: a hidden page keeps no lock
 		}

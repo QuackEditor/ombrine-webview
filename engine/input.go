@@ -160,6 +160,9 @@ func (p *Page) handleInput(ev platform.Event) {
 	if ds == nil || ds.unloaded {
 		return
 	}
+	if len(ds.widgetTiles) > 0 && ds.widgetInput(ev) {
+		return
+	}
 	switch e := ev.(type) {
 	case platform.MouseEvent:
 		if p.lockedMouse(e) { // pointerlock.go
