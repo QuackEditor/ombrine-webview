@@ -32,6 +32,8 @@ var ErrSuperseded = errors.New("broker: navigation superseded")
 
 type DocID uint64
 type Doc struct {
+	// AddressSpace is the committed response space, immutable across DNS changes.
+	AddressSpace  netload.AddressSpace
 	BlobAuthority DocID  // auxiliary blob lifetime record; authority is its browser parent
 	BlobPartition string // browser-only opener snapshot
 
@@ -1070,7 +1072,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			return nil, nil, ErrBlocked
 		}
 		org := origin.FromURL(resp.URL)
-		v := Doc{URL: resp.URL, Parent: r.FrameParent, JSTier: n.Tier(resp.URL)}
+		v := Doc{URL: resp.URL, Parent: r.FrameParent, JSTier: n.Tier(resp.URL), AddressSpace: resp.AddressSpace}
 		pp := resp.Header.Values("Permissions-Policy")
 		ppSize := 0
 		for _, line := range pp {
@@ -1269,3 +1271,21 @@ func (n *Net) BlobDocument(parent DocID) (DocID, error) {
 
 // RecordCount includes auxiliary lifetime records for resource admission.
 func (d *Docs) RecordCount() int { d.mu.Lock(); defer d.mu.Unlock(); return len(d.docs) }
+
+// DocumentAddressSpace uses only committed browser records.
+func (n *Net) DocumentAddressSpace(d Doc) netload.AddressSpace {
+	for i := 0; i < 64; i++ {
+		if d.AddressSpace != netload.AddressUnknown {
+			return d.AddressSpace
+		}
+		if d.Parent == 0 {
+			break
+		}
+		var ok bool
+		d, ok = n.Docs.Get(d.Parent)
+		if !ok {
+			break
+		}
+	}
+	return netload.AddressPublic
+}

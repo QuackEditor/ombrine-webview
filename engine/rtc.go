@@ -116,6 +116,15 @@ func (h webHost) RTCEnv() *pc.Env {
 		return nil // widgets never get WebRTC, even with AllowInsecureContexts (widget.go)
 	}
 	p := ds.p
+	if p.cfg.RTCEnvironment != nil {
+		e := p.cfg.RTCEnvironment(ds.client)
+		if e != nil {
+			e.Budget = p.capt.rtcBudget()
+			e.Audio = rtcAudioEngine()
+			e.Codecs, e.NoPlatformVideo = ds.hwvRTCProbe()
+		}
+		return e
+	}
 	prefs := p.rtcPrefs()
 	if !prefs.Enabled {
 		return nil
@@ -400,4 +409,52 @@ func mediaSettingsAction(c *SettingsContext, f url.Values) string {
 func init() {
 	RegisterSettingsSection(SettingsSection{ID: "media", Title: "Location, camera, microphone and WebRTC", TitleMsg: i18n.M("settings.section.media", "Location, camera, microphone and WebRTC"), Group: "Privacy and security", Order: 610,
 		Render: renderMediaSettings, Action: mediaSettingsAction})
+}
+
+// BrowserRTCEnv constructs the network environment using browser-owned
+// document and permission records. No renderer-supplied policy is accepted.
+func BrowserRTCEnv(prof *profile.Profile, u *url.URL, origin, top string, space netload.AddressSpace, granted func() bool) *pc.Env {
+	rtcGlobal.mu.Lock()
+	n, prefs, override := rtcGlobal.net, rtcGlobal.defaults, rtcGlobal.override
+	rtcGlobal.mu.Unlock()
+	if prof != nil {
+		prefs = rtc.ParsePrefs(prof.Prefs().Extra(rtc.PrefsKey))
+	}
+	if override != nil {
+		prefs.Enabled = *override
+	}
+	if n == nil || !prefs.Enabled || u == nil || origin == "" {
+		return nil
+	}
+	originURL, err := url.Parse(origin)
+	if err != nil {
+		return nil
+	}
+	if !prefs.AllowInsecureContexts && !netload.IsPotentiallyTrustworthy(originURL) {
+		return nil
+	}
+	topURL, _ := url.Parse(top)
+	policy := func() rtc.Policy {
+		// Read preferences again when gathering/restarting ICE.
+		r := prefs
+		if prof != nil {
+			r = rtc.ParsePrefs(prof.Prefs().Extra(rtc.PrefsKey))
+		}
+		hasGrant := granted != nil && granted()
+		pol := r.BasePolicy(hasGrant, proxied(topURL))
+		restricted := false
+		if prof != nil {
+			store := prof.Prefs()
+			restricted = BlockLocalDevices(store, origin) || BlockLocalDevices(store, top)
+			cap := MediaPermission(store, top, PermissionCamera) == profile.ToggleAllow || MediaPermission(store, top, PermissionMicrophone) == profile.ToggleAllow
+			pol = r.BasePolicy(hasGrant || cap, proxied(topURL))
+		}
+		pol.AllowLoopback = !restricted && space == netload.AddressLoopback
+		pol.DisableMDNS = restricted
+		pol.Block = func(host string, port uint16, kind string) bool {
+			return rtcBlocked(space, host, port, kind, restricted, pol.IPHandling == rtc.ProxiedOnly)
+		}
+		return pol
+	}
+	return &pc.Env{Net: n, Clock: rtc.SystemClock, Policy: policy, Limits: rtc.DefaultLimits(), MDNS: rtcMDNS(n), Budget: rtc.NewBudget(processRTCBudget(), rtc.PageCaps(rtc.DefaultLimits()))}
 }

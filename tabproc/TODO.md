@@ -86,7 +86,7 @@
   missing in tab processes: the agent and the assistant (refused with
   an explanation: agent needs bounded commands to the tab's document),
   IndexedDB, the Cache API and service workers through the browser,
-  inspector, WebRTC and WebTransport. GPU and hardware video now have in-tab paths;
+  inspector and WebTransport. GPU and hardware video now have in-tab paths;
   the remaining parity work is listed below. Credentials: save
   offers need a top-level POST the broker carried (GET forms, script
   and single-page logins offer nothing; no failed-login suppression);
@@ -166,3 +166,15 @@
 - SelectedText, cancelable zoom wheels and context element references cross the
   browser-initiated bounded misc protocol. Selection replies are cut to the
   requested limit and dropped after a document changes.
+
+## WebRTC
+
+- Browser ICE relay implemented in host/rtc.go and tab/rtc.go. Real sandboxed
+  tests cover two peers, capture tracks and data channels, plus handle,
+  document, metadata destination, unselected-send and resource refusals.
+- TURN/proxy and mDNS use the existing ICE implementation but still need
+  dedicated cross-process interoperability tests. Live conferencing sites
+  have not been tested under the relay.
+- Polling and synchronous packet IPC add latency and allocation cost; use a
+  bounded shared packet ring if measurements require it. Very large stats
+  pages can fail the conservative JSON reservation limit.

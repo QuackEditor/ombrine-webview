@@ -221,6 +221,7 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
+	rtc          rtcService
 	translation  translationWatch
 	blobs        blobState
 	miscBusy     sync.Mutex
@@ -1044,6 +1045,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			defer t.releaseUpload(up)
 			t.fetch(q, s, r.Canceled())
 		}()
+	case proto.KRTC:
+		t.rtcRequest(m, r)
 	case proto.KCredentials:
 		t.credentialsMessage(m, r)
 	case proto.KTextInput:

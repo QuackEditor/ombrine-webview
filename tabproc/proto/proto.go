@@ -120,6 +120,7 @@ const (
 	KBlob
 	KTranslateChanged
 	KBlobDocument
+	KRTC // browser-owned ICE service
 )
 
 // Command ops (KCommand).

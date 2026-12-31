@@ -735,3 +735,31 @@ backend in this tree; hardware prompt/hint transport, reloading existing
 contexts after frame-only permission changes, full navigation state across
 policy swaps, and the local GPU
 context/staging budget need follow-up before declaring the parity gate met.
+
+### WebRTC transport
+
+A tab's PeerConnection uses `pc.Env.NewICE` to marshal ICE operations to
+`host/rtc.go`. The browser owns ICE, candidate resolution, STUN/TURN,
+UDP and TCP/TLS sockets, nomination and consent. Send has no address field:
+only the consent-checked selected pair can carry a tab's DTLS/SRTP traffic.
+DTLS, SRTP, SCTP, media tracks and codecs stay in the tab's existing stack;
+its capture and audio playback continue through the browser services.
+
+The browser derives document identity, ancestor security, profile settings,
+local-network policy and capture grants from its records. It applies the
+same engine RTC address and mDNS policy. Configured servers and remote ICE
+candidates are bounded, parsed by the existing ICE stack, and subject to
+those checks; they confer no general network capability. Document removal
+cancels the agent, and tab exit closes every remaining agent and socket.
+
+Each tab has a 64-job service queue and one service goroutine, separate
+from the host mux. At most 64 agents exist, with the existing browser-wide
+256-peer and 512-socket budget above them. Control operations are limited
+to 128/second, IPC operations to 12000/second, and traffic to 3 MiB/second
+per tab (including ICE/STUN/TURN writes). Each agent retains at most 256
+pending events and 64 MTU packets in the relay, in addition to the ICE
+stack's bounded candidate, pair and socket queues. Replies reserve worst
+case JSON escaping before encoding and fit 96 KiB; stats are paginated.
+The child polls a bounded batch every 10 ms; browser ICE timers and
+revocation continue even if the child stops polling. Restarting a tab
+creates fresh document-scoped environments and never reuses old handles.
