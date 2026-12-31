@@ -200,6 +200,7 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
+	ws      webSockets
 	storage widgetStorageState
 	o       Options
 	proc    *tabproc.Proc
@@ -833,6 +834,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.widgetStorage(m, r)
 	case proto.KProceed:
 		t.proceed(m, r) // interstitial.go
+	case proto.KWebSocket:
+		t.webSocket(m, r)
+	case proto.KWebSocketSend:
+		t.webSocketSend(m, r)
 	case proto.KFetch:
 		if m.ID == 0 {
 			// A fetch is a stream call: as a notification it would escape

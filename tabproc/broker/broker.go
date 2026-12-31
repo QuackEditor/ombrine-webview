@@ -243,6 +243,7 @@ type NetRequest struct {
 	Upload uint64
 }
 type Net struct {
+	wsOpen int // browser-owned WebSockets, including handshakes
 	// An app process is dedicated to one installation for its lifetime.
 	// nil is an ordinary web process and cannot receive app files.
 	app         *url.URL

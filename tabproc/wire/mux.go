@@ -617,3 +617,16 @@ func (m *Mux) control(v Msg) error {
 		return ErrProtocol
 	}
 }
+
+// AbortStream interrupts a write waiting for stream credit and sends a
+// terminal error. It is safe to call concurrently with Write or Close.
+// This lets browser resources end when their owning document is revoked,
+// even if an untrusted peer stops returning credit.
+func AbortStream(w StreamWriter, err error) error {
+	s, ok := w.(*sender)
+	if !ok {
+		return w.Close(err)
+	}
+	s.r.cancel()
+	return s.Close(err)
+}

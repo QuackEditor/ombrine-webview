@@ -38,14 +38,14 @@ const (
 // page's byte budget, which undelivered messages and queued sends are
 // charged to).
 const (
-	wsMaxMessage     = 64 << 20  // incoming message (close 1009 beyond)
-	wsMaxQueued      = 128 << 20 // bufferedAmount not yet written: the socket fails beyond
-	wsMaxSendFrames  = 4096      // includes the frame being written
-	wsFrameCharge    = 64        // queue node with padding and small payload rounding
-	wsMaxPending     = 16 << 20  // undelivered incoming bytes: reading pauses beyond
-	wsMaxPendingMsgs = 256       // undelivered incoming messages: reading pauses beyond
-	wsReadChunk      = 64 << 10  // payload read granularity (buffers grow with received data)
-	wsWriteChunk     = 32 << 10  // masking buffer of an outgoing frame
+	wsMaxMessage     = netload.WebSocketMaxMessage // incoming message (close 1009 beyond)
+	wsMaxQueued      = 128 << 20                   // bufferedAmount not yet written: the socket fails beyond
+	wsMaxSendFrames  = 4096                        // includes the frame being written
+	wsFrameCharge    = 64                          // queue node with padding and small payload rounding
+	wsMaxPending     = 16 << 20                    // undelivered incoming bytes: reading pauses beyond
+	wsMaxPendingMsgs = 256                         // undelivered incoming messages: reading pauses beyond
+	wsReadChunk      = 64 << 10                    // payload read granularity (buffers grow with received data)
+	wsWriteChunk     = 32 << 10                    // masking buffer of an outgoing frame
 	wsBudgetWait     = 30 * time.Second
 	wsConnectTimeout = 30 * time.Second
 	wsCloseTimeout   = 5 * time.Second
@@ -93,6 +93,7 @@ type wsConn struct {
 	wake      chan struct{}
 	closing   bool // close frame queued
 	conn      net.Conn
+	remote    netload.WebSocketMessages
 	cancel    context.CancelFunc
 	shutdown  bool
 	stopped   chan struct{} // closed by abort
@@ -227,6 +228,7 @@ func (c *wsConn) abort() {
 	c.head, c.tail, c.pong = nil, nil, nil
 	c.sendHeld, c.queued, c.outstanding = 0, 0, 0
 	conn := c.conn
+	remote := c.remote
 	if c.closeTimer != nil {
 		c.closeTimer.Stop()
 		c.closeTimer = nil
@@ -235,6 +237,9 @@ func (c *wsConn) abort() {
 	c.nb.uncharge(held)
 	if c.cancel != nil {
 		c.cancel()
+	}
+	if remote != nil {
+		remote.Close()
 	}
 	if conn != nil {
 		conn.Close()
@@ -536,6 +541,10 @@ func (w *Window) wsConnect(ws *webSocket, rec *urlRec, protocols []string) {
 		// fails and the writer sees shutdown)
 		stop := context.AfterFunc(w.ctx, wc.abort)
 		defer stop()
+		if ld.Remote != nil {
+			w.wsRemote(ws, wc, ctx, ld, wr, fail)
+			return
+		}
 		// netload dials with the page's network policy: Mixed Content,
 		// HSTS, bad ports, local network access on the connected IP, the
 		// proxy, and a bounded handshake (netload/websocket.go)
@@ -608,6 +617,10 @@ func (w *Window) wsConnect(ws *webSocket, rec *urlRec, protocols []string) {
 }
 
 func (w *Window) wsWriter(ws *webSocket, wc *wsConn, conn net.Conn, defl netload.WebSocketDeflate) {
+	wc.writeLoop(conn, defl, func(n int64) { w.Post("websocket", func() { ws.buffered -= n }) })
+}
+
+func (wc *wsConn) writeLoop(conn net.Conn, defl netload.WebSocketDeflate, sent func(int64)) {
 	var def *wsDeflater
 	if defl.Enabled {
 		def = newWSDeflater(defl)
@@ -627,13 +640,13 @@ func (w *Window) wsWriter(ws *webSocket, wc *wsConn, conn net.Conn, defl netload
 		}
 		f := wc.popLocked()
 		wc.mu.Unlock()
-		if err := wc.writeQueued(conn, def, f); err != nil {
+		err := wc.writeQueued(conn, def, f)
+		if err != nil {
 			wc.abort()
 			return
 		}
-		if f.op < 8 && len(f.payload) > 0 {
-			n := int64(len(f.payload))
-			w.Post("websocket", func() { ws.buffered -= n })
+		if f.op < 8 && len(f.payload) > 0 && sent != nil {
+			sent(int64(len(f.payload)))
 		}
 	}
 }
@@ -723,7 +736,7 @@ func writeWSFrame(conn net.Conn, op byte, rsv1 bool, payload []byte) error {
 
 var errWSProtocol = errors.New("websocket protocol error")
 
-func (w *Window) wsReader(ws *webSocket, wc *wsConn, conn net.Conn, br *bufio.Reader, defl netload.WebSocketDeflate) {
+func (wc *wsConn) readMessages(conn net.Conn, br *bufio.Reader, defl netload.WebSocketDeflate, message func([]byte, byte, *netCharge), finish func(bool, int, string, bool)) {
 	defer wc.abort()
 	var msg []byte
 	var msgCharged int64 // bytes of msg charged to the page budget
@@ -739,7 +752,7 @@ func (w *Window) wsReader(ws *webSocket, wc *wsConn, conn net.Conn, br *bufio.Re
 	}
 	closeConn := func(clean bool, code int, reason string, withError bool) {
 		wc.abort()
-		w.Post("websocket", func() { w.wsFinish(ws, clean, code, reason, withError) })
+		finish(clean, code, reason, withError)
 	}
 	failProto := func(code int) {
 		payload := make([]byte, 2)
@@ -887,42 +900,8 @@ func (w *Window) wsReader(ws *webSocket, wc *wsConn, conn net.Conn, br *bufio.Re
 			// script has received it, or when the bytes are garbage (a
 			// task dropped because the window closed)
 			charge := &netCharge{b: wc.nb, n: msgCharged}
-			if len(data) > 0 {
-				runtime.AddCleanup(&data[0], (*netCharge).release, charge)
-			}
 			msgCharged = 0
-			size := int64(len(data))
-			wc.mu.Lock()
-			wc.pendBytes += size
-			wc.pendMsgs++
-			wc.mu.Unlock()
-			w.Post("websocket", func() {
-				defer wc.delivered(size)
-				keep := false // a Blob holds the bytes: they stay charged
-				defer func() {
-					if !keep {
-						charge.release()
-					}
-				}()
-				if ws.state != wsOpen {
-					return
-				}
-				var v js.Value
-				if typ == 1 {
-					v = Str(string(data))
-				} else if ws.binaryType == "arraybuffer" {
-					// data is this message's own buffer: no copy (the JS
-					// heap accounts for it from now on)
-					v = w.rt.NewArrayBuffer(data).Value()
-				} else {
-					// the Blob keeps data outside the JS heap: the charge
-					// lasts until the bytes are garbage (chargeBuf's
-					// cleanup), as for fetch().then(r => r.blob())
-					v = w.newBlob(&blobData{data: data})
-					keep = true
-				}
-				w.FireEventData(ws, "message", "MessageEvent", false, false, &EventData{Origin: wsOrigin(ws.url), Values: map[string]js.Value{"data": v, "source": js.Null, "ports": w.NewArray()}})
-			})
+			message(data, typ, charge)
 		case 8:
 			code, reason := 1005, ""
 			if len(payload) >= 2 {
@@ -985,4 +964,48 @@ func wsOrigin(u string) string {
 		return rec.Origin()
 	}
 	return ""
+}
+
+func (w *Window) wsDeliver(ws *webSocket, wc *wsConn, data []byte, typ byte, charge *netCharge) {
+	if len(data) > 0 {
+		runtime.AddCleanup(&data[0], (*netCharge).release, charge)
+	}
+	size := int64(len(data))
+	wc.mu.Lock()
+	wc.pendBytes += size
+	wc.pendMsgs++
+	wc.mu.Unlock()
+	w.Post("websocket", func() {
+		defer wc.delivered(size)
+		keep := false // a Blob holds the bytes: they stay charged
+		defer func() {
+			if !keep {
+				charge.release()
+			}
+		}()
+		if ws.state != wsOpen {
+			return
+		}
+		var v js.Value
+		if typ == 1 {
+			v = Str(string(data))
+		} else if ws.binaryType == "arraybuffer" {
+			// data is this message's own buffer: no copy (the JS
+			// heap accounts for it from now on)
+			v = w.rt.NewArrayBuffer(data).Value()
+		} else {
+			// the Blob keeps data outside the JS heap: the charge
+			// lasts until the bytes are garbage (chargeBuf's
+			// cleanup), as for fetch().then(r => r.blob())
+			v = w.newBlob(&blobData{data: data})
+			keep = true
+		}
+		w.FireEventData(ws, "message", "MessageEvent", false, false, &EventData{Origin: wsOrigin(ws.url), Values: map[string]js.Value{"data": v, "source": js.Null, "ports": w.NewArray()}})
+	})
+}
+
+func (w *Window) wsReader(ws *webSocket, wc *wsConn, conn net.Conn, br *bufio.Reader, defl netload.WebSocketDeflate) {
+	wc.readMessages(conn, br, defl, func(data []byte, typ byte, charge *netCharge) { w.wsDeliver(ws, wc, data, typ, charge) }, func(clean bool, code int, reason string, withError bool) {
+		w.Post("websocket", func() { w.wsFinish(ws, clean, code, reason, withError) })
+	})
 }

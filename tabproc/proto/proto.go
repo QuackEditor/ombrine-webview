@@ -91,6 +91,8 @@ const (
 	KSelectSheet           // notify (tab to parent): SelectSheet, a touch <select> list (sheet.go)
 	KPickerSheet           // notify (tab to parent): PickerSheet, a touch date/time/color picker (sheet.go)
 	KSheetDone             // notify (parent to tab): SheetDone, the user's choice in a sheet (sheet.go)
+	KWebSocket             // stream call (tab to parent): WebSocketOpen; the stream carries the handshake, then message records (websocket.go)
+	KWebSocketSend         // call (tab to parent): WebSocketSend, a bounded message chunk, answered once taken (websocket.go)
 )
 
 // Command ops (KCommand).

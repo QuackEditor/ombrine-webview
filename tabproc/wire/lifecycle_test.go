@@ -360,3 +360,40 @@ func TestSmallReads(t *testing.T) {
 		t.Fatalf("read %d bytes, want %d", got, total)
 	}
 }
+
+func TestAbortStreamBlockedCredit(t *testing.T) {
+	a, b := net.Pipe()
+	stream := make(chan StreamWriter, 1)
+	done := make(chan error, 1)
+	server := NewMux(NewStreamConn(a), func(_ Msg, r Responder) {
+		s := r.Stream()
+		stream <- s
+		_, err := s.Write(make([]byte, 4096))
+		done <- err
+	}, MuxOptions{Window: 1024})
+	defer server.Close()
+	client := NewMux(NewStreamConn(b), nil, MuxOptions{Window: 1024})
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, body, err := client.CallStream(ctx, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	s := <-stream
+	if err := AbortStream(s, context.Canceled); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("write completed without credit")
+		}
+	case <-ctx.Done():
+		t.Fatal("abort did not interrupt write")
+	}
+	if _, err = io.ReadAll(body); err == nil {
+		t.Fatal("missing terminal error")
+	}
+}
