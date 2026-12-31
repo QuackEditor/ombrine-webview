@@ -131,14 +131,14 @@ func (t *Tree) overflowOf(b *Box, depth int, pos ovPos) geom4 {
 	if b.vert != vertNone {
 		kpos.ckX, kpos.ckY = false, false
 	}
-	if b.vert != vertNone || (hasTransform(b.Style) && b.kind != kindInline && b.kind != kindText) {
+	if b.vert != vertNone || t.ovHasTransform(b) {
 		kpos.absOK = false
 	}
 	var content geom4
 	for _, c := range b.Kids {
 		cpos := ovPos{sc: kpos.sc, x: kpos.x + c.X, y: kpos.y + c.Y, ckX: kpos.ckX, ckY: kpos.ckY,
 			ax: kpos.ax + c.X, ay: kpos.ay + c.Y, absOK: kpos.absOK}
-		transformed := hasTransform(c.Style) && c.kind != kindInline && c.kind != kindText
+		transformed := t.ovHasTransform(c)
 		if transformed {
 			cpos.ckX, cpos.ckY = false, false
 		}
@@ -399,7 +399,7 @@ func (t *Tree) replayOvEsc(b *Box, pos ovPos) bool {
 		if co.empty() {
 			continue
 		}
-		if hasTransform(c.Style) && c.kind != kindInline && c.kind != kindText {
+		if t.ovHasTransform(c) {
 			m := t.ovTransform(c)
 			r := m.TransformRect(geom.Rect{Min: geom.Pt(co.x0, co.y0), Max: geom.Pt(co.x1, co.y1)})
 			co = geom4{r.Min.X, r.Min.Y, r.Max.X, r.Max.Y}
@@ -412,21 +412,66 @@ func (t *Tree) replayOvEsc(b *Box, pos ovPos) bool {
 
 // ovTransform is c's transform as scrollable overflow counts it: its
 // base (un-animated) transform while a running animation or transition
-// drives it (style.Resolver.TransformBase). A turning loading spinner
-// then neither changes its scroller's scroll range every frame nor makes
-// a scroller of a container it barely overflows when rotated (each such
-// change laid the page out again and repainted the whole scroller); the
-// next layout after the animation ends counts the final transform.
+// drives it (style.Resolver.TransformBase). A turning loading spinner then neither changes its
+// scroller's scroll range every frame nor makes a scroller of a container
+// it barely overflows when rotated (each such change laid the page out
+// again and repainted the whole scroller). When the animation settles,
+// the timeline reports it (anim Timeline.TakeTransformSettled) and the
+// engine lays the document out again, counting the final transform.
 func (t *Tree) ovTransform(c *Box) geom.Matrix {
-	if t.r != nil && t.r.TransformBase != nil && c.Node != nil {
-		if base, ok := t.r.TransformBase(c.Node); ok && base != nil {
-			if !hasTransform(base) {
-				return geom.Identity
-			}
-			return styleTransform(c, base)
+	if base, ok := t.ovBaseStyle(c); ok && base != nil {
+		if !hasTransform(base) {
+			return geom.Identity
 		}
+		return styleTransform(c, base)
 	}
 	return localTransform(c)
+}
+
+// ovHasTransform reports whether box c counts in scrollable overflow
+// through a transform: its own, or its base transform while an animation
+// drives it (even through transform: none).
+func (t *Tree) ovHasTransform(c *Box) bool {
+	if c.kind == kindInline || c.kind == kindText {
+		return false
+	}
+	if base, ok := t.ovBaseStyle(c); ok && base != nil {
+		return hasTransform(base)
+	}
+	return hasTransform(c.Style)
+}
+
+// ovBaseStyle returns c's base style when a running animation or
+// transition drives its transform (style.Resolver.TransformBase); boxes
+// whose style names no animation or transition are not looked up.
+func (t *Tree) ovBaseStyle(c *Box) (*css.ComputedStyle, bool) {
+	cs := c.Style
+	if t.r == nil || t.r.TransformBase == nil || c.Node == nil || cs == nil || !mayAnimate(cs) {
+		return nil, false
+	}
+	return t.r.TransformBase(c.Node)
+}
+
+// mayAnimate reports whether style cs can have running animations or
+// transitions: an animation name other than none, or a transition with a
+// positive duration or delay.
+func mayAnimate(cs *css.ComputedStyle) bool {
+	for _, n := range cs.AnimationName {
+		if n != "none" {
+			return true
+		}
+	}
+	for _, d := range cs.TransitionDuration {
+		if d > 0 {
+			return true
+		}
+	}
+	for _, d := range cs.TransitionDelay {
+		if d > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // localTransform returns c's transform in its own border-box coordinates.

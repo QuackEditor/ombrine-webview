@@ -107,7 +107,7 @@ func (tc *tileCache) own(b *tileBand, full bool, cp *compositor) {
 	}
 	old := b.img
 	if old.Rect.Empty() { // (emptyBand)
-		b.img, b.shared = image.NewRGBA(image.Rect(0, 0, tc.w, tileBandDev)), false
+		b.img, b.shared = tc.bandImage(), false
 		return
 	}
 	b.img = tc.takeRetired(old.Rect, cp)

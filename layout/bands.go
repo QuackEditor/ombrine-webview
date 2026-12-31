@@ -1453,6 +1453,7 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 		if !ok || doc == nil || !svgFollowRefs {
 			return false
 		}
+		id = svgUnescapeID(id) // (as the renderer looks it up)
 		x := doc.GetElementByID(id)
 		h.ws(id)
 		if x == nil {
@@ -1587,6 +1588,39 @@ func svgDocRef(doc *dom.Document, u string) string {
 		return u[i:]
 	}
 	return u
+}
+
+// svgUnescapeID percent-decodes a fragment id as the SVG renderer does
+// (svg unescapeID: "%63p" names the element with id "cp").
+func svgUnescapeID(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	hex := func(c byte) (byte, bool) {
+		switch {
+		case c >= '0' && c <= '9':
+			return c - '0', true
+		case c >= 'a' && c <= 'f':
+			return c - 'a' + 10, true
+		case c >= 'A' && c <= 'F':
+			return c - 'A' + 10, true
+		}
+		return 0, false
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			hi, ok1 := hex(s[i+1])
+			lo, ok2 := hex(s[i+2])
+			if ok1 && ok2 {
+				b.WriteByte(hi<<4 | lo)
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 // svgFragment returns the id of a same-document reference: "#id",

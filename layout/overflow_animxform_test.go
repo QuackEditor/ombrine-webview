@@ -19,7 +19,7 @@ func TestOverflowAnimatedTransformBase(t *testing.T) {
 	src := `<!doctype html><style>
 body{margin:0}
 #sc{overflow:auto;width:200px;height:100px}
-#sp{width:100px;height:100px;transform:rotate(45deg)}
+#sp{width:100px;height:100px;transform:rotate(45deg);animation:spin 1s infinite}
 </style><div id=sc><div id=sp></div></div>`
 	for _, animated := range []bool{false, true} {
 		doc := html.ParseString(src, html.ParseOptions{})

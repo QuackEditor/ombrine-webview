@@ -62,6 +62,10 @@ type Timeline struct {
 
 	res *style.Resolver
 
+	// xformSettled: a transform animation or transition stopped running
+	// since TakeTransformSettled last reported (compose)
+	xformSettled bool
+
 	// elems are the elements with animations, transitions or an effect;
 	// order lists those Update must visit (live or pending), in the order
 	// they became active (event order within a frame).
@@ -396,13 +400,25 @@ func (tl *Timeline) LiveTransformBase(n *dom.Node) (base *css.ComputedStyle, ok 
 	if st == nil || !st.live || st.base == nil {
 		return nil, false
 	}
-	for _, p := range st.props {
-		switch p {
-		case "transform", "translate", "rotate", "scale":
-			return st.base, true
-		}
+	if drivesTransform(st.props) {
+		return st.base, true
 	}
 	return nil, false
+}
+
+// TakeTransformSettled reports whether a running animation or transition
+// of a transform stopped running since the last call (and resets it).
+// Layout counted such elements in scrollable overflow with their base
+// transform (LiveTransformBase) and has to count the final one: the
+// caller lays the document out again, as the settled style may compare
+// equal to the last animated one.
+func (tl *Timeline) TakeTransformSettled() bool {
+	if tl == nil {
+		return false
+	}
+	v := tl.xformSettled
+	tl.xformSettled = false
+	return v
 }
 
 // Animated reports whether n currently has animated values.
@@ -671,6 +687,7 @@ func atTF(l []css.TimingFunction, i int) css.TimingFunction {
 func (tl *Timeline) compose(n *dom.Node, st *elemState) bool {
 	base := st.base
 	oldProps, oldAnimated := st.props, st.animated
+	wasXform := st.live && drivesTransform(oldProps)
 	if base == nil || len(st.anims) == 0 && len(st.trans) == 0 {
 		st.props, st.animated, st.inher, st.live = nil, nil, false, false
 		return len(oldProps) > 0
@@ -746,7 +763,28 @@ func (tl *Timeline) compose(n *dom.Node, st *elemState) bool {
 	if len(props) == 0 && len(oldProps) == 0 {
 		return false
 	}
+	if wasXform && !(st.live && drivesTransform(props)) {
+		// layout counted the element with its base transform while the
+		// animation ran (LiveTransformBase): report it changed when it
+		// settles, even on the value it already showed (a forwards fill),
+		// and ask for a relayout (TakeTransformSettled), so that
+		// overflow counts the final transform
+		tl.xformSettled = true
+		return true
+	}
 	return !sameEffect(oldProps, oldAnimated, props, out)
+}
+
+// drivesTransform reports whether props include a transform property
+// (transform, translate, rotate or scale).
+func drivesTransform(props []string) bool {
+	for _, p := range props {
+		switch p {
+		case "transform", "translate", "rotate", "scale":
+			return true
+		}
+	}
+	return false
 }
 
 func sameEffect(p1 []string, s1 *css.ComputedStyle, p2 []string, s2 *css.ComputedStyle) bool {

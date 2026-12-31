@@ -33,6 +33,11 @@ func (ds *docState) updateAnimations() bool {
 	ds.resGen++
 	// styles only: the layout tree is reused (render.go)
 	ds.animGen++
+	if ds.anim.TakeTransformSettled() {
+		// a relayout (resGen alone): scrollable overflow counted the
+		// base transform while the animation ran (layout ovTransform)
+		ds.resGen++
+	}
 	return true
 }
 

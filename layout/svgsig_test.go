@@ -156,3 +156,29 @@ func TestSVGSigStylesByValue(t *testing.T) {
 		t.Errorf("signatures changed with equal content: %v -> %v", s0, s1)
 	}
 }
+
+// TestSVGSigEscapedClipReference checks that a clip-path reference with a
+// percent-escaped id (resolved against the document URL, with a different
+// base URL) is followed as the renderer resolves it. Adapted from a
+// reproduction written by Codex (GPT-6.1 Sol).
+func TestSVGSigEscapedClipReference(t *testing.T) {
+	doc := html.ParseString(`<!doctype html><base href="https://example.test/base"><style>.cl{clip-path:url(https://example.test/page#%63p)}</style><svg style="display:none"><defs><clipPath id="cp"><rect id="cr" width="5" height="5"/></clipPath></defs></svg><svg id="icon" width="40" height="40"><g class="cl"><rect width="40" height="40" fill="red"/></g></svg>`, html.ParseOptions{})
+	doc.URL = "https://example.test/page"
+	r := style.NewResolver(doc)
+	vp := Viewport{W: 400, H: 300, DPR: 1}
+	r.SetMedia(css.MediaEnv{Width: 400, Height: 300, DPR: 1})
+	doc.AddObserver(r.NoteMutation)
+	tr := Layout(doc, r, resource.Null{}, vp)
+	cur := tr
+	doc.AddObserver(func(rec dom.MutationRecord) { cur.NoteMutation(rec) })
+	vs := tr.VolatileItems()
+	if len(vs) == 0 {
+		t.Fatal("no volatile items")
+	}
+	sig := vs[0].Sig
+	doc.GetElementByID("cr").SetAttribute("width", "30")
+	next := Relayout(tr, doc, r, resource.Null{}, vp)
+	if got := next.VolatileItems()[0].Sig; sig != 0 && got == sig {
+		t.Errorf("clip geometry changed but the signature stayed %x", got)
+	}
+}
