@@ -344,7 +344,8 @@ if [ "${1:-}" = sign-catalog ]; then
 	out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
 	if [ -n "$apps" ]; then
 		[ -z "$in" ] || die "give -in or -apps, not both"
-		[ -d "$apps" ] && [ -f "$seed" ] || die "-apps needs a directory and -seed FILE"
+		[ -d "$apps" ] || die "-apps $apps: no such directory (the apps folder of a clone of ombrine/apps)"
+		[ -f "$seed" ] || die "-seed ${seed:-FILE}: no such file (create it once: go run ./cmd/appcatalog seed -out FILE)"
 		apps=$(cd "$apps" && pwd)
 		seed=$(cd "$(dirname "$seed")" && pwd)/$(basename "$seed")
 		if [ -n "$prev" ]; then
