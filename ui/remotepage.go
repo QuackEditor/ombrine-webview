@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"browser/a11y"
 	"browser/engine"
 	"browser/internal/androidenv"
 	"browser/internal/ddgsearch"
@@ -67,7 +68,8 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
-	sheet remoteSheet // remotepage_textinput.go
+	axMirror *a11y.Mirror // under mu
+	sheet    remoteSheet  // remotepage_textinput.go
 	// mediaMu orders media session reports with the crash's "none"
 	// (remotepage_media.go): a report that passed its check is queued
 	// before the crash's.
@@ -197,9 +199,10 @@ func (p *remotePage) start() error {
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
-		ConfirmProceed:   p.confirmProceed,                           // proceed.go
-		OnChooseFiles:    p.chooseFiles,                              // remotepage_files.go
-		OnTextInputState: p.textInputState, OnCaretRect: p.caretRect, // remotepage_textinput.go
+		ConfirmProceed:       p.confirmProceed, // proceed.go
+		OnChooseFiles:        p.chooseFiles,    // remotepage_files.go
+		OnAccessibilityFocus: p.cfg.OnAccessibilityFocus,
+		OnTextInputState:     p.textInputState, OnCaretRect: p.caretRect, // remotepage_textinput.go
 		OnSelectSheet: p.selectSheetFn(), OnPickerSheet: p.pickerSheetFn(), // remotepage_textinput.go
 		Display:   disp,
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
@@ -235,6 +238,7 @@ func (p *remotePage) start() error {
 		return nil
 	}
 	p.tab, p.crashed, p.st, p.tabGen = t, nil, proto.State{}, gen
+	t.SetAccessibility(p.axMirror)
 	if d := p.disp; !equalDisplay(d, disp) {
 		go t.SetDisplay(d) // changed while the process started
 	}
@@ -785,6 +789,7 @@ func (p *remotePage) restart(u string, from *openerRef) {
 		return
 	}
 	if old != nil {
+		old.SetAccessibility(nil) // finish mirror ownership before installing the replacement
 		go old.Close()
 	}
 	p.endMenus()

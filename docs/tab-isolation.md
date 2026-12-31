@@ -620,3 +620,29 @@ it, terminates the discarded process, and restores history and scroll in a new
 process. For now, edited controls, selects, media and custom history state keep a
 remote tab live; their full state transport remains to be implemented. Remote
 `Do` supplies this detached discard snapshot, not an arbitrary live DOM proxy.
+
+### Accessibility transport
+
+The UI attaches the tab's browser-owned Mirror only while the accessibility
+hub is active. The child's existing engine tree builder publishes incremental
+updates through a Mirror observer; actions go back to that child by subscription
+and document epoch. A restart reattaches the remembered subscription with a
+fresh engine tree. No child-selected TreeID enters the browser hub.
+
+The host validates transactions on a dedicated worker with a four-message inbox;
+the mux worker only queues bounded payloads. Limits: 128 KiB minus the wire header per message, 8192
+bytes per string, 4096 nodes, depth 64, and 4 MiB of retained node accounting
+(four times JSON size plus 1024 bytes per node). Candidate and published copies and the
+inbox have additional bounded overhead. A burst of four updates is allowed,
+then one every 30 ms; the engine normally publishes every 40 ms. Malformed,
+oversized or sustained flooding updates end that tab, never partially change
+the published tree. IDs, parent/child reciprocity, connectivity, cycles,
+relations, roles, state bits, focus and document epochs are checked.
+
+The browser alone grafts the Mirror under its WebView. Chrome-only roles and
+child-tree grafts are refused. Names, roles, states and announcements are
+the page's, as in one process: the WebView node above them is what tells
+assistive technology they are page content. The document URL is the
+browser's record, not the tab's. Bounds are clipped to the host viewport and again
+to the browser's window clip, including after layout changes without a new
+child update. Remote text geometry queries remain unavailable.

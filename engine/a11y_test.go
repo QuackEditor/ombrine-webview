@@ -158,3 +158,22 @@ func TestAccessibilityOffWhenDetached(t *testing.T) {
 		}
 	})
 }
+
+// A detached source's pending timer must neither suppress the first refresh
+// of its replacement nor clear the replacement's pending timer.
+func TestAccessibilityReattachPendingTimer(t *testing.T) {
+	tp := loadPage(t, `<h1>Reattached</h1>`)
+	hub := a11y.NewHub()
+	first, second := hub.NewTree(), hub.NewTree()
+	tp.SetAccessibility(first)
+	a11yWait(t, "initial accessibility tree", func() bool { return first.Len() > 0 })
+	tp.do(func(d *Doc) {
+		p := d.ds.p
+		p.ax.last = time.Now()
+		p.ax.timerSet = false
+		p.a11ySchedule(5 * time.Millisecond)
+		p.setAccessibility(nil)
+		p.setAccessibility(second)
+	})
+	a11yWait(t, "replacement accessibility tree", func() bool { return second.Len() > 0 })
+}

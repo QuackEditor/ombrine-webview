@@ -87,7 +87,7 @@
   an explanation: agent needs bounded commands to the tab's document),
   IndexedDB, the Cache API and service workers through the browser,
   cross-tab blob: URLs, reader mode, the PDF viewer's zoom and save,
-  desktop site, spellcheck, translation, inspector, accessibility,
+  desktop site, spellcheck, translation, inspector,
   WebRTC, WebTransport, GPU and hardware video. Credentials: save
   offers need a top-level POST the broker carried (GET forms, script
   and single-page logins offer nothing; no failed-login suppression);
@@ -97,6 +97,10 @@
   password generation and address autofill are missing. The
   error page record (broker/failure.go) holds only the newest
   top-level navigation.
+- Accessibility now transports bounded incremental engine updates and actions.
+  Remote text geometry queries (TextQuerier.CharRects/OffsetAt) are not yet
+  transported. Accessibility exceeding the transport budget currently ends
+  the tab; a bounded engine-side projection would preserve large pages.
 - CSP connect-src (fetch, WebSocket) is applied in the tab only; the
   broker could keep each document's policy and check it too.
 - Fetches of an opaque https document go to netload with about:blank

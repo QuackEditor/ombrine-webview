@@ -69,6 +69,7 @@ func (p *Page) setAccessibility(m *a11y.Mirror) {
 	}
 	p.a11yDetachAll()
 	st.gen++
+	st.timerSet = false // a timer for the detached source cannot refresh this mirror
 	st.m = m
 	st.tree = nil
 	st.top = nil
@@ -286,8 +287,8 @@ func (p *Page) a11ySchedule(d time.Duration) {
 	gen := st.gen
 	time.AfterFunc(d, func() {
 		p.post("a11y-sync", func() {
-			st.timerSet = false
 			if st.gen == gen {
+				st.timerSet = false
 				p.a11yStep()
 			}
 		})

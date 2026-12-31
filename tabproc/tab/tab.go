@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"browser/a11y"
 	"browser/download"
 	"browser/engine"
 	"browser/netload"
@@ -87,6 +88,8 @@ type navToken struct {
 const maxNavTokens = 16
 
 type tab struct {
+	axMirror     *a11y.Mirror
+	axSession    uint64
 	credentialMu sync.Mutex
 	conditional  map[uint64]*conditionalCredential
 	downloadsMu  sync.Mutex
@@ -123,6 +126,8 @@ type tab struct {
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
 	<-t.muxReady // t.mux is set (the mux may deliver before NewMux returns)
 	switch m.Kind {
+	case proto.KAccessibility, proto.KAccessibilityAction:
+		t.accessibility(m)
 	case proto.KLifecycle, proto.KConfirmClose, proto.KStopScript, proto.KStopOOM, proto.KDiscard:
 		t.lifecycle(m, r)
 	case proto.KDownloadBody:

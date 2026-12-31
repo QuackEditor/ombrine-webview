@@ -40,7 +40,10 @@ import (
 
 // Options describe a tab.
 type Options struct {
-	Credentials engine.Config // browser-only vault and prompt callbacks
+	// OnAccessibilityFocus moves browser focus to content after an AT action.
+	// Like engine.Config callbacks, it must queue UI work without blocking.
+	OnAccessibilityFocus func()
+	Credentials          engine.Config // browser-only vault and prompt callbacks
 
 	// SearchEndpoint overrides about:search's endpoint (tests; ""
 	// for DuckDuckGo's, internal/ddgsearch).
@@ -211,6 +214,7 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
+	ax           accessibilityState
 	unloadActive atomic.Bool
 	life         lifecycle
 
@@ -427,6 +431,7 @@ func Start(o Options) (*Tab, error) {
 		t.errMu.Unlock()
 		t.endPointerLock(true) // the ended tab's lock and fullscreen, for good (pointerlock.go)
 		t.endFullscreen(true)
+		t.stopAccessibility() // clear before a replacement process can bind the mirror
 		if e.Reason != ExitClosed && o.OnExit != nil {
 			o.OnExit(e)
 		}
@@ -583,6 +588,7 @@ func (t *Tab) Close() {
 		t.life.mu.Unlock()
 		t.failAs(ExitClosed, errors.New("host: closed"))
 		t.mux.Close()
+		t.stopAccessibility()
 		<-t.proc.Done()
 		<-t.exitDone
 		t.life.callbacks.Wait()
@@ -792,6 +798,8 @@ func (t *Tab) Resize(ctx context.Context, w, h int) error {
 
 func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 	switch m.Kind {
+	case proto.KAccessibility:
+		t.accessibility(m)
 	case proto.KFrameGone:
 		id, err := proto.DecodeFrameGone(m.Payload)
 		if err != nil {

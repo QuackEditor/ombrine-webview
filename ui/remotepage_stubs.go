@@ -4,7 +4,6 @@
 package ui
 
 import (
-	"browser/a11y"
 	"browser/engine"
 	"browser/platform"
 )
@@ -33,8 +32,6 @@ func (p *remotePage) ScreenChanged() {}
 
 func (p *remotePage) SelectInspectedElement(id string, target *engine.Page, generation uint64, ref string) {
 }
-
-func (p *remotePage) SetAccessibility(m *a11y.Mirror) {}
 
 func (p *remotePage) SetDesktopSite(on bool) {}
 

@@ -107,6 +107,8 @@ const (
 	KReloadNotice          // notify: reload notice, tab to browser
 	KRefreshPrivacy        // notify: browser filter engine changed
 	KCredentials           // bounded browser credential service
+	KAccessibility         // notify: browser subscription / tab incremental update
+	KAccessibilityAction   // notify: browser action for a subscription and document epoch
 
 )
 
