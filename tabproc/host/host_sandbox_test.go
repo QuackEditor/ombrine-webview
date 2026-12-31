@@ -35,7 +35,7 @@ func TestMain(m *testing.M) {
 
 func skipUnavailable(t *testing.T) {
 	t.Helper()
-	if _, why := helper.Available(false); why != "" {
+	if _, why := helper.Available(testRequire == sandbox.Reduced); why != "" {
 		t.Skip(why)
 	}
 }
