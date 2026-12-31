@@ -219,6 +219,12 @@ func (t *Txn) Commit(sync bool) error {
 			}
 		}
 	}
+	if f.mirror != nil && t.kvt.Size() > 0 {
+		if t.kvt.Size() > ReplicaLimit || !f.mirror(d.name, t.kvt.Batch()) {
+			t.abortLocked()
+			return errorf("UnknownError", "Could not save this app's data. Reopen the app and try again.")
+		}
+	}
 	// schema changes are always made durable
 	if err := t.kvt.Commit(sync || t.mode == VersionChange); err != nil {
 		t.kvt = nil // rolled back by kv

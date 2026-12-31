@@ -128,7 +128,9 @@ type Bucket struct {
 
 // protected reports whether eviction will not reclaim the bucket's
 // space (m.mu held).
-func (b *Bucket) protected() bool { return b.persisted || b.active }
+func (b *Bucket) protected() bool {
+	return b.persisted || b.active || isWidgetOrigin(b.key.Origin) // widget data is never evicted
+}
 
 // update applies fn to b's accounting fields, keeping the manager's sums
 // right (m.mu held).
@@ -311,13 +313,15 @@ func (b *Bucket) estimateQuota() int64 {
 		// in-memory (private) profiles report what a persistent profile
 		// on a common disk reports, so that navigator.storage.estimate()
 		// does not tell sites that the window is private; the smaller
-		// MemoryBucketQuota is still enforced at commit
-		return MaxBucketQuota
+		// MemoryBucketQuota is still enforced at commit; widgets are
+		// told their own cap
+		return b.widgetCap(MaxBucketQuota)
 	}
 	m.mu.Lock()
 	total, own := m.total, b.usage
 	m.mu.Unlock()
 	per, global := m.limits(total)
+	per = b.widgetCap(per)
 	return effectiveQuota(per, global, total-own)
 }
 
@@ -355,7 +359,7 @@ func (b *Bucket) partQuota(part storagePart) int64 {
 		if part != partSW {
 			other += b.detachedSWUsage()
 		}
-		q := MemoryBucketQuota - other
+		q := b.widgetCap(MemoryBucketQuota) - other
 		if q < 1 {
 			q = 1
 		}
@@ -375,11 +379,26 @@ func (b *Bucket) partQuota(part storagePart) int64 {
 	}
 	m.mu.Unlock()
 	per, global := m.limits(total)
+	per = b.widgetCap(per)
 	q := effectiveQuota(per, global, protected) - other
 	if q < 1 {
 		q = 1
 	}
 	return q
+}
+
+// widgetCap lowers a per-bucket quota for a widget's bucket
+// (docs/widgets.md): WidgetDataQuota for an offline widget, and 1 byte
+// (no IndexedDB, Cache API or service worker storage) for an online
+// widget or a widget origin with no installed widget.
+func (b *Bucket) widgetCap(per int64) int64 {
+	if !isWidgetOrigin(b.key.Origin) {
+		return per
+	}
+	if b.m.p == nil || !b.m.p.widgetOffline(b.key.Origin) {
+		return 1
+	}
+	return min(per, WidgetDataQuota)
 }
 
 // effectiveQuota is min(per-bucket quota, global quota - other buckets'
@@ -1006,7 +1025,8 @@ func (m *storageManager) evictPass() []StorageKey {
 	total := m.total
 	var cands []cand
 	for _, b := range m.buckets {
-		if !b.persisted && b.usage > 0 {
+		// widget data is never evicted (widgetdata.go)
+		if !b.persisted && b.usage > 0 && !isWidgetOrigin(b.key.Origin) {
 			cands = append(cands, cand{b, b.lastUsed, b.key.id()})
 		}
 	}
@@ -1080,7 +1100,8 @@ func (m *storageManager) wipeOrphans() {
 	m.mu.Lock()
 	known := make(map[string]bool, len(m.buckets))
 	for k, b := range m.buckets {
-		if b.f != nil || b.cs != nil || b.sw != nil || b.ioActive > 0 {
+		// widget buckets survive ClearAllSiteData, closed or not
+		if b.f != nil || b.cs != nil || b.sw != nil || b.ioActive > 0 || isWidgetOrigin(k.Origin) {
 			known[k.id()] = true
 		}
 	}
@@ -1265,11 +1286,13 @@ func (p *Profile) clearOriginData(origin string) {
 
 // ClearAllSiteData deletes all IndexedDB databases, Cache API caches and
 // localStorage of the profile, and its network state (DNS and TLS session caches, idle
-// connections).
+// connections). Widgets' data (app:// origins) is kept: see ClearWidgetData.
 func (p *Profile) ClearAllSiteData() {
-	p.sm.wipeMatching(func(StorageKey) bool { return true })
+	// Widget data is not browsing data: it is kept unless the user asks
+	// for it too (ClearWidgetData, docs/widgets.md).
+	p.sm.wipeMatching(func(k StorageKey) bool { return !isWidgetOrigin(k.Origin) })
 	p.sm.wipeOrphans()
-	p.storage.clearMatching(func(string, string) bool { return true })
+	p.storage.clearMatching(func(top, origin string) bool { return !isWidgetOrigin(origin) })
 	if p.dir != "" {
 		// copies of state files that could not be loaded (keepAside)
 		removeAside(p.storage.dir)

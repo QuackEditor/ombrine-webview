@@ -85,6 +85,7 @@ import (
 	"time"
 
 	"browser/internal/appdirs"
+	"browser/internal/widgetid"
 	"browser/netload"
 )
 
@@ -162,6 +163,7 @@ type Profile struct {
 
 	storage   *storageSet
 	sm        *storageManager // IndexedDB storage buckets (buckets.go)
+	widgets   widgetStore     // widget files, root profiles only (widgetdata.go)
 	history   *History
 	bookmarks *Bookmarks
 	prefs     *PrefStore
@@ -421,6 +423,8 @@ func (p *Profile) ConfigureLoader(l *netload.Loader) {
 	l.GPC = p.gpcEnabled
 	l.PrepareClearSiteData = p.prepareClearSiteData
 	l.OnClearSiteData = p.handleClearSiteData
+	l.Widgets = p.widgetLookup                          // widgetserve.go
+	l.RegisterScheme(widgetid.Scheme, p.serveWidget)    // widgetserve.go
 	p.jar.SetThirdPartyPolicy(p.thirdPartyCookiePolicy) // privacy.go
 	// pages may never read the profile or its disk caches through file: URLs
 	addProtected := func(path string) {
@@ -536,6 +540,7 @@ func (p *Profile) Close() error {
 			p.hstsSaver.close,
 			p.storage.close,
 			p.sm.close,
+			p.closeWidgets,
 			p.history.close,
 			p.prefs.close,
 			fav.close,

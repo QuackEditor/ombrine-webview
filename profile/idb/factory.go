@@ -53,7 +53,9 @@ type Options struct {
 // bucket and is goroutine-safe. Agents talk to it through callbacks that
 // post tasks to their event loops.
 type Factory struct {
-	opts Options
+	generation uint64
+	mirror     func(string, []byte) bool
+	opts       Options
 
 	mu  sync.Mutex
 	dbs map[string]*database
@@ -93,6 +95,7 @@ func (f *Factory) unlock() {
 func (f *Factory) later(fn func()) { f.effects = append(f.effects, fn) }
 
 func (f *Factory) changed() {
+	f.generation++
 	if f.opts.OnChange != nil {
 		f.later(f.opts.OnChange)
 	}
@@ -623,6 +626,11 @@ func (d *database) process() {
 		}
 		old := d.version()
 		if r.deleting {
+			if f.mirror != nil && !f.mirror(d.name, nil) {
+				f.post(r, func() { r.cb.Error(errorf("UnknownError", "Could not delete the database.")) })
+				d.finishRequest(r)
+				return
+			}
 			d.destroy()
 			f.changed()
 			f.post(r, func() { r.cb.Success(nil, old) })

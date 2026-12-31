@@ -415,6 +415,10 @@ func (p *Profile) ClearSite(site string) {
 	if k == "" {
 		return
 	}
+	if isWidgetOrigin(k) {
+		p.ClearOriginData(k) // a widget has storage only, no cookies or HSTS
+		return
+	}
 	p.jar.RemoveSite(k)
 	p.ClearSiteData("https://" + k)
 	p.ClearSiteData("http://" + k)

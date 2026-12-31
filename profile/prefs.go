@@ -45,6 +45,7 @@ import (
 	"sync"
 
 	"browser/internal/whatwgurl"
+	"browser/internal/widgetid"
 
 	"golang.org/x/net/publicsuffix"
 )
@@ -658,6 +659,15 @@ func SiteKey(u *url.URL) string {
 		if u.Opaque != "" {
 			return ""
 		}
+	case widgetid.Scheme:
+		// A widget's key is its origin, scheme-qualified, so it can never
+		// collide with a host name's key (docs/widgets.md).
+		// (url.Parse keeps the host's case: blob:APP://ID/... reaches
+		// here upper-cased, while the URL parser lower-cases it.)
+		if h := strings.ToLower(u.Host); u.Opaque == "" && u.User == nil && u.Port() == "" && widgetid.Valid(h) {
+			return widgetid.ID(h).Origin()
+		}
+		return ""
 	case "blob": // a blob: document belongs to the origin that made it
 		if in := u.Opaque; in != "" && len(in) <= 2048 && !strings.HasPrefix(strings.ToLower(in), "blob:") {
 			if iu, err := url.Parse(in); err == nil {
@@ -721,7 +731,7 @@ func normalizeSiteKey(site string) string {
 	site = strings.TrimSpace(site)
 	if i := strings.Index(site, "://"); i >= 0 {
 		switch strings.ToLower(site[:i]) {
-		case "http", "https":
+		case "http", "https", widgetid.Scheme:
 		default:
 			return ""
 		}
