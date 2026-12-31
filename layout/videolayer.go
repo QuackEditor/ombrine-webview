@@ -6,6 +6,7 @@ import (
 
 	"browser/css"
 	"browser/dom"
+	"browser/gfx"
 	"browser/internal/geom"
 )
 
@@ -13,8 +14,7 @@ import (
 // and whether its CSS/geometry allows presentation on a plain rectangular
 // hardware overlay behind the page (Android SurfaceView punch-through).
 type VideoLayerCandidate struct {
-	item       int  // display-list index for the layer plan
-	Rounded    bool // the video hole needs the painter's rounded clip
+	item       int // display-list index for the layer plan
 	Node       *dom.Node
 	Dst        image.Rectangle // object-fit destination rect in viewport device px
 	Clip       image.Rectangle // intersection of content box, ancestor clips and viewport in device px
@@ -92,9 +92,6 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			continue
 		}
 		g := makeGeom(cs, borderRect(b), b.border, b.padding)
-		// The SurfaceView stays rectangular. paintReplaced clears through
-		// the same content and ancestor clips as a software video.
-		cand.Rounded = !g.rContent.IsZero()
 		if reason := effectDisqualifies(items, stack); reason != "" {
 			cand.Reason = reason
 			out = append(out, cand)
@@ -120,7 +117,6 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 				clipReason = "clip-path"
 				break
 			}
-			cand.Rounded = cand.Rounded || !c.radii.IsZero()
 			mc := base.Mul(c.sp.paintMatrix(gen))
 			if !axisAligned(mc) {
 				clipReason = "clip-transform"
@@ -187,12 +183,38 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 	return out
 }
 
-// VideoInBaseLayer reports whether the current paint plan clears the video
-// directly out of the bottom layer. A hole in an upper layer alone would
-// expose the lower page content instead of the video behind the page.
-func (t *Tree) VideoInBaseLayer(c VideoLayerCandidate) bool {
-	p := t.split.plan
-	return p != nil && p.ok && len(p.in) > 0 && c.item < len(p.in[0]) && p.in[0][c.item]
+// VideoPaintLayer identifies the layer that paints this video in the
+// current plan. Its clear must be replayed just before that layer.
+func (t *Tree) VideoPaintLayer(c VideoLayerCandidate) int {
+	if p := t.split.plan; p != nil && p.ok {
+		for i, in := range p.in {
+			if c.item < len(in) && in[c.item] {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// ContainsVideo reports whether this segment paints c.
+func (s ViewportSegment) ContainsVideo(c VideoLayerCandidate) bool {
+	return s.lo <= c.item && c.item < s.hi
+}
+
+// CaptureVideoClear freezes the clips used by paintReplaced. The surface
+// behind the page is rectangular, but the hole through lower layers need
+// not be. No layout or canvas state is shared with the compositor.
+func (t *Tree) CaptureVideoClear(c VideoLayerCandidate, canvas *gfx.Canvas, base geom.Matrix) gfx.ClearRegion {
+	it := &t.dl.items[c.item]
+	b := it.box
+	p := painter{t: t, c: canvas, base: base, gen: t.nextGen()}
+	canvas.Save()
+	p.applyClipChain(it.clip, nil)
+	canvas.SetTransform(p.world(it.sp))
+	p.clipContent(makeGeom(b.Style, borderRect(b), b.border, b.padding))
+	region := canvas.CaptureClear(c.Dst)
+	canvas.Restore()
+	return region
 }
 
 func effectDisqualifies(items []ditem, stack []int) string {

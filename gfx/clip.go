@@ -707,3 +707,45 @@ func (c *Canvas) clipPath(p *Path, rule FillRule) {
 
 // clipBufKeep is the largest ClipPath scratch mask kept between calls.
 const clipBufKeep = 1 << 20
+
+// ClearRegion is a device-space clear through a frozen clip. Fully covered
+// rows need no mask. The snapshot can be replayed on another goroutine.
+type ClearRegion struct {
+	rect image.Rectangle
+	rows [][]byte
+}
+
+// CaptureClear snapshots the coverage of r without touching the canvas
+// pixels. Copy partial rows since lazy clip coverage can be transient.
+func (c *Canvas) CaptureClear(r image.Rectangle) ClearRegion {
+	r = r.Intersect(c.clipBox())
+	region := ClearRegion{rect: r}
+	if r.Empty() || !c.st.clip.masked() {
+		return region
+	}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		row := c.st.clip.row(y, r.Min.X, r.Dx())
+		if row == nil || run255(row, 0) == len(row) {
+			continue
+		}
+		if region.rows == nil {
+			region.rows = make([][]byte, r.Dy())
+		}
+		region.rows[y-r.Min.Y] = slices.Clone(row)
+	}
+	return region
+}
+
+// Clear removes the captured coverage from dst.
+func (region ClearRegion) Clear(dst *image.RGBA) {
+	r := region.rect.Intersect(dst.Rect)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		var mask []byte
+		if region.rows != nil {
+			if row := region.rows[y-region.rect.Min.Y]; row != nil {
+				mask = row[r.Min.X-region.rect.Min.X:]
+			}
+		}
+		clearSpan(dst.Pix[dst.PixOffset(r.Min.X, y):], mask, r.Dx())
+	}
+}

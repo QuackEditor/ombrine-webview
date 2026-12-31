@@ -525,12 +525,11 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 				why = "no layer split"
 			}
 		} else {
-			// The compositor can only clear rectangles through lower
-			// layers. Paint the page in one pass for rounded holes above
-			// the base so the painter's clips apply through the whole page.
-			for _, c := range p.vlayers.rounded {
-				if !tree.VideoInBaseLayer(c) {
-					why = "rounded video in upper layer"
+			// A viewport capture replays its video clears over lower layers.
+			// Upper scrolling bands still use ordinary source-over.
+			for _, v := range p.vlayers.holes {
+				if i := tree.VideoPaintLayer(v); i < 0 || (i > 0 && !layers[i].Viewport) {
+					why = "video in upper scrolling layer"
 					break
 				}
 			}
@@ -907,6 +906,7 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 		ds.scrollY >= vc.lo && ds.scrollY <= vc.hi {
 		// reuse the cached viewport layer bitmap (and modelled scrollbar)
 		// instead of re-rasterizing sticky/fixed text on every scroll step
+		clearVideos(frame, vc.clears, 0)
 		if vc.vl != nil {
 			at := vc.at
 			if vc.sticky.on {

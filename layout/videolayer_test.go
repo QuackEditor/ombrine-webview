@@ -207,18 +207,29 @@ func TestVideoLayerRoundedHole(t *testing.T) {
 			doc, tr := layoutVideoTest(t, `<body style="margin:0;background:white"><div style="width:200px;height:100px;`+tc.outer+`"><video id="v" style="display:block;width:200px;height:100px;`+tc.inner+`"></video></div></body>`, res)
 			res.hwNode[doc.GetElementByID("v")] = true
 			c := tr.VideoLayerCandidates(1, 0, 0, 400, 300)
-			if len(c) != 1 || !c[0].Eligible || !c[0].Rounded {
+			if len(c) != 1 || !c[0].Eligible {
 				t.Fatalf("unexpected candidates %+v", c)
 			}
 			view := geom.RectXYWH(0, 0, 400, 300)
-			if _, ok := tr.PaintLayers(view, 0, 0); !ok || tr.VideoInBaseLayer(c[0]) != tc.base {
+			if _, ok := tr.PaintLayers(view, 0, 0); !ok || (tr.VideoPaintLayer(c[0]) == 0) != tc.base {
 				t.Fatalf("incorrect video layer, split=%v", ok)
 			}
 			img := image.NewRGBA(image.Rect(0, 0, 400, 300))
 			for i := range img.Pix {
 				img.Pix[i] = 255
 			}
+			captured := image.NewRGBA(img.Rect)
+			copy(captured.Pix, img.Pix)
+			region := tr.CaptureVideoClear(c[0], gfx.NewCanvas(img), geom.Identity)
+			region.Clear(captured)
 			tr.Paint(gfx.NewCanvas(img), view)
+			for y := 0; y < 100; y++ {
+				for x := 0; x < 200; x++ {
+					if got, want := captured.RGBAAt(x, y), img.RGBAAt(x, y); got != want {
+						t.Fatalf("clear at (%d,%d) = %v, painted %v", x, y, got, want)
+					}
+				}
+			}
 			for _, pt := range []image.Point{{1, 1}, {198, 1}, {1, 98}, {198, 98}} {
 				if got := img.RGBAAt(pt.X, pt.Y).A; got != 255 {
 					t.Errorf("corner %v alpha=%d", pt, got)

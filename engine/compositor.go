@@ -406,6 +406,7 @@ type compCommit struct {
 	blocking bool
 	// vlayers: active hardware video layers at painted offset c.paintY
 	vlayers []compVideoLayer
+	clears  []videoClear
 }
 
 // compSeg is a viewport layer segment starting at a backdrop-filter
@@ -1240,6 +1241,7 @@ var prepaintOn = true
 // change) within the offsets it is valid for (lo, hi: viewport-sticky
 // content stays put) keeps it; the scrollbar is modelled.
 type vlCache struct {
+	clears    []videoClear
 	tree      *layout.Tree
 	dgen      int
 	escGen    uint64
@@ -1402,7 +1404,9 @@ func (p *Page) commitCompositor(ds *docState, tree *layout.Tree, scrollOnly bool
 			if churn {
 				next = now.Add(vlChurnGap)
 			}
-			*vc = vlCache{tree: tree, dgen: tree.DisplayGen(), escGen: ds.elemScrollGen, loadGen: ds.loadGen, sx: ds.scrollX,
+			base := geom.Scale(dpr, dpr).Mul(geom.Translate(-ds.scrollX, -ds.scrollY))
+			*vc = vlCache{clears: p.captureVideoClears(tree, base),
+				tree: tree, dgen: tree.DisplayGen(), escGen: ds.elemScrollGen, loadGen: ds.loadGen, sx: ds.scrollX,
 				w: w, h: h, dpr: dpr, vl: vl, at: at, segs: segs, vls: vls, planID: tc.planID, bar: bar,
 				lo: lo, hi: hi, sticky: sm, captureY: ds.scrollY, ok: ok, valid: true,
 				cost: time.Since(now), next: next}
@@ -1411,6 +1415,7 @@ func (p *Page) commitCompositor(ds *docState, tree *layout.Tree, scrollOnly bool
 	if c.noFast == "" {
 		vc := &p.vlLast
 		vc.seen = tc.stats.frames
+		c.clears = vc.clears
 		c.vl, c.vlAt, c.segs, c.bar, c.lo, c.hi, c.sticky = vc.vl, vc.at, vc.segs, vc.bar, vc.lo, vc.hi, vc.sticky
 		// (the layers in paint order hold over the range paintTiled
 		// planned them for: the whole scroll range, or a few viewports)
@@ -1922,21 +1927,13 @@ func (c *compCommit) composeCount(dst *image.RGBA, y float64, cnt *composeRows) 
 		for _, bd := range l.bds {
 			layout.ApplyBackdrop(gfx.NewCanvas(dst), bd)
 		}
-		for _, cv := range c.vlayers {
-			if cv.inViewport && cv.active && !cv.hole.Empty() {
-				clearRectRGBA(dst, cv.hole)
-			}
-		}
+		clearVideos(dst, c.clears, i+1)
 		if l.img != nil {
 			compositeOver(dst, l.img, l.at)
 		}
 	}
-	for _, cv := range c.vlayers {
-		if cv.inViewport && cv.active && !cv.hole.Empty() {
-			// Punch fixed/sticky hardware video holes through scrolling
-			// content before compositing the viewport layer (controls/overlays).
-			clearRectRGBA(dst, cv.hole)
-		}
+	if len(c.layers) == 0 {
+		clearVideos(dst, c.clears, 0)
 	}
 	if c.vl != nil {
 		at := c.vlAt
@@ -1948,6 +1945,7 @@ func (c *compCommit) composeCount(dst *image.RGBA, y float64, cnt *composeRows) 
 	for i := range c.segs {
 		sg := &c.segs[i]
 		layout.ApplyBackdrop(gfx.NewCanvas(dst), sg.bd)
+		clearVideos(dst, c.clears, i+1)
 		if sg.img != nil {
 			compositeOver(dst, sg.img, sg.at)
 		}
@@ -2713,6 +2711,13 @@ func (s vlSticky) vpY(y float64) float64 {
 // one unclipped vertical viewport-sticky box whose motion matches
 // vlSticky over [0, maxY].
 func (ds *docState) stickyModel(t *layout.Tree, ws *wheelState, vl *image.RGBA, vlAt image.Point, w, h int, dpr, maxY float64, nScroll int, segs []compSeg, captureY float64) (vlSticky, bool) {
+	// The sticky bitmap can translate only if it has no hardware video
+	// whose surface and clip would have to move with it.
+	for _, v := range ds.p.vlayers.holes {
+		if v.InViewport {
+			return vlSticky{}, false
+		}
+	}
 	if ws == nil || ws.hasFixed || ws.stickyRegion || len(ws.sticky) != 1 || nScroll > 1 || len(segs) > 0 ||
 		vl == nil || vl.Rect.Empty() || !(maxY > 0) || dpr != math.Trunc(dpr) {
 		return vlSticky{}, false

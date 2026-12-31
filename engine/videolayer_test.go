@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"browser/gfx"
 	"browser/media"
 	"browser/media/codec/video"
 	"browser/media/mediatest"
@@ -224,13 +225,45 @@ func TestHardwareVideoLayerLifecycleAndFallbacks(t *testing.T) {
 
 	// Moving the video above the base must preserve both its rounded
 	// corners and the transparent hole through the lower page.
-	p.Eval(`document.getElementById('v').style.cssText += ';position:fixed;left:0;top:0;border-radius:20px'`)
+	p.Eval(`document.body.style.height='2000px';
+        document.getElementById('v').parentNode.style.cssText += ';position:fixed;left:0;top:0;overflow:hidden;border-radius:20px'`)
 	deadline = time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) && getPixel(1, 1).A != 255 {
 		time.Sleep(25 * time.Millisecond)
 	}
 	if len(getLayers()) != 1 || getPixel(1, 1).A != 255 || getPixel(100, 50).A != 0 {
 		t.Errorf("fixed rounded video: layers=%+v corner=%v center=%v", getLayers(), getPixel(1, 1), getPixel(100, 50))
+	}
+
+	// Exercise cached composition at a different scroll offset. Use our
+	// own opaque band so no loop-owned tile is accessed outside the lock.
+	var cached *compCommit
+	for time.Now().Before(deadline) {
+		p.comp.mu.Lock()
+		c := p.comp.c
+		if c != nil && c.noFast == "" && len(c.clears) > 0 {
+			cached = &compCommit{w: 400, h: 100, dpr: 1, vl: c.vl, vlAt: c.vlAt, clears: c.clears}
+		}
+		p.comp.mu.Unlock()
+		if cached != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if cached == nil {
+		t.Fatal("no fast compositor capture for fixed rounded video")
+	}
+	band := image.NewRGBA(image.Rect(0, 0, 400, tileBandDev))
+	for i := range band.Pix {
+		band.Pix[i] = 255
+	}
+	cached.bands = map[int]*image.RGBA{0: band}
+	frame := image.NewRGBA(image.Rect(0, 0, 400, 100))
+	cached.compose(frame, 10)
+	for _, pt := range []image.Point{{1, 1}, {100, 50}, {20, 20}, {198, 98}} {
+		if got, want := frame.RGBAAt(pt.X, pt.Y), getPixel(pt.X, pt.Y); got != want {
+			t.Errorf("cached pixel %v=%v, loop painted %v", pt, got, want)
+		}
 	}
 
 	// Pixel readback (canvas drawImage) must switch the element back to software.
@@ -325,5 +358,25 @@ func TestShiftedVideoLayersRevealClippedContent(t *testing.T) {
 				t.Fatalf("shifted layer %+v, want clip %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestVideoClearOnlyAtOwningLayer(t *testing.T) {
+	dst := image.NewRGBA(image.Rect(0, 0, 6, 2))
+	base := image.NewRGBA(dst.Rect)
+	for i := range base.Pix {
+		base.Pix[i] = 255
+	}
+	control := image.NewRGBA(dst.Rect)
+	red := color.RGBA{R: 255, A: 255}
+	control.SetRGBA(1, 0, red)
+	c := compCommit{
+		w: 6, h: 2, dpr: 1, bands: map[int]*image.RGBA{0: base},
+		layers: []compLayer{{img: control}, {scroll: true, bands: map[int]*image.RGBA{0: image.NewRGBA(dst.Rect)}}, {}},
+		clears: []videoClear{{index: 1, region: gfx.NewCanvas(dst).CaptureClear(image.Rect(0, 0, 4, 2))}},
+	}
+	c.compose(dst, 0)
+	if dst.RGBAAt(1, 0) != red || dst.RGBAAt(2, 0).A != 0 || dst.RGBAAt(5, 0).A != 255 {
+		t.Errorf("control=%v video=%v outside=%v", dst.RGBAAt(1, 0), dst.RGBAAt(2, 0), dst.RGBAAt(5, 0))
 	}
 }
