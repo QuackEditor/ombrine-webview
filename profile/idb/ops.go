@@ -144,11 +144,19 @@ func (t *Txn) setGen(st *StoreMeta, v float64) error {
 	return t.kvt.Put(genKey(st.ID), b[:])
 }
 
-func (t *Txn) indexKeys(ix *IndexMeta, value []byte) []Key {
-	if t.conn.codec == nil {
-		return nil
+// recordExtractor extracts the index keys of one record with one key
+// budget shared across its indexes; exhaustion is an error, never a
+// record without keys (an index missing entries, a stale entry left).
+func (t *Txn) recordExtractor() func([]byte, KeyPath, bool) ([]Key, error) {
+	if c, ok := t.conn.codec.(BudgetCodec); ok {
+		return c.NewKeyExtractor(nil)
 	}
-	return t.conn.codec.ExtractKeys(value, ix.KeyPath, ix.MultiEntry)
+	return func(value []byte, kp KeyPath, multi bool) ([]Key, error) {
+		if t.conn.codec == nil {
+			return nil, nil
+		}
+		return t.conn.codec.ExtractKeys(value, kp, multi), nil
+	}
 }
 
 // Put implements "store a record into an object store". key is nil when
@@ -335,12 +343,18 @@ func (t *Txn) uniqueConflict(ix *IndexMeta, ik, pk Key) bool {
 	return conflict
 }
 
-func (t *Txn) removeIndexEntries(st *StoreMeta, pk Key, value []byte) {
+func (t *Txn) removeIndexEntries(st *StoreMeta, pk Key, value []byte) error {
+	extract := t.recordExtractor()
 	for _, ix := range st.Indexes {
-		for _, ik := range t.indexKeys(ix, value) {
+		keys, err := extract(value, ix.KeyPath, ix.MultiEntry)
+		if err != nil {
+			return err
+		}
+		for _, ik := range keys {
 			t.kvt.Delete(indexEntry(ix.ID, ik, pk))
 		}
 	}
+	return nil
 }
 
 // populateIndex fills a new index from the store's records (mu held).
@@ -362,7 +376,11 @@ func (t *Txn) populateIndex(st *StoreMeta, ix *IndexMeta) error {
 		if !ok {
 			continue
 		}
-		for _, ik := range t.indexKeys(ix, v) {
+		keys, err := t.recordExtractor()(v, ix.KeyPath, ix.MultiEntry)
+		if err != nil {
+			return err
+		}
+		for _, ik := range keys {
 			if !ik.Valid() {
 				continue
 			}
@@ -419,7 +437,10 @@ func (t *Txn) Delete(storeID int64, r *KeyRange) error {
 			return errorf("QuotaExceededError", readErr.Error())
 		}
 		if has && ok {
-			t.removeIndexEntries(st, pk, v)
+			if err := t.removeIndexEntries(st, pk, v); err != nil {
+				t.kvt.Restore(sp)
+				return err
+			}
 		}
 		t.kvt.Delete(dk)
 	}
