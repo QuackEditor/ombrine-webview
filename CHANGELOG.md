@@ -41,6 +41,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Chromium, instead of catching up on the whole tap area at once.
   Contributed by [@drewwells](https://github.com/drewwells) in
   [#39](https://github.com/ombrine/ombrine/pull/39).
+- iOS: flings follow the screen's refresh rate (up to 120 Hz on
+  ProMotion iPhones and iPads) instead of assuming 60 Hz, and adapt
+  when the rate changes, as in Low Power Mode. Contributed by
+  [@drewwells](https://github.com/drewwells) in
+  [#40](https://github.com/ombrine/ombrine/pull/40).
 - The warning for risky downloads says they can harm your "device", not
   your "computer".
 

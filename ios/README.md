@@ -120,10 +120,13 @@ target="$(uname -m)-apple-ios15.0-simulator"
 xcrun clang -target "$target" -isysroot "$sdk" -c ios/stub/ombrine_stub.c -o ios/out/input_stub.o
 xcrun swiftc -parse-as-library -target "$target" -sdk "$sdk" -I ios/stub \
   -import-objc-header ios/shell/Ombrine-Bridging-Header.h \
-  ios/shell/Sources/{BrowserView,BrowserViewController,DownloadFile,KeyMap,KeychainVault,MetalPresenter,Presenter,Shell,TextState,Wire}.swift \
+  ios/shell/Sources/{Accessibility,BrowserView,BrowserViewController,DownloadFile,KeyMap,KeychainVault,LocalNotifications,Locations,MediaService,MetalPresenter,Presenter,Shell,TextState,Wire}.swift \
   ios/shell/Tests/InputSimulator.swift ios/out/input_stub.o -o ios/out/input_sim
 xcrun simctl spawn "$SIM_UDID" "$PWD/ios/out/input_sim"
 ```
+
+The refresh-rate and display-link checks need Metal in the simulator,
+as on an Apple silicon Mac.
 
 ### iOS Simulator end-to-end test
 
