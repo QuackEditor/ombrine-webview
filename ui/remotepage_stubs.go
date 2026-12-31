@@ -61,9 +61,6 @@ func (p *remotePage) ResponsivePreview() (w, h int, touch bool) { return }
 func (p *remotePage) RestoreDiscard(entries []engine.SessionEntry, current int, s engine.DiscardState, apply func(*engine.Doc)) {
 }
 
-func (p *remotePage) RestoreHistoryAt(entries []engine.SessionEntry, current int, scrollX, scrollY float64) {
-}
-
 func (p *remotePage) RevealFocusedEditable() {}
 
 func (p *remotePage) SavePDFViewer() (r0 bool) { return }

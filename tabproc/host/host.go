@@ -75,6 +75,13 @@ type Options struct {
 	// OnCommit is called after the browser records a new top-level
 	// document of the tab (Tab.URL changed), whatever the tab reports.
 	OnCommit func()
+	// UpgradeHTTP is HTTPS-Only mode for the tab's top-level navigations
+	// (netload.Request.UpgradeHTTP, from the profile), nil when off.
+	UpgradeHTTP func(*url.URL) bool
+	// AllowInsecureHTTP remembers that the user continued to the site of
+	// u over http, from HTTPS-Only's interstitial (interstitial.go checks
+	// the request first).
+	AllowInsecureHTTP func(u *url.URL)
 	// OnAuth asks the user for HTTP authentication credentials for a
 	// request of the tab (netload.AuthPrompter; it should rate-limit per
 	// tab). The credentials never reach the tab process.
@@ -258,7 +265,11 @@ func Start(o Options) (*Tab, error) {
 		defer w.Close() // the tab has its copy
 		stderr = w
 	}
-	proc, err := tabproc.Spawn(tabproc.SpawnOptions{ShmSize: o.Shm, Require: o.Require, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
+	req := o.Require
+	if req == sandbox.None {
+		req = testRequire
+	}
+	proc, err := tabproc.Spawn(tabproc.SpawnOptions{ShmSize: o.Shm, Require: req, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
 	if err != nil {
 		return nil, err
 	}
@@ -275,6 +286,7 @@ func Start(o Options) (*Tab, error) {
 	// prompt and the credentials stay here (netload decides which
 	// requests may ask; the broker ends a prompt with its document).
 	t.net.Auth = o.OnAuth
+	t.net.UpgradeHTTP = o.UpgradeHTTP
 	t.net.OnCommit = func() {
 		t.stateMu.Lock()
 		defer t.stateMu.Unlock()
@@ -475,6 +487,12 @@ func (t *Tab) Close() {
 
 // Navigate loads u in the tab as a browser-initiated navigation (the
 // address bar): it gets the broker's one-use token for exactly that URL.
+// testRequire is the sandbox level a tab gets when Options.Require is
+// None: Full (the zero value), but Reduced in the Android tests
+// (host_android_test.go), as ui gives it there, so the tab-process tests
+// run on Android instead of skipping.
+var testRequire sandbox.Level
+
 func (t *Tab) Navigate(u string) error {
 	var search bool
 	pu, err := url.Parse(u)
@@ -783,6 +801,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.download(m)
 	case proto.KWidgetStorage:
 		t.widgetStorage(m, r)
+	case proto.KProceed:
+		t.proceed(m, r) // interstitial.go
 	case proto.KFetch:
 		if m.ID == 0 {
 			// A fetch is a stream call: as a notification it would escape
@@ -937,7 +957,9 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		defer body.Close()
 	}
 	if err != nil {
-		s.Close(err)
+		// typed, so the tab shows the same error page or interstitial
+		// as in one process (interstitial.go)
+		s.Close(errors.New(proto.EncodeNetError(t.describeBlock(err))))
 		return
 	}
 	if resp == nil {

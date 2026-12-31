@@ -184,6 +184,7 @@ func (p *remotePage) start() error {
 	t, err := host.Start(host.Options{Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
+		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,
@@ -445,6 +446,17 @@ func (p *remotePage) showAddress(committed, claimed string, force bool) {
 // on the browser's search page.
 func (p *remotePage) showAddressLocked(committed, claimed, search string, force bool) {
 	u := shownTabURL(committed, claimed)
+	var sec engine.PageSecurity
+	if t := p.current(); t != nil && claimed != "" {
+		// The error page of a top-level navigation the browser itself
+		// saw fail (its broker's record, not the tab's word): that URL,
+		// without a padlock ("Not secure" for a certificate error), as
+		// in one process. Not the previous page's URL and padlock.
+		if fu, tls, ok := t.Failed(); ok && claimed == fu {
+			u = stripURLUserinfo(fu)
+			sec = engine.PageSecurity{ErrorPage: true, CertError: tls}
+		}
+	}
 	p.mu.Lock()
 	if search != "" {
 		p.localURL = search
@@ -461,7 +473,7 @@ func (p *remotePage) showAddressLocked(committed, claimed, search string, force 
 		return
 	}
 	if c := p.cfg; c.OnSecurity != nil {
-		c.OnSecurity(u, engine.PageSecurity{})
+		c.OnSecurity(u, sec)
 	}
 	if c := p.cfg; c.OnURL != nil {
 		c.OnURL(u)
@@ -668,6 +680,33 @@ func (p *remotePage) pendingAddressLocked(fallback, raw string) {
 }
 
 func (p *remotePage) NavigateRestore(rawURL string, _, _ float64) { p.Navigate(rawURL) }
+
+// RestoreHistoryAt restores a session history (session restore,
+// reopening a closed tab): in the tab process when the current entry is
+// a web page (back and forward then offer the others); else, or if the
+// tab cannot take it, the current entry alone, as a navigation (internal
+// pages show in the browser). Never a blank tab.
+func (p *remotePage) RestoreHistoryAt(entries []engine.SessionEntry, current int, scrollX, scrollY float64) {
+	if current < 0 || current >= len(entries) {
+		return
+	}
+	u := entries[current].URL
+	if t := p.current(); t != nil && !p.isCrashed() && !internalURL(u) && p.widget == pageWidget(u) {
+		es := make([]proto.RestoreEntry, len(entries))
+		for i, e := range entries {
+			es[i] = proto.RestoreEntry{URL: e.URL, Title: e.Title}
+		}
+		p.navStarted(t)
+		p.pendingURL(t, u)
+		if t.RestoreHistory(es, current, scrollX, scrollY) == nil {
+			return
+		}
+		p.mu.Lock()
+		p.navPending = false
+		p.mu.Unlock()
+	}
+	p.Navigate(u)
+}
 
 func (p *remotePage) command(c proto.Command) {
 	if t := p.current(); t != nil && !p.isCrashed() {

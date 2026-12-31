@@ -58,3 +58,12 @@
   IndexedDB snapshot with shared browser-side transactions so a
   concurrent writer can continue without reopening the app. Cache
   API, online WebSockets and private app processes remain open.
+- Parity with one process (2026-12-31 audit; done: HTTPS-Only, typed
+  network errors and interstitials, session restore, Android tests at
+  the reduced level). Still missing in tab processes: the agent and the
+  assistant (refused with an explanation: agent needs bounded commands
+  to the tab's document), storage through the browser (see above),
+  WebSockets, uploads, IME, pickers, display preferences, password
+  fill, accessibility, WebRTC, GPU and hardware video. The old error
+  page record (broker/failure.go) holds only the newest top-level
+  navigation.

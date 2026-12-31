@@ -27,15 +27,28 @@ import (
 // cbThreatPage returns the warning page when the navigation to u was
 // stopped by a threat list (blocked is the URL that matched: a redirect
 // hop's). The block page state (token, URL, host) is already set.
-func (p *Page) cbThreatPage(u, blocked *url.URL) (string, bool) {
-	svc := p.contentBlocker()
-	if svc == nil {
-		return "", false
-	}
-	// entries the user went past already do not warn again: a $document
-	// rule matching the site too shows the ordinary block page next
-	m, ok := svc.ThreatWarning(blocked)
-	if !ok {
+func (p *Page) cbThreatPage(u, blocked *url.URL, be *netload.BlockedError) (string, bool) {
+	var m contentblock.ThreatMatch
+	if svc := p.contentBlocker(); svc != nil {
+		// entries the user went past already do not warn again: a
+		// $document rule matching the site too shows the ordinary block
+		// page next
+		var ok bool
+		if m, ok = svc.ThreatWarning(blocked); !ok {
+			return "", false
+		}
+	} else if be != nil && p.cfg.Proceed != nil {
+		// a tab process: the browser's blocker described the entry
+		switch be.ThreatCategory {
+		case "phishing":
+			m.Category = contentblock.ThreatDeceptive
+		case "malware":
+			m.Category = contentblock.ThreatMalware
+		default:
+			return "", false
+		}
+		m.List, m.URL = be.ThreatList, be.ThreatURL
+	} else {
 		return "", false
 	}
 	p.cb.blockThreat, p.cb.threatURL = true, blocked

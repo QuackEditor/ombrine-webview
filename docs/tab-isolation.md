@@ -41,7 +41,8 @@ Linux, Windows 11, macOS 26 and Android 17. The browser can run its tabs this wa
 experiment you turn on: `-tab-process`, `BROWSER_TAB_PROCESS=1`, or
 "Run each tab in its own sandboxed process" in about:settings (Privacy
 and security; the only way on Android), on Linux, Windows, macOS and
-Android (not for private tabs or sandboxed popups yet). A tab process
+Android (private windows too, each with its own private loader; not
+for sandboxed popups yet). A tab process
 never opens the system's audio (`platform.DisableAudioOutput`; on macOS
 CoreAudio crashed it, issue #33): its streams play in the browser
 process, which opens them under its own name, accepts at most eight per
@@ -289,6 +290,27 @@ cannot reach other tabs, other profiles or documents it does not host.
   passes to the record's frames; a `data:` record's frames keep their
   own origins. The request can only lower authority, so a tab gains
   nothing by sending it.
+- HTTPS-Only: the browser upgrades a tab's top-level navigations from
+  the profile's setting, read on each request (`host.Options`
+  `UpgradeHTTP`); a page's `upgrade-insecure-requests` asks for the
+  same on its own navigation requests, never to turn it off.
+- Network errors cross typed (tabproc/proto/neterr.go), so the tab
+  shows the same error pages as one process: certificate, HTTPS-Only,
+  secure DNS, blocked by a filter list or a threat list (category and
+  list filled in by the browser). The address bar shows the failed URL
+  of the newest top-level navigation, from the browser's own record,
+  without a padlock.
+- Going past an interstitial ("Continue to HTTP site", "Continue
+  anyway" on a blocked page) is a call (`KProceed`) the browser checks:
+  user activation in the tab, and its own record of that navigation's
+  failure (kind, URL, newest navigation, used once). The browser then
+  records the choice (the profile's HTTPS-Only exception, the blocker's
+  allowance) and navigates again with the authority the failed
+  navigation had.
+- A restored session history (session restore, reopened closed tab)
+  goes to the tab (`KRestore`): web entries only, the current one loads
+  with a navigation token, back and forward offer the others. An
+  internal page or other URL is restored as a plain navigation.
 - WebSocket, WebTransport, DNS prefetch, preconnect and WebRTC network
   traffic go through the broker the same way.
 
@@ -301,7 +323,7 @@ cannot reach other tabs, other profiles or documents it does not host.
 | Downloads | Destination, overwrite and opening the file are browser decisions. |
 | Uploads | The browser shows the file chooser and sends the selected bytes or a bounded read handle, never a path. |
 | Clipboard, location, camera, microphone, screen, notifications | Permission and user activation checked in the browser for the document. |
-| Agent, MCP, WebDriver | Authentication, scope and approvals stay in the browser; it sends bounded commands to one document. A tab can never invoke tools or reach other tabs. |
+| Agent, MCP, WebDriver | Authentication, scope and approvals stay in the browser; it sends bounded commands to one document. A tab can never invoke tools or reach other tabs. Not done yet: the agent and the assistant refuse tabs in tab processes with an explanation. |
 | Storage (localStorage, IndexedDB, Cache API, cookies via `document.cookie`) | Served by the browser for the document's storage key only. |
 
 ### Permissions in tab processes

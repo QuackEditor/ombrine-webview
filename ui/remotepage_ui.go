@@ -7,8 +7,10 @@ import (
 	"browser/download"
 	"browser/engine"
 	"browser/netload"
+	"browser/profile"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
+	"net/url"
 	"time"
 )
 
@@ -133,4 +135,26 @@ func openerOf(r engine.NewTabRequest) openerRef {
 		return *o
 	}
 	return openerRef{opener: host.OpenerFromURL(r.Initiator), refPolicy: r.ReferrerPolicy}
+}
+
+// upgradeHTTP is HTTPS-Only mode for the tab's top-level navigations
+// (engine/httpsonly.go httpsOnlyHook), read from the profile on every
+// request so a change in Settings applies at once.
+func (p *remotePage) upgradeHTTP(u *url.URL) bool {
+	prof := p.cfg.Profile
+	if prof == nil {
+		return false
+	}
+	ps := prof.Prefs()
+	return ps.Get().HTTPSOnly && ps.HTTPSOnlyFor(u)
+}
+
+// allowInsecureHTTP remembers the user's "Continue to HTTP site" for the
+// site of u (the host checked the request: tabproc/host/interstitial.go).
+func (p *remotePage) allowInsecureHTTP(u *url.URL) {
+	if prof := p.cfg.Profile; prof != nil {
+		if site := profile.SiteKey(u); site != "" {
+			_ = prof.Prefs().AllowInsecureHTTP(site)
+		}
+	}
 }

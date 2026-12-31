@@ -80,6 +80,8 @@ const (
 	KMediaArtwork          // notification (tab to parent): the session's artwork, a PNG (empty: none; mediasession.go)
 	KCookieGet             // call (tab to parent): DocCookie; reply: the document's script-visible cookies (cookie.go)
 	KCookieSet             // call (tab to parent): DocCookie with Line; empty reply once stored (cookie.go)
+	KProceed               // call (tab to parent): Proceed; empty reply if the browser let the navigation through (neterr.go)
+	KRestore               // notify (parent to tab): Restore, a restored session history (restore.go)
 )
 
 // Command ops (KCommand).
@@ -622,6 +624,11 @@ func EncodeRequest(q broker.NetRequest) []byte {
 		w.U8(0)
 	}
 	w.U64(uint64(q.Replaces))
+	if q.UpgradeInsecure {
+		w.U8(1)
+	} else {
+		w.U8(0)
+	}
 	return w.Out()
 }
 
@@ -646,6 +653,13 @@ func DecodeRequest(b []byte) (broker.NetRequest, error) {
 		return broker.NetRequest{}, ErrBad
 	}
 	q.Replaces = broker.DocID(r.U64())
+	switch r.U8() {
+	case 0:
+	case 1:
+		q.UpgradeInsecure = true
+	default:
+		return broker.NetRequest{}, ErrBad
+	}
 	if r.Done() != nil {
 		return broker.NetRequest{}, ErrBad
 	}

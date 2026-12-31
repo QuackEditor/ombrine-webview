@@ -234,6 +234,10 @@ type NetRequest struct {
 	// now: revoked (with its frames) when the new one commits. Only a
 	// child of FrameParent is.
 	Replaces DocID
+	// UpgradeInsecure: the document asks for http URLs to be fetched
+	// over https (CSP upgrade-insecure-requests). It can only make the
+	// request more secure.
+	UpgradeInsecure bool
 }
 type Net struct {
 	// An app process is dedicated to one installation for its lifetime.
@@ -262,6 +266,13 @@ type Net struct {
 	// recorded (outside the broker's locks): the browser's UI follows the
 	// committed document even if the tab reports nothing.
 	OnCommit func()
+	// UpgradeHTTP, if set, is HTTPS-Only mode for the tab's top-level
+	// navigations (netload.Request.UpgradeHTTP: the browser's profile
+	// decides, never the tab).
+	UpgradeHTTP func(*url.URL) bool
+	// failure is the last top-level navigation that failed with an error
+	// the engine shows an interstitial for (TakeFailure).
+	failure Failure
 	// Auth, if set, asks the user for HTTP authentication credentials
 	// for the tab's requests (auth.go: only while the request's document
 	// and navigation are current).
@@ -473,6 +484,17 @@ func (n *Net) visit(u *url.URL) {
 	}
 }
 
+// Restored records the URLs of a session history the browser restores in
+// the tab (its own list, from the saved session), as committed ones: the
+// user's back and forward to them are history steps, as in one process.
+func (n *Net) Restored(us []*url.URL) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, u := range us {
+		n.visit(u)
+	}
+}
+
 // historyStep reports (and uses up) the user's grant for a history step
 // to u.
 func (n *Net) historyStep(u *url.URL) bool {
@@ -604,6 +626,12 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 	}
 	q.Dest = r.Dest
 	q.Redirect = r.Redirect
+	if r.Dest == netload.DestDocument {
+		q.UpgradeHTTP = n.UpgradeHTTP
+	}
+	if r.UpgradeInsecure && q.UpgradeHTTP == nil {
+		q.UpgradeHTTP = func(*url.URL) bool { return true }
+	}
 	docNav := r.Dest == netload.DestDocument || r.Dest == netload.DestIframe
 	if docNav != (r.Mode == "navigate") {
 		return deny()
@@ -815,6 +843,18 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 	}
 	ctx = n.withAuth(ctx, r, gen) // auth.go
 	resp, s, err := n.Loader.FetchStream(ctx, q)
+	if err != nil && r.Dest == netload.DestDocument {
+		var from *Doc // the authority it went with (nil: the browser's)
+		if r.NavToken == 0 {
+			if d, ok := n.Docs.Get(r.Client); ok {
+				from = &d
+			}
+		} else if grant.from != nil {
+			d := *grant.from
+			from = &d
+		}
+		n.noteFailure(gen, q.URL, from, err)
+	}
 	if err != nil || resp == nil {
 		return resp, s, err
 	}

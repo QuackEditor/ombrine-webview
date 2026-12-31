@@ -160,6 +160,27 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		if err == nil && p != nil {
 			p.Navigate(nv.URL)
 		}
+	case proto.KRestore:
+		rs, err := proto.DecodeRestore(m.Payload)
+		if err != nil {
+			break
+		}
+		t.mu.Lock()
+		p := t.page
+		if rs.Token != 0 {
+			if len(t.navTokens) == maxNavTokens {
+				t.navTokens = t.navTokens[1:]
+			}
+			t.navTokens = append(t.navTokens, navToken{rs.Entries[rs.Current].URL, rs.Token})
+		}
+		t.mu.Unlock()
+		if p != nil {
+			es := make([]engine.SessionEntry, len(rs.Entries))
+			for i, e := range rs.Entries {
+				es[i] = engine.SessionEntry{URL: e.URL, Title: e.Title}
+			}
+			p.RestoreHistoryAt(es, rs.Current, rs.ScrollX, rs.ScrollY)
+		}
 	case proto.KInput:
 		t.mu.Lock()
 		p := t.page
@@ -361,6 +382,7 @@ func (t *tab) start(in proto.Init) error {
 		OnFrameGone:  func(id uint64) { t.mux.Notify(proto.KFrameGone, proto.EncodeFrameGone(id)) },
 		OpaqueClient: t.opaqueClient,
 		SearchFetch:  t.searchFetch, // search.go
+		Proceed:      t.proceed,     // proceed.go
 		OnMediaSession: func(s engine.MediaSession) { // the OS media controls
 			if s.ArtworkImage != t.artwork { // artwork.go; before the session it goes with
 				t.artwork = s.ArtworkImage
@@ -489,6 +511,9 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		q.Mode = m
 	}
 	q.TaintedOrigin = req.Header.Get("Origin") == "null"
+	// CSP upgrade-insecure-requests (the engine's UpgradeHTTP: a func,
+	// which cannot cross). HTTPS-Only for navigations is the browser's.
+	q.UpgradeInsecure = req.UpgradeHTTP != nil
 	if q.Client == 0 && req.Dest != netload.DestDocument {
 		// A document with no ID of its own (opaque: data:,
 		// about:blank) under a local top-level document: that
@@ -551,7 +576,7 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 	if _, err := io.ReadFull(body, h[:]); err != nil {
 		body.Close()
 		cancel()
-		return nil, nil, err
+		return nil, nil, proto.DecodeNetError(err) // its kind picks the error page
 	}
 	hl := binary.LittleEndian.Uint32(h[:])
 	withPerms := hl&proto.HeadWithPerms != 0

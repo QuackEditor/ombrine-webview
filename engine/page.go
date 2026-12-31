@@ -195,6 +195,13 @@ type Config struct {
 	// process has no network of its own. The page still parses the
 	// response and builds the results page itself.
 	SearchFetch func(ctx context.Context, q, offset string) (*netload.Response, error)
+	// Proceed, for a page in a tab process (tabproc/tab), which has no
+	// content blocker and no profile of its own, asks the browser to let
+	// a navigation past an interstitial: kind "httpsonly" with the http
+	// URL HTTPS-Only upgraded, or "blocked" with the URL the content
+	// blocker refused. True if the browser did (it records the user's
+	// choice itself). nil in one process.
+	Proceed func(kind string, u *url.URL) bool
 	// OnSecurity, called right before every OnURL with the same URL,
 	// reports the security state of what the address bar shows: an
 	// error page instead of the site's document (no padlock), a TLS or

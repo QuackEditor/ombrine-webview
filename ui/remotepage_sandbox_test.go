@@ -88,9 +88,11 @@ func TestRemoteTab(t *testing.T) {
 		}
 	})
 
-	// A navigation that commits nothing (here a refused connection; a
-	// compromised tab could ignore the navigation): the address bar
-	// goes back to the committed URL.
+	// A refused connection: the tab's error page shows the failed URL,
+	// as in one process, since the browser saw that navigation fail
+	// (broker/failure.go). A navigation the browser saw no failure of (a
+	// compromised tab could ignore it) never shows the tab's word: the
+	// address goes back to the committed URL (showAddressLocked).
 	dead := httptest.NewServer(http.NotFoundHandler())
 	deadURL := dead.URL + "/x"
 	dead.Close()
@@ -103,7 +105,7 @@ func TestRemoteTab(t *testing.T) {
 		}
 		first.page.Navigate(deadURL)
 	})
-	h.waitFor("the committed address again", func(b *Browser) bool { return string(b.addr) == shown })
+	h.waitFor("the failed URL on the error page", func(b *Browser) bool { return string(b.addr) == deadURL })
 
 	// The page's frames reach the UI.
 	var painted bool

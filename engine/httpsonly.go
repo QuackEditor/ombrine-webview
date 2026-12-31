@@ -93,6 +93,13 @@ func (p *Page) httpsOnlyProceed(req navRequest, u *url.URL) {
 		if site := profile.SiteKey(st.target); site != "" {
 			_ = prof.Prefs().AllowInsecureHTTP(site)
 		}
+	} else if p.cfg.Proceed != nil {
+		// a tab process: the browser checks the request, remembers the
+		// choice in the profile and navigates
+		if !p.cfg.Proceed("httpsonly", st.target) {
+			p.console("error", "the browser did not let the navigation through: "+redactURL(u))
+		}
+		return
 	}
 	p.navigate(st.req)
 	p.notifyURL(false)
