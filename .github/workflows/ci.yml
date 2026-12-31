@@ -93,6 +93,8 @@ jobs:
             scripts/release.sh verify "$out"
           else
             GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" go build -pgo=off ${{ matrix.target }}
+            # go build skips test files; vet compiles them for this OS too.
+            GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" go vet ${{ matrix.target }}
           fi
 
   test:
