@@ -68,6 +68,7 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
+	miscQueue chan remoteMisc
 	navMu     sync.Mutex
 	policyURL string
 	axMirror  *a11y.Mirror // under mu
@@ -297,7 +298,22 @@ func (p *remotePage) current() *host.Tab {
 // host out of view).
 func trustedURL(t *host.Tab, claimed string) string { return shownTabURL(t.URL(), claimed) }
 
+func committedBlobURL(committed, claimed string) string {
+	if !strings.HasPrefix(committed, "blob:") {
+		return ""
+	}
+	if claimed == "" {
+		return committed
+	}
+	if strings.SplitN(committed, "#", 2)[0] == strings.SplitN(claimed, "#", 2)[0] {
+		return claimed
+	}
+	return ""
+}
 func shownTabURL(committed, claimed string) string {
+	if u := committedBlobURL(committed, claimed); u != "" {
+		return u
+	}
 	// Local claims may remove trust, but never name an origin or an
 	// internal browser page. Blob origins belong to the untrusted claim.
 	if local := remoteLocalURL(claimed); local != "" {
@@ -518,7 +534,9 @@ func (p *remotePage) showAddressLocked(committed, claimed, search string, force 
 		}
 	}
 	p.mu.Lock()
-	if search != "" {
+	if committedBlobURL(committed, claimed) != "" {
+		p.localURL = ""
+	} else if search != "" {
 		p.localURL = search
 	} else if local := remoteLocalURL(claimed); local != "" {
 		p.localURL = local
@@ -968,8 +986,7 @@ func (p *remotePage) TrimMemory(images bool) {
 	}
 }
 
-// Callbacks the UI waits for get an empty answer (from another
-// goroutine, as the engine answers from its loop).
+// Callbacks the UI waits for are answered asynchronously by the child.
 
 func (p *remotePage) ConfirmClose(done func(ok bool)) {
 	if t := p.current(); t != nil {
@@ -977,15 +994,6 @@ func (p *remotePage) ConfirmClose(done func(ok bool)) {
 	} else {
 		done(true)
 	}
-}
-func (p *remotePage) SendZoomWheel(_ platform.WheelEvent, done func(canceled bool)) {
-	go done(false)
-}
-func (p *remotePage) SelectedText(_ int, fn func(string)) { go fn("") }
-
-func (p *remotePage) ContextInspect(_ uint64, fn func(ref string)) { go fn("") }
-func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
-	go fn(engine.TranslatePageInfo{})
 }
 
 var _ Page = (*remotePage)(nil)

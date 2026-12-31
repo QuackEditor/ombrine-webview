@@ -26,6 +26,7 @@ const MaxBlobSize = 512 << 20
 
 // blobData is the host of Blob and File objects. data is immutable.
 type blobData struct {
+	remoteURL    string // reuse the immutable backing for another URL in this tab
 	data         []byte
 	backing      int // size of the array data points into, if larger than cap(data) (shared slice)
 	typ          string
@@ -529,15 +530,16 @@ type blobURLEntry struct {
 // FF-1): same-origin documents of another profile, container or
 // top-level site cannot, as in Chromium's blob URL partitioning.
 type blobClient struct {
-	ns   string
-	key  string
-	part string
+	remote BlobURLs
+	ns     string
+	key    string
+	part   string
 }
 
 // blobClient returns w's storage identity for blob URLs. A worker has
 // its creator's namespace (workerOptions) and partition.
 func (w *Window) blobClient() blobClient {
-	return blobClient{ns: w.opts.StorageNamespace, key: w.effOrigin().Key(), part: w.storagePartition()}
+	return blobClient{remote: w.opts.BlobURLs, ns: w.opts.StorageNamespace, key: w.effOrigin().Key(), part: w.storagePartition()}
 }
 
 // blobClientMatches is the authorization check for every non-navigation
@@ -547,12 +549,23 @@ func (w *Window) blobClient() blobClient {
 // An opaque origin's key is unique, so a blob URL of an opaque document
 // stays private to it.
 func blobClientMatches(owner, c blobClient) bool {
-	return owner.key != "" && owner == c
+	return owner.key != "" && owner.ns == c.ns && owner.key == c.key && owner.part == c.part
 }
 
 // lookupBlobURLFor resolves a blob URL for the global with identity c:
 // nil if it is unknown, revoked or registered by another identity.
 func lookupBlobURLFor(u string, c blobClient) *blobURLEntry {
+	if c.remote != nil {
+		b, t, e := c.remote.Read(u)
+		if e != nil {
+			return nil
+		}
+		serialized := c.key
+		if strings.HasPrefix(serialized, "opaque:") {
+			serialized = "null"
+		}
+		return &blobURLEntry{blob: &blobData{data: b, typ: t}, owner: c, key: c.key, origin: serialized}
+	}
 	if e := lookupBlobURL(u); e != nil && blobClientMatches(e.owner, c) {
 		return e
 	}
@@ -596,6 +609,29 @@ func newUUID() string {
 
 // registerBlobURL implements URL.createObjectURL.
 func (w *Window) registerBlobURL(b *blobData) (string, error) {
+	if r := w.opts.BlobURLs; r != nil {
+		if len(w.blobURLs) >= maxBlobURLsPerPage {
+			return "", DOMErr("QuotaExceededError", "Too many blob URLs.")
+		}
+		u := ""
+		var e error
+		if b.remoteURL != "" {
+			u, e = r.Alias(b.remoteURL)
+		}
+		if u == "" {
+			u, e = r.Create(b.data, b.typ)
+		}
+		if e == nil {
+			b.remoteURL = u
+		}
+		if e == nil {
+			if w.blobURLs == nil {
+				w.blobURLs = map[string]bool{}
+			}
+			w.blobURLs[u] = true
+		}
+		return u, e
+	}
 	org := w.effOrigin()
 	origin := org.Serialize()
 	u := "blob:" + origin + "/" + newUUID()
@@ -629,6 +665,14 @@ func (w *Window) registerBlobURL(b *blobData) (string, error) {
 // API: when a global is destroyed, its blob URL entries are removed).
 // Without it every closed page's blobs stayed in the process-wide store.
 func (w *Window) revokeOwnBlobURLs() {
+	if r := w.opts.BlobURLs; r != nil {
+		for u := range w.blobURLs {
+			revokeMediaSourceURL(u)
+			r.Revoke(u)
+		}
+		w.blobURLs = nil
+		return
+	}
 	if len(w.blobURLs) == 0 {
 		return
 	}
@@ -656,6 +700,11 @@ func (w *Window) revokeObjectURL(s string) {
 	key := rec.Serialize(true)
 	c := w.blobClient()
 	if revokeMediaSourceURLFor(key, c) { // media_mse.go
+		delete(w.blobURLs, key)
+		return
+	}
+	if r := w.opts.BlobURLs; r != nil {
+		r.Revoke(key)
 		delete(w.blobURLs, key)
 		return
 	}
@@ -718,6 +767,9 @@ func lookupBlobURL(u string) *blobURLEntry {
 // frame navigations and downloads (it knows the initiator, which the
 // loader only sees as a URL). Call on w's event loop; a nil w may not.
 func BlobURLAccess(u string, w *Window) (known, ok bool) {
+	if w != nil && w.opts.BlobURLs != nil {
+		return true, w.opts.BlobURLs.Access(u)
+	}
 	e := lookupBlobURL(u)
 	if e == nil {
 		return false, false

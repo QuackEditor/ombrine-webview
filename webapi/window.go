@@ -22,6 +22,7 @@ import (
 
 // Options configures a Window.
 type Options struct {
+	BlobURLs     BlobURLs
 	Coordination Coordination
 	WebDriver    bool
 	// TimeLimit bounds each entry into JS (script, callback, microtask

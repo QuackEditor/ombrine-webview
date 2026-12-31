@@ -2151,11 +2151,18 @@ func renderInspect(d inspectPageData) string {
 // ("e<N>", as the MCP tools use) of the element under the pointer of
 // context menu id, "" if there is none (any more) or it is in an internal
 // page. Goroutine-safe; fn must not block.
-func (p *Page) ContextInspect(id uint64, fn func(ref string)) {
+func (p *Page) ContextInspect(id uint64, fn func(string)) { p.ContextInspectForDocument(0, id, fn) }
+
+// ContextInspectForDocument binds the reference to the installed broker document.
+func (p *Page) ContextInspectForDocument(client, id uint64, fn func(ref string)) {
 	if fn == nil {
 		return
 	}
 	ok := p.post("user-interaction", func() {
+		if client != 0 && (p.cur == nil || p.cur.client != client) {
+			fn("")
+			return
+		}
 		for _, ds := range p.allDocs() {
 			if ds.ctxMenu.id != id || id == 0 || !ds.current() {
 				continue

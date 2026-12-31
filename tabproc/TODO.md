@@ -55,8 +55,8 @@
   pinch and double-tap zoom, long press and the touch selection are
   forwarded (host/touch.go, host/menu.go). Fast-pan eligibility is reported
   with the page feature state after compositor frames.
-- Context menu: "Inspect" (ContextInspect) answers nothing for a page
-  in a tab process (no inspector across processes yet).
+- ContextInspect returns a bounded current-document element reference. The full
+  inspector still needs its separate document inspection transport.
 - Input methods: compositions and soft keyboard edits reach the tab;
   its caret and field reports are clipped to its viewport and paced
   (host/textinput.go). Touch sheets for <select>, date, time and color
@@ -86,8 +86,7 @@
   missing in tab processes: the agent and the assistant (refused with
   an explanation: agent needs bounded commands to the tab's document),
   IndexedDB, the Cache API and service workers through the browser,
-  cross-tab blob: URLs, translation, inspector,
-  WebRTC and WebTransport. GPU and hardware video now have in-tab paths;
+  inspector, WebRTC and WebTransport. GPU and hardware video now have in-tab paths;
   the remaining parity work is listed below. Credentials: save
   offers need a top-level POST the broker carried (GET forms, script
   and single-page logins offer nothing; no failed-login suppression);
@@ -154,3 +153,16 @@
   process, so a frame from a site without the same permission is
   refused there (host AcceptHardwareFrame), where one process would
   show it. Out-of-process frames would let it load in a strict process.
+
+## Blob URLs and translation
+
+- Browser-owned blob URLs use broker document storage identities, bounded chunk
+  transfers and creator-document/process lifetime. Downloads capture original
+  browser bytes before revocation. Top-level blob navigation keeps the engine's
+  existing raster-viewer restriction.
+- Translation reuses the UI's provider, consent and extraction flow. Browser
+  document epochs guard the child operations; results are split into bounded
+  messages. Mutation notifications retain the engine debounce and are browser-epoch checked.
+- SelectedText, cancelable zoom wheels and context element references cross the
+  browser-initiated bounded misc protocol. Selection replies are cut to the
+  requested limit and dropped after a document changes.

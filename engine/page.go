@@ -53,6 +53,9 @@ type Sandbox struct {
 // page's event-loop goroutine; they must not block for long and must not
 // call back into the Page synchronously (posting is fine).
 type Config struct {
+	BlobURLs            func(uint64) webapi.BlobURLs
+	BlobDocument        func(uint64) uint64
+	LocalDocumentClient func() uint64
 	// RemoteHardwarePolicy asks the browser for the current broker document's
 	// GPU, native decode and native encode permissions in an isolated tab.
 	RemoteHardwarePolicy func(client uint64) (gpu, decode, encode bool)

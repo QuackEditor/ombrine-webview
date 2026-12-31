@@ -49,7 +49,7 @@ func remoteURL(u *url.URL) bool {
 		return false
 	}
 	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "file", "app":
+	case "http", "https", "file", "app", "blob":
 		return true
 	}
 	return false

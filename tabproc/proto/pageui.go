@@ -83,6 +83,7 @@ func DecodeDialogResult(b []byte) (DialogResult, error) {
 // OpenTab is a new tab a page asks for: a target=_blank link, a form, a
 // window.open (without an opener across processes).
 type OpenTab struct {
+	Client         uint64
 	URL            string
 	Initiator      string // URL of the opening document (a claim)
 	ReferrerPolicy string
@@ -97,12 +98,13 @@ func EncodeOpenTab(o OpenTab) []byte {
 	w.Str(clip(o.ReferrerPolicy, maxShort))
 	w.Bool(o.Sandboxed)
 	w.Str(clip(o.SandboxAllow, maxShort))
+	w.U64(o.Client)
 	return w.Out()
 }
 
 func DecodeOpenTab(b []byte) (OpenTab, error) {
 	r := wire.NewReader(b)
-	o := OpenTab{URL: r.Str(maxURL), Initiator: r.Str(maxURL), ReferrerPolicy: r.Str(maxShort), Sandboxed: r.Bool(), SandboxAllow: r.Str(maxShort)}
+	o := OpenTab{URL: r.Str(maxURL), Initiator: r.Str(maxURL), ReferrerPolicy: r.Str(maxShort), Sandboxed: r.Bool(), SandboxAllow: r.Str(maxShort), Client: r.U64()}
 	if r.Done() != nil || o.URL == "" {
 		return OpenTab{}, ErrBad
 	}

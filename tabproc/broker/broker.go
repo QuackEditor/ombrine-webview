@@ -32,6 +32,9 @@ var ErrSuperseded = errors.New("broker: navigation superseded")
 
 type DocID uint64
 type Doc struct {
+	BlobAuthority DocID  // auxiliary blob lifetime record; authority is its browser parent
+	BlobPartition string // browser-only opener snapshot
+
 	// PermissionsPolicy is retained from the browser-fetched response.
 	PermissionsPolicy []string
 	JSTier            profile.JSTier
@@ -49,9 +52,10 @@ type Doc struct {
 	Embedder coi.EmbedderPolicyValue
 }
 type Docs struct {
-	mu      sync.Mutex
-	docs    map[DocID]Doc
-	changed chan struct{} // closed (and replaced) when a document is removed
+	blobDocs int
+	mu       sync.Mutex
+	docs     map[DocID]Doc
+	changed  chan struct{} // closed (and replaced) when a document is removed
 }
 
 // removedSignal returns a channel closed at the next removal (Watch).
@@ -109,6 +113,9 @@ func (d *Docs) Find(match func(Doc) bool) (Doc, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, v := range d.docs {
+		if v.BlobAuthority != 0 {
+			continue
+		}
 		if match(v) {
 			v.URL = copyURL(v.URL) // as Get: the record stays the broker's
 			return v, true
@@ -120,7 +127,7 @@ func (d *Docs) Find(match func(Doc) bool) (Doc, bool) {
 func (d *Docs) Len() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return len(d.docs)
+	return len(d.docs) - d.blobDocs
 }
 
 func (d *Docs) Remove(id DocID) {
@@ -133,6 +140,9 @@ func (d *Docs) Remove(id DocID) {
 			if removed[k] || removed[v.Parent] {
 				removed[k] = true
 				delete(d.docs, k)
+				if v.BlobAuthority != 0 {
+					d.blobDocs--
+				}
 				changed = true
 				d.signalRemoved()
 			}
@@ -190,6 +200,7 @@ func (d *Docs) replaceAll(v Doc) (DocID, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	clear(d.docs)
+	d.blobDocs = 0
 	d.signalRemoved()
 	return d.addLocked(v) // never an empty table in between
 }
@@ -228,6 +239,9 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 	}
 	v.URL = copyURL(v.URL)
 	d.docs[v.ID] = v
+	if v.BlobAuthority != 0 {
+		d.blobDocs++
+	}
 	return v.ID, nil
 }
 
@@ -264,6 +278,7 @@ type NetRequest struct {
 	Upload uint64
 }
 type Net struct {
+	BlobFetch  func(netload.Request, *Doc) (*netload.Response, error)
 	SiteJSTier func(*url.URL) profile.JSTier
 	// RetainDownloads hands attachment bodies to the trusted browser caller.
 	// They must never be serialized to a tab. Default false for other callers.
@@ -346,6 +361,9 @@ func NewWidgetNet(l *netload.Loader, id widgetid.ID) (*Net, netload.WidgetInfo, 
 
 func (n *Net) allows(u *url.URL, dest netload.Destination) bool {
 	if n.app == nil {
+		if u != nil && u.Scheme == "blob" && n.BlobFetch != nil {
+			return true
+		}
 		return validURL(u)
 	}
 	select {
@@ -355,6 +373,9 @@ func (n *Net) allows(u *url.URL, dest netload.Destination) bool {
 	}
 	if u == nil || n.Loader.CheckWidget(n.app, u, dest) != nil {
 		return false
+	}
+	if u.Scheme == "blob" && n.BlobFetch != nil {
+		return true
 	}
 	if u.Scheme == widgetid.Scheme {
 		parsed, err := netload.ParseURL(u.String())
@@ -902,6 +923,28 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 	if n.Loader == nil || n.Loader.Remote != nil {
 		return nil, nil, ErrDenied
 	}
+	var blobResp *netload.Response
+	if q.URL.Scheme == "blob" {
+		if n.BlobFetch == nil {
+			return nil, nil, ErrDenied
+		}
+		var src *Doc
+		if r.NavToken != 0 {
+			src = grant.from
+		} else if d, ok := n.Docs.Get(r.Client); ok {
+			src = &d
+		} else {
+			return nil, nil, ErrDenied
+		}
+		var err error
+		blobResp, err = n.BlobFetch(q, src)
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.Dest != netload.DestDocument && r.Dest != netload.DestIframe {
+			return blobResp, nil, nil
+		}
+	}
 	if r.Dest != netload.DestDocument && r.Dest != netload.DestIframe {
 		return n.doSubresource(n.withAuth(ctx, r, 0), r, q) // auth.go
 	}
@@ -956,7 +999,14 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		ctx = contentblock.WithPage(ctx, pg)
 	}
 	ctx = n.withAuth(ctx, r, gen) // auth.go
-	resp, s, err := n.Loader.FetchStream(ctx, q)
+	var resp *netload.Response
+	var s *netload.Stream
+	var err error
+	if blobResp != nil {
+		resp = blobResp
+	} else {
+		resp, s, err = n.Loader.FetchStream(ctx, q)
+	}
 	if err != nil && r.Dest == netload.DestDocument {
 		// The authority it went with, taken before the fetch (a revoked
 		// document never becomes the browser's own).
@@ -1203,3 +1253,19 @@ func cspSandboxBlocks(h http.Header, token string) bool {
 	}
 	return false
 }
+
+// BlobDocument gives an engine document a distinct lifetime even when an
+// inherited blank document keeps its creator's network client. It grants no
+// authority beyond the parent already held by this tab.
+func (n *Net) BlobDocument(parent DocID) (DocID, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	p, ok := n.Docs.Get(parent)
+	if !ok || p.BlobAuthority != 0 {
+		return 0, ErrDenied
+	}
+	return n.Docs.add(Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}, Parent: parent, Origin: p.Origin, BlobAuthority: parent})
+}
+
+// RecordCount includes auxiliary lifetime records for resource admission.
+func (d *Docs) RecordCount() int { d.mu.Lock(); defer d.mu.Unlock(); return len(d.docs) }

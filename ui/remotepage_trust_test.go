@@ -295,3 +295,13 @@ func skipNoTabProcess(t *testing.T) {
 		t.Skip(why)
 	}
 }
+
+func TestShownCommittedBlobURL(t *testing.T) {
+	u := "blob:https://example.test/recorded"
+	if got := shownTabURL(u, u+"#fragment"); got != u+"#fragment" {
+		t.Fatalf("recorded blob hidden: %q", got)
+	}
+	if got := shownTabURL("https://example.test/", u); got != "about:blank" {
+		t.Fatalf("unrecorded blob trusted: %q", got)
+	}
+}

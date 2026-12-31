@@ -34,6 +34,19 @@ func newWebWindow(h *host) scriptWindow {
 	swReg, swClient := ds.swWindowOptions() // serviceworker.go
 	ua := ds.docUA()
 	opts := webapi.Options{
+		BlobURLs: func() webapi.BlobURLs {
+			if p.cfg.BlobURLs != nil {
+				client := ds.client
+				if p.cfg.BlobDocument != nil {
+					if ds.blobOwner == 0 {
+						ds.blobOwner = p.cfg.BlobDocument(client)
+					}
+					client = ds.blobOwner
+				}
+				return p.cfg.BlobURLs(client)
+			}
+			return nil
+		}(),
 		WebDriver: p.cfg.WebDriver,
 		Coordination: func() webapi.Coordination {
 			if p.cfg.Coordination != nil {

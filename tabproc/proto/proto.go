@@ -116,6 +116,10 @@ const (
 	KSavePDF
 	KDragText
 	KHardwarePolicy // bounded document hardware decision; no origin claims
+	KMisc
+	KBlob
+	KTranslateChanged
+	KBlobDocument
 )
 
 // Command ops (KCommand).

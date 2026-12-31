@@ -7,6 +7,7 @@ package host
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"net/url"
 	"os"
@@ -158,6 +159,9 @@ type FetchContext struct {
 // withContext records the tab's top-level document and d's cookie
 // context in an opener for d, as for the downloads d starts.
 func (t *Tab) withContext(d broker.Doc) Opener {
+	if key, ok := t.blobKey(uint64(d.ID)); ok {
+		d.BlobPartition = key.part
+	}
 	o := Opener{doc: d, ctx: true, cross: t.downloadCrossSite(d)}
 	if top, ok := t.net.Docs.Top(); ok {
 		o.top = top.URL
@@ -330,12 +334,27 @@ func (t *Tab) openTab(m wire.Msg) {
 	}
 	// Only with a fresh user activation (one tab per click or key), to
 	// a web URL; the opener is a document the browser committed.
-	if u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Hostname() == "" || !t.consumeActivation() {
+	if (u.Scheme != "blob" && (u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Hostname() == "")) || !t.consumeActivation() {
 		return
 	}
-	from, ok := t.doc(o.Initiator)
+	var from broker.Doc
+	var ok bool
+	if o.Client != 0 {
+		from, ok = t.net.Docs.Get(broker.DocID(o.Client))
+	} else {
+		from, ok = t.doc(o.Initiator)
+	}
 	if !ok {
 		return
+	}
+	if u.Scheme == "blob" {
+		key, ok := t.blobKey(uint64(from.ID))
+		if !ok {
+			return
+		}
+		if _, ok = t.blobLookup(u.String(), &key); !ok {
+			return
+		}
 	}
 	// A sandboxed opener (by its claim, or by the CSP sandbox the browser
 	// recorded) would need a sandboxed popup, which runs in the browser
@@ -347,7 +366,7 @@ func (t *Tab) openTab(m wire.Msg) {
 	t.stateMu.Lock()
 	defer t.stateMu.Unlock()
 	if !t.closed {
-		t.o.OnOpenTab(OpenTab{URL: u.String(), From: Opener{doc: from}, ReferrerPolicy: o.ReferrerPolicy, Sandboxed: o.Sandboxed, SandboxAllow: o.SandboxAllow})
+		t.o.OnOpenTab(OpenTab{URL: u.String(), From: t.withContext(from), ReferrerPolicy: o.ReferrerPolicy, Sandboxed: o.Sandboxed, SandboxAllow: o.SandboxAllow})
 	}
 }
 
@@ -412,6 +431,49 @@ func (t *Tab) download(m wire.Msg) {
 	// Derive the cookie context from the recorded ancestor chain.
 	dl.CrossSiteAncestor = t.downloadCrossSite(from)
 	dl.Frame = from.Parent != 0 || d.Frame
+	if u.Scheme == "blob" {
+		key, ok := t.blobKey(uint64(from.ID))
+		if !ok {
+			return
+		}
+		if _, ok = t.blobLookup(d.URL, &key); !ok {
+			return
+		}
+		dl.UserInitiated = t.takeLocalPDFSave()
+		resp, e := t.fetchBlob(netload.Request{URL: u, Method: "GET"}, &from)
+		if e != nil {
+			return
+		}
+		t.life.mu.Lock()
+		if t.life.downloads >= 4 {
+			t.life.mu.Unlock()
+			return
+		}
+		t.life.downloads++
+		t.life.mu.Unlock()
+		go func() {
+			var once sync.Once
+			dl.Abort = func() { once.Do(func() { t.life.mu.Lock(); t.life.downloads--; t.life.mu.Unlock() }) }
+			handed := false
+			defer func() {
+				if !handed {
+					dl.Abort()
+				}
+			}()
+			// Release the child's transfer without accepting its claimed bytes.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, body, _ := t.mux.CallStream(ctx, proto.KDownloadBody, proto.EncodeMenuID(d.Transfer))
+			if body != nil {
+				body.Close()
+			}
+			dl.Transfer = 0
+			dl.Response = resp
+			handed = true
+			t.deliverDownload(dl)
+		}()
+		return
+	}
 	// The browser's download limiter decides with the activation.
 	if d.Transfer != 0 {
 		dl.UserInitiated = t.takeLocalPDFSave()
@@ -456,11 +518,14 @@ func (t *Tab) downloadCrossSite(d broker.Doc) bool {
 // a link it opened in this new tab. The request carries the opener's
 // URL as initiator and referrer, not the browser's own authority.
 func (t *Tab) NavigateFrom(u string, from Opener, refPolicy string) error {
+	if t.net == nil {
+		return broker.ErrDenied
+	}
 	pu, err := url.Parse(u)
 	if err != nil {
 		return err
 	}
-	if pu.Scheme != "http" && pu.Scheme != "https" || pu.Opaque != "" || pu.Hostname() == "" || pu.User != nil {
+	if pu.Scheme != "blob" && (pu.Scheme != "http" && pu.Scheme != "https" || pu.Opaque != "" || pu.Hostname() == "" || pu.User != nil) {
 		return broker.ErrDenied
 	}
 	pu, err = netload.ParseURL(u)

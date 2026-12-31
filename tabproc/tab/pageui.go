@@ -42,7 +42,7 @@ func (t *tab) dialog(r engine.DialogRequest) engine.DialogResult {
 // not cross processes: the new tab has none (as with noopener).
 func (t *tab) openTab(r engine.NewTabRequest) {
 	r.Popup.Discard()
-	t.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: r.URL, Initiator: r.Initiator, ReferrerPolicy: r.ReferrerPolicy,
+	t.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{Client: r.Client, URL: r.URL, Initiator: r.Initiator, ReferrerPolicy: r.ReferrerPolicy,
 		Sandboxed: r.Sandbox.On, SandboxAllow: r.Sandbox.Allow}))
 }
 

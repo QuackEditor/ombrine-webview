@@ -33,6 +33,7 @@ type docState struct {
 	widgetTiles map[*dom.Node]*widgetTile
 	activeTile  *dom.Node
 	client      uint64
+	blobOwner   uint64
 	frameClient uint64 // broker-issued ID; never inherited by blank documents
 	opaqueAsked bool   // opaqueClient ran (responseClient runs twice per frame)
 	frameKept   bool   // frameClient is not the response's: an opaque record, or one passed on (commitFrame)
@@ -793,6 +794,10 @@ func (ds *docState) destroy() {
 		ds.widgetDB.f.Close()
 		ds.widgetDB = nil
 	}
+	if ds.blobOwner != 0 && ds.p.cfg.OnFrameGone != nil {
+		ds.p.cfg.OnFrameGone(ds.blobOwner)
+		ds.blobOwner = 0
+	}
 	ds.frameGone()
 	ds.p.mediaSessionGone(ds) // mediasession.go
 	if ds.unwatchSite != nil {
@@ -863,6 +868,9 @@ func (ds *docState) destroy() {
 func (ds *docState) responseClient(resp *netload.Response) {
 	if resp == nil {
 		return
+	}
+	if ds.parent == nil && resp.Client == 0 && ds.url != nil && (ds.url.Scheme == "data" || ds.url.Scheme == "about") && ds.p.cfg.LocalDocumentClient != nil {
+		ds.client = ds.p.cfg.LocalDocumentClient()
 	}
 	if ds.parent != nil && !ds.frameKept {
 		ds.frameClient = resp.Client // (a second pass keeps the opaque record opaqueClient got)

@@ -166,6 +166,7 @@ func (p *Page) navigateFromRef(r NewTabRequest) {
 
 // NewTabRequest is a new tab requested by a page (Config.OnNewTab).
 type NewTabRequest struct {
+	Client    uint64  // isolated opener authority; the browser validates this record
 	OpenImage bool    // set only by the browser's image context menu
 	URL       string  // absolute URL that passed the top-level navigation policy
 	Initiator string  // URL of the opener document (pass to Page.NavigateFrom)

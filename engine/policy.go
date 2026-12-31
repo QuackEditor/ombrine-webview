@@ -246,7 +246,7 @@ func (ds *docState) openTabRef(href, refPolicy string) {
 			initURL = "about:blank"
 			pol = netload.PolicyNoReferrer
 		}
-		r := NewTabRequest{URL: u.String(), Initiator: initURL, ReferrerPolicy: pol}
+		r := NewTabRequest{Client: ds.client, URL: u.String(), Initiator: initURL, ReferrerPolicy: pol}
 		r.WithoutActivation = !activated
 		r.Popup = p.takePopupLink() // window.open's context (popup.go)
 		if sb != nil {

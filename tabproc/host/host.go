@@ -221,6 +221,10 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
+	translation  translationWatch
+	blobs        blobState
+	miscBusy     sync.Mutex
+	miscGen      uint64
 	caps         sandbox.Cap
 	policySwap   atomic.Bool
 	hardwareBusy atomic.Bool
@@ -414,6 +418,8 @@ func Start(o Options) (*Tab, error) {
 	}
 	t.net.AcceptNavigation = t.AcceptHardwareNavigation
 	t.net.AcceptFrame = t.AcceptHardwareFrame
+	network.BlobFetch = t.fetchBlob
+	go t.watchBlobs()
 	// One worker keeps the tab's messages in order; no handler blocks
 	// (fetches run on their own goroutines, bounded by MaxStreams).
 	t.mux = wire.NewMux(wire.NewMsgConn(proc.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})
@@ -694,7 +700,7 @@ func (t *Tab) Navigate(u string) error {
 			return broker.ErrDenied
 		}
 	}
-	if pu.Scheme != "http" && pu.Scheme != "https" && pu.Scheme != "data" && pu.Scheme != "about" {
+	if pu.Scheme != "http" && pu.Scheme != "https" && pu.Scheme != "data" && pu.Scheme != "about" && pu.Scheme != "blob" {
 		return broker.ErrDenied
 	}
 	if pu.Scheme == "data" || pu.Scheme == "about" {
@@ -712,6 +718,18 @@ func (t *Tab) Navigate(u string) error {
 		return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: u, Local: uint64(id)}.Encode())
 	}
 	var tok uint64
+	if pu.Scheme == "blob" {
+		if t.net == nil {
+			return broker.ErrDenied
+		}
+		if _, ok := t.blobLookup(u, nil); !ok {
+			return broker.ErrDenied
+		}
+		tok = t.net.IssueNavToken(pu)
+		if tok == 0 {
+			return broker.ErrDenied
+		}
+	}
 	if pu.Scheme == "http" || pu.Scheme == "https" {
 		// Use the engine's URL parser for the token too (notably the
 		// trailing slash of a bare origin).
@@ -829,6 +847,12 @@ func (t *Tab) Resize(ctx context.Context, w, h int) error {
 
 func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 	switch m.Kind {
+	case proto.KBlobDocument:
+		t.blobDocument(m, r)
+	case proto.KTranslateChanged:
+		t.translationChanged(m)
+	case proto.KBlob:
+		t.blobMessage(m, r)
 	case proto.KHardwarePolicy:
 		t.hardwarePolicy(m, r)
 	case proto.KAccessibility:

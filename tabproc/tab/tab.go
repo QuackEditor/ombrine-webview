@@ -133,6 +133,8 @@ type tab struct {
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
 	<-t.muxReady // t.mux is set (the mux may deliver before NewMux returns)
 	switch m.Kind {
+	case proto.KMisc:
+		t.miscMessage(m, r)
 	case proto.KAccessibility, proto.KAccessibilityAction:
 		t.accessibility(m)
 	case proto.KLifecycle, proto.KConfirmClose, proto.KStopScript, proto.KStopOOM, proto.KDiscard:
@@ -484,7 +486,8 @@ func (t *tab) start(in proto.Init) error {
 		OnCaretRect:      t.caretRect,                // textinput.go
 		OnSelectSheet:    t.selectSheetFn(in.Sheets), // sheet.go
 		OnPickerSheet:    t.pickerSheetFn(in.Sheets),
-		RemotePasswords:  true, OnPasswordChoose: t.passwordChoose, OnRemotePasswordOffer: t.passwordOffer, OnPasswordState: t.passwordState, PasskeyProxy: t.credentialFor,
+		BlobURLs:         t.blobFor, BlobDocument: t.blobDocument, LocalDocumentClient: t.localDocumentClient,
+		RemotePasswords: true, OnPasswordChoose: t.passwordChoose, OnRemotePasswordOffer: t.passwordOffer, OnPasswordState: t.passwordState, PasskeyProxy: t.credentialFor,
 		OnTouchSelection: t.touchSelection, // menu.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
