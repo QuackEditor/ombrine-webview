@@ -106,6 +106,8 @@ const (
 	CmdStopFind       // Flags: FindSelect (select the active match)
 	CmdZoom           // F: device pixel ratio
 	CmdRevealEditable // scroll the focused editable into view (a soft keyboard opened)
+	CmdAllowSelection // let the user select text the page made unselectable
+	CmdCaretBrowsing  // N: 1 on, 0 off
 	cmdEnd
 )
 

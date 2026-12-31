@@ -94,6 +94,7 @@ type remotePage struct {
 	shownSec engine.PageSecurity   // with shownURL: a reload's certificate error must drop the padlock
 	hist     []engine.SessionEntry // the tab's session history as last reported (remotepage_hist.go)
 	disp     proto.Display         // display preferences (remotepage_display.go)
+	caret    bool                  // caret browsing (remotepage_display.go)
 	histCur  int
 	visible  bool
 	closed   bool
@@ -231,6 +232,9 @@ func (p *remotePage) start() error {
 	p.tab, p.crashed, p.st, p.tabGen = t, nil, proto.State{}, gen
 	if d := p.disp; !equalDisplay(d, disp) {
 		go t.SetDisplay(d) // changed while the process started
+	}
+	if p.caret {
+		go t.Command(proto.Command{Op: proto.CmdCaretBrowsing, N: 1}) // a new process starts without it
 	}
 	visible := p.visible
 	early := p.early

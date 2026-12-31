@@ -14,8 +14,6 @@ import (
 
 func (p *remotePage) AgentGeneration() (r0 uint64) { return }
 
-func (p *remotePage) AllowSelection() {}
-
 func (p *remotePage) Busy() (r0 time.Duration) { return }
 
 func (p *remotePage) ContentBlockLogID() (r0 uint64) { return }
@@ -67,8 +65,6 @@ func (p *remotePage) SelectInspectedElement(id string, target *engine.Page, gene
 }
 
 func (p *remotePage) SetAccessibility(m *a11y.Mirror) {}
-
-func (p *remotePage) SetCaretBrowsing(on bool) {}
 
 func (p *remotePage) SetDesktopSite(on bool) {}
 

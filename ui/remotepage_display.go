@@ -75,3 +75,26 @@ func (p *remotePage) SetDisplayScale(scale float64) {
 	}
 	p.setDisplay(func(d *proto.Display) { d.DisplayScale = scale })
 }
+
+// AllowSelection lets the user select text the page made unselectable.
+func (p *remotePage) AllowSelection() {
+	if t := p.current(); t != nil && !p.isCrashed() {
+		t.Command(proto.Command{Op: proto.CmdAllowSelection})
+	}
+}
+
+// SetCaretBrowsing turns caret browsing on or off, now and in every
+// process the tab starts later.
+func (p *remotePage) SetCaretBrowsing(on bool) {
+	p.mu.Lock()
+	p.caret = on
+	t := p.tab
+	p.mu.Unlock()
+	if t != nil && !p.isCrashed() {
+		n := int64(0)
+		if on {
+			n = 1
+		}
+		t.Command(proto.Command{Op: proto.CmdCaretBrowsing, N: n})
+	}
+}

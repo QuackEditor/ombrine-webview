@@ -269,6 +269,10 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			p.SetZoom(c.F)
 		case proto.CmdRevealEditable:
 			p.RevealFocusedEditable()
+		case proto.CmdAllowSelection:
+			p.AllowSelection()
+		case proto.CmdCaretBrowsing:
+			p.SetCaretBrowsing(c.N != 0)
 		}
 	case proto.KAudioOutState:
 		t.audioState(m.Payload) // audio.go

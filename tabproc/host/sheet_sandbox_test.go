@@ -4,6 +4,7 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,3 +69,39 @@ func TestSheetNeedsInput(t *testing.T) {
 }
 
 func wireMsg(b []byte) wire.Msg { return wire.Msg{Payload: b} }
+
+// Commands from the page menus: "allow text selection" lets the user
+// select text the page made unselectable.
+func TestTabAllowSelection(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<body style="margin:0;user-select:none"><p id=p style="font:40px sans-serif;margin:0">selectable</p>
+<script>
+document.title = "ready";
+setInterval(() => { const s = String(getSelection()); if (s) document.title = "sel:" + s; }, 50);
+</script>`))
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	tab, err := Start(Options{W: 300, H: 200, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL)
+	w.until(t, "the page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	tab.Command(proto.Command{Op: proto.CmdCaretBrowsing, N: 1})
+	tab.Command(proto.Command{Op: proto.CmdAllowSelection})
+	time.Sleep(200 * time.Millisecond)
+	drag := func(kind platform.MouseKind, x int, b int) {
+		tab.SendInput(platform.MouseEvent{X: x, Y: 20, Kind: kind, Button: platform.ButtonLeft, Buttons: b})
+	}
+	drag(platform.MouseMove, 2, 0)
+	drag(platform.MouseDown, 2, platform.ButtonsLeft)
+	for x := 10; x <= 200; x += 20 {
+		drag(platform.MouseMove, x, platform.ButtonsLeft)
+	}
+	drag(platform.MouseUp, 200, 0)
+	w.until(t, "a selection", func(s proto.State, _ *image.RGBA) bool { return strings.HasPrefix(s.Title, "sel:") })
+}
