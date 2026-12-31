@@ -113,7 +113,9 @@ Validation on the Go side (`messages.go`):
 - CONFIG: sizes are 1..16384 and w×h ≤ 64 Mpx (invalid messages are
   dropped). An out-of-range dpi becomes 160 and an out-of-range font
   scale becomes 1. The optional refresh rate is ignored unless it is
-  30..240 Hz; a missing field leaves fling pacing at 60 Hz.
+  30..240 Hz; a missing field leaves fling pacing at 60 Hz. On iOS it
+  is the rate the display link runs at, sent again when it changes, and
+  0 while it is not known (before the first frames, or without Metal).
 - TOUCH: 1..10 pointers, and the action index must point at one of
   them. Coordinates are clamped and NaN becomes 0.
 - KEY: invalid code points become 0.
