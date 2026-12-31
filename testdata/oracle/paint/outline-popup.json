@@ -1,0 +1,6 @@
+{
+  "title": "Positioned popups cover the outline of the field beneath them",
+  "probes": [
+    {"pixels": true, "clip": [0, 0, 180, 200]}
+  ]
+}

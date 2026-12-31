@@ -47,3 +47,28 @@ func BenchmarkMessagePaintOrder(b *testing.B) {
 		})
 	}
 }
+
+func TestOutlineBelowPositionedPopup(t *testing.T) {
+	for _, z := range []string{"auto", "0", "2"} {
+		t.Run(z, func(t *testing.T) {
+			p := layoutHTML(t, reset+`<div id=field style="position:relative;outline:2px solid red">
+				<div id=popup style="position:absolute;z-index:`+z+`;background:green;width:50px;height:20px;top:-5px"></div>
+			</div>`, 200, 100)
+			p.tr.buildDisplayList()
+			field := p.tr.BoxOf(p.doc.GetElementByID("field"))
+			popup := p.tr.BoxOf(p.doc.GetElementByID("popup"))
+			outline, background := -1, -1
+			for i, it := range p.tr.dl.items {
+				if it.kind == dOutline && it.box == field {
+					outline = i
+				}
+				if it.kind == dBox && it.box == popup {
+					background = i
+				}
+			}
+			if outline < 0 || outline >= background {
+				t.Fatalf("want field outline before popup background, got indices %d and %d", outline, background)
+			}
+		})
+	}
+}
