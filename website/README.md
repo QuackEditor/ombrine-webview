@@ -48,6 +48,20 @@ has no "On this page" box (`noTOC`).
 To add a chapter to the manual, add its name to `manual` in
 `cmd/mksite/site.go`.
 
+## Release facts for 1.0
+
+The pages describe 1.0.0, dated January 1, 2027. The signed release
+manifest and AltStore entries describe published artifacts. Update them
+only from the final release files: do not relabel old hashes, sizes,
+signatures or IPA metadata. The terminal installers select the manifest's
+latest version, which can lag the page text until publication.
+
+The shell installer builds from source in Termux. Its development key
+cannot update an official APK in place. The PowerShell installer uses
+the x64 setup or the arm64 ZIP. Both desktop installers compare size and
+SHA-256 with the website's release list; they do not verify its detached
+signature themselves. The browser's download verifier does.
+
 ## Settings
 
 ### AltStore Classic and SideStore

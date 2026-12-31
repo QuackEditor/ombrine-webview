@@ -2,7 +2,7 @@
 
 Ombrine's desktop browser builds with the Go toolchain, without a C
 compiler, and can be cross-compiled for Linux, Windows and macOS.
-Android packaging also needs the Android SDK and JDK. Building the iOS
+Android packaging needs a JDK and, outside Termux, the Android SDK. Building the iOS
 app needs a Mac with Xcode and uses the repository's sole cgo bridge.
 
 For the rules a change must follow, see
@@ -230,7 +230,7 @@ universal binary:
 ```sh
 GOOS=darwin GOARCH=arm64 go build -trimpath -o ombrine-arm64 ./cmd/browser
 GOOS=darwin GOARCH=amd64 go build -trimpath -o ombrine-amd64 ./cmd/browser
-go run ./cmd/mkapp -o Ombrine.app -version 0.1.0 ombrine-arm64 ombrine-amd64
+go run ./cmd/mkapp -o Ombrine.app -version 1.0.0 ombrine-arm64 ombrine-amd64
 ```
 
 The bundle gets `Contents/Info.plist`, the universal binary in
@@ -434,7 +434,10 @@ An Android phone can build and install its own Ombrine, with no
 computer, in [Termux](https://termux.dev/) (a Linux terminal app). The
 build makes an APK for the phone's CPU, signed with the phone's own
 development key.
-Releases after 0.6.0 build this way; 0.6.0 and older need the SDK.
+Ombrine 1.0 builds this way; 0.6.0 and older need the SDK.
+The development key differs from the official APK key. Installations
+with different keys cannot update each other in place; export anything
+you need before uninstalling one to install the other.
 
 Once Termux is installed (step 1), `curl -fsSL https://ombrine.org/install.sh | sh`
 runs steps 2 to 4 for you: it updates Termux's packages (keeping your
@@ -445,7 +448,7 @@ and copies the APK to Downloads. By hand:
    or from its [GitHub releases](https://github.com/termux/termux-app/releases)
    (the `arm64-v8a` APK). You can download it in Ombrine: tap the
    finished download, then **Keep** and **Open anyway**, and allow
-   installs from Ombrine when Android asks (releases after 0.6.0; with
+   installs from Ombrine when Android asks (supported in 1.0; with
    0.6.0, open it from the Files app). Termux targets an old Android
    version on purpose, so Play Protect may say "Unsafe app blocked": tap
    **More details**, then **Install anyway**.

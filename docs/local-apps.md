@@ -12,6 +12,6 @@ a reviewed library (the Ombrine Library at apps.ombrine.org). What was
 dropped: general web apps with arbitrary network access, and a store.
 
 See the [desktop implementation](widgets.md#desktop-implementation)
-for current support and limitations, including live tiles, sandboxed
-app tabs and the six built-in starters in ten languages. The starter set of 32 apps and one online example is
-planned in widgets-starter-set.md.
+for current support and limitations: App Library, signed packages and
+catalogs, AI-built previews, live tiles and sandboxed app tabs. More
+starter apps remain planned.

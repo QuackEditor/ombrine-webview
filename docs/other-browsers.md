@@ -43,7 +43,7 @@ Ombrine's own row is kept current with each release.
 | Toile (Soie) | [lab.slitaz.org/toile](https://lab.slitaz.org/toile/) | C99 | QuickJS | 2026-12-24 | 1.6 · 2026-12-20 |
 | Wisp | [github.com/mcirsta/wisp](https://github.com/mcirsta/wisp) | C, C++ | Stub | 2026-11-12 | 0.1 · 2026-02-05 |
 | w3m (Debian fork) | [github.com/tats/w3m](https://github.com/tats/w3m) | C | Not stated | 2023-07-18 | Not stated |
-| Ombrine | [ombrine.org](https://ombrine.org/) | Go | Own interpreter | 2026-12-30 | 0.6.0 · 2026-12-30 |
+| Ombrine | [ombrine.org](https://ombrine.org/) | Go | Own interpreter | 2027-01-01 | 1.0.0 · 2027-01-01 |
 
 Web Platform Tests (WPT) numbers below come from the projects.
 One file can contain many subtests. A reference test compares rendered
@@ -234,4 +234,4 @@ It runs on Linux, Windows and macOS, with Android and iOS previews.
 A full WPT run before the 0.3.0 release passed 97.6% of about
 1.5 million subtests ([WPT measurements](../testdata/wpt/README.md)),
 and since 0.4.0 Ombrine passes all 100 numbered Acid3 tests.
-The Apache-2.0 project released [0.6.0](../CHANGELOG.md) on December 30.
+The Apache-2.0 project releases [1.0.0](../CHANGELOG.md) on January 1, 2027.

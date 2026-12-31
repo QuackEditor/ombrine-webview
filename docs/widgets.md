@@ -2,35 +2,66 @@
 
 ## Desktop implementation
 
-Open **Apps and games** from the toolbar or menu, or type the name of
-an installed app in the address bar. The manager at `about:apps` offers
-six offline starters in ten languages. Undo stops at the first saved
-version and never rolls back app data.
+Ombrine 1.0 includes local apps and games, AI-built previews and the
+**App Library** at `about:apps`. Open it from the toolbar or menu.
+**My apps** lists installed apps. Search by name, mark favorites, or
+use the recent and category views. The address bar also suggests apps.
+
+Choose **Create an app** to describe an offline app in a new AI chat
+tab. Try the preview, return to the chat for changes, then choose
+**Save as new app** in the preview menu. Saving and updating are browser
+actions; the model cannot accept them for you. **Edit app with AI**
+sends the supported local app's source to your selected provider when
+you send a message. Saved app data stays on this device. An imported
+offline app must first be copied to edit it. See
+[Build an offline app](assistant.md#build-an-offline-app).
+
+**Undo** and **Version history** restore files and saved tests, keeping
+app data in place. Restoring creates a new version. You can rename,
+duplicate or delete a local app. Deleting also deletes its data.
+
+**Export** shares source as a `.ombrine` package, without saved app data,
+settings or chat history. **Import an app** reviews a package before
+installing it with empty storage. Signed releases can update an
+existing copy when the signing key matches and the release number
+increases. The review asks before new code can use that copy's data.
+A matching key proves continuity, not the sender's identity. You can
+install a separate copy instead.
+
+**Discover** and **Updates** use a configured signed catalog. The browser
+checks its signature, sequence, expiry and each package's size and hash.
+Catalogs require the configured RSA signature; an ML-DSA signature is
+also required when its public key is configured. App releases use their
+own signing keys. A catalog may come from HTTPS or a trusted local bundle. Without a
+configured catalog these views cannot fetch apps; importing still works.
+There is no automatic app update. A bundled offline entry can open on
+first use. Online entries need review of their servers first.
 
 New tabs show up to eight apps. Each starts as a shortcut. To make
-one interactive, choose a size offered by the app in the manager and
-click **Apply**. Live tiles take priority over shortcuts. A visible
-tile runs in its own tab process, with eight slots shared across
-windows. Click the tile to give it keyboard input. Tab or Escape gives
-control back to the browser. The title opens the full app even if the
-tile cannot start. Builds without tab processes use shortcuts.
+one interactive, choose a size offered by the app and click **Apply**.
+Live tiles take priority over shortcuts. A visible tile runs in its
+own tab process, with eight slots shared across windows. Click the tile
+to give it keyboard input. Tab or Escape returns control to the browser.
+The title opens the full app even if the tile cannot start. Builds
+without tab processes use shortcuts.
 
 With tab processes enabled, each regular app tab gets a dedicated
-process. The browser binds the process to one installed revision,
-checks network requests and owns persistent storage. Changes to the
-app retire the old process. Private tabs still use the in-process
-engine.
+process. The browser binds it to one installed revision, checks network
+requests and owns persistent storage. Changes retire the old process.
+Private app tabs still use the in-process engine.
 
-Sandboxed offline apps currently have a 16 MiB IndexedDB snapshot
-limit per storage bucket. If two tabs edit the same bucket, the stale
-writer must reload before saving again. Cache API storage and
-WebSockets are unavailable in app processes. The toolbar opens the
-manager directly. Tile reordering, import and export, assistant tools,
-the library and the security reviews below remain future work.
+Sandboxed offline apps have a 16 MiB IndexedDB snapshot limit per storage
+bucket. If two tabs edit the same bucket, the stale writer must reload
+before saving again. Cache API storage and WebSockets are unavailable
+in app processes. Tile reordering, encrypted exports of saved data,
+the general app-editing MCP tools and the public library submission
+workflow below remain planned. This section describes the shipped UI;
+the design below is a target, not a list of available commands.
 
 ## Design
 
-The following describes the target for 0.7 after the 0.6 tab sandbox.
+The following records the design for the 1.0 apps release and later work.
+Where it differs from the implementation above, it remains planned.
 Proposed 2026-12-29 as "local apps", reviewed
 (Neon, Codex Sol), checked by simulated walkthroughs, then simplified
 the same day into small sandboxed widgets and games on the owner's

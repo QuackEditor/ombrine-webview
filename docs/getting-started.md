@@ -153,6 +153,13 @@ it yourself, see [Building](building.md#bsd).
 
 ### Android
 
+In 1.0, tap a finished APK download in Ombrine, then **Keep** and
+**Open anyway**. Allow **Install unknown apps** for Ombrine when Android
+asks. The browser hands the APK to Android's installer; it never installs
+silently. To update the official build, install its newer signed APK
+over the old one. A Termux build uses a different signing key.
+
+
 Ombrine for Android is an early preview. It is not on the Play Store; you
 install the APK yourself.
 

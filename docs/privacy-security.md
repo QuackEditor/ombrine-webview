@@ -426,7 +426,8 @@ Ombrine draws 3D graphics on web pages (WebGL) in software by default, for
 every site. Software drawing is slower, but it reveals nothing about your
 graphics card and keeps graphics drivers out of reach of web pages. You can
 let a site use the GPU (your graphics card) instead. The GPU then runs in
-a separate, sandboxed helper process, never in the browser itself. Linux
+a separate, sandboxed helper process in single-process mode, or inside
+a tab process with the GPU policy. It never runs in the browser itself. Linux
 only for now; on other systems 3D graphics stay in software.
 
 **Settings › Site settings › 3D graphics (GPU)** has three choices:
@@ -540,11 +541,23 @@ process.
 
 What to expect:
 
-- Private tabs stay in the browser process, as do the browser's own
-  pages (settings, downloads, passwords, the new tab page).
-- Saved passwords aren't filled in, and printing and the inspector
-  don't work, in such tabs yet. Downloads of `blob:` links aren't
-  supported yet.
+- Private windows can use tab processes. Individual private tabs in a
+  regular window and sandboxed popups still use the in-process engine.
+  The browser's own pages (settings, downloads, passwords, the new tab
+  page) stay in its process.
+- Saved passwords, passkeys, blob downloads, reader view, spelling,
+  translation and screen reader access work through browser services.
+  F12 opens a read-only Element inspector; the full DevTools panels
+  need single-process mode. Printing remains unavailable.
+- Calls use browser-owned network connections. Ordinary web tabs use
+  browser-owned IndexedDB, Cache API and sessionStorage. App processes
+  have separate storage limits (see [Apps and games](widgets.md#desktop-implementation)).
+- GPU and hardware video permissions select a process policy before
+  the page loads. Changing that policy replaces the process. A frame
+  in a hardware-capable process must be allowed every hardware capability
+  that process has, or it is refused. Strict processes can load any
+  frame that passes the usual network and framing checks. Cross-site
+  frames still share the tab's process.
 - Each tab process uses memory of its own, about 60 MB for a small
   page.
 - If a tab process can't start, the tab says so, and **Reload** tries

@@ -240,7 +240,28 @@ if you ever wonder what the browser is named after, type
 <a href="docs/browsing.html#play-deep-run">Deep run</a> there, even
 in text mode.</p>
 
-<h2 id="new">New in 0.6</h2>
+<h2 id="new">New in 1.0</h2>
+<ul>
+<li><strong>App Library:</strong> find installed apps, favorites and recent
+apps; import and export signed <code>.ombrine</code> packages, restore
+versions and browse configured signed catalogs. The browser asks before
+installing or updating code. <a href="{{.Blob}}docs/widgets.md#desktop-implementation">Apps and games</a>.</li>
+<li><strong>Build an app in an AI chat tab:</strong> describe it, test the
+offline preview, ask for changes and save it to App Library. Editing sends
+source to your chosen model provider; saved app data stays on this device.
+<a href="docs/assistant.html#build-an-offline-app">Build an offline app</a>.</li>
+<li>Tab processes now carry accessibility, translation, blob URLs,
+IndexedDB, Cache API, sessionStorage and WebRTC through browser services.
+GPU and media policies are selected by the browser before a process
+starts. The experiment remains off by default; F12 provides a read-only
+Element inspector in these tabs.</li>
+<li>CSS <code>text-wrap: pretty</code> avoids short final lines, and
+<code>text-wrap: balance</code> evens out short blocks.</li>
+<li>Terminal installers for Linux, macOS, Windows and Termux; APK installation
+from Android downloads; iOS scrolling paced to the measured refresh rate.</li>
+</ul>
+
+<h2 id="new-06">From 0.6</h2>
 <ul>
 <li>Sandboxed tab processes, as an experiment you turn on in Settings:
 each tab runs its pages in a process of its own, inside the operating
@@ -259,9 +280,10 @@ site; Esc always brings the pointer back.</li>
 <h2 id="limitations">Limitations</h2>
 <ul>
 <li>Web pages run in a single process: they are isolated from each other
-by the engine, not by an operating-system sandbox. On desktop, system video codecs and
+by the engine, not by an operating-system sandbox, by default. On desktop, system video codecs and
 accelerated WebGL run in sandboxed helper processes. Sandboxed tab processes
-are <a href="#new">an experiment</a> you can turn on.</li>
+are <a href="#new">an experiment</a> you can turn on. In that mode, approved
+GPU drivers and system codecs run inside the tab process.</li>
 <li>JavaScript and WebAssembly are interpreted, without a JIT, so large web
 apps and games can be slower than in Chrome.</li>
 <li>Ombrine uses a Firefox-compatible browser identity by default. If a "Verify you are human" check doesn't

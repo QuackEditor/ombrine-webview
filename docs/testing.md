@@ -760,3 +760,16 @@ WebRTC is tested at three levels.
    Chromium from our WebRTC stack without the browser around it.
 
 Known limits of the WebRTC implementation are in `rtc/LIMITATIONS.md`.
+
+## Documentation and website checks
+
+`go test -timeout 120s ./cmd/mksite/...` builds the real static site and
+checks local links, fragments, page size, policy and accessibility
+structure. It also tests Markdown rendering and checks the AltStore
+source's local icon and screenshot dimensions. `website/` holds inputs,
+not Go packages. `go run ./cmd/mksite -o _site` builds a review copy and
+runs the site checker. See [the website guide](../website/README.md).
+
+Release-content assertions in `cmd/mksite/mksite_test.go` must move with
+the release's version and date. Signed manifest and AltStore metadata
+must come from final artifacts, not edited copies of earlier entries.

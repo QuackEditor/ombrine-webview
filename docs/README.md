@@ -1,7 +1,8 @@
 # Ombrine user manual
 
 Ombrine is a web browser written from scratch in Go, not built on Blink,
-WebKit, Gecko or Ladybird. This manual shows you how to install it, browse with it, keep your data private, and fix things
+WebKit, Gecko or Ladybird. This manual covers Ombrine 1.0 (January 1, 2027). It shows you how to
+install it, browse with it, keep your data private, and fix things
 when a page doesn't work.
 
 New to Ombrine? Start with [Getting started](getting-started.md).
@@ -35,7 +36,8 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 |---|---|
 | [Video calls](calls.md) | WebRTC, the camera, the microphone and screen sharing. |
 | [Text mode](text-mode.md) | Browsing in a terminal, and printing pages as text. |
-| [AI assistant](assistant.md) | The optional assistant panel: providers, permissions and privacy. |
+| [AI assistant](assistant.md) | The optional assistant panel and AI chat tabs: providers, app previews, permissions and privacy. |
+| [Apps and games](widgets.md#desktop-implementation) | App Library, AI-built apps, signed packages and catalogs, and live tiles. |
 | [MCP server](mcp.md) | Letting AI agents drive Ombrine, with the permissions you choose. |
 
 ## Help
@@ -53,8 +55,8 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 |---|---|
 | [Reading the code](internals.md) | A guided tour of the source for new contributors. |
 | [Architecture](../ARCHITECTURE.md) | The packages, who owns what, and the contracts between them. |
-| [Tab isolation](tab-isolation.md) | Design for running each tab in its own sandboxed process (not implemented yet). |
-| [Local apps](local-apps.md) | Design for HTML/JS apps kept in the browser, built with the assistant, and a later app store (not implemented yet). |
+| [Tab isolation](tab-isolation.md) | The opt-in tab-process experiment: implementation, limits and remaining plans. |
+| [Local apps](local-apps.md) | Background to the apps and games design; links to the current implementation. |
 | [Building](building.md) | Building from source, cross-compiling and packaging. |
 | [Testing](testing.md) | Running the tests, conformance suites and fuzzing. |
 | [Releasing](releasing.md) | Reproducible builds, release archives with SHA-256 checksums, the Android APK, the iOS IPA you sign yourself, and icons. |

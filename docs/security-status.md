@@ -23,6 +23,15 @@ file verification, with weekly security notices enabled by default. Updates
 are still downloaded and installed manually. Native iOS decoding is an
 explicit in-process exception, with no device-runtime evidence in that audit.
 
+For 1.0, tab processes remain opt-in. The current service and limitation
+list is in [Tab isolation](tab-isolation.md); the historical scores below
+have not been rescored. TURN through a proxy now resolves server names
+locally under the profile DNS policy, checks the resulting addresses and
+CONNECTs to a checked IP. A failed local lookup refuses the relay. The
+older proxy-destination caveats for HTTP requests still apply to HTTP,
+not to this TURN path. App Library and previews are described in
+[Apps and games](widgets.md#desktop-implementation).
+
 ## At a glance
 
 Counted from the per-ID table in section 2 on 2026-12-27, for v0.3.0

@@ -39,7 +39,7 @@ run Ombrine from a terminal, it starts in [text mode](text-mode.md).
 | `-extra-ca FILE` | Also trust the certificate authorities in this PEM file for this run (home lab, intranet, test servers). They're added to the system's roots. To trust one for good, use Settings › Advanced › Trusted certificates. |
 | `-webrtc` | Turn WebRTC on for this run even if the setting is off (secure pages only). WebRTC is on by default: see [Calls](calls.md). |
 | `-no-webrtc` | Turn WebRTC off for this run: no calls, and camera and microphone requests are refused. |
-| `-tab-process` | Experimental, Linux, Windows and macOS: run each tab in its own sandboxed process (the same as `BROWSER_TAB_PROCESS=1`, or the switch in Settings › Privacy and security, which Android has too). Private tabs stay in the browser process, and saved passwords, printing and the inspector don't work in such tabs yet. See [Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process) and, for the design, [Tab isolation](tab-isolation.md). |
+| `-tab-process` | Experimental, Linux, Windows and macOS: run each tab in its own sandboxed process (the same as `BROWSER_TAB_PROCESS=1`, or the switch in Settings › Privacy and security, which Android has too). Private windows can use tab processes; individual private tabs in regular windows stay in-process. Passwords and passkeys work through the browser; F12 offers a read-only Element inspector. Printing remains unavailable. See [Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process) and, for the design, [Tab isolation](tab-isolation.md). |
 | `-tab-process-names` | With `-tab-process`, Linux only: name each tab process after the site it shows, so `top`, `ps -e` and `pgrep` show `amazon.fr` and `ps aux` shows `ombrine tab: amazon.fr` (the same as `BROWSER_TAB_PROCESS_NAMES=1`). Off by default, because every local user and program can read process names, and so would see which sites are open. |
 
 Examples:
@@ -187,6 +187,15 @@ sound. Don't use them for normal browsing.
 | `-use-file-for-fake-audio-capture FILE` | The synthetic microphone plays this `.wav` file. Implies the option above. |
 | `-autoplay-policy no-user-gesture-required` | Let media and Web Audio start without a click. |
 | `-autoplay-policy user-gesture-required` | Use Chrome's autoplay rules instead of the Autoplay setting (muted video plays, sound after a click on the page). Headless runs and `-mcp` always do. |
+
+## App catalogs
+
+`-app-catalog FILE` loads a trusted catalog configuration (`base`, `rsa`,
+and optional `ml` public key) for App Library's Discover and Updates
+views. `-bundled-apps` uses that local catalog as a bundle: it is loaded
+at startup and offline apps open on first use. Neither option accepts
+unsigned catalog entries. Private runs do not load a catalog. Catalog
+publishing uses `cmd/appcatalog`, not `-pack-app` or `-check-app` flags.
 
 ## Environment variables
 

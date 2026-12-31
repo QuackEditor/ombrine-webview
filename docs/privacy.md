@@ -196,6 +196,13 @@ assistant's requests and the STUN/TURN server names of calls all use
 your secure DNS provider when it is on, never your network's DNS in "secure
 DNS only" mode (apart from the local names above).
 
+TURN server names are resolved on this device, including when a proxy
+is set, using the profile's DNS settings. The browser checks the resolved
+addresses and sends the proxy a checked IP address for the tunnel. If
+local DNS fails or an address is refused, that relay fails; Ombrine does
+not ask the proxy to resolve the name or fall back to a direct connection.
+The DNS provider can therefore see relay names even with a proxy.
+
 ### Security update checks
 
 In the graphical browser, every privacy preset defaults to **Weekly**.
@@ -287,6 +294,14 @@ to the same provider, in batches, only after you press the translate
 button or choose **Translate selection**, or on pages in a language you
 chose to **Always translate** (never in private windows). The page itself
 is not told.
+
+AI chat tabs can also build offline app previews. Editing a saved app
+sends its source to the selected provider when you send a message; the
+editor excludes saved app data. Exported `.ombrine` packages contain
+source, not saved progress or chat history. App Library contacts a
+configured catalog when you browse or refresh it and fetches packages
+when requested. Your installed-app list stays on this device. Bundled
+catalogs use local files. See [Apps and games](widgets.md#desktop-implementation).
 
 ### Location
 

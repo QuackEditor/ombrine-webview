@@ -48,6 +48,10 @@ below for why EU alternative app marketplaces cannot install unsigned
   and HEVC video use the system's VideoToolbox decoder. VP9 and AV1 can
   use hardware decoding on supported devices. Sound is not supported yet.
 
+Scrolling follows the measured display refresh rate, including system
+changes for power saving or heat. Until the rate is known, pacing uses
+60 Hz. Page complexity can still lower the rendered frame rate.
+
 ### Read pages with VoiceOver
 
 With VoiceOver on, explore the address bar, tabs, menus and page
@@ -73,7 +77,7 @@ download two files from the newest release into the same folder:
 - `ombrine-VERSION-ios-unsigned.ipa`
 - `SHA256SUMS`
 
-Replace `VERSION` with the release version, for example `0.5.0`.
+Replace `VERSION` with the release version, for example `1.0.0`.
 
 Before you sign or install the `.ipa`, check its SHA-256 hash against
 `SHA256SUMS`. This confirms the file was not corrupted or modified in

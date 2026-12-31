@@ -117,6 +117,14 @@ developer tools' source list. See [JavaScript limitations](../js/TODO.md).
 
 ### In the browser
 
+With tab processes enabled, F12 and **Inspect** open the read-only
+Element panel. DOM queries and hover highlights go to the child; the
+browser keeps references scoped to that process. Console evaluation,
+breakpoints, network and the other full DevTools panels described below
+require single-process mode. Reloading in a replacement process clears
+old element selections.
+
+
 - **about:inspect**: press F12 or Ctrl+Shift+I (⌘⌥I on macOS), or choose
   "Inspect" in a page's context menu. On desktop, drag the divider to
   resize the panel, press F12 again to close it or choose **Open in tab**.

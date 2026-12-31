@@ -18,7 +18,7 @@ setups:
 3. **Built-in HTTPS** — `wasmdemo` and `wsproxy` serve HTTPS directly
    with your certificates and require a client certificate by default.
 
-Design background: [docs/designs/web-https.md](designs/web-https.md).
+For the browser-in-a-page setup, see [The web version on iPhone and iPad](ios.md).
 
 In every setup, keep `wsproxy`'s defaults: require a long random
 `-token`, set `-origin` to the exact `https://` page origin, and leave

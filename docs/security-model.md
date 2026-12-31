@@ -64,7 +64,7 @@ guarantee stops:
 
 | Platform | Native code Ombrine calls | What reaches it |
 |---|---|---|
-| All | The operating system's video codecs and GPU drivers, for H.264 and HEVC video (and VP9/AV1 on Windows and iOS when supported). On Linux, macOS and Windows they run only in the sandboxed media helper, not in the browser process (see "Native drivers and codecs") | Compressed video, after a Go pre-parser has checked its structure |
+| All | The operating system's video codecs and GPU drivers, for H.264 and HEVC video (and VP9/AV1 on Windows and iOS when supported). On Linux, macOS and Windows they run in the sandboxed media helper or an approved media-capable tab process, not in the browser process (see "Native drivers and codecs") | Compressed video, after a Go pre-parser has checked its structure |
 | Linux | VA-API (`libva`, loaded through `purego`) and the GPU's VA-API driver; V4L2 kernel drivers (media helper only). For sites you allow to use the GPU, `libEGL`/`libGLESv2` and the GPU driver (GPU helper only) | Same as above; shader code Ombrine writes itself |
 | macOS | AppKit, Foundation, CoreGraphics and CoreFoundation through `purego`; VideoToolbox for video (media helper only) | Window events, text input, clipboard; decoded pixels to draw; video as above |
 | macOS | Security framework (certificate checks) and the system resolver, called by Go's standard library | Servers' certificates; host names when secure DNS is off |
@@ -160,15 +160,18 @@ This isolation is only as strong as our code. It is not enforced by the
 operating system or the hardware (see "What Ombrine does not defend
 against").
 
-### GPU WebGL: only where you allow it, only in a sandboxed helper
+### GPU WebGL: only where you allow it, inside a sandbox
 
 WebGL runs on Ombrine's own software renderer by default: no GPU driver
 and no shader compiler from the system ever see a page's graphics. You
 can let a site use the GPU instead (Settings › Site settings › 3D
 graphics, or the site-info panel; off for every site until you allow
-it). On Linux, Ombrine then starts a separate GPU helper process, a copy
-of itself, and only that process loads the GPU driver (`libEGL` and
-`libGLESv2`). The browser process never does.
+it). On Linux, Ombrine uses a sandboxed GPU helper in single-process
+mode, or a tab process with browser-selected GPU capabilities. Only those
+processes load the GPU driver (`libEGL` and `libGLESv2`). The browser
+process never does. In tab-process mode, a native GPU
+command timeout ends the tab; the helper context-loss recovery described
+below applies to single-process mode.
 
 The helper is locked down before it handles any page data:
 
@@ -254,8 +257,15 @@ Not supported: Opaque Response Blocking. See
   rather than connecting directly. A setting allows direct calls.
 - **Private windows** keep nothing on disk. **Containers** give a tab
   its own cookies, storage, cache and permissions.
-- The User-Agent is Chrome's, plus an `Ombrine/x.y` token. That token
-  makes you stand out a little among Chrome users.
+- The default User-Agent is Firefox-compatible. Site compatibility
+  rules and the browser identity setting can change it.
+
+TURN server names are resolved on this device, including when a proxy
+is set, using the profile's DNS settings. The browser checks the resolved
+addresses and sends the proxy a checked IP address for the tunnel. If
+local DNS fails or an address is refused, that relay fails; Ombrine does
+not ask the proxy to resolve the name or fall back to a direct connection.
+The DNS provider can therefore see relay names even with a proxy.
 
 ### Updates are checked, never installed
 
@@ -326,7 +336,14 @@ trust.
 
 ## What Ombrine does not defend against
 
-### No operating-system sandbox
+### No operating-system sandbox by default
+
+The following describes the default single-process mode. The opt-in
+[tab-process experiment](tab-isolation.md) provides an operating-system
+boundary between tabs, including private windows, with network and
+sensitive services kept in the browser. Frames share their tab process;
+this is not isolation per site. Individual private tabs in regular
+windows and sandboxed popups remain in-process.
 
 Chromium and Firefox run web content in sandboxed processes that cannot
 open your files or talk to other programs. Ombrine doesn't. If an
@@ -525,10 +542,10 @@ process; it exists for troubleshooting and is unsafe.
 | | Ombrine | Chromium, Firefox |
 |---|---|---|
 | Language of web-content parsers | Go (memory-safe) | Mostly C++, some Rust |
-| Processes | One process for web content; a sandboxed GPU helper for sites you allow to use the GPU (Linux) and a sandboxed media helper for hardware video (Linux, macOS, Windows; on Android a separate, unsandboxed app process for MediaCodec) | Browser process, sandboxed content processes, GPU and network processes |
+| Processes | One process for web content by default; opt-in sandboxed tab processes with browser-selected hardware capabilities; a sandboxed GPU helper for sites you allow to use the GPU (Linux) and a sandboxed media helper for hardware video (Linux, macOS, Windows; on Android a separate, unsandboxed app process for MediaCodec) | Browser process, sandboxed content processes, GPU and network processes |
 | OS sandbox for web content | None | Yes |
-| Site isolation | In Ombrine's code: separate JavaScript runtimes, origin checks | Separate processes per site (Firefox: per site on desktop since Fission) |
-| A single code-execution bug gives | Every tab and the user account | Usually one sandboxed process; a second bug is needed to escape |
+| Site isolation | In Ombrine's code: separate JavaScript runtimes, origin checks; opt-in process isolation between tabs, with frames sharing a process | Separate processes per site (Firefox: per site on desktop since Fission) |
+| A single code-execution bug gives | By default, every tab and the user account; in a tab process, that tab and its hosted frames, subject to broker and sandbox checks | Usually one sandboxed process; a second bug is needed to escape |
 | Spectre defences | No JIT; timers coarsened to 100 µs with jitter; shared memory and 5 µs timers only on cross-origin isolated pages (a capability gate, not a process) | Process isolation, coarsened timers, cross-origin isolation gating |
 | JIT compiler | None (smaller attack surface, slower scripts) | Yes |
 | Native code on untrusted input | OS video codecs and drivers only, in a sandboxed helper (on Android, in a separate but unsandboxed app process); on macOS and Windows also the OS certificate verifier | Large C++ code base, plus the same OS codecs and drivers |

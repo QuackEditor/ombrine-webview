@@ -183,6 +183,11 @@ saying "This page used too much memory". As a last resort, when nothing is
 left in the background and the system is about to close the browser, the
 tab you are looking at is stopped the same way. Reload it to try again.
 
+On iPhone and iPad, scrolling follows the display link's measured refresh
+rate, including changes for power saving or heat. The browser waits for
+a stable rate before changing its pacing; it uses 60 Hz until a rate is
+known. A 120 Hz screen does not guarantee every page renders at 120 fps.
+
 ## Play sound and video
 
 A tab that plays sound shows a speaker icon. Click the icon to mute the

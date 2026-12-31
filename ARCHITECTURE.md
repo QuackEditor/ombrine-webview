@@ -82,7 +82,12 @@ debug), see [docs/internals.md](docs/internals.md).
 profile (`profile`) and calls `ui.Run` inside `platform.RunMain`; the text
 browser calls `tui.Run` instead. The ui creates one `engine.Page` per tab,
 with a `Config` that carries the profile's `netload.Loader`, the fonts and
-the callbacks (title, URL, frames, dialogs). Then:
+the callbacks (title, URL, frames, dialogs). With tab processes enabled,
+`ui.remotePage` implements `ui.Page` over `tabproc/host`; `engine.Page`
+runs in the sandboxed child. Internal pages stay in the browser. The
+browser owns document authority, network access and storage; see
+[Tab isolation](docs/tab-isolation.md) for services and remaining gaps.
+For the in-process engine, the sequence is:
 
 1. `Page.Navigate` queues a navigation on the page's loop (engine/nav.go).
    `netload` fetches the document: its own connection pools, HTTP cache,
@@ -139,9 +144,11 @@ their own `js.Runtime`.
 ## Ground rules (all contributors)
 
 * Module path: `browser`. Go toolchain: `go` (1.27, on PATH via ~/.local/bin).
-* `CGO_ENABLED=0` always. `go build ./... && go vet ./...` must pass.
+* `CGO_ENABLED=0` outside the iOS archive bridge described below.
+  `go build ./... && go vet ./...` must pass.
 * Allowed dependencies: Go standard library and `golang.org/x/{image,text,net}`
-  (all pure Go). Nothing else without approval. Never `import "C"`, never
+  (all pure Go). Nothing else without approval. Only the iOS bridge may
+  `import "C"`; never
   `unsafe` for parsing, never `os/exec`.
 * Exception: `github.com/ebitengine/purego`, only in `platform/darwin` (macOS
   frameworks) and `platform/vaapi` (Linux VA-API for hardware video). Because
@@ -153,16 +160,19 @@ their own `js.Runtime`.
   Windows and macOS builds are unaffected.
 * GPU helper exceptions (owner decision 2026-12-24): purego may also be used in
   `platform/gpu/gles` (Linux, only `libEGL.so.1` and `libGLESv2.so.2`), which
-  runs only inside the sandboxed GPU helper process; it is linked only through
+  runs only inside the sandboxed GPU helper process or a tab process with
+  browser-selected GPU capabilities; it is linked only through
   `platform/gpu/helper/glesbackend` (imported by cmd/browser), so the
   browser-side packages (webgl, webapi, engine, platform/gpu/client) never
   import it and GPU drivers never load in the browser process. The browser may
   start its own executable with `os.StartProcess` (never os/exec, never another
-  program) for sandboxed helper roles (`platform/helper`: "gpu", "media"),
+  program) for sandboxed roles (`platform/helper`: "gpu", "media";
+  `platform/sandbox`: "tab"),
   with a fixed argv, an empty inherited environment and an explicit
   descriptor list. `-tags nogpu` builds without the helpers.
 * Media helper (owner decision 2026-12-24): hardware/OS video codecs run in
-  the sandboxed "media" helper, never in the browser process. The browser
+  the sandboxed "media" helper or a tab process with browser-selected
+  media capabilities, never in the browser process. The browser
   keeps every parser and check (`media/codec/video/hw` validates and frames
   access units) and talks to the helper through proxies registered under
   the real backend names (`media/codec/video/hw/remote`); the helper runs
@@ -287,7 +297,7 @@ their own `js.Runtime`.
 | `platform/term` | text | The terminal the process runs in (raw mode, size and resize, byte I/O; termios or the Windows console), used by `tui` |
 | `platform/pulse`, `platform/pipewire`, `platform/v4l2` | audio, capture | Linux media I/O in pure Go: PulseAudio native protocol (also pipewire-pulse) for audio out and in, PipeWire video consumer (portal screen capture, sandboxed cameras), Video4Linux2 camera capture |
 | `platform/sandbox` | tabproc | Portable front of `platform/helper`: roles registered once (`Register`, `Role{Init, Main}`) and launched from a capability set (`ReadFonts`, `GPU`, `VideoDecode`, `VideoEncode`) and a required strength (`Full`, or `Reduced` only on request), translated per system (Linux: Landlock paths, `platform/gpu/sandbox` devices and seccomp; macOS: Seatbelt read-only paths; Windows: desktop access and lock-down steps); a capability a backend cannot grant is an error, a weaker sandbox than required is refused (`ErrWeak`), and `Process.Strength` reports what applies; message connection `MsgConn` (seqpacket on Linux, 4-byte length framing elsewhere, at most 1 MiB a message); Android, iOS and nogpu: `ErrUnsupported` |
-| `tabproc`, `tabproc/wire`, `tabproc/frames`, `tabproc/broker`, `tabproc/proto`, `tabproc/tab`, `tabproc/host` | tabproc | Tab processes (docs/tab-isolation.md; M1, not wired into the browser yet): the "tab" role on `platform/sandbox`; `wire` is the bounded request/stream multiplexer; `frames` the two shared-memory frame slots; `broker` the parent's authority (document records, network requests built and checked by the parent); `proto` the bounded message kinds (init, navigate with the broker's token, input, resize, frame announce/ack, state, fetch as a stream: head then body); `tab` the child (one `engine.Page` with a remote `netload.Loader`, frames published from `Page.ReadFrame`); `host` the parent's handle (`Start`, `Navigate`, `SendInput`, `Resize`, `Kill`, `Close`; frames copied out in generation order, stale layouts dropped by epoch, any protocol violation kills the tab). Both sides use one mux worker so navigations and input keep their order |
+| `tabproc`, `tabproc/wire`, `tabproc/frames`, `tabproc/broker`, `tabproc/proto`, `tabproc/tab`, `tabproc/host` | tabproc | Opt-in tab processes (docs/tab-isolation.md; wired through ui.remotePage): the "tab" role on `platform/sandbox`; `wire` is the bounded request/stream multiplexer; `frames` the two shared-memory frame slots; `broker` the parent's authority (document records, network requests built and checked by the parent); `proto` the bounded message kinds (init, navigate with the broker's token, input, resize, frame announce/ack, state, fetch as a stream: head then body); `tab` the child (one `engine.Page` with a remote `netload.Loader`, frames published from `Page.ReadFrame`); `host` the parent's handle (`Start`, `Navigate`, `SendInput`, `Resize`, `Kill`, `Close`; frames copied out in generation order, stale layouts dropped by epoch, any protocol violation kills the tab). Both sides use one mux worker so navigations and input keep their order |
 | `platform/helper` | gpu | Sandboxed helper processes (stdlib only on Linux; macOS Seatbelt via `platform/darwin/seatbelt`, purego; roles "gpu" and "media"): role registry and dispatch (`Register`, `RunIfHelper`; cmd/browser calls it first in main; on Linux media/codec/video/hw/all also dispatches the media role from init through `platform/mediahelper.Dispatch`; on macOS roles run from main only, because framework callbacks wait for package init, and Spawn refuses until main has checked), self re-exec launcher with strict argv + fd checks. Linux: SOCK_SEQPACKET + sealed memfd, user/mount/PID/net/IPC/UTS namespaces with a tmpfs root, Landlock, no_new_privs, no capabilities, seccomp-bpf with TSYNC (per-role `Policy`), stage-2 lockdown. macOS: SOCK_STREAM with length framing + POSIX shm sized once, kqueue parent-death, deny-default Seatbelt profile applied after the frameworks load (per-role Mach-service rules). Windows: restricted token (privileges deleted except bypass traverse, deny-only groups, restricting SIDs Users, Everyone and logon) at low integrity in an AppContainer without capabilities (NtCreateLowBoxToken), started suspended and assigned to a job (kill on close, one process, memory ceiling, UI limits) before it runs; two inherited anonymous pipes with length framing plus a pagefile-backed section; the helper verifies its handles, job and token, DLLs load from System32 only; LockDown adds untrusted integrity and process mitigations (win32k off, no dynamic code, Microsoft-signed only, strict handles), steps marked "?" best effort; desktop access (D3D11/DXVA) per SpawnOptions.Desktop; the media role is dispatched from init as on Linux. Backoff |
 | `platform/gpu/...` | gpu | GPU WebGL through the sandboxed "gpu" helper (Linux first; off by default, per-site opt-in): `proto` wire protocol and the `proto.Conn` webgl uses, `client` browser-side spawn/transport/supervisor (deadlines, crash and hang detection, restart with backoff, site blocking, required GLES feature check, idle shutdown), `sandbox` the GPU device/driver policy, `helper` the role, `gles` the helper-only EGL/GLES executor (purego) |
 | `webgl/glslgen` | gpu | GLSL ES 3.00 emitter from linked, validated sir programs for the GPU path (generated identifiers only, loop caps, clamped indexing); differential-tested against the sir interpreter |
@@ -1944,3 +1954,30 @@ entry's English, placeholders and plural branches), a GLOSSARY-<lang>.md,
 and android/shell/res/values-<lang>/strings.xml for the Android shell's
 own strings (TestAndroidStrings checks them).
 
+
+## Apps and app previews
+
+`profile/widgets` stores app files, revisions, signed packages and local
+library preferences. `internal/widgetid` defines app IDs;
+`internal/appcatalog` verifies configured catalogs and package metadata.
+`engine/internalpages_widgets.go` builds the script-free App Library.
+`ui/widget_tiles.go` composites live tiles from dedicated app processes.
+The broker binds each app process to an installed revision and enforces
+its offline or approved-server policy. App processes retain their own
+snapshot storage limits, separate from ordinary web storage transport.
+
+AI chat tabs build bounded offline drafts through the preview tools in
+`ui/assistant_preview.go` and related files. Tests run disposable copies;
+the visible preview starts fresh. Only browser actions save or update an
+installation (`ui/assistant_apps.go`). Editing sends source to the model
+provider, excluding saved app data. See
+[Apps and games](docs/widgets.md#desktop-implementation) for shipped
+behavior and the design that remains planned.
+
+## CSS text wrapping
+
+`text-wrap` and `text-wrap-style` support `balance` and `pretty`.
+`layout/textwrap.go` balances blocks of two to ten lines with a bounded
+width search. `layout/inline_pretty.go` reconsiders up to the last four
+lines to avoid a short final piece. Work is bounded; this does not promise
+identical line breaks to another engine.

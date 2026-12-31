@@ -41,7 +41,9 @@ media, network data) is parsed by memory-safe Go code. That is the
 point of the project, so these rules have no exceptions beyond the ones
 listed:
 
-- **No cgo.** Builds use `CGO_ENABLED=0`. Never write `import "C"`.
+- **No cgo outside iOS.** Builds use `CGO_ENABLED=0`. The sole exception
+  is `cmd/browser/ios.go`, the native shell bridge needed to link the
+  iOS C archive. No untrusted web input crosses that bridge.
 - **No C libraries,** and no bindings to them.
 - **No `os/exec` in the browser.** The browser never launches other
   programs. Only developer tools that are never linked into the browser
@@ -63,8 +65,13 @@ exceptions today:
 
 - `github.com/ebitengine/purego` calls system libraries without cgo. It
   is allowed only in `platform/darwin` (macOS frameworks) and in
-  `platform/vaapi` (hardware video through the system's libva on Linux).
-  Nothing else may import it.
+  `platform/vaapi` (hardware video through the system's libva on Linux),
+  and `platform/gpu/gles` (Linux EGL/GLES). GPU drivers and desktop video
+  codecs run only in sandboxed helpers or tab processes with capabilities
+  chosen by the browser. The browser may start its own executable for
+  these roles with `os.StartProcess`; it never starts another program.
+  iOS video uses VideoToolbox in the Swift shell in the app process.
+  See [Architecture](ARCHITECTURE.md) for the platform exceptions.
 - Parts of [wazero](https://github.com/tetratelabs/wazero) (Apache-2.0:
   the WebAssembly binary decoder, the validator and converted spec tests)
   are copied into `wasm/internal/wazero/`, with their LICENSE and NOTICE.
@@ -249,3 +256,18 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Ombrine is licensed under the Apache License, Version 2.0
 ([LICENSE](LICENSE)). By contributing, you agree that your contribution
 is licensed under the same terms.
+
+## Documentation
+
+The root README introduces Ombrine 1.0. User and developer chapters live
+in `docs/`; website pages live in `website/pages/`. Keep feature claims
+consistent with the code and distinguish opt-in experiments from defaults.
+For apps, start with the implementation section of
+[Apps and games](docs/widgets.md#desktop-implementation); the design below
+it includes planned work.
+
+After changing documentation, run `go test -timeout 120s ./cmd/mksite`.
+It builds the real website and checks links, fragments and page rules.
+`website/` itself contains no Go packages. Do not invent release hashes,
+signatures or IPA metadata; those come from published artifacts. See
+[the website guide](website/README.md) for release data and local builds.

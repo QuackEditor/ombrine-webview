@@ -6,7 +6,7 @@ process by default, as [security-model.md](security-model.md)
 describes; users can turn tab processes on (see
 [Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process)).
 
-Done so far (step 2, partly): the portable sandbox (`platform/sandbox`,
+Implementation in 1.0 (still opt-in): the portable sandbox (`platform/sandbox`,
 tested on Linux, macOS and Windows), the wire protocol, the frame
 buffers, the broker, and a first remote page: `tabproc/host` starts a
 sandboxed tab that runs `engine.Page` (`tabproc/tab`), loads documents
@@ -41,8 +41,8 @@ Linux, Windows 11, macOS 26 and Android 17. The browser can run its tabs this wa
 experiment you turn on: `-tab-process`, `BROWSER_TAB_PROCESS=1`, or
 "Run each tab in its own sandboxed process" in about:settings (Privacy
 and security; the only way on Android), on Linux, Windows, macOS and
-Android (private windows too, each with its own private loader; not
-for sandboxed popups yet). A tab process
+Android (private windows too, each with its own private loader; individual
+private tabs in regular windows and sandboxed popups remain in-process). A tab process
 never opens the system's audio (`platform.DisableAudioOutput`; on macOS
 CoreAudio crashed it, issue #33): its streams play in the browser
 process, which opens them under its own name, accepts at most eight per
@@ -100,9 +100,10 @@ previous site), and voids older navigation tokens. `view-source:` of a
 web page is the browser's navigation to that page, recorded opaque; a
 top-level e-book is recorded opaque as the engine shows it, and a
 top-level CSV or TSV is a document (the table preview). While a tab
-shows a `data:`, `blob:` or `about:blank` document it reports, the address bar shows `data:` or
-`about:blank` without a padlock until the browser records a new
-document.
+shows an unrecorded `data:`, `blob:` or `about:blank` document it reports,
+the address bar shows `data:` or `about:blank` without a padlock. A blob
+URL committed by the browser is shown as that URL; the tab may change
+only its fragment, not claim a different blob.
 
 JavaScript dialogs, new tabs and downloads go through the browser. A
 dialog names the origin of one of the tab's documents (else the
@@ -181,6 +182,11 @@ Non-goals:
 
 ## Processes
 
+The bullets below record the target process model. In 1.0 each tab has
+a dedicated process. Cross-site swaps, sandboxed popups, a spare pool
+and cap-based sharing remain planned. See the implementation notes for
+policy-driven process replacement and lifecycle support.
+
 ```
  browser process (trusted, unsandboxed)
  +- platform window, ui, tabs, prompts
@@ -233,8 +239,9 @@ process starts and cannot be widened later, so:
 Both permissions are known when the browser picks the process for a
 navigation. Granting one on a page that is already open reloads it in a
 new process. Most tabs therefore keep the `strict` sandbox and never map
-a driver. (Proposed default; the alternative is one wider policy for
-every tab.)
+a driver. This is implemented for tab processes in 1.0. GPU WebGL has
+a native backend only on Linux in this tree; Windows and macOS policy
+support does not add a GPU rendering backend.
 
 ## Authority: what the browser checks
 
@@ -442,14 +449,17 @@ remembering the answer (location, camera, microphone).
 
 ### Shared web features
 
-These are shared between tabs today and must work across processes
-before multi-process browsing ships:
+Implementation status in 1.0. These features remain part of the parity
+gate before tab processes can become the default:
 
 - BroadcastChannel and Web Locks: one registry in the browser, keyed as
   today by namespace, origin and partition (webapi/messaging.go,
   webapi/locks.go).
-- Blob URLs: the browser owns lifetime, revocation and who may resolve
-  them (webapi/network_blob.go).
+- Blob URLs: implemented through `host/blob.go` and `tab/blob.go`.
+  The browser assigns URLs, holds bounded bodies and checks the creator's
+  live document, profile namespace, origin and partition on resolution.
+  Opaque documents use document-scoped identities. Revocation and document
+  removal invalidate access. Downloads also use bounded body streams.
 - Storage events and IndexedDB: the backend stays in the browser; the
   protocol carries connection, transaction and cursor handles,
   `versionchange` and `blocked`, and aborts on crash. Ordinary tabs use
@@ -466,7 +476,7 @@ before multi-process browsing ships:
   limits (1 MiB and 10000 nodes). Staged IDB writes share a conservative
   32 MiB tab budget. Cache reads check a 512 KiB result budget before
   loading bodies. Apps retain their separate 16 MiB snapshot backend.
-- Service workers: registrations and routing in the browser, keyed by
+- Service workers (planned transport): registrations and routing in the browser, keyed by
   profile and partition; the worker's script runs in a sandboxed process
   for its site.
 - sessionStorage: the browser tab owns its areas, retained across a process
@@ -520,7 +530,7 @@ weight a tab reports, since a compromised tab can lie. It can end a
 background tab's process outright. Each tab process gets its own
 `GOMEMLIMIT`.
 
-The back/forward cache keeps a live document only in its own process;
+The planned back/forward cache keeps a live document only in its own process;
 going back to a page in another process either reuses that process or
 reloads.
 
@@ -535,7 +545,7 @@ The single-process mode keeps today's security level and says so.
 
 | Platform | Tab sandbox |
 |---|---|
-| Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, single-process mode (as for the GPU helper today). Every helper mode also needs Landlock (`platform/helper` `static`); kernels built without it (Raspberry Pi OS) get no helpers at all. A namespaces+seccomp mode without Landlock would cover them; not planned (2026-12-30). Tabs without GPU or media capabilities may not make memory executable (`mmap` and `mprotect` with `PROT_EXEC` fail), as Windows blocks dynamic code: no injected machine code. |
+| Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, an enabled tab process fails to start (no automatic single-process fallback). Every helper mode also needs Landlock (`platform/helper` `static`); kernels built without it (Raspberry Pi OS) get no helpers at all. A namespaces+seccomp mode without Landlock would cover them; not planned (2026-12-30). Tabs without GPU or media capabilities may not make memory executable (`mmap` and `mprotect` with `PROT_EXEC` fail), as Windows blocks dynamic code: no injected machine code. |
 | macOS | Seatbelt deny-default profile (`platform/helper`): no network, no files but the font directories (and the metadata of the directories above them), no process creation or signals, no Mach services. `gpu` adds Metal service rules; `media` adds the same VideoToolbox decoder/encoder XPC services as the media helper. Native GPU WebGL rendering currently has a Linux GLES backend only. |
 | Windows | Restricted token, low integrity, AppContainer without capabilities, job object. `strict` tabs can also block win32k calls; `gpu` tabs cannot. Strict tabs block win32k and dynamic code. GPU and media tabs keep desktop access, win32k and driver-generated code for D3D11/Media Foundation; the AppContainer, restricted token and job remain. |
 | Android, step 1 | Done (the reduced level, which the UI requires there): the Go browser starts tab processes itself (`platform/helper` ModeSeccompOnly) with `no_new_privs` and a seccomp filter on top of Android's own: no file opens or path lookups, sockets, `execve`, signals to others or new executable memory after start-up. The tab indexes the system fonts and keeps their files open before (`gfx/text` KeepFontFilesOpen). It gets the shell's page-shaping variables but not the socket, DNS servers or app directories (`androidenv.ChildEnv`). Same app user, so a kernel bug, or a descriptor leaked to it, reaches the app. Touch input reaches tab processes: taps, pans, flings, pinch and double-tap zoom, and the page's touch events with their answers (preventDefault, touch-action), with the mobile layout viewport, long press (the context menu or a word selected, with the selection handles and toolbar). MediaCodec stays in the existing `:media` Java process. |
@@ -572,6 +582,11 @@ checks (same-origin rules, permission prompts). Tab processes remain a feature
 of Linux, Windows, macOS and Android.
 
 ## Plan
+
+This is the original sequence, not a completion checklist. Several
+services from later steps now work; process pooling, site-based swaps
+and full feature parity remain unfinished. The implementation notes
+below describe the current services and limits.
 
 1. **Threat model and capability table** for every browser service a
    tab may call (this document, then one table per service).
@@ -792,3 +807,21 @@ case JSON escaping before encoding and fit 96 KiB; stats are paginated.
 The child polls a bounded batch every 10 ms; browser ICE timers and
 revocation continue even if the child stops polling. Restarting a tab
 creates fresh document-scoped environments and never reuses old handles.
+
+### Translation and frame gates
+
+Selection, context inspection and translation use document-scoped bounded
+requests (`host/misc.go`, `ui/remotepage_misc.go`). The browser sends
+translation batches to the selected provider and returns results only to
+the current document. Navigation or process replacement invalidates old
+work. Translation watches keep the engine's mutation debounce rules.
+
+Frame responses pass X-Frame-Options and CSP frame-ancestors checks in
+the browser. They also pass the process policy gate before document bytes
+are delivered. A strict process can load any frame that passes the usual
+checks. In a hardware-capable process, a network frame's site must be
+allowed every hardware capability the process has, or the frame is
+refused. Local blob and data content comes from documents already admitted
+to the process. There are no separate frame processes. Browser-held
+per-document permissions still decide whether a hosted frame may use
+hardware; a frame cannot widen the process's capabilities.
