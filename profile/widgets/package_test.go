@@ -69,6 +69,22 @@ func TestPackageRoundTrip(t *testing.T) {
 	if _, err = s.InstallPackage(&Package{header: pkg.header, files: map[string][]byte{"index.html": original, "./bad": nil}}); err == nil || len(s.List()) != 2 {
 		t.Fatal("partial installation")
 	}
+	if _, err := s.CopyImported(got.ID, imported.Invalidated(), "Stale"); err == nil {
+		t.Fatal("accepted stale snapshot")
+	}
+	if _, err := s.OfflineSource(got.ID); err == nil {
+		t.Fatal("exported imported source")
+	}
+	copyApp, err := s.CopyImported(got.ID, got.Invalidated(), "Copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copyApp.ID == got.ID || copyApp.Source != Made || !bytes.Equal(copyApp.Icon, icon) {
+		t.Fatal("invalid copy")
+	}
+	if data, err := s.ReadFile(copyApp.ID, "img/hero.png"); err != nil || !bytes.Equal(data, nested) {
+		t.Fatal("lost copied asset", err)
+	}
 }
 
 func TestSignedUpdates(t *testing.T) {

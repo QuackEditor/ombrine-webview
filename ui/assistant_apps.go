@@ -83,7 +83,18 @@ func (b *Browser) appDraftMenu(act func(func()) func()) []popItem {
 		return items
 	}
 	if id := pageWidget(t.url); id != "" {
-		add("edit-app", i18n.T("assistant_preview.edit", "Edit app with AI"), func() { b.editAppDraft(t, id) })
+		if s, err := b.prof.Widgets(); err == nil {
+			if w, ok := s.Get(id); ok && w.Kind == widgets.Offline {
+				switch w.Source {
+				case widgets.Made:
+					add("edit-app", i18n.T("assistant_preview.edit", "Edit app with AI"), func() { b.editAppDraft(t, id) })
+				case widgets.Imported:
+					add("copy-app", i18n.T("assistant_preview.copy_edit", "Make a copy to edit with AI"), func() {
+						b.copyAppForEditing(t, s, id)
+					})
+				}
+			}
+		}
 	}
 	if b.phoneLayout() {
 		add("apps", i18n.T("internalpages_widgets.title", "App Library"), func() { b.openInternal("about:apps") })
@@ -91,8 +102,29 @@ func (b *Browser) appDraftMenu(act func(func()) func()) []popItem {
 	return items
 }
 
+func (b *Browser) copyAppForEditing(t *tab, s *widgets.Store, id widgetid.ID) {
+	if pageWidget(t.url) != id {
+		return
+	}
+	d, err := b.readAppDraft(id, t.ctr.id, widgets.Imported)
+	if err != nil {
+		b.showToast(err.Error())
+		return
+	}
+	copyApp, err := s.CopyImported(id, d.base, i18n.T("assistant_preview.copy_name", "Copy of {name}", "name", d.name))
+	if err != nil {
+		b.showToast(err.Error())
+		return
+	}
+	b.editAppDraft(t, copyApp.ID)
+}
+
 // appEditor reads a fresh copy, never the source of a historical preview.
 func (b *Browser) appEditor(id widgetid.ID, container string) (*appDraft, error) {
+	return b.readAppDraft(id, container, widgets.Made)
+}
+
+func (b *Browser) readAppDraft(id widgetid.ID, container string, expected widgets.Source) (*appDraft, error) {
 	if b.curPrivate() || b.prof == nil || b.prof.Private() {
 		return nil, widgets.ErrNotFound
 	}
@@ -102,7 +134,7 @@ func (b *Browser) appEditor(id widgetid.ID, container string) (*appDraft, error)
 	}
 	w, ok := s.Get(id)
 	files, err := s.Files(id)
-	if !ok || w.Kind != widgets.Offline || w.Source != widgets.Made || err != nil || len(files) > 17 {
+	if !ok || w.Kind != widgets.Offline || w.Source != expected || err != nil || len(files) > 17 {
 		return nil, errors.New(i18n.T("assistant_preview.unsupported", "Choose a supported offline app made here."))
 	}
 	project := appProject{files: make(map[string]string)}

@@ -40,15 +40,15 @@ func (s *Store) updateLibrary(id widgetid.ID, apply func(*Widget)) error {
 func (s *Store) OfflineSource(id widgetid.ID) (Change, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.offlineSourceLocked(id)
+	return s.offlineSourceLocked(id, Made)
 }
 
-func (s *Store) offlineSourceLocked(id widgetid.ID) (Change, error) {
+func (s *Store) offlineSourceLocked(id widgetid.ID, expected Source) (Change, error) {
 	k, err := s.open(id)
 	if err != nil {
 		return Change{}, err
 	}
-	if s.ws[id].Kind != Offline || s.ws[id].Source != Made {
+	if s.ws[id].Kind != Offline || s.ws[id].Source != expected {
 		return Change{}, ErrBadKind
 	}
 	n, err := current(k)
@@ -114,4 +114,22 @@ func (s *Store) Thumbnail(id widgetid.ID) []byte {
 		return nil
 	}
 	return r.Thumbnail
+}
+
+// CopyImported starts a separate local history from the exact import the
+// editor validated. Never inherit publisher identity, tests or app data.
+func (s *Store) CopyImported(id widgetid.ID, base <-chan struct{}, name string) (Widget, error) {
+	s.mu.Lock()
+	w := s.ws[id]
+	if w == nil || w.Invalidated() != base {
+		s.mu.Unlock()
+		return Widget{}, ErrNotFound
+	}
+	src, err := s.offlineSourceLocked(id, Imported)
+	icon := bytes.Clone(w.Icon)
+	s.mu.Unlock()
+	if err != nil {
+		return Widget{}, err
+	}
+	return s.add(widgetid.NewLocal(), name, Offline, nil, Made, "", &Change{Write: src.Write, Author: "user"}, icon)
 }

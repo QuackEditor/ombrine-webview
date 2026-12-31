@@ -482,3 +482,87 @@ func TestAppDevelopmentSession(t *testing.T) {
 		}()
 	}
 }
+
+// Importing does not grant the editor access to an installation. The
+// explicit copy action starts an independent history and storage origin.
+func TestImportedAppEditableCopy(t *testing.T) {
+	p := profile.OpenInMemory()
+	defer p.Close()
+	s, err := p.Widgets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first = "<html><title>Original</title></html>"
+	const second = "<html><title>Revised</title></html>"
+	w, err := s.Create("Example", widgets.Offline, nil, widgets.Imported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Apply(w.ID, widgets.Change{Write: map[string][]byte{"index.html": []byte(first)}}); err != nil {
+		t.Fatal(err)
+	}
+	area := p.LocalStorage(w.ID.Origin())
+	if err := area.Set("private", "original-only"); err != nil {
+		t.Fatal(err)
+	}
+	h := startTabs(t, Config{Profile: p, Home: w.ID.Origin() + "/"}, false)
+	defer h.stop()
+	b := h.b
+	h.waitFor("imported app", func() bool { return b.cur().title == "Original" })
+	action := func(key string) {
+		t.Helper()
+		h.on(func() {
+			for _, it := range b.menuItems() {
+				if it.id == key {
+					it.act()
+					return
+				}
+			}
+			t.Errorf("missing %s", key)
+		})
+	}
+	fm := &fakeModel{steps: []func(string) string{func(body string) string {
+		if !strings.Contains(body, "Original") || strings.Contains(body, "original-only") {
+			t.Error("wrong editor context")
+		}
+		args, _ := json.Marshal(map[string]string{"html": second})
+		return fakeToolCall("edit", "open_html_preview", string(args))
+	}, func(string) string { return fakeText("Done") }}}
+	server := httptest.NewServer(fm)
+	defer server.Close()
+	assistSetup(t, h, server.URL)
+	h.on(func() {
+		if _, err := b.appEditor(w.ID, ""); err == nil {
+			t.Error("imported app opened for direct editing")
+		}
+	})
+	action("copy-app")
+	var as *assistWin
+	h.on(func() { as = b.cur().ai })
+	if as == nil || as.draft == nil || as.draft.id == w.ID || as.draft.html != first {
+		t.Fatal("missing independent editor")
+	}
+	id := as.draft.id
+	if _, ok := p.LocalStorage(id.Origin()).Get("private"); ok {
+		t.Fatal("copied app data")
+	}
+	if err := p.LocalStorage(id.Origin()).Set("saved", "copy-only"); err != nil {
+		t.Fatal(err)
+	}
+	h.on(func() { b.assistSend(assistReq{kind: reqPlain, q: "Change the title", shown: "Change the title"}) })
+	h.waitFor("approval", func() bool { return as.confirm != nil })
+	h.on(func() { b.answerConfirmNow(true) })
+	h.waitFor("preview", func() bool { as.mu.Lock(); defer as.mu.Unlock(); return !as.running && b.cur().htmlPreview })
+	action("save-app")
+	h.waitFor("updated copy", func() bool { return pageWidget(b.cur().url) == id && b.cur().title == "Revised" })
+	if _, err := s.Restore(id, 2, 1); err != nil {
+		t.Fatal(err)
+	}
+	h.waitFor("restored copy", func() bool { return pageWidget(b.cur().url) == id && b.cur().title == "Original" })
+	if v, _ := p.LocalStorage(id.Origin()).Get("saved"); v != "copy-only" {
+		t.Fatal("restore lost copy data")
+	}
+	if src, err := s.ReadFile(w.ID, "index.html"); err != nil || string(src) != first || len(s.List()) != 2 {
+		t.Fatal("changed original or added extra apps")
+	}
+}

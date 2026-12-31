@@ -55,7 +55,7 @@ func (s *Store) signedSource(id widgetid.ID) (packageHeader, Change, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var h packageHeader
-	c, err := s.offlineSourceLocked(id)
+	c, err := s.offlineSourceLocked(id, Made)
 	if err != nil {
 		return h, c, err
 	}

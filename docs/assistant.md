@@ -165,6 +165,13 @@ saves the revised code and clears the old checks for that version. Choose
 
 ### Continue editing
 
+For an imported offline app, open the app and choose **Make a copy to
+edit with AI** from the browser menu. This immediately saves a separate
+app in your library and opens its editor. The copy starts with the
+imported files and icon, its own version history and empty storage.
+Your existing drawings or other saved work stay in the original app.
+To keep working on the copy, open it and choose **Edit app with AI**.
+
 After a restart, open the saved app in **App Library**. The app can
 read progress it saved on this device. For example, a game can restore
 a high score if its code saves the score and reads it on startup.

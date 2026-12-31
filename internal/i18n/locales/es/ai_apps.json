@@ -12,6 +12,8 @@
   "assistant_preview.test_detail": {"en": "Run this check and saved tests on temporary copies. Share results with the model. Saving the app also saves passing checks. App data stays on this device.", "es": "Ejecutar esta prueba y las guardadas en copias temporales. Compartir los resultados con el modelo. Al guardar la aplicación se conservan las pruebas superadas. Los datos se quedan en este dispositivo."},
   "assistant_preview.test": {"en": "Test an offline app preview", "es": "Probar la vista previa de una aplicación sin conexión"},
   "assistant_preview.back": {"en": "Back to AI chat", "es": "Volver al chat de IA"},
+  "assistant_preview.copy_edit": {"en": "Make a copy to edit with AI", "es": "Crear una copia para editar con IA"},
+  "assistant_preview.copy_name": {"en": "Copy of {name}", "es": "Copia de {name}"},
   "assistant_preview.edit": {"en": "Edit app with AI", "es": "Editar la aplicación con IA"},
   "assistant_preview.edit_notice": {"en": "Describe a change to {name}. Sending your message shares the app source with your model provider. Saved app data stays on this device.", "es": "Describe un cambio en {name}. Al enviar el mensaje, compartirás el código con tu proveedor de modelos. Los datos guardados se quedan en este dispositivo."},
   "assistant_preview.history_hint": {"en": "This conversation is not linked to an available app. To update an app, open it in the App Library and choose Edit app with AI.", "es": "Este chat no está vinculado a ninguna aplicación disponible. Para actualizar una aplicación, ábrela en la Biblioteca de aplicaciones y elige Editar la aplicación con IA."},
