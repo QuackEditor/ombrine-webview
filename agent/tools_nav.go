@@ -295,6 +295,9 @@ func (c *Controller) tabsTool(ctx context.Context, t *call) (string, []mcp.Conte
 		if err != nil {
 			return "", nil, err
 		}
+		if tab.Page == nil {
+			return "", nil, errTabProcess // opened, but not one the agent can drive
+		}
 		t.st.mu.Lock()
 		t.st.owned[tab.ID] = true
 		t.st.tab = tab.ID
