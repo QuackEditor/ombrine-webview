@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"browser/css"
 	"browser/dom"
 	"browser/gfx"
 	"browser/gfx/text"
@@ -843,6 +844,12 @@ func (ds *docState) paintEditing(c *gfx.Canvas) {
 		a := ds.caretRect(n, g, r, s0)
 		b := ds.caretRect(n, g, r, s1)
 		sel := gfx.SolidRGBA(51, 144, 255, 90)
+		if ps := ds.res.PseudoBox(n, css.PseudoSelection); ps != nil && !ps.BackgroundColor.IsTransparent() {
+			// Editing controls paint the highlight over the glyphs. Keep
+			// them legible even when the page specifies an opaque color.
+			bg := ps.BackgroundColor
+			sel = gfx.SolidRGBA(bg.R, bg.G, bg.B, min(bg.A, 90))
+		}
 		if a.Min.Y == b.Min.Y {
 			// RTL fields: the selection end may be left of its start
 			c.FillRect(geom.Rect{Min: geom.Pt(math.Min(a.Min.X, b.Min.X), a.Min.Y), Max: geom.Pt(math.Max(a.Min.X, b.Min.X), b.Max.Y)}, sel)
