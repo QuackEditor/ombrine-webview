@@ -2,6 +2,14 @@
 
 ## Basic implementations (see README.md for details)
 
+- **`text-wrap: pretty`** (inline_pretty.go) can move words among the
+  last four lines before a forced break or the end of a block. It uses
+  existing soft breaks and keeps the line count. The search covers up
+  to 128 inline parts. Preserved tabs and floats inside the text disable
+  it. Lines that affect float placement, cross a clamp or require an
+  emergency break keep their ordinary wrapping. Consecutive hyphens
+  aren't scored separately.
+
 - **CSS anchor positioning** (anchor.go): anchored abspos/fixed boxes are
   placed after their containing block's content, anchors resolved by name
   with the acceptable-anchor rules (inside the containing block, laid out

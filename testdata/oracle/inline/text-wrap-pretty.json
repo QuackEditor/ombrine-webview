@@ -1,0 +1,21 @@
+{
+  "title": "text-wrap: pretty avoids short final words, respecting inherited style and forced breaks",
+  "source": "original",
+  "probes": [
+    { "css": "#short", "prop": "text-wrap" },
+    { "css": "#forced", "prop": "text-wrap-style" },
+    { "css": "#off", "prop": "text-wrap-mode" },
+    { "layout": "#stay" },
+    { "layout": "#move" },
+    { "layout": "#fox" },
+    { "layout": "#lazy" },
+    { "layout": "#pair" },
+    { "layout": "#wide" },
+    { "layout": "#last" },
+    { "layout": "#beside" },
+    { "layout": "#visible" },
+    { "layout": "#before" },
+    { "layout": "#after" },
+    { "js": "['pretty','wrap','pretty'].map(v => { document.getElementById('normal').style.textWrap = v; return document.getElementById('stay').offsetTop })" }
+  ]
+}

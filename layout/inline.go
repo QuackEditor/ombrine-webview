@@ -1397,6 +1397,11 @@ func (l *lctx) runLines(root *Box, f *bfc, bx, by, cbH float64, first ...*css.Co
 	}
 	// prepare items
 	l.shapeItems(d)
+	var pretty *prettyWrap
+	if root.Style.TextWrapStyle == css.TextWrapStylePretty && root.Style.TextWrapMode == css.TextWrapModeWrap &&
+		len(d.breaks) >= prettyMinPieces && !strings.Contains(d.para, "\t") {
+		pretty = &prettyWrap{}
+	}
 	for i := range d.items {
 		it := &d.items[i]
 		switch it.kind {
@@ -1419,6 +1424,10 @@ func (l *lctx) runLines(root *Box, f *bfc, bx, by, cbH float64, first ...*css.Co
 			}
 		case itAtomic:
 			l.layoutAtomic(it, lb.cw, cbH)
+		case itFloat:
+			if it.start != 0 {
+				pretty = nil // a new break may change the float's position
+			}
 		}
 	}
 	for _, it := range d.items {
@@ -1426,7 +1435,7 @@ func (l *lctx) runLines(root *Box, f *bfc, bx, by, cbH float64, first ...*css.Co
 			it.box.X, it.box.Y = 0, 0
 		}
 	}
-	lb.run()
+	lb.run(pretty)
 	return lb
 }
 
@@ -1506,7 +1515,7 @@ func (lb *lineBreaker) indent() float64 {
 	return v
 }
 
-func (lb *lineBreaker) run() {
+func (lb *lineBreaker) run(pretty *prettyWrap) {
 	d := lb.d
 	items := d.items
 	i, off := 0, 0
@@ -1524,7 +1533,12 @@ func (lb *lineBreaker) run() {
 			lb.afterBreak = true
 			continue
 		}
-		left, right := lb.lineSpace(lb.y, lb.strutH)
+		// prettyWrap holds a line only once all floats will be clear
+		// of the next one. lb.y still refers to the first held line.
+		left, right := 0.0, lb.cw
+		if pretty == nil || pretty.n == 0 {
+			left, right = lb.lineSpace(lb.y, lb.strutH)
+		}
 		ind := 0.0
 		cs := lb.root.Style
 		// text-indent applies to the first line (and, with each-line, to
@@ -1616,6 +1630,9 @@ func (lb *lineBreaker) run() {
 					hasContent = true
 				}
 			}
+			if pretty != nil {
+				pretty.segment(len(parts), lw, trail, segContent && !segOnlyHang && noff == np)
+			}
 			i, off = ni, noff
 			// floats in this segment
 			for _, fi := range segFloats {
@@ -1643,7 +1660,12 @@ func (lb *lineBreaker) run() {
 		if shifted {
 			continue
 		}
-		lb.finish(parts, left, ind, avail, forced || i >= len(items), hasContent)
+		last := forced || i >= len(items)
+		if pretty != nil {
+			pretty.line(lb, parts, left, ind, avail, last, hasContent)
+		} else {
+			lb.finish(parts, left, ind, avail, last, hasContent)
+		}
 		lb.first = false
 		lb.afterBreak = mandatory
 		for _, fi := range lb.deferred {
