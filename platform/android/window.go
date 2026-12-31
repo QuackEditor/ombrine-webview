@@ -261,9 +261,14 @@ func (w *Window) emit(e ptypes.Event) {
 // tap of the assistant Send button. A subsequent finish cannot replay it.
 func (w *Window) TakeAssistantPreedit() string {
 	w.imeMu.Lock()
-	defer w.imeMu.Unlock()
 	text := w.ime.preedit
 	w.ime.reset()
+	w.imeMu.Unlock()
+	// Android's keyboard also holds the composing word. Otherwise the next
+	// keystroke can send that word again as part of the next message.
+	if text != "" && runtime.GOOS != "ios" && w.c != nil {
+		w.c.send(gResetIME, nil)
+	}
 	return text
 }
 

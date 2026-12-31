@@ -686,6 +686,9 @@ final class Shell {
                 final String title = d.str(4096);
                 ui(new ActRunnable() { void run(MainActivity a) { a.setBrowserTitle(title); } });
                 break;
+            case Wire.G_RESET_ASSISTANT_IME:
+                ui(new ActRunnable() { void run(MainActivity a) { a.view.resetAssistantIme(); } });
+                break;
             case Wire.G_TEXT_INPUT: {
                 final TextState st = TextState.read(d);
                 ui(new ActRunnable() { void run(MainActivity a) { a.view.setTextState(st); } });

@@ -368,3 +368,23 @@ func TestScrollDoesNotReopenKeyboard(t *testing.T) {
 		t.Fatal("a tap did not open the keyboard")
 	}
 }
+
+func TestAssistantSendResetsKeyboard(t *testing.T) {
+	fd, sh := newSocketpairShell(t)
+	c, err := dialFD(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.c.Close()
+	w := &Window{c: c}
+	for _, word := range []string{"world", "preview"} {
+		w.ime.compose(imeText{text: word})
+		if got := w.TakeAssistantPreedit(); got != word {
+			t.Fatal(got)
+		}
+		sh.recv(gResetIME)
+		if e := w.ime.finish(); len(e) != 0 {
+			t.Fatal("replayed composition", e)
+		}
+	}
+}

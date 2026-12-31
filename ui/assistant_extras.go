@@ -303,7 +303,10 @@ func (b *Browser) paintAssistHistory(p *painter, l assistLayout) {
 	}
 	y += 8
 	clearLabel := i18n.T("assistant_extras.delete_all", "Delete all saved chats")
-	r := geom.RectXYWH(assistPad, y, p.measure(clearLabel)+28, 30)
+	lines := b.wrapPlain(p, clearLabel, width-28)
+	lineH := assistInputLineHeight(p)
+	height := math.Max(30, float64(len(lines))*lineH+10)
+	r := geom.RectXYWH(assistPad, y, math.Min(width, p.measure(clearLabel)+28), height)
 	b.as.histRows = append(b.as.histRows, histRow{name: "histclear", r: r})
 	pr := geom.Rect{Min: geom.Pt(r.Min.X, r.Min.Y+top), Max: geom.Pt(r.Max.X, r.Max.Y+top)}
 	bg := colSurface
@@ -312,8 +315,12 @@ func (b *Browser) paintAssistHistory(p *painter, l assistLayout) {
 	}
 	p.round(pr, 6, bg)
 	p.strokeRound(pr.Inset(0.5, 0.5, 0.5, 0.5), 6, 1, colBorder)
-	p.text(clearLabel, pr.Min.X+14, p.baseline(pr.Min.Y, pr.H()), 0, colText)
-	y += 42
+	lineY := pr.Min.Y + (pr.H()-float64(len(lines))*lineH)/2
+	for _, line := range lines {
+		p.text(line, pr.Min.X+14, p.baseline(lineY, lineH), pr.W()-28, colText)
+		lineY += lineH
+	}
+	y += height + 12
 	if maxS := math.Max(0, y-l.content.H()); b.as.histScroll > maxS {
 		b.as.histScroll = maxS
 	}
