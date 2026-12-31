@@ -51,6 +51,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Scrolling a feed whose avatars are images inside inline SVG no longer
+  leaves blank stripes while the avatars load: each arriving avatar
+  repaints only its own SVG instead of the whole page.
+  Contributed by [@drewwells](https://github.com/drewwells) in
+  [#41](https://github.com/ombrine/ombrine/pull/41).
 - A focused field's outline no longer shows through a dropdown or popup
   positioned over it: outlines are drawn after the element's own
   content and before positioned elements on top, as in other browsers.
