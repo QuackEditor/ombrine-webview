@@ -131,8 +131,11 @@ Ombrine asks before each test and again before opening a preview.
 Each test uses a disposable, offline copy. The model receives the title,
 an accessibility outline before and after each step, and any console
 errors captured during the check. It can request a final screenshot if
-the provider supports images. Test input goes only to that copy. The
-preview you open starts fresh.
+the provider supports images. If the provider explicitly rejects image
+input, Ombrine retries the request once with the text report and leaves
+preview screenshots out for the rest of that run. It does not repeat the
+test. Test input goes only to the disposable copy. The preview you open
+starts fresh.
 
 The assistant can try up to three tests per message. Each test can use
 six steps, including clicks, arrow keys, Enter, Space and short waits.

@@ -1,10 +1,14 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -150,8 +154,13 @@ func mustPreviewJSON(t *testing.T, v any) []byte {
 // Exercise the actual assistant loop, including the two separate approvals
 // to run a check and show an interactive preview.
 func TestPreviewCheckApproval(t *testing.T) {
+	t.Run("vision", func(t *testing.T) { checkPreviewApproval(t, false) })
+	t.Run("text-only", func(t *testing.T) { checkPreviewApproval(t, true) })
+}
+
+func checkPreviewApproval(t *testing.T, rejectImages bool) {
 	const src = `<html><title>Before</title><button onclick="document.title='After'">Go</button></html>`
-	args := string(mustPreviewJSON(t, previewCheck{HTML: src, Steps: []previewStep{{Click: "button"}}, Expect: "After"}))
+	args := string(mustPreviewJSON(t, previewCheck{HTML: src, Steps: []previewStep{{Click: "button"}}, Expect: "After", Screenshot: true}))
 	fm := &fakeModel{steps: []func(string) string{
 		func(string) string { return fakeToolCall("a", "test_html_preview", args) },
 		func(body string) string {
@@ -169,7 +178,25 @@ func TestPreviewCheckApproval(t *testing.T) {
 		},
 		func(string) string { return fakeText("Opened") },
 	}}
-	server := httptest.NewServer(fm)
+	var images atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if bytes.Contains(body, []byte("data:image/jpeg;base64,")) {
+			images.Add(1)
+			if rejectImages {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				io.WriteString(w, `{"error":{"type":"invalid_request_error","message":"this server was started without image input (--vision), so it cannot read images"}}`)
+				return
+			}
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		fm.ServeHTTP(w, r)
+	}))
 	defer server.Close()
 	h := startTabs(t, Config{}, false)
 	assistSetup(t, h, server.URL)
@@ -197,6 +224,9 @@ func TestPreviewCheckApproval(t *testing.T) {
 	approve("test_html_preview", true)
 	approve("open_html_preview", true)
 	h.waitFor("fresh preview", func() bool { return idle() && b.cur().htmlPreview && b.cur().draft.html == src })
+	if rejectImages && images.Load() != 1 || !rejectImages && images.Load() < 1 {
+		t.Fatalf("requests with screenshots: %d", images.Load())
+	}
 	h.on(func() {
 		if as.draft.saved {
 			t.Error("preview was saved automatically")

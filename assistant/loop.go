@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -158,11 +159,12 @@ func Resume(ctx context.Context, cfg *Config, conv *Conversation) error {
 	return runLoop(ctx, cfg, conv, maxIt, budget)
 }
 
-// runState is the per-run state of the gates.
+// runState is the per-run state of the gates and provider fallback.
 type runState struct {
-	acting bool
-	steps  int
-	flow   *flowState
+	textOnlyPreview bool
+	acting          bool
+	steps           int
+	flow            *flowState
 }
 
 // ErrMaxSteps is returned when a run reached Config.MaxSteps.
@@ -184,7 +186,7 @@ func runLoop(ctx context.Context, cfg *Config, conv *Conversation, maxIt, budget
 		if cfg.Tools != nil {
 			req.Tools = cfg.Tools.Specs()
 		}
-		resp, err := callModel(ctx, cfg, req)
+		resp, err := rs.callModel(ctx, cfg, req)
 		if err != nil {
 			return err
 		}
@@ -242,17 +244,82 @@ func runLoop(ctx context.Context, cfg *Config, conv *Conversation, maxIt, budget
 	return ErrMaxIterations
 }
 
+// Only drop optional preview screenshots. Preserve the actual test report,
+// tool pairing, provenance and original transcript for a later model switch.
+func withoutPreviewImages(messages []Message) ([]Message, bool) {
+	var out []Message
+	for i, m := range messages {
+		var parts []Part
+		for j, part := range m.Parts {
+			r := part.Result
+			if part.Kind != PartToolResult || r == nil || r.Name != "test_html_preview" {
+				continue
+			}
+			var content []Part
+			for k, c := range r.Content {
+				if c.Kind != PartImage || c.Image == nil {
+					continue
+				}
+				if content == nil {
+					content = slices.Clone(r.Content)
+				}
+				content[k] = Part{Kind: PartText, Text: "[Preview screenshot omitted because the model does not accept images.]"}
+			}
+			if content == nil {
+				continue
+			}
+			if out == nil {
+				out = slices.Clone(messages)
+			}
+			if parts == nil {
+				parts = slices.Clone(m.Parts)
+				out[i].Parts = parts
+			}
+			copyResult := *r
+			copyResult.Content = content
+			parts[j].Result = &copyResult
+		}
+	}
+	if out == nil {
+		return messages, false
+	}
+	return out, true
+}
+
+func rejectsImageInput(err error) bool {
+	var ae *APIError
+	if !errors.As(err, &ae) || (ae.Status != 400 && ae.Status != 422) {
+		return false
+	}
+	msg := strings.ToLower(ae.Message)
+	for _, phrase := range []string{
+		"without image input", "does not support image input", "does not support images",
+		"image input is not supported", "image inputs are not supported",
+		"does not accept images", "cannot read images",
+	} {
+		if strings.Contains(msg, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
 // callModel streams one model call, retrying transient failures that
 // happened before any output was shown.
-func callModel(ctx context.Context, cfg *Config, req *Request) (*Response, error) {
+func (rs *runState) callModel(ctx context.Context, cfg *Config, req *Request) (*Response, error) {
+	if rs.textOnlyPreview {
+		req.Messages, _ = withoutPreviewImages(req.Messages)
+	}
 	for attempt := 0; ; attempt++ {
 		emitted := false
+		startedTool := false
 		resp, err := cfg.Provider.Stream(ctx, req, func(e Event) {
 			switch e.Kind {
 			case EvText:
 				emitted = true
 				cfg.event(LoopEvent{Kind: LoopText, Text: e.Text})
 			case EvToolStart:
+				startedTool = true
 				if !cfg.RetryPartialTools {
 					emitted = true
 				}
@@ -266,6 +333,14 @@ func callModel(ctx context.Context, cfg *Config, req *Request) (*Response, error
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if !emitted && !startedTool && !rs.textOnlyPreview && rejectsImageInput(err) {
+			if msgs, ok := withoutPreviewImages(req.Messages); ok {
+				rs.textOnlyPreview = true
+				req.Messages = msgs
+				cfg.event(LoopEvent{Kind: LoopNotice, Text: "The model does not accept images. Continuing with the preview test report only."})
+				continue
+			}
 		}
 		err = classifyNetErr(err)
 		var ae *APIError

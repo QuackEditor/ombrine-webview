@@ -451,3 +451,59 @@ func TestPartialToolRetry(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewImageFallback(t *testing.T) {
+	pic := Part{Kind: PartImage, Image: &Image{MIME: "image/jpeg", Data: []byte("image")}}
+	preview := Part{Kind: PartToolResult, Result: &ToolResult{Name: "test_html_preview", CallID: "test", Content: []Part{{Kind: PartText, Text: "result"}, pic}, Prov: &Provenance{Opaque: true}}}
+	bad := &APIError{Status: 400, Message: "this server was started without image input (--vision), so it cannot read images"}
+	reject := func(*Request, func(Event)) (*Response, error) { return nil, bad }
+	type step = func(*Request, func(Event)) (*Response, error)
+	provider := &scripted{steps: []step{reject, say("ok"), say("again")}}
+	cfg := &Config{Provider: provider}
+	rs := new(runState)
+	original := []Message{{Role: RoleUser, Parts: []Part{preview, preview}}}
+	for i := 0; i < 2; i++ {
+		if _, err := rs.callModel(context.Background(), cfg, &Request{Messages: original}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(provider.reqs) != 3 || provider.reqs[0].Messages[0].Parts[0].Result.Content[1].Image == nil {
+		t.Fatal("first request lost screenshot")
+	}
+	for _, req := range provider.reqs[1:] {
+		for _, part := range req.Messages[0].Parts {
+			r := part.Result
+			if r.CallID != "test" || r.Prov != preview.Result.Prov || r.Content[0].Text != "result" || r.Content[1].Image != nil {
+				t.Fatal("incorrect text fallback", r)
+			}
+		}
+	}
+	if original[0].Parts[0].Result.Content[1].Image == nil {
+		t.Fatal("transcript changed")
+	}
+	for _, tc := range []struct {
+		name  string
+		part  Part
+		fail  step
+		calls int
+	}{
+		{"no screenshot", pic, reject, 1},
+		{"other tool", Part{Kind: PartToolResult, Result: &ToolResult{Name: "screenshot", Content: []Part{pic}}}, reject, 1},
+		{"other error", preview, func(*Request, func(Event)) (*Response, error) {
+			return nil, &APIError{Status: 400, Message: "invalid model"}
+		}, 1},
+		{"after output", preview, func(_ *Request, emit func(Event)) (*Response, error) {
+			emit(Event{Kind: EvText, Text: "already started"})
+			return nil, bad
+		}, 1},
+		{"second rejection", preview, reject, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &scripted{steps: []step{tc.fail, reject}}
+			_, err := new(runState).callModel(context.Background(), &Config{Provider: p}, &Request{Messages: []Message{{Role: RoleUser, Parts: []Part{tc.part}}}})
+			if err == nil || len(p.reqs) != tc.calls {
+				t.Fatal(err, len(p.reqs))
+			}
+		})
+	}
+}
