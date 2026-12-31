@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"net/http"
@@ -265,6 +266,36 @@ func TestHardwareVideoLayerLifecycleAndFallbacks(t *testing.T) {
 			t.Errorf("cached pixel %v=%v, loop painted %v", pt, got, want)
 		}
 	}
+
+	// A surface can become active between two scroll-only frames.
+	// Reconcile the real playing element against the previous empty set.
+	p.Do(context.Background(), func(d *Doc) {
+		p.vlayers.active = nil
+		p.vlLast.valid, p.vpc.valid = true, true
+		p.updateVideoLayers(d.ds, d.ds.tree)
+		if len(p.vlayers.active) != 1 {
+			t.Errorf("expected one active hardware video, got %d", len(p.vlayers.active))
+		} else if p.vlLast.valid || p.vpc.valid {
+			t.Errorf("activation kept stale viewport caches: capture=%v stationary=%v", p.vlLast.valid, p.vpc.valid)
+		}
+		p.vlLast.valid, p.vpc.valid = true, true
+		p.updateVideoLayers(d.ds, d.ds.tree)
+		if !p.vlLast.valid || !p.vpc.valid {
+			t.Error("steady playback invalidated the viewport caches")
+		}
+		// Exercise teardown separately so the live surface stays active
+		// for the canvas readback below.
+		other := new(Page)
+		other.vlayers.active = p.vlayers.active
+		other.vlLast.valid, other.vpc.valid = true, true
+		other.clearVideoLayers()
+		if other.vlLast.valid || other.vpc.valid {
+			t.Error("removing hardware video kept stale viewport caches")
+		}
+		p.vlLast.valid = false
+		p.vpc.invalidate()
+		p.dirty = true
+	})
 
 	// Pixel readback (canvas drawImage) must switch the element back to software.
 	p.Eval(`document.getElementById('c').getContext('2d').drawImage(document.getElementById('v'), 0, 0)`)

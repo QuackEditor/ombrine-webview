@@ -2,6 +2,7 @@ package engine
 
 import (
 	"image"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -201,9 +202,20 @@ func (p *Page) updateVideoLayers(ds *docState, tree *layout.Tree) {
 			fixedClip:  pk.c.FixedClip,
 		})
 	}
-	vl.active = nextActive
+	p.setActiveVideos(nextActive)
 	vl.comm = comm
 	p.emitVideoLayers(layers)
+}
+
+// Hardware activation and layer eviction can happen on a scroll-only
+// frame. Neither viewport cache can reuse pixels or clears from a
+// different set of active videos, even when the display list is unchanged.
+func (p *Page) setActiveVideos(next map[*dom.Node]bool) {
+	if !maps.Equal(p.vlayers.active, next) {
+		p.vlLast.valid = false
+		p.vpc.invalidate()
+	}
+	p.vlayers.active = next
 }
 
 func (p *Page) clearVideoLayers() {
@@ -215,7 +227,7 @@ func (p *Page) clearVideoLayers() {
 	}
 	vl.doc = nil
 	vl.nodeIDs = nil
-	vl.active = nil
+	p.setActiveVideos(nil)
 	vl.holes = nil
 	vl.comm = nil
 	vl.candTree, vl.candGen, vl.noVideo = nil, 0, false
