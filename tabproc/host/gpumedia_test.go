@@ -24,7 +24,7 @@ func TestHardwarePolicySelection(t *testing.T) {
 		t.Fatalf("strict got %v", got)
 	}
 	engine.SetGPUPermission(p.PermissionPrefs(), "example.test", profile.ToggleAllow)
-	if got := HardwareCaps(p, raw); got != sandbox.GPU {
+	if got := HardwareCaps(p, raw); got != sandbox.AvailableHardwareCaps(sandbox.GPU) {
 		t.Fatalf("allowed got %v", got)
 	}
 	for _, u := range []string{"https://other.test/", "about:blank", "data:text/html,x", "view-source:" + raw} {
@@ -34,7 +34,7 @@ func TestHardwarePolicySelection(t *testing.T) {
 	}
 	engine.SetHWVideoMode(p.Prefs(), engine.HWVideoSites)
 	engine.SetHWVideoPermission(p.PermissionPrefs(), "example.test", profile.ToggleAllow)
-	if got := HardwareCaps(p, raw); got != sandbox.GPU|sandbox.VideoDecode|sandbox.VideoEncode {
+	if got := HardwareCaps(p, raw); got != sandbox.AvailableHardwareCaps(sandbox.GPU|sandbox.VideoDecode|sandbox.VideoEncode) {
 		t.Fatalf("media allowed got %v", got)
 	}
 }
@@ -47,18 +47,21 @@ func TestHardwarePolicyGrantRequiresReplacement(t *testing.T) {
 	engine.SetHWVideoMode(p.Prefs(), engine.HWVideoOff)
 	u, _ := url.Parse("https://example.test/")
 	swaps := 0
-	tab := &Tab{o: Options{Profile: p, OnPolicyNavigation: func(raw string, _ *Opener) {
+	tab := &Tab{o: Options{Profile: p, OnPolicyNavigation: func(raw string, _ *Opener, _ bool) {
 		swaps++
 		if raw != u.String() {
 			t.Errorf("bad URL %s", raw)
 		}
 	}}}
-	if !tab.AcceptHardwareNavigation(u, nil) {
+	if !tab.AcceptHardwareNavigation(u, nil, false) {
 		t.Fatal("strict navigation refused")
 	}
 	engine.SetGPUPermission(p.PermissionPrefs(), "example.test", profile.ToggleAllow)
+	if HardwareCaps(p, u.String()) == 0 {
+		t.Skip("no hardware backend")
+	}
 	for i := 0; i < 100; i++ {
-		if tab.AcceptHardwareNavigation(u, nil) {
+		if tab.AcceptHardwareNavigation(u, nil, false) {
 			t.Fatal("strict process widened after grant")
 		}
 	}
@@ -66,11 +69,11 @@ func TestHardwarePolicyGrantRequiresReplacement(t *testing.T) {
 		t.Fatalf("swaps %d caps %v", swaps, tab.caps)
 	}
 	replacement := &Tab{o: Options{Profile: p}, caps: HardwareCaps(p, u.String())}
-	if !replacement.AcceptHardwareNavigation(u, nil) {
+	if !replacement.AcceptHardwareNavigation(u, nil, false) {
 		t.Fatal("replacement refused")
 	}
 	other, _ := url.Parse("https://other.test/")
-	if replacement.AcceptHardwareNavigation(other, nil) {
+	if replacement.AcceptHardwareNavigation(other, nil, false) {
 		t.Fatal("unapproved site entered GPU process")
 	}
 }

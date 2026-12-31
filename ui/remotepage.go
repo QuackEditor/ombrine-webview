@@ -72,6 +72,7 @@ type remotePage struct {
 	miscQueue      chan remoteMisc
 	navMu          sync.Mutex
 	policyURL      string
+	strictHardware bool
 	axMirror       *a11y.Mirror // under mu
 	sheet          remoteSheet  // remotepage_textinput.go
 	// mediaMu orders media session reports with the crash's "none"
@@ -204,9 +205,9 @@ func (p *remotePage) start() error {
 	p.audibleReset()    // whatever an earlier process reported
 	disp := p.display() // remotepage_display.go
 	p.mu.Lock()
-	policyURL := p.policyURL
+	policyURL, strictHardware := p.policyURL, p.strictHardware
 	p.mu.Unlock()
-	t, err := host.Start(host.Options{SessionStorage: p.sessionStorage, InitialURL: policyURL, OnPolicyNavigation: func(u string, o *host.Opener) {
+	t, err := host.Start(host.Options{SessionStorage: p.sessionStorage, InitialURL: policyURL, StrictHardware: strictHardware, OnPolicyNavigation: func(u string, o *host.Opener, opaque bool) {
 		p.mu.Lock()
 		valid := p.tabGen == gen && !p.closed
 		p.mu.Unlock()
@@ -215,7 +216,15 @@ func (p *remotePage) start() error {
 			if o != nil {
 				from = &openerRef{opener: *o}
 			}
-			go p.navigate(u, from, "")
+			go func() {
+				if opaque {
+					p.navMu.Lock()
+					defer p.navMu.Unlock()
+					p.restartWithPolicy(u, from, true)
+				} else {
+					p.navigate(u, from, "")
+				}
+			}()
 		}
 	}, OnContentBlocked: p.cfg.OnContentBlocked, OnPrivacyState: func(s proto.PrivacyState) {
 		if p.cfg.OnScriptsBlocked != nil {
@@ -838,8 +847,8 @@ func (p *remotePage) Reload() {
 		p.restart(u, nil)
 		return
 	}
-	if t := p.current(); t != nil && host.HardwareCaps(p.cfg.Profile, t.URL()) != t.HardwarePolicy() {
-		p.navigate(t.URL(), nil, "")
+	if t := p.current(); t != nil && t.CurrentHardwareRequirement() != t.HardwarePolicy() {
+		p.navigate(t.NavigationURL(), nil, "")
 		return
 	}
 	p.command(proto.Command{Op: proto.CmdReload})
@@ -851,9 +860,14 @@ func (p *remotePage) ReloadForSetting(reason engine.ReloadNoticeReason) {
 
 // restart replaces an ended tab process with a new one on u.
 func (p *remotePage) restart(u string, from *openerRef) {
+	p.restartWithPolicy(u, from, false)
+}
+
+func (p *remotePage) restartWithPolicy(u string, from *openerRef, strict bool) {
 	p.mu.Lock()
 	old, closed := p.tab, p.closed
 	p.policyURL = u
+	p.strictHardware = strict
 	p.mu.Unlock()
 	if closed {
 		return

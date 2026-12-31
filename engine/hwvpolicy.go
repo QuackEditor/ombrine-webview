@@ -440,8 +440,8 @@ func hwvDecide(mode HWVideoMode, perm profile.Toggle, builtin bool) bool {
 // hwvAllowed decides for a document's host and site with the global
 // setting in global and the permissions in perms (any goroutine).
 func hwvAllowed(global, perms *profile.PrefStore, host, site string) bool {
-	if _, ok := HWVideoEnvOverride(); ok {
-		return true // BROWSER_HWCODEC alone decides (media/codec/video/hw)
+	if v, ok := HWVideoEnvOverride(); ok {
+		return v == "hardware"
 	}
 	set := loadHWVSettings(global)
 	switch set.Mode {
@@ -499,7 +499,7 @@ func (ds *docState) hwVideoAllowed() bool {
 	}
 	if ds.offlineApp() {
 		if v, ok := HWVideoEnvOverride(); ok {
-			return v != "off"
+			return v == "hardware"
 		}
 		return hwvDecide(HWVideoModeOf(ds.p.gpuGlobalPrefs()), HWVideoPermission(ds.p.prefStore(), ds.org.Serialize()), true)
 	}
@@ -704,7 +704,17 @@ func (ds *docState) hwvRTCProbe() (pc.CodecProbe, func() bool) {
 		return nil, nil
 	}
 	global, perms, host, site, internal := ds.p.gpuGlobalPrefs(), ds.p.prefStore(), ds.hwvHost(), ds.jsSite, ds.hwvInternal()
-	allowed := func() bool { return !internal && hwvAllowed(global, perms, host, site) }
+	remote, client := ds.p.cfg.RemoteHardwarePolicy, ds.client
+	allowed := func() bool {
+		if internal {
+			return false
+		}
+		if remote != nil {
+			_, decode, _ := remote(client)
+			return decode
+		}
+		return hwvAllowed(global, perms, host, site)
+	}
 	probe := func(kind mstream.Kind, send bool) []string {
 		names := hwvRegistryCodecs(kind, send)
 		if kind != mstream.Video || allowed() {

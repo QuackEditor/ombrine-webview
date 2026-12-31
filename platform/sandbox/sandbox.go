@@ -235,6 +235,7 @@ func runChild(r Role, s *helper.Stage2) {
 		s.Fail(err)
 	}
 	defer conn.Close()
+	caps = childHardwareCaps(caps)
 	c := &Child{Caps: caps, Conn: conn, Shm: s.Shm, NoFiles: s.Flags.Mode == helper.ModeSeccompOnly, s: s}
 	if v, ok := os.LookupEnv(envFontDirs); ok && caps&ReadFonts != 0 {
 		c.FontDirs = childFontDirs(v)

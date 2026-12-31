@@ -31,16 +31,20 @@ func HardwareCaps(p *profile.Profile, raw string) sandbox.Cap {
 	if mode == engine.GPUModeAll || mode == engine.GPUModeAsk && engine.GPUPermission(perms, profile.SiteKey(u)) == profile.ToggleAllow {
 		caps |= sandbox.GPU
 	}
-	if v, _ := engine.HWVideoEnvOverride(); v != "off" && engine.HWVideoAllowedForURL(global, perms, raw) {
+	if engine.HWVideoAllowedForURL(global, perms, raw) {
 		caps |= sandbox.VideoDecode | sandbox.VideoEncode
 	}
-	return caps
+	return sandbox.AvailableHardwareCaps(caps)
 }
 
 // AcceptHardwareNavigation is also used for redirects and history requests.
 // A mismatch is refused before any document bytes reach the old process.
-func (t *Tab) AcceptHardwareNavigation(u *url.URL, from *broker.Doc) bool {
-	if HardwareCaps(t.o.Profile, u.String()) == t.caps {
+func (t *Tab) AcceptHardwareNavigation(u *url.URL, from *broker.Doc, opaque bool) bool {
+	var required sandbox.Cap
+	if !opaque {
+		required = HardwareCaps(t.o.Profile, u.String())
+	}
+	if required == t.caps {
 		return true
 	}
 	if t.o.OnPolicyNavigation != nil && t.policySwap.CompareAndSwap(false, true) {
@@ -49,7 +53,7 @@ func (t *Tab) AcceptHardwareNavigation(u *url.URL, from *broker.Doc) bool {
 			o := t.withContext(*from)
 			opener = &o
 		}
-		t.o.OnPolicyNavigation(u.String(), opener)
+		t.o.OnPolicyNavigation(u.String(), opener, opaque)
 	}
 	return false
 }
@@ -103,13 +107,32 @@ func (t *Tab) hardwarePolicy(m wire.Msg, r wire.Responder) {
 		}
 		mode := engine.EffectiveGPUMode(global)
 		gpu := t.caps&sandbox.GPU != 0 && !d.Sandbox && (mode == engine.GPUModeAll || mode == engine.GPUModeAsk && profile.SiteKey(d.URL) == profile.SiteKey(top.URL) && engine.GPUPermission(perms, profile.SiteKey(top.URL)) == profile.ToggleAllow)
-		media := t.caps&(sandbox.VideoDecode|sandbox.VideoEncode) != 0 && engine.HWVideoAllowedForURL(global, perms, d.URL.String())
+		media := !d.Sandbox && t.caps&(sandbox.VideoDecode|sandbox.VideoEncode) != 0 && engine.HWVideoAllowedForURL(global, perms, d.URL.String())
 		current, live := t.net.Docs.Get(d.ID)
 		latest, liveTop := t.net.Docs.Top()
-		if !live || !liveTop || current.Origin != d.Origin || latest.ID != top.ID {
+		if !live || !liveTop || current.Origin != d.Origin || current.Sandbox != d.Sandbox || latest.ID != top.ID {
 			r.Error("revoked hardware document")
 			return
 		}
-		r.Reply(m.Kind, proto.EncodeHardwareDecision(gpu, media, media))
+		r.Reply(m.Kind, proto.EncodeHardwareDecision(gpu, media && t.caps&sandbox.VideoDecode != 0, media && t.caps&sandbox.VideoEncode != 0))
 	}()
+}
+
+// CurrentHardwareRequirement uses browser-owned commit metadata for opaque pages.
+func (t *Tab) CurrentHardwareRequirement() sandbox.Cap {
+	if d, ok := t.net.Docs.Top(); ok && !d.Sandbox {
+		return HardwareCaps(t.o.Profile, d.URL.String())
+	}
+	return 0
+}
+
+// NavigationURL preserves the inert source-view wrapper when replacing a process.
+func (t *Tab) NavigationURL() string {
+	if d, ok := t.net.Docs.Top(); ok {
+		if d.ViewSource {
+			return "view-source:" + d.URL.String()
+		}
+		return d.URL.String()
+	}
+	return ""
 }

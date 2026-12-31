@@ -159,8 +159,8 @@ func TestHWVideoEnvOverride(t *testing.T) {
 		if _, ok := HWVideoEnvOverride(); !ok {
 			t.Errorf("%q not recognised", v)
 		}
-		// the codec layer applies the variable alone: no per-site limit
-		if !hwvAllowed(ps, perms, "blog.example", "blog.example") {
+		// Only the hardware override grants hardware authority.
+		if hwvAllowed(ps, perms, "blog.example", "blog.example") != (v == "hardware") {
 			t.Errorf("BROWSER_HWCODEC=%s: per-site policy still applied", v)
 		}
 	}

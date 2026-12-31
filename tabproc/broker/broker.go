@@ -32,6 +32,7 @@ var ErrSuperseded = errors.New("broker: navigation superseded")
 
 type DocID uint64
 type Doc struct {
+	ViewSource bool
 	// AddressSpace is the committed response space, immutable across DNS changes.
 	AddressSpace  netload.AddressSpace
 	BlobAuthority DocID  // auxiliary blob lifetime record; authority is its browser parent
@@ -318,8 +319,9 @@ type Net struct {
 	// recorded (outside the broker's locks): the browser's UI follows the
 	// committed document even if the tab reports nothing.
 	OnCommit func()
-	// AcceptNavigation checks process policy against the browser-fetched final URL.
-	AcceptNavigation func(*url.URL, *Doc) bool
+	// AcceptNavigation checks the final URL and browser-owned opaque status
+	// before committing. Source views retain their view-source: wrapper.
+	AcceptNavigation func(*url.URL, *Doc, bool) bool
 	// AcceptFrame checks a frame's browser-fetched final URL against the
 	// process policy: a frame runs in its parent's process, so a site
 	// without the process's GPU or hardware video permission is refused
@@ -523,7 +525,7 @@ func (n *Net) commitLocal(gen uint64) (DocID, error) {
 		n.mu.Unlock()
 		return 0, ErrDenied
 	}
-	if n.AcceptNavigation != nil && !n.AcceptNavigation(&url.URL{Scheme: "about", Opaque: "blank"}, nil) {
+	if n.AcceptNavigation != nil && !n.AcceptNavigation(&url.URL{Scheme: "about", Opaque: "blank"}, nil, true) {
 		n.mu.Unlock()
 		return 0, ErrDenied
 	}
@@ -1097,6 +1099,11 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		v.ModalsBlocked = cspSandboxBlocks(resp.Header, "allow-modals")
 		v.Sandbox = cspSandboxed(resp.Header) || viewSource ||
 			r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
+		v.ViewSource = viewSource
+		policyURL := resp.URL
+		if viewSource {
+			policyURL = &url.URL{Scheme: "view-source", Opaque: resp.URL.String()}
+		}
 		var id DocID
 		var e error
 		if r.Dest == netload.DestDocument {
@@ -1116,7 +1123,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 				// revocation takes n.mu too, so this cannot change
 				// before the replacement.
 				e = ErrDenied
-			} else if n.AcceptNavigation != nil && !n.AcceptNavigation(resp.URL, policyFrom) {
+			} else if n.AcceptNavigation != nil && !n.AcceptNavigation(policyURL, policyFrom, v.Sandbox) {
 				e = ErrDenied
 			} else {
 				if old, ok := n.Docs.Top(); ok && old.BlockPage != nil {

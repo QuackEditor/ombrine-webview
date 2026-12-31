@@ -43,8 +43,10 @@ type Options struct {
 	SessionStorage *SessionStorage // retained across process replacement
 	// InitialURL selects immutable hardware authority at process creation.
 	InitialURL string
+	// StrictHardware forces opaque response replacements into a strict process.
+	StrictHardware bool
 	// OnPolicyNavigation runs on a bounded fetch worker when a replacement is needed.
-	OnPolicyNavigation func(string, *Opener)
+	OnPolicyNavigation func(string, *Opener, bool)
 	UserAgent          string
 
 	Spell engine.SpellChecker
@@ -353,6 +355,9 @@ func Start(o Options) (*Tab, error) {
 		req = testRequire
 	}
 	caps := HardwareCaps(o.Profile, o.InitialURL)
+	if o.StrictHardware {
+		caps = 0
+	}
 	proc, err := tabproc.Spawn(tabproc.SpawnOptions{Caps: caps, ShmSize: o.Shm, Require: req, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
 	if err != nil {
 		return nil, err

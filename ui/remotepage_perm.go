@@ -14,7 +14,6 @@ import (
 	"browser/netload"
 	"browser/platform/location"
 	"browser/profile"
-	"browser/tabproc/host"
 	"browser/tabproc/proto"
 )
 
@@ -55,8 +54,8 @@ func (p *remotePage) permissionsChanged(ps *profile.PrefStore) {
 		return
 	}
 	if t := p.current(); t != nil {
-		if host.HardwareCaps(p.cfg.Profile, t.URL()) != t.HardwarePolicy() {
-			p.navigate(t.URL(), nil, "")
+		if t.CurrentHardwareRequirement() != t.HardwarePolicy() {
+			p.navigate(t.NavigationURL(), nil, "")
 			return
 		}
 		t.RefreshPermissions()

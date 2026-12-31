@@ -31,9 +31,7 @@ func lockSteps(caps Cap) []string {
 	if caps&(VideoDecode|VideoEncode) != 0 {
 		rules = append(rules, `(allow mach-lookup (xpc-service-name "com.apple.coremedia.videodecoder") (xpc-service-name "com.apple.coremedia.videoencoder"))`)
 	}
-	if caps&GPU != 0 {
-		rules = append(rules, `(allow mach-lookup (global-name "com.apple.MTLCompilerService"))`, `(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient") (iokit-user-client-class "IOAccelerator"))`)
-	}
+
 	return rules
 }
 

@@ -18,6 +18,9 @@ func TestRemoteHardwareGrantReplacesProcess(t *testing.T) {
 	if _, why := helper.Available(false); why != "" {
 		t.Skip(why)
 	}
+	if sandbox.AvailableHardwareCaps(sandbox.GPU) == 0 {
+		t.Skip("no tab GPU backend")
+	}
 	t.Setenv("BROWSER_GPU", "")
 	t.Setenv("BROWSER_HWCODEC", "")
 	prof := profile.OpenInMemory()

@@ -25,8 +25,8 @@ func TestHardwarePolicyIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.NoExec {
-			t.Fatalf("%v forbids driver generated code", c)
+		if p.NoExec != (AvailableHardwareCaps(c) == 0) {
+			t.Fatalf("%v executable memory disagrees with available hardware", c)
 		}
 		for _, n := range p.DevNodes {
 			if strings.HasPrefix(n, "/dev/dri/card") {

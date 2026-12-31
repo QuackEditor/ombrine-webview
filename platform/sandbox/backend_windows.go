@@ -21,21 +21,17 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 	return &helper.Policy{}, nil
 }
 
-// lockSteps: a process without the GPU needs no win32k system calls (no
-// USER, GDI or D3D), so the mitigation is required, as for the media
-// helper's software decoders; a pure-Go process makes no dynamic code.
-// With the GPU, win32k stays (desktop access) and dynamic code too: the
-// drivers generate code (shader compilers), as in the media helper's
-// DXVA mode.
+// Hardware media needs D3D desktop access and driver-generated code.
+// GPU-only tabs have no Windows backend and keep all strict locks.
 func lockSteps(caps Cap) []string {
-	if caps&(GPU|VideoDecode|VideoEncode) != 0 {
+	if caps&(VideoDecode|VideoEncode) != 0 {
 		return []string{helper.LockStrictHandle}
 	}
 	return []string{helper.LockNoDynCode, helper.LockStrictHandle, helper.LockWin32k}
 }
 
 func spawn(o helper.SpawnOptions, caps Cap) (*helper.Process, error) {
-	o.Desktop = caps&(GPU|VideoDecode|VideoEncode) != 0 // D3D11 needs the desktop
+	o.Desktop = caps&(VideoDecode|VideoEncode) != 0 // D3D11 needs the desktop
 	return helper.Spawn(o)
 }
 
