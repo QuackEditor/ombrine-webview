@@ -31,6 +31,19 @@ type packageReview struct {
 	Release            int
 	Name, Path, Digest string
 	Size               int
+	Online             bool
+	Servers            []string
+	Badge              string
+}
+
+func reviewOf(pkg *widgets.Package, path, digest string, updates []widgets.InstalledRelease) *packageReview {
+	r := &packageReview{Updates: updates, Release: pkg.Release(), Name: pkg.Name(), Path: path, Digest: digest, Size: pkg.Size(), Online: pkg.Kind() == widgets.Online, Servers: pkg.Servers()}
+	if r.Online {
+		r.Badge = i18n.T("internalpages_widgets.badge_online", "Online: {n, plural, one {# server} other {# servers}}", "n", len(r.Servers))
+	} else {
+		r.Badge = i18n.T("internalpages_widgets.badge_offline", "Offline")
+	}
+	return r
 }
 
 func readLibraryFile(path string, limit int) ([]byte, error) {
@@ -65,13 +78,13 @@ func reviewAppPackage(s *widgets.Store, d *wgPage, path string, action url.Value
 	}
 	pkg, err := widgets.ReadPackage(data)
 	if err != nil {
-		d.Err = i18n.T("library.invalid", "Choose a valid offline Ombrine package.")
+		d.Err = i18n.T("library.invalid", "Choose a valid Ombrine package.")
 		return ""
 	}
 	sum := sha256.Sum256(data)
 	current := hex.EncodeToString(sum[:])
 	if action.Get("do") == "review" || action == nil {
-		d.Review = &packageReview{Updates: s.PackageUpdates(pkg), Release: pkg.Release(), Name: pkg.Name(), Path: path, Digest: current, Size: pkg.Size()}
+		d.Review = reviewOf(pkg, path, current, s.PackageUpdates(pkg))
 		return ""
 	}
 	return applyReviewedPackage(s, d, pkg, current, action)

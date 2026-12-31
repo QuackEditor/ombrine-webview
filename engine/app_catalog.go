@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	htmltemplate "html/template"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +13,10 @@ import (
 	"browser/internal/i18n"
 	"browser/profile/widgets"
 )
+
+func sameCatalogEntry(a, b appcatalog.Entry) bool {
+	return a.Slug == b.Slug && a.Name == b.Name && a.Digest == b.Digest && a.Release == b.Release && a.Kind == b.Kind && slices.Equal(a.Servers, b.Servers)
+}
 
 type catalogCard struct {
 	appcatalog.Entry
@@ -51,6 +56,10 @@ func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action boo
 						return
 					}
 					req.entry = entry
+					// Online apps always need their server list reviewed.
+					if entry.Kind == string(widgets.Online) {
+						req.launch = false
+					}
 				}
 				ds.ipage.catalog = req
 				p.loadCatalog(ds, source, req)
@@ -63,7 +72,7 @@ func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action boo
 			}
 			if req.pkg != nil {
 				a := req.entry
-				if current, ok := source.Lookup(a.Digest); !ok || current != a {
+				if current, ok := source.Lookup(a.Digest); !ok || !sameCatalogEntry(current, a) {
 					d.Err = catalogError()
 					break
 				}
@@ -83,7 +92,8 @@ func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action boo
 					})
 					break
 				}
-				d.Review = &packageReview{Name: a.Name, Publisher: a.Publisher, Release: a.Release, Size: req.pkg.Size(), Digest: a.Digest, Updates: s.PackageUpdates(req.pkg)}
+				d.Review = reviewOf(req.pkg, "", a.Digest, s.PackageUpdates(req.pkg))
+				d.Review.Publisher = a.Publisher
 			}
 		case "install", "update-package":
 			if req == nil || req.pkg == nil || req.busy {
@@ -91,7 +101,7 @@ func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action boo
 				break
 			}
 			ds.ipage.catalog = nil
-			if current, ok := source.Lookup(req.entry.Digest); !ok || current != req.entry {
+			if current, ok := source.Lookup(req.entry.Digest); !ok || !sameCatalogEntry(current, req.entry) {
 				d.Err = catalogError()
 				break
 			}
@@ -105,7 +115,16 @@ func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action boo
 	d.Ready = true
 	installed := s.InstalledCopies()
 	for i, a := range c.Apps {
-		versions := installed[a.SigningID]
+		kind := widgets.Kind(a.Kind)
+		if kind == "" {
+			kind = widgets.Offline
+		}
+		var versions []widgets.InstalledRelease
+		for _, version := range installed[a.SigningID] {
+			if w, ok := s.Get(version.ID); ok && w.MatchesPermissions(kind, a.Servers) {
+				versions = append(versions, version)
+			}
+		}
 		card := catalogCard{Entry: a, Installed: len(versions) > 0, Letter: strings.ToUpper(string([]rune(a.Name)[0])), Tint: i % 6}
 		if a.Icon != "" {
 			card.Image = htmltemplate.URL("data:image/jpeg;base64," + a.Icon)

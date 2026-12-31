@@ -53,6 +53,56 @@ func TestSignedPackageP384(t *testing.T) {
 	}
 }
 
+func TestOnlinePackageRoundTrip(t *testing.T) {
+	key, err := newSigningKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{
+		"index.html":  []byte("<p>rates"),
+		"widget.json": []byte(`{"kind":"online","servers":["https://api.frankfurter.dev"]}`),
+	}
+	var buf bytes.Buffer
+	if err := BuildRelease(Online, []string{"https://api.frankfurter.dev"}, "Rates", nil, files, key, 1, &buf); err != nil {
+		t.Fatal(err)
+	}
+	p, err := ReadPackage(buf.Bytes())
+	if err != nil || p.Kind() != Online || len(p.Servers()) != 1 || p.Servers()[0] != "https://api.frankfurter.dev" {
+		t.Fatal("online package", err, p)
+	}
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	w, err := s.InstallPackage(p)
+	if err != nil || w.Kind != Online || len(w.Servers) != 1 {
+		t.Fatal("install online", err, w)
+	}
+	for _, server := range []string{"https://other.example", "https://api.frankfurter.dev"} {
+		buf.Reset()
+		if err := BuildRelease(Online, []string{server}, "Rates", nil, map[string][]byte{"index.html": []byte("<p>rates 2")}, key, 2, &buf); err != nil {
+			t.Fatal(err)
+		}
+		next, err := ReadPackage(buf.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		updates := s.PackageUpdates(next)
+		if server != w.Servers[0] {
+			if len(updates) != 0 {
+				t.Fatal("offered an update with a different server")
+			}
+		} else if len(updates) != 1 || updates[0].ID != w.ID {
+			t.Fatal("missing compatible update")
+		}
+	}
+	if err := BuildRelease(Offline, []string{"https://api.frankfurter.dev"}, "Rates", nil, files, key, 1, &bytes.Buffer{}); err == nil {
+		t.Fatal("offline package with servers")
+	}
+}
+
 func repackRaw(t *testing.T, h packageHeader, files map[string][]byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer

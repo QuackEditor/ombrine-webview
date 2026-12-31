@@ -1,4 +1,4 @@
-// Package appcatalog verifies a static collection of offline app releases.
+// Package appcatalog verifies a static collection of library app releases.
 package appcatalog
 
 import (
@@ -33,16 +33,18 @@ type Trust struct {
 	ML   []byte `json:"ml,omitempty"`
 }
 type Entry struct {
-	Slug        string `json:"slug"`
-	Category    string `json:"category,omitempty"`
-	Icon        string `json:"icon,omitempty"`
-	Publisher   string `json:"publisher"`
-	Description string `json:"description"`
-	Name        string `json:"name"`
-	SigningID   string `json:"signingID"`
-	Release     int    `json:"release"`
-	Size        int    `json:"size"`
-	Digest      string `json:"sha256"`
+	Slug        string   `json:"slug"`
+	Category    string   `json:"category,omitempty"`
+	Icon        string   `json:"icon,omitempty"`
+	Publisher   string   `json:"publisher"`
+	Description string   `json:"description"`
+	Name        string   `json:"name"`
+	SigningID   string   `json:"signingID"`
+	Release     int      `json:"release"`
+	Size        int      `json:"size"`
+	Digest      string   `json:"sha256"`
+	Kind        string   `json:"kind,omitempty"`
+	Servers     []string `json:"servers,omitempty"`
 }
 
 type Catalog struct {
@@ -54,6 +56,27 @@ type Catalog struct {
 }
 
 var ErrInvalid = errors.New("invalid or stale app catalogue")
+
+func validCatalogKind(kind widgets.Kind, servers []string) error {
+	switch kind {
+	case widgets.Offline:
+		if len(servers) != 0 {
+			return ErrInvalid
+		}
+	case widgets.Online:
+		if len(servers) > widgets.MaxServers {
+			return ErrInvalid
+		}
+		for _, s := range servers {
+			if !widgets.ValidServer(s) {
+				return ErrInvalid
+			}
+		}
+	default:
+		return ErrInvalid
+	}
+	return nil
+}
 
 func clean(s string, n int) bool {
 	return len(s) > 0 && len(s) <= n && strings.TrimSpace(s) == s && strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }) < 0
@@ -76,6 +99,13 @@ func (c Catalog) Valid() bool {
 			}
 		}
 		if a.Category != "" && a.Category != "creative" && a.Category != "productivity" && a.Category != "games" {
+			return false
+		}
+		kind := widgets.Kind(a.Kind)
+		if kind == "" {
+			kind = widgets.Offline
+		}
+		if validCatalogKind(kind, a.Servers) != nil {
 			return false
 		}
 		if !widgetid.ValidShortName(a.Slug) || names[a.Slug] || keys[a.SigningID] || !clean(a.Name, 256) || !clean(a.Publisher, 160) || !clean(a.Description, 640) || !updates.ValidDigest(a.SigningID) || !updates.ValidDigest(a.Digest) || a.Release <= 0 || a.Size <= 0 || a.Size > widgets.MaxPackageBytes {
@@ -285,7 +315,11 @@ func (s *Source) Package(ctx context.Context, l *netload.Loader, digest string) 
 		return nil, ErrInvalid
 	}
 	pkg, err := widgets.ReadPackage(data)
-	if err != nil || pkg.Name() != a.Name || pkg.SigningID() != a.SigningID || pkg.Release() != a.Release {
+	kind := widgets.Kind(a.Kind)
+	if kind == "" {
+		kind = widgets.Offline
+	}
+	if err != nil || pkg.Name() != a.Name || pkg.SigningID() != a.SigningID || pkg.Release() != a.Release || pkg.Kind() != kind || !slices.Equal(pkg.Servers(), a.Servers) {
 		return nil, ErrInvalid
 	}
 	return pkg, nil

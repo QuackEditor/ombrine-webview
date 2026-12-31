@@ -13,15 +13,16 @@ import (
 	"browser/internal/ziplimit"
 )
 
-// Packages carry offline source and the user-selected icon. Version 3 signs releases (releases.go).
+// Packages carry the app source, kind, servers and icon. Version 3 signs releases (releases.go).
 // Installation identity, storage, tests and preview images stay local.
 const MaxPackageBytes = 24 << 20
 
 type packageHeader struct {
-	Version int    `json:"version"`
-	Kind    Kind   `json:"kind"`
-	Name    string `json:"name"`
-	Icon    []byte `json:"icon,omitempty"`
+	Version int      `json:"version"`
+	Kind    Kind     `json:"kind"`
+	Servers []string `json:"servers,omitempty"`
+	Name    string   `json:"name"`
+	Icon    []byte   `json:"icon,omitempty"`
 	packageInfo
 	Signature []byte `json:"signature,omitempty"`
 }
@@ -34,6 +35,18 @@ type Package struct {
 
 func (p *Package) Name() string { return p.header.Name }
 func (p *Package) Size() int    { return p.size }
+func (p *Package) Kind() Kind {
+	if p == nil || p.header.Kind == "" {
+		return Offline
+	}
+	return p.header.Kind
+}
+func (p *Package) Servers() []string {
+	if p == nil {
+		return nil
+	}
+	return append([]string(nil), p.header.Servers...)
+}
 
 func (s *Store) WritePackage(id widgetid.ID, dst io.Writer) error {
 	header, source, err := s.signedSource(id)
@@ -49,6 +62,19 @@ func (s *Store) WritePackage(id widgetid.ID, dst io.Writer) error {
 // cmd/appcatalog pack uses to build library packages from reviewed source
 // outside any profile; the result is checked with ReadPackage.
 func BuildPackage(name string, icon []byte, files map[string][]byte, key []byte, release int, dst io.Writer) error {
+	return BuildRelease(Offline, nil, name, icon, files, key, release, dst)
+}
+
+// BuildRelease writes a signed package of either kind. Online packages
+// carry the approved https:// and wss:// servers; offline packages carry
+// none.
+func BuildRelease(kind Kind, servers []string, name string, icon []byte, files map[string][]byte, key []byte, release int, dst io.Writer) error {
+	if kind == "" {
+		kind = Offline
+	}
+	if err := validKind(kind, servers); err != nil {
+		return err
+	}
 	if name == "" || CleanName(name) != name || len(icon) != 0 && len(icon) != IconBytes || len(key) != SigningKeyBytes || release <= 0 || len(files) > MaxFiles || len(files["index.html"]) == 0 {
 		return ErrLimit
 	}
@@ -65,7 +91,7 @@ func BuildPackage(name string, icon []byte, files map[string][]byte, key []byte,
 	if err := fileDirClash(files); err != nil {
 		return err
 	}
-	h := packageHeader{Kind: Offline, Name: name, Icon: bytes.Clone(icon)}
+	h := packageHeader{Kind: kind, Servers: append([]string(nil), servers...), Name: name, Icon: bytes.Clone(icon)}
 	h.Release = release
 	if err := signRelease(&h, files, key); err != nil {
 		return err
@@ -114,7 +140,13 @@ func ReadPackage(raw []byte) (*Package, error) {
 				return nil, zip.ErrFormat
 			}
 			data, err := ziplimit.Read(entry)
-			if err != nil || json.Unmarshal(data, &p.header) != nil || (p.header.Version != 1 && p.header.Version != signedVersion) || p.header.Kind != Offline || p.header.Name == "" || CleanName(p.header.Name) != p.header.Name || len(p.header.Icon) != 0 && len(p.header.Icon) != IconBytes {
+			if err != nil || json.Unmarshal(data, &p.header) != nil || (p.header.Version != 1 && p.header.Version != signedVersion) || p.header.Name == "" || CleanName(p.header.Name) != p.header.Name || len(p.header.Icon) != 0 && len(p.header.Icon) != IconBytes {
+				return nil, zip.ErrFormat
+			}
+			if p.header.Kind == "" {
+				p.header.Kind = Offline
+			}
+			if validKind(p.header.Kind, p.header.Servers) != nil {
 				return nil, zip.ErrFormat
 			}
 			continue
@@ -145,7 +177,10 @@ func ReadPackage(raw []byte) (*Package, error) {
 			Servers []string
 			Start   string
 		}
-		if json.Unmarshal(data, &m) != nil || m.Kind != "" && m.Kind != Offline || len(m.Servers) > 0 || m.Start != "" && len(p.files[m.Start]) == 0 {
+		if json.Unmarshal(data, &m) != nil || m.Start != "" && len(p.files[m.Start]) == 0 {
+			return nil, zip.ErrFormat
+		}
+		if m.Kind != "" && m.Kind != p.header.Kind || len(m.Servers) > 0 && !slices.Equal(m.Servers, p.header.Servers) {
 			return nil, zip.ErrFormat
 		}
 	}
@@ -159,5 +194,5 @@ func (s *Store) InstallPackage(p *Package) (Widget, error) {
 	if p == nil || (p.header.Version != 1 && p.header.Version != signedVersion) {
 		return Widget{}, zip.ErrFormat
 	}
-	return s.add(widgetid.NewLocal(), p.Name(), Offline, nil, Imported, "", &Change{Write: p.files, Author: "import", packageInfo: p.header.packageInfo}, p.header.Icon)
+	return s.add(widgetid.NewLocal(), p.Name(), p.Kind(), p.Servers(), Imported, "", &Change{Write: p.files, Author: "import", packageInfo: p.header.packageInfo}, p.header.Icon)
 }

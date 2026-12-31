@@ -357,6 +357,19 @@ func TestLibraryCategoryLinks(t *testing.T) {
 	}
 }
 
+func TestDiscoverOnlinePermissions(t *testing.T) {
+	var card catalogCard
+	card.Name = "Rates"
+	card.Kind = string(widgets.Online)
+	card.Servers = []string{"https://one.example", "https://two.example"}
+	for _, bundled := range []bool{false, true} {
+		page := renderWidgets(wgPage{View: "discover", Writable: true, Catalog: true, Configured: true, Ready: true, Bundled: bundled, Cards: []catalogCard{card}})
+		if !strings.Contains(page, "Online: 2 servers") || !strings.Contains(page, `value="catalog-review"`) || strings.Contains(page, `value="catalog-launch"`) {
+			t.Fatalf("missing online badge or review for bundled=%v", bundled)
+		}
+	}
+}
+
 func TestAppLibraryMyAppsLink(t *testing.T) {
 	// In a bundled browser the bare URL opens Discover, including after
 	// launching a card. My apps and clearing a category must opt out.

@@ -182,7 +182,7 @@ var ErrPackageMismatch = errors.New("widgets: incompatible or stale update")
 
 func (s *Store) importedLocked(id widgetid.ID) (int, *revision, error) {
 	w := s.ws[id]
-	if w == nil || w.Source != Imported || w.Kind != Offline {
+	if w == nil || w.Source != Imported || w.Kind != Offline && w.Kind != Online {
 		return 0, nil, ErrPackageMismatch
 	}
 	k, err := s.open(id)
@@ -203,8 +203,14 @@ func (s *Store) importedLocked(id widgetid.ID) (int, *revision, error) {
 	return n, r, nil
 }
 
-func (p *Package) updates(r *revision) bool {
-	return p != nil && p.header.Version == signedVersion && bytes.Equal(p.header.PublicKey, r.Package.PublicKey) && p.Release() > r.Package.Release
+// MatchesPermissions reports whether an existing installation can keep
+// its approved network settings for the requested release.
+func (w *Widget) MatchesPermissions(kind Kind, servers []string) bool {
+	return w.Kind == kind && slices.Equal(w.Servers, servers)
+}
+
+func (p *Package) updates(r *revision, w *Widget) bool {
+	return p != nil && p.header.Version == signedVersion && bytes.Equal(p.header.PublicKey, r.Package.PublicKey) && p.Release() > r.Package.Release && w.MatchesPermissions(p.Kind(), p.header.Servers)
 }
 
 func (s *Store) PackageUpdates(p *Package) []InstalledRelease {
@@ -218,7 +224,7 @@ func (s *Store) PackageUpdates(p *Package) []InstalledRelease {
 		}
 		s.mu.Lock()
 		n, r, err := s.importedLocked(w.ID)
-		if err == nil && p.updates(r) {
+		if err == nil && p.updates(r, s.ws[w.ID]) {
 			out = append(out, InstalledRelease{w.ID, s.ws[w.ID].Name, n, r.Package.Release, fmt.Sprintf("%x", sha256.Sum256(r.Package.PublicKey))})
 		}
 		s.mu.Unlock()
@@ -235,7 +241,7 @@ func (s *Store) UpdatePackage(id widgetid.ID, expected int, p *Package) error {
 	if err != nil {
 		return err
 	}
-	if n != expected || !p.updates(r) {
+	if n != expected || !p.updates(r, s.ws[id]) {
 		return ErrPackageMismatch
 	}
 	c := Change{Write: p.files, Author: "import", packageInfo: p.header.packageInfo, PreviewTests: []PreviewTest{}}
@@ -284,8 +290,10 @@ func (s *Store) OpenBundled(pkg *Package, icon []byte) (widgetid.ID, error) {
 	}
 	s.firstUse.Lock()
 	defer s.firstUse.Unlock()
-	if copies := s.InstalledCopies()[pkg.SigningID()]; len(copies) > 0 {
-		return copies[0].ID, nil
+	for _, copy := range s.InstalledCopies()[pkg.SigningID()] {
+		if w, ok := s.Get(copy.ID); ok && w.MatchesPermissions(pkg.Kind(), pkg.header.Servers) {
+			return copy.ID, nil
+		}
 	}
 	w, err := s.InstallPackage(pkg)
 	if err == nil && len(icon) == IconBytes {

@@ -13,7 +13,7 @@
   "library.packaged": {"en": "App package saved to {path}.", "es": "Paquete guardado en {path}."},
   "library.sharing": {"en": "Packages include source files and the custom icon. Check your code for private information before sharing.", "es": "El paquete incluye los archivos fuente y el icono personalizado. Comprueba que el código no contenga información privada antes de compartirlo."},
   "library.read_error": {"en": "Could not read the app package. Check the file and try again.", "es": "No se pudo leer el paquete de aplicación. Comprueba el archivo y vuelve a intentarlo."},
-  "library.invalid": {"en": "Choose a valid offline Ombrine package.", "es": "Elige un paquete válido de Ombrine sin conexión."},
+  "library.invalid": {"en": "Choose a valid Ombrine package.", "es": "Elige un paquete válido de Ombrine."},
   "library.changed": {"en": "The package changed. Review it again before installing.", "es": "El paquete ha cambiado. Revísalo de nuevo antes de instalarlo."},
   "library.installed": {"en": "Installed {name}.", "es": "Se instaló {name}."},
   "library.review": {"en": "Review app", "es": "Revisar aplicación"},

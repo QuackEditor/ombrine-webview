@@ -78,11 +78,13 @@ func readSeed(path string) ([]byte, error) {
 // appMeta is apps/<slug>/app.json. Release must increase whenever the
 // files, name or icon change.
 type appMeta struct {
-	Name        string `json:"name"`
-	Release     int    `json:"release"`
-	Category    string `json:"category,omitempty"`
-	Publisher   string `json:"publisher"`
-	Description string `json:"description"`
+	Name        string   `json:"name"`
+	Release     int      `json:"release"`
+	Category    string   `json:"category,omitempty"`
+	Publisher   string   `json:"publisher"`
+	Description string   `json:"description"`
+	Kind        string   `json:"kind,omitempty"`
+	Servers     []string `json:"servers,omitempty"`
 }
 
 var categoryOrder = []string{"creative", "productivity", "games", ""}
@@ -154,6 +156,10 @@ func pack(appsDir, seedPath, out, prev string) error {
 		if !slices.Contains(categoryOrder, m.Category) {
 			return fmt.Errorf("%s: unknown category %q", slug, m.Category)
 		}
+		kind := widgets.Kind(m.Kind)
+		if kind == "" {
+			kind = widgets.Offline
+		}
 		icon, listingIcon, err := readIcon(filepath.Join(dir, "icon.png"))
 		if err != nil {
 			return fmt.Errorf("%s/icon.png: %w", slug, err)
@@ -168,7 +174,7 @@ func pack(appsDir, seedPath, out, prev string) error {
 			return fmt.Errorf("%s/files: %w", slug, err)
 		}
 		var buf bytes.Buffer
-		if err = widgets.BuildPackage(m.Name, icon, files, appKey(master, slug), m.Release, &buf); err != nil {
+		if err = widgets.BuildRelease(kind, m.Servers, m.Name, icon, files, appKey(master, slug), m.Release, &buf); err != nil {
 			return fmt.Errorf("%s: %w", slug, err)
 		}
 		pkg, err := widgets.ReadPackage(buf.Bytes())

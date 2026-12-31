@@ -137,7 +137,11 @@ func build(in, out, base string, seq uint64) error {
 			return fmt.Errorf("%s requires a valid signed package", a.Slug)
 		}
 		digest := updates.Digest(b)
-		c.Apps = append(c.Apps, appcatalog.Entry{Slug: a.Slug, Category: a.Category, Icon: a.Icon, Publisher: a.Publisher, Description: a.Description, Name: pkg.Name(), SigningID: pkg.SigningID(), Release: pkg.Release(), Digest: digest, Size: len(b)})
+		kind := string(pkg.Kind())
+		if pkg.Kind() == widgets.Offline {
+			kind = ""
+		}
+		c.Apps = append(c.Apps, appcatalog.Entry{Slug: a.Slug, Category: a.Category, Icon: a.Icon, Publisher: a.Publisher, Description: a.Description, Name: pkg.Name(), SigningID: pkg.SigningID(), Release: pkg.Release(), Digest: digest, Size: len(b), Kind: kind, Servers: pkg.Servers()})
 		if err = write(digest+".ombrine", b); err != nil {
 			return err
 		}

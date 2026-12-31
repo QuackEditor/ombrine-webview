@@ -167,7 +167,8 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 {{if .Writable}}
 {{if .Review}}{{with .Review}}
 <section class="ask" role="alertdialog"><h2>{{T "library.review" "Review app"}}</h2>
-<p><strong>{{.Name}}</strong>{{if .Publisher}} · {{.Publisher}}{{end}} · {{T "internalpages_widgets.badge_offline" "Offline"}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}{{if .Release}} · {{T "library.release" "Release {n}" "n" .Release}}{{end}}</p>
+<p><strong>{{.Name}}</strong>{{if .Publisher}} · {{.Publisher}}{{end}} · {{.Badge}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}{{if .Release}} · {{T "library.release" "Release {n}" "n" .Release}}{{end}}</p>
+{{if .Online}}<p>{{range $i, $s := .Servers}}{{if $i}}, {{end}}{{$s}}{{end}}</p>{{end}}
 {{if .Updates}}
 <p>{{T "library.update_trust" "The signing key matches. Update only if you trust the sender. The new code can read and change this copy’s saved data."}}</p>
 {{range .Updates}}
@@ -214,11 +215,11 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 {{range .Cards}}<article class="wg entry">
 <div class="identity">{{if .Image}}<img class="icon" src="{{.Image}}" alt="">{{else}}<span class="icon c{{.Tint}}">{{.Letter}}</span>{{end}}
 <div class="caption"><div class="nm">{{.Name}}</div>
-<span class="state">{{if .Update}}{{T "library.new_release" "Update available"}}{{else if .Installed}}{{T "library.present" "Installed"}}{{else}}{{T "internalpages_widgets.badge_offline" "Offline"}}{{end}}</span></div></div>
+<span class="state">{{if .Update}}{{T "library.new_release" "Update available"}}{{else if .Installed}}{{T "library.present" "Installed"}}{{else if eq .Kind "online"}}{{T "internalpages_widgets.badge_online" "Online: {n, plural, one {# server} other {# servers}}" "n" (len .Servers)}}{{else}}{{T "internalpages_widgets.badge_offline" "Offline"}}{{end}}</span></div></div>
 <p class="blurb">{{.Description}}</p>
 {{if .URL}}<a class="hit" aria-label="{{T "library.open" "Open"}} {{.Name}}" href="{{.URL}}"></a>
 {{else if not $.Busy}}<form action="about:apps" method="post"><input type="hidden" name="digest" value="{{.Digest}}">
-{{if and $.Bundled (eq $.View "discover")}}<button type="submit" class="hit" aria-label="{{T "library.open" "Open"}} {{.Name}}" name="do" value="catalog-launch"></button>
+{{if and $.Bundled (eq $.View "discover") (ne .Kind "online")}}<button type="submit" class="hit" aria-label="{{T "library.open" "Open"}} {{.Name}}" name="do" value="catalog-launch"></button>
 {{else}}<button type="submit" class="link review" name="do" value="catalog-review">{{if .Update}}{{T "library.review_update" "Review update"}}{{else}}{{T "library.review" "Review app"}}{{end}}</button>{{end}}</form>{{end}}</article>{{end}}
 </div>
 {{else}}
