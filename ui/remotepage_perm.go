@@ -58,6 +58,20 @@ func (p *remotePage) permissionsChanged(ps *profile.PrefStore) {
 			p.navigate(t.NavigationURL(), nil, "")
 			return
 		}
+		if t.ResidentHardwareMismatch() {
+			// The top still qualifies but a loaded frame no longer does:
+			// a new process with the same policy, where that frame is
+			// refused (the old process keeps no frame of a site the user
+			// took the permission from).
+			u := t.NavigationURL()
+			p.navMu.Lock()
+			p.mu.Lock()
+			p.policyURL = u
+			p.mu.Unlock()
+			p.restart(u, nil)
+			p.navMu.Unlock()
+			return
+		}
 		t.RefreshPermissions()
 	}
 }

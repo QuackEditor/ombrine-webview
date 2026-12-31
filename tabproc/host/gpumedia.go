@@ -62,8 +62,37 @@ func (t *Tab) AcceptHardwareNavigation(u *url.URL, from *broker.Doc, opaque bool
 // has every hardware capability the process was started with: a strict
 // process takes any frame; a GPU or media process only frames of sites
 // the user allowed the same.
+// Only network frames are judged: blob: and data: content was made by a
+// document already admitted here.
 func (t *Tab) AcceptHardwareFrame(u *url.URL) bool {
-	return t.caps == 0 || HardwareCaps(t.o.Profile, u.String())&t.caps == t.caps
+	if t.caps == 0 || u == nil || u.Scheme != "https" && u.Scheme != "http" {
+		return true
+	}
+	return HardwareCaps(t.o.Profile, u.String())&t.caps == t.caps
+}
+
+// ResidentHardwareMismatch reports a loaded frame whose site no longer
+// has every hardware capability of this process (a permission revoked
+// after it loaded): the process must then be replaced, as a policy
+// never narrows in place.
+func (t *Tab) ResidentHardwareMismatch() bool {
+	if t.caps == 0 {
+		return false
+	}
+	top, _ := t.net.Docs.Top()
+	var frames []*url.URL
+	t.net.Docs.Find(func(d broker.Doc) bool {
+		if d.ID != top.ID && d.URL != nil && len(frames) < 4096 {
+			frames = append(frames, d.URL) // Find gives a copy
+		}
+		return false
+	})
+	for _, u := range frames {
+		if !t.AcceptHardwareFrame(u) {
+			return true
+		}
+	}
+	return false
 }
 
 // HardwarePolicy is fixed for the lifetime of this process.
