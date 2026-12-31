@@ -341,6 +341,8 @@ func TestCompAnimIdleAndHiddenStopCompositor(t *testing.T) {
 	var mu sync.Mutex
 	var frameTimes []time.Time
 	count := 0
+	var firstPaint sync.Once
+	staticPainted := make(chan struct{})
 	p := NewPage(Config{
 		Width:            200,
 		Height:           200,
@@ -351,13 +353,21 @@ func TestCompAnimIdleAndHiddenStopCompositor(t *testing.T) {
 			count++
 			frameTimes = append(frameTimes, time.Now())
 			mu.Unlock()
+			if img.RGBAAt(20, 20) == (color.RGBA{G: 128, A: 255}) {
+				firstPaint.Do(func() { close(staticPainted) })
+			}
 		},
 	})
 	defer p.Close()
 
 	// 1. Static page: compAnims stays nil and no frames arrive at rest.
 	p.Navigate(srv.URL + "/static")
-	time.Sleep(150 * time.Millisecond)
+	// Start the idle interval only after the green box is on screen.
+	select {
+	case <-staticPainted:
+	case <-time.After(testTimeout):
+		t.Fatal("static page did not paint")
+	}
 	p.Do(context.Background(), func(d *Doc) {
 		p.comp.mu.Lock()
 		has := p.comp.compAnims != nil
