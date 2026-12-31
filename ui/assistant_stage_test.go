@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -276,5 +277,29 @@ func TestStageDeclinedTest(t *testing.T) {
 	defer fm.mu.Unlock()
 	if fm.n != 5 {
 		t.Fatal("unexpected model calls", fm.n)
+	}
+}
+
+func TestStageBudget(t *testing.T) {
+	ts := assistant.NewToolSet()
+	addStageTool(ts, &previewTurn{})
+	const entry = "<html></html>"
+	for _, tc := range []struct {
+		path, content string
+		assetBytes    int
+	}{
+		{"index.html", entry, 0},
+		{"pic.png", "AQID", 3},
+		{"pic.png", "AQ==", 1},
+	} {
+		args, _ := json.Marshal(map[string]string{"path": tc.path, "content": tc.content})
+		out, err := ts.Get("stage_app_file").Run(context.Background(), args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("%d of %d project bytes remaining", previewLimit-len(entry)-tc.assetBytes, previewLimit)
+		if !strings.Contains(out.Parts[0].Text, want) {
+			t.Fatalf("expected %q in %q", want, out.Parts[0].Text)
+		}
 	}
 }

@@ -56,21 +56,26 @@ func (p appProject) source() string {
 }
 
 func (p appProject) patch(entry string, files map[string]string) (appProject, error) {
+	next, _, err := p.patchSized(entry, files)
+	return next, err
+}
+
+func (p appProject) patchSized(entry string, files map[string]string) (appProject, int, error) {
 	if entry != "" {
 		p.entry = entry
 	}
 	if !validPreviewHTML(p.entry) {
-		return appProject{}, errors.New("provide a complete HTML document under 128 KiB")
+		return appProject{}, 0, errors.New("provide a complete HTML document under 128 KiB")
 	}
 	if len(files) > 32 {
-		return appProject{}, errors.New("too many file changes")
+		return appProject{}, 0, errors.New("too many file changes")
 	}
 	if len(files) > 0 {
 		next := make(map[string]string)
 		maps.Copy(next, p.files)
 		for file, body := range files {
 			if !widgets.ValidPath(file) || projectTypes[path.Ext(file)] == "" {
-				return appProject{}, fmt.Errorf("unsupported project path %q", file)
+				return appProject{}, 0, fmt.Errorf("unsupported project path %q", file)
 			}
 			if body == "" {
 				delete(next, file)
@@ -80,10 +85,15 @@ func (p appProject) patch(entry string, files map[string]string) (appProject, er
 		}
 		p.files = next
 	}
-	if _, err := p.contents(); err != nil {
-		return appProject{}, err
+	data, err := p.contents()
+	if err != nil {
+		return appProject{}, 0, err
 	}
-	return p, nil
+	size := 0
+	for _, body := range data {
+		size += len(body)
+	}
+	return p, size, nil
 }
 
 func (p appProject) contents() (map[string][]byte, error) {
