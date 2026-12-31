@@ -56,6 +56,10 @@ type WebSocketRequest struct {
 	UserAgent string
 	// DisableCompression disables offering RFC 7692 permessage-deflate.
 	DisableCompression bool
+	// OmitCredentials: no cookies are sent or stored (a document the
+	// browser treats as credentialless, e.g. an opaque one in a tab
+	// process).
+	OmitCredentials bool
 }
 
 // WebSocketConn is an open WebSocket connection after a successful
@@ -242,7 +246,7 @@ func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSo
 		cctx.SiteForCookies = wr.SiteForCookies
 	}
 	var ch string
-	if l.Jar != nil && requestWidget(wr.Initiator, wr.TopLevel) == "" {
+	if l.Jar != nil && !wr.OmitCredentials && requestWidget(wr.Initiator, wr.TopLevel) == "" {
 		if j, ok := l.Jar.(*CookieJar); ok {
 			ch = j.CookieHeader(&httpURL, cctx)
 		} else if SameSite(&httpURL, cctx.SiteForCookies) {
@@ -350,7 +354,7 @@ func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSo
 	if err != nil {
 		return nil, err
 	}
-	if l.Jar != nil && requestWidget(wr.Initiator, wr.TopLevel) == "" {
+	if l.Jar != nil && !wr.OmitCredentials && requestWidget(wr.Initiator, wr.TopLevel) == "" {
 		if cks := responseCookies(resp.Header); len(cks) > 0 {
 			if j, ok := l.Jar.(*CookieJar); ok {
 				j.setCookiesGen(&httpURL, cks, cctx, cookieGen, true)

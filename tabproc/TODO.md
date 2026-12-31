@@ -76,5 +76,15 @@
   accessibility, WebRTC, WebTransport, GPU and hardware video. The
   error page record (broker/failure.go) holds only the newest
   top-level navigation.
+- CSP connect-src (fetch, WebSocket) is applied in the tab only; the
+  broker could keep each document's policy and check it too.
+- Fetches of an opaque https document go to netload with about:blank
+  as initiator and top level, so mixed content does not block their
+  http subresources in the browser (the tab's engine does).
+  WebSockets pass the committed URLs (broker/websocket.go); fetches
+  need a field for the mixed content context.
+- WebSocket deflate: the work a frame costs is counted per frame, not
+  per inflated byte (webapi, also in one process): a server can make
+  the browser inflate up to 4 MiB a frame, 1024 frames a second.
 - A view-source page records no visited URL: Back to it loads its
   source with the tab's own authority (no SameSite=Strict cookies).

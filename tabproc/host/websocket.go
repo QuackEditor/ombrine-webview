@@ -14,9 +14,11 @@ import (
 )
 
 // wsHostBudget bounds what a tab's sockets make the browser hold (message
-// assembly, sends, receives not yet taken by the tab): one maximum
-// message each way, well below the page budget the engine allows a page.
-const wsHostBudget = 3 * netload.WebSocketMaxMessage
+// assembly, sends, receives not yet taken by the tab), below the page
+// budget the engine allows a page: a maximum incompressible message
+// with deflate peaks near four (the payload, then the compressor's
+// buffer growing by doubling), with room for receives.
+const wsHostBudget = 5 * netload.WebSocketMaxMessage
 
 type webSockets struct {
 	mu   sync.Mutex
@@ -30,6 +32,7 @@ type hostSocket struct {
 	typ     byte
 	release []func()
 	closed  bool
+	doc     broker.DocID // the document it was opened for
 	// sending: a chunk is being taken (the tab sends one at a time); the
 	// network write runs off the mux's one worker.
 	sending atomic.Bool
@@ -57,7 +60,7 @@ func (t *Tab) webSocket(m wire.Msg, r wire.Responder) {
 		r.Error("WebSocket limit")
 		return
 	}
-	hs := &hostSocket{}
+	hs := &hostSocket{doc: broker.DocID(q.Client)}
 	t.ws.open[m.ID] = hs
 	t.ws.mu.Unlock()
 	s := r.Stream()
@@ -152,6 +155,12 @@ func (t *Tab) webSocketSend(m wire.Msg, r wire.Responder) {
 		r.Error("unknown WebSocket")
 		return
 	}
+	if _, ok := t.net.Docs.Get(hs.doc); !ok {
+		// Revoked: on this worker, after the revocation (a frame gone, a
+		// new page) the tab sent ahead of this chunk; the socket closes.
+		r.Error("WebSocket document gone")
+		return
+	}
 	if !hs.sending.CompareAndSwap(false, true) {
 		// A tab sends a socket's chunks one at a time, each answered.
 		// (Not hs.mu: the send in progress may hold it in a network
@@ -159,10 +168,7 @@ func (t *Tab) webSocketSend(m wire.Msg, r wire.Responder) {
 		r.Error("WebSocket send in progress")
 		return
 	}
-	go func() {
-		defer hs.sending.Store(false)
-		t.webSocketTake(hs, q, r)
-	}()
+	go t.webSocketTake(hs, q, sendDone{r, func() { hs.sending.Store(false) }})
 }
 
 // webSocketTake adds a chunk to its message and sends a complete one.
@@ -208,13 +214,14 @@ func (t *Tab) webSocketTake(hs *hostSocket, q proto.WebSocketChunk, r wire.Respo
 	}
 	hs.data = append(hs.data, q.Payload...)
 	if q.Final {
-		err = hs.conn.Send(netload.WebSocketMessage{Type: q.Type, Payload: hs.data, Code: q.Code, Reason: q.Reason})
+		// Send charges the payload itself: the assembly's charge goes
+		// first, not to count the message twice.
 		for _, f := range hs.release {
 			f()
 		}
-		hs.release = nil
-		hs.data = nil
-		hs.typ = 0
+		data := hs.data
+		hs.release, hs.data, hs.typ = nil, nil, 0
+		err = hs.conn.Send(netload.WebSocketMessage{Type: q.Type, Payload: data, Code: q.Code, Reason: q.Reason})
 		if err != nil {
 			fail()
 			return
@@ -222,3 +229,13 @@ func (t *Tab) webSocketTake(hs *hostSocket, q proto.WebSocketChunk, r wire.Respo
 	}
 	r.Reply(proto.KWebSocketSend, nil)
 }
+
+// sendDone ends a socket's send in progress before its answer goes out:
+// the tab sends the next chunk as soon as it has the answer.
+type sendDone struct {
+	wire.Responder
+	done func()
+}
+
+func (r sendDone) Reply(k wire.Kind, b []byte) error { r.done(); return r.Responder.Reply(k, b) }
+func (r sendDone) Error(s string) error              { r.done(); return r.Responder.Error(s) }

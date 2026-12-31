@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"browser/netload"
+	"browser/tabproc/broker"
 	"browser/tabproc/proto"
 	"browser/tabproc/wire"
 )
@@ -139,5 +140,17 @@ func TestFileChooserRefusedAtOnce(t *testing.T) {
 	tab.chooseFiles(wire.Msg{ID: 1, Payload: proto.ChooseFiles{}.Encode()}, r)
 	if r.err != "denied" || tab.choosing.Load() {
 		t.Fatalf("got %q, choosing %v", r.err, tab.choosing.Load())
+	}
+}
+
+// A chunk for a socket whose document is gone is refused on the worker,
+// before any send.
+func TestWebSocketSendAfterRevocation(t *testing.T) {
+	tab := &Tab{net: broker.NewNet(nil, nil)}
+	tab.ws.open = map[uint64]*hostSocket{7: {doc: 42}}
+	r := &fakeResponder{}
+	tab.webSocketSend(wire.Msg{ID: 1, Payload: proto.WebSocketChunk{ID: 7, Type: 1, Final: true, Payload: []byte("x")}.Encode()}, r)
+	if r.err != "WebSocket document gone" {
+		t.Fatalf("got %q", r.err)
 	}
 }

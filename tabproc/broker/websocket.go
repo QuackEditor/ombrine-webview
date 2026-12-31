@@ -37,11 +37,21 @@ func (n *Net) WebSocketRequest(id DocID, target string, protocols []string) (net
 		}
 		seen[p] = true
 	}
+	top, ok := n.Docs.Get(d.Top)
+	if !ok {
+		return netload.WebSocketRequest{}, ErrDenied
+	}
 	site := q.TopLevel
 	if q.CrossSiteAncestor || d.Origin == "" {
 		site = &url.URL{Scheme: "data", Opaque: "cross-site"}
 	}
-	return netload.WebSocketRequest{URL: u, Initiator: q.Initiator, TopLevel: q.TopLevel, Origin: d.Origin, SiteForCookies: site, InitiatorAddressSpace: n.docSpace(d), Protocols: protocols}, nil
+	// The dialer decides mixed content, the blocker and app policy from
+	// the committed URLs (an opaque https document is still a secure
+	// context: Build's about:blank stand-ins would let it reach ws:);
+	// cookies follow Build's decision (none for an opaque document) and
+	// the site for cookies, the Origin header the document's origin.
+	return netload.WebSocketRequest{URL: u, Initiator: copyURL(d.URL), TopLevel: copyURL(top.URL), Origin: d.Origin, SiteForCookies: site,
+		InitiatorAddressSpace: n.docSpace(d), Protocols: protocols, OmitCredentials: q.Credentials == netload.CredentialsOmit}, nil
 }
 
 // WatchDocument cancels on revocation, with the signal registered before

@@ -3,6 +3,7 @@ package broker
 import (
 	"browser/netload"
 	"context"
+	"errors"
 	"net/url"
 	"testing"
 	"time"
@@ -64,5 +65,25 @@ func TestWebSocketCount(t *testing.T) {
 	f()
 	for _, f := range release {
 		f()
+	}
+}
+
+// An opaque https document (CSP sandbox) keeps its secure context for
+// mixed content and sends no cookies.
+func TestWebSocketOpaqueDocument(t *testing.T) {
+	docs := NewDocs()
+	u, _ := url.Parse("https://bank.test/sandboxed")
+	d, _ := docs.add(Doc{URL: u, Sandbox: true})
+	n := NewNet(docs, nil)
+	q, err := n.WebSocketRequest(d, "wss://bank.test/live", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !q.OmitCredentials || q.Origin != "" || q.Initiator.String() != u.String() || q.TopLevel.String() != u.String() {
+		t.Fatalf("opaque request %+v", q)
+	}
+	l := netload.NewLoader()
+	if _, err := l.DialWebSocket(context.Background(), netload.WebSocketRequest{URL: mustURL("ws://public.test/"), Initiator: q.Initiator, TopLevel: q.TopLevel, InitiatorAddressSpace: q.InitiatorAddressSpace}); !errors.Is(err, netload.ErrMixedContent) {
+		t.Fatalf("ws: from an opaque https document: %v", err)
 	}
 }

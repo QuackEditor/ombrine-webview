@@ -252,8 +252,10 @@ cannot reach other tabs, other profiles or documents it does not host.
   `TopLevel` from the document record, the cookie partition, referrer
   policy, local-network and `file:` rules (netload/file.go: a nil
   `Initiator` means a browser navigation and must never come from a
-  tab), CSP connect rules, HTTPS-Only and the blocker. It strips
-  forbidden headers and bounds bodies and streams.
+  tab), HTTPS-Only and the blocker. It strips forbidden headers and
+  bounds bodies and streams. CSP `connect-src` is still applied in the
+  tab only (as Chrome's renderer does): a compromised tab can skip its
+  own page's policy, not gain authority.
 - CORS, CORP, COEP and opaque-response rules are applied **in the
   browser** before bytes reach the tab, so a compromised tab does not
   receive cross-origin data a correct engine would not see. This also
