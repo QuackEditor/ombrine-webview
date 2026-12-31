@@ -630,7 +630,11 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
 		cfg, sw := b.tabPageConfig(t)
 		// muted from the start: syncMute only reaches it once started
-		p, err := newBoundRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames), b.tabMuted(t), id) // on an error, a page that says so
+		if t.x.sessionStorage == nil || t.x.sessionStorageProfile != cfg.Profile {
+			t.x.sessionStorage = new(host.SessionStorage)
+			t.x.sessionStorageProfile = cfg.Profile
+		}
+		p, err := newBoundRemotePageWithSession(cfg, remoteTabNames(b.cfg.TabProcessNames), b.tabMuted(t), id, t.x.sessionStorage) // on an error, a page that says so
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
 		}

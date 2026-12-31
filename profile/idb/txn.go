@@ -1,7 +1,10 @@
 package idb
 
 import (
+	"browser/internal/storageipc"
 	"slices"
+	"sync/atomic"
+	"time"
 
 	"browser/profile/idb/kv"
 )
@@ -24,11 +27,15 @@ const (
 // in parallel), so operations apply directly to the store; Abort undoes
 // them.
 type Txn struct {
-	f     *Factory
-	d     *database
-	conn  *Conn
-	mode  Mode
-	scope map[int64]bool // object store ids (VersionChange: everything)
+	memoryBudget *atomic.Int64
+	readLimit    int
+	readError    error
+	remote       *remoteHandle
+	f            *Factory
+	d            *database
+	conn         *Conn
+	mode         Mode
+	scope        map[int64]bool // object store ids (VersionChange: everything)
 
 	onStart  func()
 	started  bool
@@ -46,6 +53,29 @@ type Txn struct {
 // called (no lock held, any goroutine: post a task) once the transaction
 // may start.
 func (c *Conn) Transaction(stores []string, mode Mode, start func()) (*Txn, error) {
+	if c.remote != nil {
+		v, e := c.remote.call("Transaction", stores, mode)
+		if e != nil {
+			return nil, e
+		}
+		t := &Txn{remote: &remoteHandle{c.remote.invoke, storageipc.Value[uint64](v, 0)}, conn: c, mode: mode}
+		go func() {
+			for i := 0; i < 1000; i++ {
+				if t.Started() {
+					if start != nil {
+						start()
+					}
+					return
+				}
+				if t.Finished() {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
+		return t, nil
+	}
+
 	f := c.f
 	f.lock()
 	defer f.unlock()
@@ -106,6 +136,9 @@ func (d *database) schedule() {
 		}
 		t.started = true
 		t.kvt = d.store.Begin()
+		if t.memoryBudget != nil {
+			t.kvt.SetMemoryBudget(t.memoryBudget)
+		}
 		if t.onStart != nil {
 			d.f.later(t.onStart)
 		}
@@ -114,6 +147,12 @@ func (d *database) schedule() {
 
 // Started reports whether the transaction started.
 func (t *Txn) Started() bool {
+	if t.remote != nil {
+		v, err := t.remote.call("Started")
+		_ = err
+		return storageipc.Value[bool](v, 0)
+	}
+
 	t.f.lock()
 	defer t.f.unlock()
 	return t.started
@@ -154,6 +193,12 @@ func (t *Txn) finish() {
 // transaction was aborted. A transaction that never started is started
 // implicitly only if it may; otherwise Commit fails.
 func (t *Txn) Commit(sync bool) error {
+	if t.remote != nil {
+		v, err := t.remote.call("Commit", sync)
+		_ = v
+		return err
+	}
+
 	f := t.f
 	f.lock()
 	defer f.unlock()
@@ -254,6 +299,13 @@ func (t *Txn) Commit(sync bool) error {
 // Abort aborts the transaction, undoing its changes (metadata included
 // for a versionchange transaction). Aborting twice is harmless.
 func (t *Txn) Abort() {
+	if t.remote != nil {
+		v, err := t.remote.call("Abort")
+		_ = v
+		_ = err
+		return
+	}
+
 	f := t.f
 	f.lock()
 	defer f.unlock()
@@ -288,6 +340,14 @@ func (t *Txn) abortLocked() {
 
 // Finished reports whether the transaction committed or aborted.
 func (t *Txn) Finished() bool {
+	if t.remote != nil {
+		v, err := t.remote.call("Finished")
+		if err != nil {
+			return true
+		}
+		return storageipc.Value[bool](v, 0)
+	}
+
 	t.f.lock()
 	defer t.f.unlock()
 	return t.finished
@@ -296,6 +356,12 @@ func (t *Txn) Finished() bool {
 // Schema returns a copy of the current metadata (as changed so far by a
 // versionchange transaction).
 func (t *Txn) Schema() *Schema {
+	if t.remote != nil {
+		v, err := t.remote.call("Schema")
+		_ = err
+		return storageipc.Value[*Schema](v, 0)
+	}
+
 	t.f.lock()
 	defer t.f.unlock()
 	if t.d.schema == nil {
@@ -322,6 +388,11 @@ func (t *Txn) checkVC() *Error {
 
 // CreateStore creates an object store.
 func (t *Txn) CreateStore(name string, kp KeyPath, autoIncrement bool) (*StoreMeta, error) {
+	if t.remote != nil {
+		v, err := t.remote.call("CreateStore", name, kp, autoIncrement)
+		return storageipc.Value[*StoreMeta](v, 0), err
+	}
+
 	f := t.f
 	f.lock()
 	defer f.unlock()
@@ -339,6 +410,12 @@ func (t *Txn) CreateStore(name string, kp KeyPath, autoIncrement bool) (*StoreMe
 
 // DeleteStore deletes an object store and its records and indexes.
 func (t *Txn) DeleteStore(id int64) error {
+	if t.remote != nil {
+		v, err := t.remote.call("DeleteStore", id)
+		_ = v
+		return err
+	}
+
 	f := t.f
 	f.lock()
 	defer f.unlock()
@@ -362,6 +439,12 @@ func (t *Txn) DeleteStore(id int64) error {
 
 // RenameStore renames an object store.
 func (t *Txn) RenameStore(id int64, name string) error {
+	if t.remote != nil {
+		v, err := t.remote.call("RenameStore", id, name)
+		_ = v
+		return err
+	}
+
 	f := t.f
 	f.lock()
 	defer f.unlock()
@@ -379,6 +462,11 @@ func (t *Txn) RenameStore(id int64, name string) error {
 // unique index whose records collide fails with ConstraintError (the
 // caller aborts the transaction).
 func (t *Txn) CreateIndex(storeID int64, name string, kp KeyPath, unique, multiEntry bool) (*IndexMeta, error) {
+	if t.remote != nil {
+		v, err := t.remote.call("CreateIndex", storeID, name, kp, unique, multiEntry)
+		return storageipc.Value[*IndexMeta](v, 0), err
+	}
+
 	f := t.f
 	f.lock()
 	defer f.unlock()
@@ -399,6 +487,12 @@ func (t *Txn) CreateIndex(storeID int64, name string, kp KeyPath, unique, multiE
 
 // DeleteIndex deletes an index.
 func (t *Txn) DeleteIndex(storeID, indexID int64) error {
+	if t.remote != nil {
+		v, err := t.remote.call("DeleteIndex", storeID, indexID)
+		_ = v
+		return err
+	}
+
 	f := t.f
 	f.lock()
 	defer f.unlock()
@@ -417,6 +511,12 @@ func (t *Txn) DeleteIndex(storeID, indexID int64) error {
 
 // RenameIndex renames an index.
 func (t *Txn) RenameIndex(storeID, indexID int64, name string) error {
+	if t.remote != nil {
+		v, err := t.remote.call("RenameIndex", storeID, indexID, name)
+		_ = v
+		return err
+	}
+
 	f := t.f
 	f.lock()
 	defer f.unlock()
@@ -428,4 +528,13 @@ func (t *Txn) RenameIndex(storeID, indexID int64, name string) error {
 	}
 	t.schemaDirty = true
 	return nil
+}
+
+func (t *Txn) setRemoteMemoryBudget(b *atomic.Int64) {
+	t.f.lock()
+	defer t.f.unlock()
+	t.memoryBudget = b
+	if t.kvt != nil {
+		t.kvt.SetMemoryBudget(b)
+	}
 }

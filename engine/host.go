@@ -226,6 +226,9 @@ func (h *host) Storage(session bool) storageArea {
 			return nil
 		}
 		memKey = mk
+		if session && p.cfg.SessionStorage != nil && h.ds.org.Scheme() != "app" && key.TopSite != "" {
+			return p.cfg.SessionStorage(h.ds.client)
+		}
 		if !session && p.cfg.LocalStorage != nil && h.ds.org.Scheme() != "app" && key.TopSite != "" {
 			return p.cfg.LocalStorage(h.ds.client)
 		}

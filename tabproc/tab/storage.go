@@ -19,12 +19,13 @@ import (
 )
 
 type remoteStorage struct {
+	bucket *remoteBucket
 	t      *tab
 	client uint64
 	mu     sync.Mutex
 	// storage: the storage event deliveries of the windows sharing this
 	// client (a page and its about:blank frames), by watch number
-	storage   map[uint64]func(webapi.StorageChange)
+	storage   [2]map[uint64]func(webapi.StorageChange)
 	callbacks map[uint64]func(proto.StorageEvent)
 	seq       atomic.Uint64
 }
@@ -86,11 +87,15 @@ func (t *tab) storageFor(client uint64) *remoteStorage {
 			a.mu.Lock()
 			f := a.callbacks[ev.Token]
 			var storage []func(webapi.StorageChange)
-			for _, d := range a.storage {
+			idx := 0
+			if ev.Kind == proto.SessionWatch {
+				idx = 1
+			}
+			for _, d := range a.storage[idx] {
 				storage = append(storage, d)
 			}
 			a.mu.Unlock()
-			if ev.Kind == proto.StorageWatch {
+			if ev.Kind == proto.StorageWatch || ev.Kind == proto.SessionWatch {
 				c, err := proto.DecodeStorageChange(ev.Data)
 				if err == nil {
 					for _, d := range storage {
@@ -107,6 +112,10 @@ func (t *tab) storageFor(client uint64) *remoteStorage {
 func (a *remoteStorage) call(op byte, token uint64, key string, data []byte) ([]byte, error) {
 	if a == nil {
 		return nil, errors.New("storage denied")
+	}
+	// Reject before encoding or copying the caller's payload.
+	if len(key) > profile.MaxStorageBytes || len(data) > profile.MaxStorageBytes || len(key)+len(data)+64 > profile.MaxStorageBytes+1024 {
+		return nil, profile.ErrQuotaExceeded
 	}
 	b := (proto.StorageRequest{Client: a.client, Token: token, Op: op, Key: key, Data: data}).Encode()
 	if len(b) > profile.MaxStorageBytes+1024 {
@@ -167,18 +176,22 @@ func (a *remoteStorage) Clear()          { a.call(proto.StorageClear, 0, "", nil
 // WatchStorage subscribes one window. The browser sends a change to the
 // client's other documents and tabs, not back to its own client: the
 // windows sharing this client get each other's changes here.
-func (a *remoteStorage) WatchStorage(_ bool, deliver func(webapi.StorageChange)) (func(webapi.StorageChange), func(), bool) {
+func (a *remoteStorage) WatchStorage(session bool, deliver func(webapi.StorageChange)) (func(webapi.StorageChange), func(), bool) {
+	idx := 0
+	if session {
+		idx = 1
+	}
 	n := a.seq.Add(1)
 	a.mu.Lock()
-	if a.storage == nil {
-		a.storage = map[uint64]func(webapi.StorageChange){}
+	if a.storage[idx] == nil {
+		a.storage[idx] = map[uint64]func(webapi.StorageChange){}
 	}
-	a.storage[n] = deliver
+	a.storage[idx][n] = deliver
 	a.mu.Unlock()
 	publish := func(c webapi.StorageChange) {
 		a.mu.Lock()
 		var others []func(webapi.StorageChange)
-		for m, d := range a.storage {
+		for m, d := range a.storage[idx] {
 			if m != n {
 				others = append(others, d)
 			}
@@ -188,7 +201,7 @@ func (a *remoteStorage) WatchStorage(_ bool, deliver func(webapi.StorageChange))
 			d(c)
 		}
 	}
-	return publish, func() { a.mu.Lock(); delete(a.storage, n); a.mu.Unlock() }, true
+	return publish, func() { a.mu.Lock(); delete(a.storage[idx], n); a.mu.Unlock() }, true
 }
 func (a *remoteStorage) register(f func(proto.StorageEvent)) uint64 {
 	n := a.seq.Add(1)

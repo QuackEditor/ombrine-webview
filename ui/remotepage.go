@@ -68,11 +68,12 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
-	miscQueue chan remoteMisc
-	navMu     sync.Mutex
-	policyURL string
-	axMirror  *a11y.Mirror // under mu
-	sheet     remoteSheet  // remotepage_textinput.go
+	sessionStorage *host.SessionStorage
+	miscQueue      chan remoteMisc
+	navMu          sync.Mutex
+	policyURL      string
+	axMirror       *a11y.Mirror // under mu
+	sheet          remoteSheet  // remotepage_textinput.go
 	// mediaMu orders media session reports with the crash's "none"
 	// (remotepage_media.go): a report that passed its check is queued
 	// before the crash's.
@@ -151,7 +152,14 @@ func newRemotePage(cfg engine.Config, names, muted bool) (*remotePage, error) {
 }
 
 func newBoundRemotePage(cfg engine.Config, names, muted bool, id widgetid.ID) (*remotePage, error) {
-	p := &remotePage{widget: id, cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
+	return newBoundRemotePageWithSession(cfg, names, muted, id, nil)
+}
+
+func newBoundRemotePageWithSession(cfg engine.Config, names, muted bool, id widgetid.ID, session *host.SessionStorage) (*remotePage, error) {
+	if session == nil {
+		session = new(host.SessionStorage)
+	}
+	p := &remotePage{sessionStorage: session, widget: id, cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
 	p.disp = displayOf(cfg) // remotepage_display.go
 	if p.zoom == 0 {
 		p.zoom = 1
@@ -198,7 +206,7 @@ func (p *remotePage) start() error {
 	p.mu.Lock()
 	policyURL := p.policyURL
 	p.mu.Unlock()
-	t, err := host.Start(host.Options{InitialURL: policyURL, OnPolicyNavigation: func(u string, o *host.Opener) {
+	t, err := host.Start(host.Options{SessionStorage: p.sessionStorage, InitialURL: policyURL, OnPolicyNavigation: func(u string, o *host.Opener) {
 		p.mu.Lock()
 		valid := p.tabGen == gen && !p.closed
 		p.mu.Unlock()

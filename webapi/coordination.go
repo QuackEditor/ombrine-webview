@@ -2,6 +2,7 @@ package webapi
 
 import (
 	"browser/js"
+	"browser/profile/idb"
 	"errors"
 	"runtime"
 	"sync"
@@ -212,9 +213,13 @@ func decodeBroadcast(b []byte) (*sval, int, error) {
 	if len(b) > 1<<20 {
 		return nil, 0, errBadValue
 	}
-	v, err := decodeSval(b)
-	if err != nil {
-		return nil, 0, err
+	if len(b) < len(svMagic) || string(b[:len(svMagic)]) != svMagic {
+		return nil, 0, errBadValue
+	}
+	d := &svDecoder{b: b, i: len(svMagic), ipc: true}
+	v := d.value(0)
+	if d.err != nil || d.i != len(b) {
+		return nil, 0, errBadValue
 	}
 	seen := map[*sval]bool{}
 	todo := []*sval{v}
@@ -239,3 +244,28 @@ func decodeBroadcast(b []byte) (*sval, int, error) {
 // svalBytes bounds the memory of one decoded value beyond its bytes
 // (the sval itself and a pointer in its parent).
 const svalBytes = 256
+
+// StorageIPCCodec supplies validated structured-clone operations to the browser.
+func StorageIPCCodec() idb.Codec { return storageIPCCodec{} }
+
+type storageIPCCodec struct{}
+
+func (storageIPCCodec) ExtractKeys(v []byte, k idb.KeyPath, m bool) []idb.Key {
+	if ValidateStorageIPC(v) != nil {
+		return nil
+	}
+	return (idbCodec{}).ExtractKeys(v, k, m)
+}
+func (storageIPCCodec) InjectKey(v []byte, k idb.KeyPath, key idb.Key) ([]byte, error) {
+	if e := ValidateStorageIPC(v); e != nil {
+		return nil, e
+	}
+	v, e := (idbCodec{}).InjectKey(v, k, key)
+	if e == nil {
+		e = ValidateStorageIPC(v)
+	}
+	return v, e
+}
+
+// ValidateStorageIPC applies the same limits as cross-process BroadcastChannel.
+func ValidateStorageIPC(b []byte) error { _, _, err := decodeBroadcast(b); return err }

@@ -261,6 +261,7 @@ type svDecoder struct {
 	// Inspector-only limits apply before building the graph or copying
 	// binary payloads. Normal structured deserialization is unchanged.
 	inspect bool
+	ipc     bool
 	nodes   int
 }
 
@@ -309,7 +310,7 @@ func (d *svDecoder) iv() int {
 // count reads a count of items that each take at least one byte.
 func (d *svDecoder) count() int {
 	n := d.uv()
-	if n > len(d.b)-d.i {
+	if n > len(d.b)-d.i || d.ipc && n > 10000 {
 		d.fail()
 		return 0
 	}
@@ -346,6 +347,13 @@ func (d *svDecoder) obj(kind byte) *sval {
 }
 
 func (d *svDecoder) value(depth int) *sval {
+	if d.ipc {
+		d.nodes++
+		if d.nodes > 10000 || depth > 64 {
+			d.fail()
+		}
+	}
+
 	if depth > maxCloneDepth {
 		d.fail()
 	}
@@ -389,7 +397,7 @@ func (d *svDecoder) value(depth int) *sval {
 		if t == stArray {
 			s = d.obj(svArray)
 			s.length = d.uv()
-			if s.length > maxIDBArrayLength {
+			if s.length > maxIDBArrayLength || d.ipc && s.length > 1<<20 {
 				d.fail()
 			}
 		} else {

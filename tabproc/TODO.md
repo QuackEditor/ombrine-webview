@@ -15,10 +15,12 @@
   invalidate it on every jar change (responses, other tabs). The
   Storage Access API's unpartitioned cookies (engine/storageaccess.go)
   are not carried. localStorage, storage events, BroadcastChannel and
-  Web Locks go through the browser (host/storage.go); IndexedDB, the
-  Cache API and service workers still live in the tab process's
-  memory (not saved, not shared with other tabs), and sessionStorage
-  is lost when the process restarts.
+  Web Locks, IndexedDB and the Cache API go through the browser
+  (host/storage.go, host/bucket.go). Service workers still live in
+  the tab process. sessionStorage is
+  browser-owned and retained across crash and Memory Saver process
+  replacement (host/sessionstorage.go); file and opaque-top documents
+  still use the engine's memory path.
 - `broker/navdownload.go` copies the engine's download decision
   (engine/downloads.go `mustDownload`, `canRender`, `bookType`,
   `isComic`). Engine: export it from a small shared package so the two
@@ -85,7 +87,7 @@
   passkeys, HTTP auth, Android tests at the reduced level). Still
   missing in tab processes: the agent and the assistant (refused with
   an explanation: agent needs bounded commands to the tab's document),
-  IndexedDB, the Cache API and service workers through the browser,
+  service workers through the browser,
   inspector and WebTransport. GPU and hardware video now have in-tab paths;
   the remaining parity work is listed below. Credentials: save
   offers need a top-level POST the broker carried (GET forms, script
@@ -153,6 +155,13 @@
   process, so a frame from a site without the same permission is
   refused there (host AcceptHardwareFrame), where one process would
   show it. Out-of-process frames would let it load in a strict process.
+
+- Browser storage transport uses tighter bounds than in-process storage:
+  eight bucket documents per tab, 256 backend handles per document, 32 MiB
+  staged writes per tab, 2 MiB envelopes, 1 MiB structured clones with 10000
+  nodes, and 512 KiB cache query results. Large legitimate operations can
+  fail earlier. File/opaque-top storage, worker lifecycle reconnection and
+  transport saturation parity need further coverage before shipping.
 
 ## Blob URLs and translation
 

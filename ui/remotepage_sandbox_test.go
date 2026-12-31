@@ -321,10 +321,17 @@ func TestRemoteDiscardRestoresHistory(t *testing.T) {
 	t.Setenv("BROWSER_TAB_PROCESS", "1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		w.Write([]byte(`<title>` + r.URL.Path + `</title><p>safe to discard</p>`))
+		w.Write([]byte(`<title>` + r.URL.Path + `</title><p>safe to discard</p><script>
+if(location.pathname==='/first') {
+ if(sessionStorage.getItem('discard-test')==='saved') document.title='/restored-session';
+ else sessionStorage.setItem('discard-test','saved');
+}</script>`))
 	}))
 	defer srv.Close()
-	h := newKbdHarness(t, srv.URL+"/prior")
+	win := headless.New(900, 600)
+	browser, done := startMenuUI(t, Config{Window: win, Home: srv.URL + "/prior", Width: 900, Height: 530, Quiet: true, Scripting: true})
+	h := &kbdHarness{t: t, b: browser, win: win, done: done}
+	t.Cleanup(h.close)
 	var first *tab
 	var rp *remotePage
 	h.waitFor("first remote load", func(b *Browser) bool {
@@ -351,7 +358,7 @@ func TestRemoteDiscardRestoresHistory(t *testing.T) {
 	h.onUI(func(b *Browser) { b.switchTab(b.tabIndex(first)) })
 	h.waitFor("restored", func(b *Browser) bool {
 		next, ok := first.page.(*remotePage)
-		return ok && next != rp && !first.loading && first.title == "/first"
+		return ok && next != rp && !first.loading && first.title == "/restored-session"
 	})
 	h.onUI(func(b *Browser) { first.page.Back() })
 	h.waitFor("restored back history", func(b *Browser) bool { return first.title == "/prior" && !first.loading })

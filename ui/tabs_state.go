@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/profile"
+	"browser/tabproc/host"
 )
 
 // Tab-strip state and tab order.
@@ -19,9 +21,11 @@ import (
 // tabExt is the tab-strip state of a tab (pinned, group, audio, memory
 // saver, owning window).
 type tabExt struct {
-	host    atomic.Pointer[Browser] // window that owns the tab (windows.go)
-	pageGen atomic.Uint64           // bumped when the tab's page is replaced (discard.go)
-	sandbox engine.Sandbox          // sandbox of the top-level context (kept across a discard)
+	sessionStorage        *host.SessionStorage // retained when Memory Saver replaces the page
+	sessionStorageProfile *profile.Profile
+	host                  atomic.Pointer[Browser] // window that owns the tab (windows.go)
+	pageGen               atomic.Uint64           // bumped when the tab's page is replaced (discard.go)
+	sandbox               engine.Sandbox          // sandbox of the top-level context (kept across a discard)
 
 	pinned bool
 	group  *tabGroup

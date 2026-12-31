@@ -40,6 +40,7 @@ import (
 
 // Options describe a tab.
 type Options struct {
+	SessionStorage *SessionStorage // retained across process replacement
 	// InitialURL selects immutable hardware authority at process creation.
 	InitialURL string
 	// OnPolicyNavigation runs on a bounded fetch worker when a replacement is needed.

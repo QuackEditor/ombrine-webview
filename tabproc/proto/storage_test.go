@@ -30,3 +30,30 @@ func TestStorageCodec(t *testing.T) {
 		t.Fatal("event round trip", err)
 	}
 }
+
+func TestSessionStorageCodecBounds(t *testing.T) {
+	for op := byte(SessionLen); op <= SessionClear; op++ {
+		q := StorageRequest{Client: 123, Op: op, Key: "key", Data: []byte("value")}
+		got, err := DecodeStorageRequest(q.Encode())
+		if err != nil || !reflect.DeepEqual(got, q) {
+			t.Fatalf("op %d: %v", op, err)
+		}
+	}
+	if _, err := DecodeStorageRequest(make([]byte, profile.MaxStorageBytes+1025)); err == nil {
+		t.Fatal("oversized request accepted")
+	}
+	// An oversized field declaration must fail without allocating its claimed size.
+	b := make([]byte, 17)
+	b[16] = SessionSet
+	b = append(b, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1)
+	if _, err := DecodeStorageRequest(b); err == nil {
+		t.Fatal("huge field declaration accepted")
+	}
+}
+
+func TestBucketEnvelopeBound(t *testing.T) {
+	b := (StorageRequest{Client: 1, Op: BucketCall, Data: make([]byte, 3<<20)}).Encode()
+	if _, e := DecodeStorageRequest(b); e == nil {
+		t.Fatal("huge bucket envelope accepted")
+	}
+}

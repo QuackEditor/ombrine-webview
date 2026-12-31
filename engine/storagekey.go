@@ -61,6 +61,9 @@ func (h *host) StorageBucket() storageBucket {
 		return nil
 	}
 	p := h.ds.p
+	if p.cfg.RemoteBucket != nil && h.ds.org.Scheme() != "app" {
+		return p.cfg.RemoteBucket(h.ds.client)
+	}
 	if p.cfg.WidgetDatabase != nil && h.ds.org.Scheme() == "app" && key.FirstParty() {
 		top := h.ds.top()
 		if top.widgetDB == nil {

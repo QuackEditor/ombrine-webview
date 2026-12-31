@@ -1,9 +1,11 @@
 package proto
 
 import (
+	"browser/internal/storageipc"
 	"browser/profile"
 	"browser/tabproc/wire"
 	"encoding/binary"
+	"errors"
 )
 
 const (
@@ -14,6 +16,15 @@ const (
 	LockRequest
 	LockCancel
 	LockQuery
+	SessionWatch
+	SessionLen
+	SessionKey
+	SessionGet
+	SessionSet
+	SessionRemove
+	SessionClear
+	BucketCall
+	BucketEvent
 )
 const MaxCoordination = 128
 const MaxCoordinationMessage = 1 << 20
@@ -38,6 +49,12 @@ func (q StorageRequest) Encode() []byte {
 	return storageBytes(b, q.Data)
 }
 func DecodeStorageRequest(b []byte) (StorageRequest, error) {
+	if len(b) > 17 && b[16] == BucketCall && len(b) > storageipc.MaxBytes+64 {
+		return StorageRequest{}, errors.New("bucket request too large")
+	}
+	if len(b) > profile.MaxStorageBytes+1024 {
+		return StorageRequest{}, errors.New("storage request too large")
+	}
 	r := wire.NewReader(b)
 	q := StorageRequest{Client: r.U64(), Token: r.U64(), Op: r.U8(), Key: r.Str(16 << 20), Data: r.Bytes(16 << 20)}
 	return q, r.Done()

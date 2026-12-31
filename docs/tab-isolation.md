@@ -444,10 +444,31 @@ before multi-process browsing ships:
   them (webapi/network_blob.go).
 - Storage events and IndexedDB: the backend stays in the browser; the
   protocol carries connection, transaction and cursor handles,
-  `versionchange` and `blocked`, and aborts on crash.
+  `versionchange` and `blocked`, and aborts on crash. Ordinary tabs use
+  host/bucket.go and document-scoped backend adapters in profile/idb and
+  profile/cachestore. Authority comes only from broker CoordinationKey.
+  Cache bodies travel in the existing credit-controlled storage stream;
+  the normal web bindings rebuild Response objects in the child. Eight
+  bucket documents per tab and 256 handles per document bound connections,
+  requests, transactions, acknowledgements and cursors together. Cursors
+  keep their source, range, direction and position in the browser. Closing
+  a document stream aborts transactions and releases cache references.
+  The transport admits 2 MiB envelopes, at most 10000 JSON elements and
+  depth 64; structured clones additionally use the BroadcastChannel IPC
+  limits (1 MiB and 10000 nodes). Staged IDB writes share a conservative
+  32 MiB tab budget. Cache reads check a 512 KiB result budget before
+  loading bodies. Apps retain their separate 16 MiB snapshot backend.
 - Service workers: registrations and routing in the browser, keyed by
   profile and partition; the worker's script runs in a sandboxed process
   for its site.
+- sessionStorage: the browser tab owns its areas, retained across a process
+  crash or Memory Saver discard. The browser derives origin and ancestor
+  partition from the live broker document. The existing bounded Web Storage
+  stream carries operations and separate session storage events. Each tab
+  retains at most 16 areas, 32 MiB of key/value bytes and 16384 entries;
+  ordinary per-area Web Storage quotas also apply. Revocation cancels the
+  document's subscriptions; the tab's data remains for its next document.
+  File and opaque-top documents still use the engine's memory path.
 - SharedWorker does not exist today; nothing to move.
 
 ## Frames and input
