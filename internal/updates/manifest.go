@@ -135,9 +135,12 @@ func (k keys) verify(data, sig []byte, last uint64, lastDigest string, now time.
 
 const CatalogDomain = "Ombrine Library catalog v1\n"
 
-// VerifyCatalog requires both independently provisioned catalogue keys.
+// VerifyCatalog checks a catalogue signature. The RSA-4096 signature is
+// always required; an ML-DSA-87 signature is required too when the trust
+// configuration pins an ML-DSA key (m != nil). Catalogues are signed with
+// the release key, RSA only, like the release manifest.
 func VerifyCatalog(r *rsa.PublicKey, m *mldsa.PublicKey, data, sig []byte) bool {
-	return r != nil && r.N.BitLen() == 4096 && m != nil && (keys{rsa: r, ml: m}).verifySignatures(CatalogDomain, data, sig)
+	return r != nil && r.N.BitLen() == 4096 && (keys{rsa: r, ml: m}).verifySignatures(CatalogDomain, data, sig)
 }
 
 func (k keys) verifySignatures(domain string, data, sig []byte) bool {

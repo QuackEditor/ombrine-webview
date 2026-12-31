@@ -254,3 +254,43 @@ func TestOverlongExpiryAndBidiRejected(t *testing.T) {
 		}
 	}
 }
+
+// Catalogues are signed with the release key, RSA only: the RSA signature
+// alone verifies when no ML-DSA key is pinned, never under the manifest
+// domain, and an ML-DSA key pinned by the trust configuration still makes
+// its signature mandatory.
+func TestVerifyCatalogRSAOnly(t *testing.T) {
+	sk, err := rsa.GenerateKey(rand.Reader, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pq, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte(`{"schema":1}`)
+	sign := func(domain string) []byte {
+		h := sha512.Sum384(append([]byte(domain), data...))
+		s, err := rsa.SignPSS(rand.Reader, sk, crypto.SHA384, h[:], &rsa.PSSOptions{SaltLength: 48})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, err := json.Marshal(Envelope{Signatures: []Signature{{Algorithm: RSA, Value: s}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+	if !VerifyCatalog(&sk.PublicKey, nil, data, sign(CatalogDomain)) {
+		t.Fatal("RSA-only catalogue signature rejected")
+	}
+	if VerifyCatalog(&sk.PublicKey, nil, data, sign(Domain)) {
+		t.Fatal("release manifest signature accepted as a catalogue signature")
+	}
+	if VerifyCatalog(&sk.PublicKey, pq.PublicKey(), data, sign(CatalogDomain)) {
+		t.Fatal("pinned ML-DSA key not required")
+	}
+	if VerifyCatalog(nil, nil, data, sign(CatalogDomain)) {
+		t.Fatal("verified without a key")
+	}
+}

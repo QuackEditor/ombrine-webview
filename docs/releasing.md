@@ -450,6 +450,38 @@ source through the website workflow. It must name the exact IPA version,
 build, size, minimum OS and permissions. See
 [AltStore source maintenance](../website/README.md#altstore-classic-and-sidestore).
 
+## App catalogues
+
+An app catalogue (the signed list of reviewed offline apps that
+**Discover** shows) is signed with the same release keystore as the APK
+and the manifest, under its own domain string, so neither signature can
+pass for the other. Put the reviewed packages, named `<slug>.ombrine`,
+and `listings.json` in one directory, then:
+
+```sh
+scripts/release.sh sign-catalog -keystore ombrine-release.p12 -alias ombrine \
+    -in ./reviewed -out ./catalog-N -base https://apps.ombrine.org/ -sequence N
+```
+
+`cmd/appcatalog build` writes the packages and `catalog.json` into
+`catalog-N.partial` and the bytes to sign into `catalog-N.sign`. OpenSSL
+signs `Ombrine Library catalog v1\n` followed by the exact JSON with
+RSA-4096 PSS, SHA-384 and 48 bytes of salt, the private key passing only
+through pipes. `cmd/appcatalog finish` verifies the signature with the
+keystore certificate's key and renames the directory to `catalog-N`,
+which holds `catalog.json`, `catalog.json.sig`, the digest-named
+packages and `trust.json` (the base URL and public key a browser is
+started with: `-app-catalog trust.json`). Nothing is deleted:
+`catalog-N.sign` holds only public data.
+
+Publish the files of `catalog-N` at the base URL exactly, with no
+redirects (GitHub Release downloads redirect, so serve the packages from
+the same site). Increase the sequence with each publication: browsers
+reject an older one, or different content at the same one. A catalogue
+expires after 90 days: sign and publish a new one before then. A trust
+configuration may also pin an ML-DSA-87 key, which then makes an ML-DSA
+signature mandatory; ours doesn't.
+
 ## Icons
 
 The logo ("Rising tide") lives in `internal/brand/assets/` (SVG sources,

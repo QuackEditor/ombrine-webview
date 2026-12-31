@@ -29,7 +29,7 @@ import (
 type Trust struct {
 	Base string `json:"base"`
 	RSA  []byte `json:"rsa"`
-	ML   []byte `json:"ml"`
+	ML   []byte `json:"ml,omitempty"`
 }
 type Entry struct {
 	Slug        string `json:"slug"`
@@ -110,6 +110,17 @@ func read(f *os.File, limit int) ([]byte, error) {
 	return b, nil
 }
 
+// ValidBase reports whether base is "." (files beside the trust
+// configuration) or an https URL with a host and no userinfo, query or
+// fragment.
+func ValidBase(base string) bool {
+	if base == "." {
+		return true
+	}
+	u, err := url.Parse(base)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
+}
+
 // Open takes operator-supplied trust configuration. Nothing in a downloaded
 // catalogue can supply a key, a path or a network destination.
 func Open(path, profileDir string) (*Source, error) {
@@ -126,19 +137,23 @@ func Open(path, profileDir string) (*Source, error) {
 	if err != nil || key.N.BitLen() != 4096 {
 		return nil, ErrInvalid
 	}
-	ml, err := mldsa.NewPublicKey(mldsa.MLDSA87(), t.ML)
-	if err != nil {
-		return nil, err
+	// The ML-DSA key is optional: without one, the catalogue needs only
+	// the RSA signature (catalogues are signed with the release key).
+	var ml *mldsa.PublicKey
+	if len(t.ML) > 0 {
+		if ml, err = mldsa.NewPublicKey(mldsa.MLDSA87(), t.ML); err != nil {
+			return nil, ErrInvalid
+		}
 	}
 	s := &Source{rsa: key, ml: ml}
+	if !ValidBase(t.Base) {
+		return nil, ErrInvalid
+	}
 	if t.Base == "." {
 		s.local = true
 		s.base = filepath.Dir(path)
 	} else {
-		u, err := url.Parse(t.Base)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-			return nil, ErrInvalid
-		}
+		u, _ := url.Parse(t.Base)
 		s.base = strings.TrimRight(u.String(), "/") + "/"
 	}
 	if profileDir != "" {

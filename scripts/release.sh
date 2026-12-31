@@ -4,6 +4,7 @@
 #   scripts/release.sh [options] TARGET...
 #   scripts/release.sh sign-apk -keystore FILE [options] APK
 #   scripts/release.sh verify OUTDIR [OUTDIR2]
+#   scripts/release.sh sign-catalog -keystore FILE -in DIR -out DIR -sequence N
 #
 # Run it from a clean git checkout of the release tag. It writes the
 # archives, BUILDINFO.txt and SHA256SUMS into OUTDIR. It never deletes
@@ -19,6 +20,8 @@ Usage: scripts/release.sh [options] TARGET...
                           [-pass-file FILE] [-o OUTDIR] [-f] APK
        scripts/release.sh update-manifest OUTDIR
        scripts/release.sh sign-manifest -keystore FILE [-alias NAME] [-pass-file FILE]
+       scripts/release.sh sign-catalog -keystore FILE [-alias NAME] [-pass-file FILE]
+                          -in REVIEWED -out NEWDIR [-base URL] -sequence N
        scripts/release.sh verify OUTDIR [OUTDIR2]
 
 Builds the Ombrine release files for the selected targets into OUTDIR,
@@ -304,6 +307,67 @@ if [ "${1:-}" = sign-manifest ]; then
 			openssl dgst -sha384 -sign /dev/stdin -sigopt rsa_padding_mode:pss \
 				-sigopt rsa_pss_saltlen:48 /dev/fd/3
 	) | "$GO" run ./cmd/mkmanifest verify || die "manifest signing failed"
+	exit 0
+fi
+
+# sign-catalog: build an app catalogue (cmd/appcatalog) from reviewed
+# packages and sign it with the release key, like the manifest, under the
+# catalogue's own signing domain. The private key passes only through
+# pipes; the certificate (public) is written next to the message.
+if [ "${1:-}" = sign-catalog ]; then
+	shift
+	in= out= base=. seq=
+	while [ "$#" -gt 0 ]; do
+		[ "$#" -ge 2 ] || die "missing option value"
+		case $1 in
+		-keystore) keystore=$2 ;;
+		-alias) keyalias=$2 ;;
+		-pass-file) passfile=$2 ;;
+		-in) in=$2 ;;
+		-out) out=$2 ;;
+		-base) base=$2 ;;
+		-sequence) seq=$2 ;;
+		*) die "unknown option $1" ;;
+		esac
+		shift 2
+	done
+	[ -f "$keystore" ] || die "need -keystore FILE"
+	[ -d "$in" ] || die "need -in DIR (reviewed packages and listings.json)"
+	[ -n "$out" ] && [ -n "$seq" ] || die "need -out NEWDIR and -sequence N"
+	[ -d "$(dirname "$out")" ] || die "the parent of $out does not exist"
+	keystore=$(cd "$(dirname "$keystore")" && pwd)/$(basename "$keystore")
+	in=$(cd "$in" && pwd)
+	out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
+	set --
+	if [ -n "$passfile" ]; then
+		[ -r "$passfile" ] || die "cannot read the password file $passfile"
+		case $passfile in
+		/*) ;;
+		*) passfile=$(cd "$(dirname "$passfile")" && pwd)/$(basename "$passfile") ;;
+		esac
+		set -- -passin "file:$passfile"
+	fi
+	cd "$(dirname "$0")/.."
+	need openssl
+	ulimit -c 0
+	"$GO" run ./cmd/appcatalog build -in "$in" -out "$out" -base "$base" -sequence "$seq" ||
+		die "catalogue build failed"
+	sd=$out.sign
+	openssl pkcs12 -in "$keystore" -nodes "$@" </dev/null |
+		awk -v alias="$keyalias" -v cert="$sd/cert.pem" '
+			/^[[:space:]]*friendlyName: / { sub(/^[[:space:]]*friendlyName: /,""); use=($0==alias) }
+			/^-----BEGIN PRIVATE KEY-----$/ { emit=use }
+			/^-----BEGIN CERTIFICATE-----$/ { ecert=use }
+			emit { print }
+			ecert { print > cert }
+			/^-----END PRIVATE KEY-----$/ { emit=use=0 }
+			/^-----END CERTIFICATE-----$/ { ecert=use=0 }
+		' |
+		openssl dgst -sha384 -sign /dev/stdin -sigopt rsa_padding_mode:pss \
+			-sigopt rsa_pss_saltlen:48 -out "$sd/rsa.sig" "$sd/message" ||
+		die "catalogue signing failed"
+	"$GO" run ./cmd/appcatalog finish -out "$out" || die "catalogue verification failed"
+	note "catalogue ready in $out; publish its files at $base (no redirects)"
 	exit 0
 fi
 

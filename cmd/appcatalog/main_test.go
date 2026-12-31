@@ -2,31 +2,74 @@ package main
 
 import (
 	"browser/netload"
+	"bytes"
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha512"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"browser/internal/appcatalog"
 	"browser/profile/widgets"
 )
 
+// signPartial does what scripts/release.sh sign-catalog does with
+// openssl: an RSA-PSS SHA-384 signature with a 48-byte salt of
+// OUT.sign/message, and the keystore certificate in cert.pem (with
+// bag attributes, as openssl pkcs12 prints them).
+func signPartial(t *testing.T, key *rsa.PrivateKey, out string) {
+	t.Helper()
+	stage := signDir(out)
+	msg, err := os.ReadFile(filepath.Join(stage, messageFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha512.Sum384(msg)
+	sig, err := rsa.SignPSS(rand.Reader, key, crypto.SHA384, h[:], &rsa.PSSOptions{SaltLength: 48})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Ombrine"}, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cert bytes.Buffer
+	cert.WriteString("Bag Attributes\n    friendlyName: ombrine\n")
+	if err = pem.Encode(&cert, &pem.Block{Type: "CERTIFICATE", Bytes: der}); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(stage, sigFile), sig, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(stage, certFile), cert.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCatalogRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	key := filepath.Join(dir, "private")
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	check(run(key, true, "", "", "", 0))
-	if run(key, true, "", "", "", 0) == nil {
-		t.Fatal("overwrote signing keys")
-	}
+	key, err := rsa.GenerateKey(rand.Reader, 4096)
+	check(err)
+	other, err := rsa.GenerateKey(rand.Reader, 4096)
+	check(err)
 	s := widgets.OpenMemory()
 	defer s.Close()
 	w, err := s.Create("Puzzle", widgets.Offline, nil, widgets.Made)
@@ -46,11 +89,33 @@ func TestCatalogRoundTrip(t *testing.T) {
 		check(err)
 		return src
 	}
-	build := func(folder string, n uint64) {
+	publish := func(folder string, n uint64) {
 		t.Helper()
-		check(run(key, false, dir, filepath.Join(dir, folder), ".", n))
+		out := filepath.Join(dir, folder)
+		check(build(dir, out, ".", n))
+		signPartial(t, key, out)
+		check(finish(out))
 	}
-	build("new", 2)
+	// A signature by another key, or a changed catalogue, never finishes.
+	bad := filepath.Join(dir, "bad")
+	check(build(dir, bad, ".", 2))
+	signPartial(t, other, bad)
+	check(os.WriteFile(filepath.Join(signDir(bad), certFile), mustCert(t, key), 0600))
+	if finish(bad) == nil {
+		t.Fatal("finished with a signature by another key")
+	}
+	if build(dir, filepath.Join(dir, "web"), "http://example.org/", 2) == nil {
+		t.Fatal("accepted a non-https base")
+	}
+	publish("new", 2)
+	if _, err := os.Stat(filepath.Join(dir, "new", messageFile)); !os.IsNotExist(err) {
+		t.Fatal("published the signing message")
+	}
+	trustRaw, err := os.ReadFile(filepath.Join(dir, "new", "trust.json"))
+	check(err)
+	if bytes.Contains(trustRaw, []byte(`"ml"`)) {
+		t.Fatalf("trust.json pins an ML-DSA key: %s", trustRaw)
+	}
 	bundle, err := appcatalog.OpenBundle(filepath.Join(dir, "new", "trust.json"), "")
 	check(err)
 	if !bundle.Bundled() || bundle.Current() == nil || len(bundle.Current().Apps) != 1 {
@@ -95,7 +160,7 @@ func TestCatalogRoundTrip(t *testing.T) {
 	if _, err = source.Package(ctx, nil, a.Digest); err == nil {
 		t.Fatal("changed package accepted")
 	}
-	build("old", 1)
+	publish("old", 1)
 	old := open("old")
 	if old.Current().Sequence != 2 || old.Refresh(ctx, nil) == nil {
 		t.Fatal("cached sequence rolled back")
@@ -104,4 +169,14 @@ func TestCatalogRoundTrip(t *testing.T) {
 	if source.Refresh(ctx, nil) == nil || source.Current().Sequence != 2 {
 		t.Fatal("lost known good cache")
 	}
+}
+
+func mustCert(t *testing.T, key *rsa.PrivateKey) []byte {
+	t.Helper()
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "Ombrine"}, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
