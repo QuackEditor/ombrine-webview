@@ -91,6 +91,39 @@ struct BufferSet: Equatable {
     }
 }
 
+/// The rate the screen refreshes at, from the display link's ticks: the system
+/// lowers and raises it (Low Power Mode, heat, another screen).
+struct ScreenRate {
+    /// Ticks that must agree. Every change makes the browser repaint, so a
+    /// rate that keeps jumping must not get through at each jump.
+    static let needed = 30
+    /// In Hz; 0 while it is not known.
+    private(set) var hz = 0
+    private var candidate = 0
+    private var votes = 0
+
+    /// interval is the time from this refresh to the next. Reports whether hz
+    /// changed.
+    mutating func tick(interval: Double) -> Bool {
+        let rate = interval > 0 ? (1 / interval).rounded() : 0
+        let now = rate >= 30 && rate <= 240 ? Int(rate) : 0
+        if ScreenRate.same(now, candidate) {
+            votes = min(votes + 1, ScreenRate.needed)
+        } else if votes > 0 {
+            votes -= 1
+        } else {
+            (candidate, votes) = (now, 1)
+        }
+        guard votes == ScreenRate.needed, !ScreenRate.same(candidate, hz) else { return false }
+        hz = candidate
+        return true
+    }
+
+    private static func same(_ a: Int, _ b: Int) -> Bool {
+        a == b || (a > 0 && b > 0 && abs(a - b) * 30 <= max(a, b))
+    }
+}
+
 #if canImport(QuartzCore)
 /// Presents Go's mmap-backed RGBA frames with Metal and a CGImage fallback.
 ///
@@ -188,6 +221,17 @@ final class Presenter {
 
     private let ackHandler: (UInt32, UInt32) -> Void
     private let resyncHandler: () -> Void
+    private let rateHandler: () -> Void
+
+    /// The screen's refresh rate times 1000; 0: not known, or not drawn with
+    /// Metal.
+    var refreshMilliHz: Int {
+        var hz = 0
+#if canImport(UIKit) && canImport(Metal)
+        renderSync { if let metal = self.metal, !metal.failed { hz = metal.rate.hz } }
+#endif
+        return hz * 1000
+    }
 
     var framesPresented: Int {
         var count = 0
@@ -210,10 +254,12 @@ final class Presenter {
     init(
         ack: @escaping (UInt32, UInt32) -> Void,
         resync: @escaping () -> Void,
+        rateChanged: @escaping () -> Void = {},
         renderSync: ((@escaping () -> Void) -> Void)? = nil
     ) {
         self.ackHandler = ack
         self.resyncHandler = resync
+        self.rateHandler = rateChanged
         self.renderSync = renderSync ?? { work in
             if Thread.isMainThread {
                 work()
@@ -246,6 +292,7 @@ final class Presenter {
                 })
                 self.metal?.onPresented = { [weak self] in self?._framesPresented += 1 }
                 self.metal?.onFailure = { [weak self] in self?.resyncHandler() }
+                self.metal?.onRate = { [weak self] in self?.rateHandler() }
             }
             self.metal?.resize(bounds: layer.bounds, width: widthPx, height: heightPx, scale: self.layerScale)
 #endif

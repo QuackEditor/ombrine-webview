@@ -2,6 +2,8 @@ package ui
 
 import (
 	"image"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,5 +165,73 @@ func TestMobileFlingPacing(t *testing.T) {
 	case <-step:
 	case <-time.After(time.Second):
 		t.Error("no fling step")
+	}
+}
+
+type rateWindow struct {
+	platform.Window
+	hz atomic.Int64
+}
+
+func (w *rateWindow) RefreshRate() float64 { return float64(w.hz.Load()) }
+
+// TestFlingFollowsRefreshRate: a fling steps at the display's rate, also when
+// that changes under way, at 60 Hz while it is unknown, and then stops.
+func TestFlingFollowsRefreshRate(t *testing.T) {
+	w := &rateWindow{}
+	b := &Browser{win: w, scale: 1}
+	steps := make(chan time.Time, 4096)
+	ended := make(chan struct{})
+	b.startFlingDone(0, 8000, func() { close(ended) }, func(dx, dy float64) { steps <- time.Now() })
+	defer b.stopFling()
+	// Frames are ready faster than any display: only the pacing holds it back.
+	frames := time.NewTicker(time.Millisecond)
+	defer frames.Stop()
+	gap := func(hz int64) time.Duration {
+		w.hz.Store(hz)
+		var gaps []time.Duration
+		var last time.Time
+		for len(gaps) < 33 {
+			select {
+			case <-frames.C:
+				b.notifyFlingFrame(0)
+			case at := <-steps:
+				if !last.IsZero() {
+					gaps = append(gaps, at.Sub(last))
+				}
+				last = at
+			case <-ended:
+				t.Fatalf("%d Hz: the fling ended after %d steps", hz, len(gaps))
+			}
+		}
+		gaps = gaps[3:] // the step under way still has the old rate
+		slices.Sort(gaps)
+		return gaps[len(gaps)/2]
+	}
+	for _, c := range []struct {
+		hz       int64
+		min, max time.Duration
+	}{
+		{0, 15 * time.Millisecond, 25 * time.Millisecond},
+		{120, 7 * time.Millisecond, 12 * time.Millisecond},
+		{60, 15 * time.Millisecond, 25 * time.Millisecond},
+	} {
+		got := gap(c.hz)
+		t.Logf("%d Hz: a step every %v", c.hz, got)
+		if got < c.min || got > c.max {
+			t.Errorf("%d Hz: a step every %v, want %v to %v", c.hz, got, c.min, c.max)
+		}
+	}
+	limit := time.After(2 * flingMaxMS * time.Millisecond)
+	for {
+		select {
+		case <-frames.C:
+			b.notifyFlingFrame(0)
+		case <-steps:
+		case <-ended:
+			return
+		case <-limit:
+			t.Fatal("the fling does not end")
+		}
 	}
 }
