@@ -51,6 +51,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Reader view no longer pans sideways on phones: a long article address
+  in the footer, or a long word in the title, made the page wider than
+  the screen; long words now break in the whole reader page.
 - Scrolling a feed whose avatars are images inside inline SVG no longer
   leaves blank stripes while the avatars load: each arriving avatar
   repaints only its own SVG instead of the whole page.
