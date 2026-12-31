@@ -72,6 +72,7 @@ type keyHeader struct {
 type KeyStore struct {
 	mu      sync.Mutex
 	dir     string // "" = memory only
+	file    string // empty: regular API key store
 	prot    Protector
 	mode    KeyMode
 	id      string
@@ -92,7 +93,11 @@ func NewMemoryKeyStore() *KeyStore {
 // (no keyring). It may block on the keyring (unlock prompt): call it off
 // the UI goroutine.
 func OpenKeyStore(dir string, prot Protector) *KeyStore {
-	ks := &KeyStore{dir: dir, prot: prot, keys: map[string]string{}}
+	return openKeyStore(dir, "", prot)
+}
+
+func openKeyStore(dir, file string, prot Protector) *KeyStore {
+	ks := &KeyStore{dir: dir, file: file, prot: prot, keys: map[string]string{}}
 	ks.mode = KeyModeSession
 	if prot != nil {
 		ks.mode = KeyModeKeyring
@@ -116,6 +121,10 @@ func OpenKeyStore(dir string, prot Protector) *KeyStore {
 	var key []byte
 	switch h.Mode {
 	case KeyModePlain:
+		if file != "" {
+			ks.broken, ks.err = true, ErrKeyStoreBroken
+			return ks
+		}
 		key = plainKeyStoreKey[:]
 	case KeyModeKeyring:
 		if prot == nil {
@@ -142,7 +151,7 @@ func OpenKeyStore(dir string, prot Protector) *KeyStore {
 		return ks
 	}
 	for k, v := range m {
-		if len(k) <= 2048 && len(v) <= maxKeyLen {
+		if len(k) <= 2048 && len(v) <= ks.entryLimit() {
 			ks.keys[k] = v
 		}
 	}
@@ -150,7 +159,19 @@ func OpenKeyStore(dir string, prot Protector) *KeyStore {
 	return ks
 }
 
-func (ks *KeyStore) path() string { return filepath.Join(ks.dir, keyFileName) }
+func (ks *KeyStore) path() string {
+	if ks.file != "" {
+		return filepath.Join(ks.dir, ks.file)
+	}
+	return filepath.Join(ks.dir, keyFileName)
+}
+
+func (ks *KeyStore) entryLimit() int {
+	if ks.file != "" {
+		return 64 << 10
+	}
+	return maxKeyLen
+}
 
 func validKeyID(id string) bool {
 	if len(id) != 32 {
@@ -277,7 +298,7 @@ func (ks *KeyStore) IDs() []string {
 
 // Set stores key under id and saves.
 func (ks *KeyStore) Set(id, key string) error {
-	if id == "" || len(id) > 2048 || len(key) > maxKeyLen {
+	if id == "" || len(id) > 2048 || len(key) > ks.entryLimit() {
 		return errors.New("the key is too long")
 	}
 	ks.mu.Lock()
@@ -325,8 +346,8 @@ func (ks *KeyStore) Delete(id string) error {
 func (ks *KeyStore) UsePlaintext() error {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
-	if ks.dir == "" {
-		return errors.New("this profile is not saved to disk")
+	if ks.dir == "" || ks.file != "" {
+		return errors.New("this store does not support saving without the keyring")
 	}
 	if ks.broken {
 		return ks.err

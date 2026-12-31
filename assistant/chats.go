@@ -37,16 +37,19 @@ type SavedItem struct {
 	Title   string `json:"ti,omitempty"` // tool rows
 	Summary string `json:"s,omitempty"`
 	Err     bool   `json:"e,omitempty"`
+	Preview bool   `json:"preview,omitempty"` // opened an app preview, no source or app ID
 }
 
 // SavedChat is a stored chat.
 type SavedChat struct {
-	ID      string      `json:"id"`
-	Title   string      `json:"title"`
-	Model   string      `json:"model,omitempty"` // "Provider · model" as shown
-	Created int64       `json:"created"`         // Unix ms
-	Updated int64       `json:"updated"`
-	Items   []SavedItem `json:"items"`
+	ID         string      `json:"id"`
+	Title      string      `json:"title"`
+	ProviderID string      `json:"providerID,omitempty"`
+	ModelID    string      `json:"modelID,omitempty"`
+	Model      string      `json:"model,omitempty"` // "Provider · model" as shown
+	Created    int64       `json:"created"`         // Unix ms
+	Updated    int64       `json:"updated"`
+	Items      []SavedItem `json:"items"`
 }
 
 // ChatInfo lists a saved chat.
@@ -138,6 +141,10 @@ func normalizeChat(c SavedChat) (SavedChat, bool) {
 	}
 	c.Title = oneLineCut(c.Title, 120)
 	c.Model = oneLineCut(c.Model, 160)
+	if len(c.ProviderID) > 160 {
+		c.ProviderID = ""
+	}
+	c.ModelID = cleanModelID(c.ModelID)
 	if c.Created < 0 || c.Created > 1<<53 {
 		c.Created = 0
 	}

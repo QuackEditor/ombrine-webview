@@ -66,6 +66,8 @@ type Config struct {
 	// tools' own limits (internal pages, private windows, the upload
 	// folder, saved passwords and settings) are not the loop's and stay.
 	Yolo bool
+	// KeepConsequentialGates leaves high-risk confirmations and effect checks active in YOLO.
+	KeepConsequentialGates bool
 	// Mode, if set, is read before each call instead of AskBeforeActing
 	// and Yolo: the user can change the chat's mode while a message runs
 	// (turning YOLO off applies to the next call).
@@ -314,7 +316,7 @@ func runCall(ctx context.Context, cfg *Config, c ToolCall, rs *runState) *ToolRe
 		dctx, dcancel := context.WithTimeout(ctx, 10*time.Second)
 		a := t.describe(dctx, c.Args)
 		dcancel()
-		if !yolo && rs.flow != nil {
+		if (!yolo || cfg.KeepConsequentialGates) && rs.flow != nil {
 			if r, d := rs.flow.checkText(a); r != "" {
 				a.Risk, a.Reason = RiskAlways, r
 				a.setWarning(d)
@@ -323,7 +325,7 @@ func runCall(ctx context.Context, cfg *Config, c ToolCall, rs *runState) *ToolRe
 		return a
 	}
 	a := describe()
-	ask := !yolo && (a.Risk == RiskAlways || a.Risk == RiskAct && askAct)
+	ask := a.Risk == RiskAlways && (!yolo || cfg.KeepConsequentialGates) || !yolo && a.Risk == RiskAct && askAct
 	confirmed := false
 	for round := 0; ask; round++ {
 		ok := false
@@ -379,7 +381,7 @@ func runCall(ctx context.Context, cfg *Config, c ToolCall, rs *runState) *ToolRe
 		to = 2 * time.Minute
 	}
 	tctx, cancel := context.WithTimeout(ctx, to)
-	if !yolo {
+	if !yolo || cfg.KeepConsequentialGates {
 		// the browser enforces the approval where the page acts
 		// (navigation, submission, new tab, download: browser.go)
 		tctx = withEffectGate(tctx, &effectGate{ctx: tctx, act: a, confirmed: confirmed, confirm: cfg.Confirm})

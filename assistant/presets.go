@@ -43,6 +43,7 @@ type Preset struct {
 
 // Presets lists the built-in providers in display order.
 var Presets = []*Preset{
+	{ID: ChatGPTPreset, Name: "ChatGPT plan", API: APIResponses, BaseURL: chatResource, NeedsKey: true},
 	{ID: "anthropic", Name: "Anthropic (Claude)", API: APIAnthropic, BaseURL: "https://api.anthropic.com/v1", NeedsKey: true,
 		KeyHint: "Create a key in the Claude Console (platform.claude.com).",
 		Models:  []string{"claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"}},
@@ -54,7 +55,7 @@ var Presets = []*Preset{
 		Models:  []string{"gemini-flash-latest", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash"}},
 	{ID: "mistral", Name: "Mistral", API: APIOpenAI, BaseURL: "https://api.mistral.ai/v1", NeedsKey: true,
 		KeyHint: "Create a key on console.mistral.ai.", MaxTokensField: "max_tokens", NoStreamOptions: true, ShortIDs: true,
-		Models: []string{"mistral-large-latest", "mistral-medium-latest", "mistral-small-latest"}},
+		Models: []string{"mistral-5-nano", "mistral-large-latest", "mistral-medium-latest", "mistral-small-latest"}},
 	{ID: "xai", Name: "xAI (Grok)", API: APIOpenAI, BaseURL: "https://api.grok.com/v1", NeedsKey: true, // xAI's documented base since docs.x.ai moved to docs.grok.com (api.x.ai still answers)
 		KeyHint: "Create a key in the xAI console.", MaxTokensField: "max_tokens",
 		Models: []string{"grok-4.7", "grok-4.6"}},
@@ -211,6 +212,9 @@ func NewProviderSession(cfg ProviderConfig, key, model, session string) (Provide
 	}
 	if p.Route != nil && model != "" {
 		api, base = p.Route(strings.TrimRight(base, "/"), model)
+	}
+	if p.ID == ChatGPTPreset {
+		return nil, ErrChatSignedOut
 	}
 	if p.NeedsKey && key == "" {
 		return nil, ErrNoKey

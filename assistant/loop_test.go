@@ -415,3 +415,16 @@ func TestSystemPromptAndPageQuestion(t *testing.T) {
 		t.Errorf("page question %q", m.Text())
 	}
 }
+
+func TestChatGPTPlanYoloKeepsConsequentialGates(t *testing.T) {
+	var runs, asked []string
+	var mu sync.Mutex
+	sp := &scripted{steps: []func(*Request, func(Event)) (*Response, error){callTools(tc("r", "read", `{}`), tc("a", "act", `{}`), tc("b", "buy", `{}`)), say("ok")}}
+	cfg := &Config{Provider: sp, Model: "fake", Tools: testTools(&runs, &mu), Yolo: true, AskBeforeActing: true, KeepConsequentialGates: true, Confirm: func(_ context.Context, a Action) bool { asked = append(asked, a.Tool); return false }}
+	if err := Run(ctxT(t), cfg, &Conversation{}, TextMessage(RoleUser, "go")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(runs, ",") != "read,act" || strings.Join(asked, ",") != "buy" {
+		t.Fatalf("ran %v, asked %v", runs, asked)
+	}
+}
