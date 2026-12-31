@@ -34,6 +34,7 @@ type a11yState struct {
 	lastLay  time.Time
 	timerSet bool
 	gen      uint64 // bumped by SetAccessibility: stale timers and actions are dropped
+	epoch    uint64 // the mirror's epoch after the tree's last update (0: none yet)
 	focusKey *dom.Node
 }
 
@@ -136,6 +137,7 @@ func (p *Page) a11yStep() {
 		p.a11yDetachAll()
 		st.tree = axtree.New(axtree.Options{})
 		st.top = ds
+		st.epoch = 0 // until its first update reaches the mirror
 	}
 	if st.docs == nil {
 		st.docs = map[*docState]*a11yDoc{}
@@ -213,6 +215,7 @@ func (p *Page) a11yStep() {
 	env := p.a11yEnv(ds, st.docs[ds].d)
 	u := tree.Update(env)
 	st.m.Apply(u)
+	st.epoch = st.m.Doc().Epoch
 	if tree.Pending() {
 		p.a11ySchedule(a11yMinInterval)
 	}
@@ -316,9 +319,14 @@ func (h *a11yHandler) Do(a a11y.Action) bool {
 	if h.m != nil && !h.m.Has(a.Node) {
 		return false // unknown node (checked again on the loop)
 	}
+	if a.Epoch == 0 && h.m != nil {
+		a.Epoch = h.m.Doc().Epoch
+	}
 	p := h.p
 	return p.post("accessibility", func() {
-		if p.ax.gen != h.gen || p.ax.tree == nil {
+		// The node ID was read in the tree of that epoch: a document
+		// replaced since reuses IDs for other nodes.
+		if p.ax.gen != h.gen || p.ax.tree == nil || a.Epoch != p.ax.epoch {
 			return
 		}
 		p.a11yAction(a)

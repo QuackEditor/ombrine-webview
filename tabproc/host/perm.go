@@ -375,7 +375,7 @@ func (t *Tab) notifyEvent(tabID, id uint64, ev uint8) {
 		// The user's click: transient activation, as for an
 		// in-process page (window.focus, a new tab).
 		t.act.mu.Lock()
-		t.act.last, t.act.consumed = time.Now(), false
+		t.noteActivationLocked()
 		t.act.mu.Unlock()
 	}
 	t.mux.Notify(proto.KNotifyEvent, proto.NotifyEvent{ID: tabID, Event: ev}.Encode())

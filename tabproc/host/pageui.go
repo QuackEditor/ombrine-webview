@@ -32,9 +32,10 @@ const activationWindow = 5 * time.Second
 // browser's own record of user activation, which the tab cannot forge.
 type activation struct {
 	mu       sync.Mutex
-	last     time.Time // last click or key press sent to the tab
-	consumed bool      // a new tab used it
-	dialog   bool      // a dialog is shown (one at a time)
+	last     time.Time    // last click or key press sent to the tab
+	consumed bool         // a new tab used it
+	dialog   bool         // a dialog is shown (one at a time)
+	doc      broker.DocID // the top-level document shown at the last activation
 }
 
 func isActivation(ev platform.Event) bool {
@@ -91,6 +92,26 @@ func (t *Tab) lastActivation() time.Time {
 	t.act.mu.Lock()
 	defer t.act.mu.Unlock()
 	return t.act.last
+}
+
+// activationDoc is lastActivation with the top-level document the
+// browser had committed when that input was sent.
+func (t *Tab) activationDoc() (time.Time, broker.DocID) {
+	t.act.mu.Lock()
+	defer t.act.mu.Unlock()
+	return t.act.last, t.act.doc
+}
+
+// noteActivation records an activation now (act.mu held).
+func (t *Tab) noteActivationLocked() {
+	t.act.last, t.act.consumed = time.Now(), false
+	t.act.doc = 0
+	if t.net == nil {
+		return
+	}
+	if top, ok := t.net.Docs.Top(); ok {
+		t.act.doc = top.ID
+	}
 }
 
 // doc returns the document of this tab whose URL is claimed, else the

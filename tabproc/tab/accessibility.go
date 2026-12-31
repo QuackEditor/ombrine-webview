@@ -21,7 +21,9 @@ func (t *tab) accessibility(m wire.Msg) {
 	}
 	if m.Kind == proto.KAccessibilityAction {
 		if a.Action != nil && a.Update == nil && a.Session == t.axSession && t.axMirror != nil && a.Epoch == t.axMirror.Doc().Epoch {
-			t.axMirror.Do(*a.Action)
+			act := *a.Action
+			act.Epoch = a.Epoch // checked here; the engine checks it again on its loop
+			t.axMirror.Do(act)
 		}
 		return
 	}

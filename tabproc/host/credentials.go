@@ -64,11 +64,13 @@ func (t *Tab) credentialsMessage(m wire.Msg, r wire.Responder) {
 		}
 		// A candidate follows the user's own input in this document (as
 		// in one process, only typed values are offered), in a shown tab.
-		act := t.lastActivation()
+		// The input's document is recorded with it: during a commit the
+		// new document is already the broker's while perm.commit is not.
+		act, actDoc := t.activationDoc()
 		t.perm.mu.Lock()
 		committed := t.perm.commit
 		t.perm.mu.Unlock()
-		if t.hidden.Load() || act.IsZero() || !act.After(committed) {
+		if t.hidden.Load() || act.IsZero() || !act.After(committed) || actDoc != d.ID {
 			return
 		}
 		t.credentials.mu.Lock()

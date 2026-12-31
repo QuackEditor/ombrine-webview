@@ -2,7 +2,6 @@ package host
 
 import (
 	"sync"
-	"time"
 
 	"browser/platform"
 	"browser/tabproc/proto"
@@ -128,7 +127,7 @@ func (t *Tab) HoldTouchScroll() func() {
 func (t *Tab) activated() {
 	t.unloadActive.Store(true)
 	t.act.mu.Lock()
-	t.act.last, t.act.consumed = time.Now(), false
+	t.noteActivationLocked()
 	t.act.mu.Unlock()
 }
 

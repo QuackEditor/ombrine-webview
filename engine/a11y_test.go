@@ -177,3 +177,29 @@ func TestAccessibilityReattachPendingTimer(t *testing.T) {
 	})
 	a11yWait(t, "replacement accessibility tree", func() bool { return second.Len() > 0 })
 }
+
+// An action read in another tree epoch (a document replaced since, whose
+// tree reuses node IDs) is dropped on the loop.
+func TestAccessibilityActionEpoch(t *testing.T) {
+	t.Parallel()
+	tp := loadPage(t, `<button id=b style="width:80px;height:30px">Press</button>
+<script>b.addEventListener("click",function(){log("click")});</script>`)
+	hub := a11y.NewHub()
+	hub.SetActive(true)
+	m := hub.NewTree()
+	tp.SetAccessibility(m)
+	defer tp.SetAccessibility(nil)
+	var btn a11y.Node
+	a11yWait(t, "tree", func() bool {
+		n, ok := findNode(m, func(n *a11y.Node) bool { return n.Role == a11y.RoleButton })
+		btn = n
+		return ok
+	})
+	ep := m.Doc().Epoch
+	m.Do(a11y.Action{Kind: a11y.DoDefault, Node: btn.ID, Epoch: ep + 1})
+	m.Do(a11y.Action{Kind: a11y.DoDefault, Node: btn.ID, Epoch: ep})
+	a11yWait(t, "click", func() bool { return evalJS(tp, "L.join()") != `""` })
+	if got := evalJS(tp, "L.join()"); got != `"click"` {
+		t.Fatalf("clicks %s: the stale action ran", got)
+	}
+}
