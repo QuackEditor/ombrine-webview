@@ -183,6 +183,12 @@ func (l *Loader) preconnectTarget(ctx context.Context, req *Request) (*url.URL, 
 	if l.client != nil || u == nil || u.Host == "" || u.User != nil {
 		return nil, nil, "", ErrPreconnectSkipped
 	}
+	// Widgets never preconnect or prefetch DNS, not even to their
+	// approved servers: a lookup alone tells the network what the
+	// widget would load (widget.go, docs/widgets.md).
+	if requestWidget(req.Initiator, req.TopLevel) != "" {
+		return nil, nil, "", ErrPreconnectSkipped
+	}
 	if l.blocked(ctx, req, u, BlockPreconnect) {
 		return nil, nil, "", ErrBlockedByClient
 	}

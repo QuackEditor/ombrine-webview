@@ -291,6 +291,9 @@ func (s *Stream) Close() {
 // timeout keeps running until then.
 func (l *Loader) FetchStream(ctx context.Context, req Request) (*Response, *Stream, error) {
 	if l.Remote != nil && remoteURL(req.URL) {
+		if err := l.checkWidget(req.Initiator, req.TopLevel, req.URL, req.Dest, false); err != nil {
+			return nil, nil, err
+		}
 		return l.Remote.FetchStream(ctx, &req)
 	}
 	req.stream = true

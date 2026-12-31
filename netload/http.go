@@ -200,6 +200,9 @@ func netPartition(req *Request, target *url.URL) string {
 }
 
 func (l *Loader) credentialsAllowed(req *Request, target *url.URL) bool {
+	if requestWidget(req.Initiator, req.TopLevel) != "" {
+		return false
+	}
 	switch req.Credentials {
 	case CredentialsOmit:
 		return false
@@ -423,6 +426,19 @@ func (l *Loader) fetchHTTP(ctx context.Context, req *Request, limit int64) (*Res
 			// for the next target, so a later hop never carries more than
 			// an earlier one (Chromium: URLRequest::Redirect).
 			referrer = referrerAfterHop(ref)
+			// The widget policy on every hop (widget.go). A redirect is
+			// never the browser's own intent, so a hop of a typed
+			// navigation is judged as coming from the redirecting URL.
+			hopInit := req.Initiator
+			if hopInit == nil {
+				hopInit = cur
+			}
+			if err := l.checkWidget(hopInit, req.TopLevel, next, req.Dest, false); err != nil {
+				if h.stream != nil {
+					h.stream.Close()
+				}
+				return nil, err
+			}
 			if req.CheckRedirect != nil {
 				if err := req.CheckRedirect(&RedirectHop{From: cur, URL: next, Status: h.status, Header: h.header,
 					Method: method, Index: redirects + 1, ReferrerPolicy: req.ReferrerPolicy}); err != nil {

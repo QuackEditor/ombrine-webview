@@ -226,7 +226,8 @@ type RedirectHop struct {
 // Response is a loaded resource. Non-2xx HTTP statuses are returned as
 // responses, not errors.
 type Response struct {
-	Client uint64
+	WidgetInvalidated <-chan struct{} `json:"-"` // local app file or approval changed
+	Client            uint64
 
 	CertificateChain CertificateChain
 
@@ -379,6 +380,11 @@ var (
 // not be changed after the first Fetch. All methods are goroutine-safe.
 type Loader struct {
 	Remote RemoteNet
+
+	// Widgets looks up installed widgets for the widget policy
+	// (widget.go, docs/widgets.md). Nil: every widget gets the offline
+	// rules. The policy itself always runs.
+	Widgets WidgetLookup
 
 	// Client performs HTTP requests. If nil a hardened client is built
 	// (TLS >= 1.2, staged timeouts, 256 KiB header cap). A supplied
@@ -584,6 +590,11 @@ func (l *Loader) fileAllowed(req *Request) bool {
 // Fetch loads req. It is safe for concurrent use; cancel ctx to abort.
 func (l *Loader) Fetch(ctx context.Context, req Request) (*Response, error) {
 	if l.Remote != nil && remoteURL(req.URL) {
+		// The broker enforces the widget policy from its own records;
+		// the tab checks too, so a widget never even asks (widget.go).
+		if err := l.checkWidget(req.Initiator, req.TopLevel, req.URL, req.Dest, false); err != nil {
+			return nil, err
+		}
 		return l.Remote.Fetch(ctx, &req)
 	}
 	if l.Observer != nil {
@@ -596,6 +607,9 @@ func (l *Loader) fetch(ctx context.Context, req Request) (*Response, error) {
 	l.init()
 	if req.URL == nil {
 		return nil, ErrNilURL
+	}
+	if err := l.checkWidget(req.Initiator, req.TopLevel, req.URL, req.Dest, false); err != nil {
+		return nil, err // widget.go
 	}
 	if req.Method == "" {
 		req.Method = "GET"

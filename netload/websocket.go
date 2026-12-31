@@ -106,6 +106,9 @@ func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSo
 	if u.Hostname() == "" {
 		return nil, ErrInvalidURL
 	}
+	if err := l.checkWidget(wr.Initiator, wr.TopLevel, u, DestEmpty, true); err != nil {
+		return nil, err // widget.go
+	}
 	if l.Blocker != nil {
 		br := Request{URL: u, Initiator: wr.Initiator, TopLevel: wr.TopLevel}
 		if l.blocked(ctx, &br, u, BlockWebSocket) {
@@ -236,7 +239,7 @@ func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSo
 		cctx.SiteForCookies = wr.SiteForCookies
 	}
 	var ch string
-	if l.Jar != nil {
+	if l.Jar != nil && requestWidget(wr.Initiator, wr.TopLevel) == "" {
 		if j, ok := l.Jar.(*CookieJar); ok {
 			ch = j.CookieHeader(&httpURL, cctx)
 		} else if SameSite(&httpURL, cctx.SiteForCookies) {
@@ -344,7 +347,7 @@ func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSo
 	if err != nil {
 		return nil, err
 	}
-	if l.Jar != nil {
+	if l.Jar != nil && requestWidget(wr.Initiator, wr.TopLevel) == "" {
 		if cks := responseCookies(resp.Header); len(cks) > 0 {
 			if j, ok := l.Jar.(*CookieJar); ok {
 				j.setCookiesGen(&httpURL, cks, cctx, cookieGen, true)

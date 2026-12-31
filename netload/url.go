@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"browser/internal/whatwgurl"
+	"browser/internal/widgetid"
 )
 
 // maxURLLen bounds URL strings we parse (data: URLs have their own cap).
@@ -318,6 +319,10 @@ func Origin(u *url.URL) string {
 		if inner := whatwgurl.BlobInner(u); inner != nil {
 			return inner.Origin()
 		}
+	case widgetid.Scheme:
+		if h := strings.ToLower(u.Host); u.Opaque == "" && u.User == nil && u.Port() == "" && widgetid.Valid(h) {
+			return widgetid.ID(h).Origin()
+		}
 	}
 	return "null"
 }
@@ -416,6 +421,11 @@ func IsPotentiallyTrustworthy(u *url.URL) bool {
 	case "blob":
 		inner := whatwgurl.BlobInner(u)
 		return inner != nil && IsPotentiallyTrustworthy(inner.NetURL())
+	case widgetid.Scheme:
+		// Widgets are served by the browser from the profile, never over
+		// the network: a secure context (docs/widgets.md), for valid
+		// widget URLs only.
+		return u.Opaque == "" && u.User == nil && u.Port() == "" && widgetid.Valid(u.Host)
 	case "http", "ws":
 		h := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".") // "localhost." too
 		if h == "localhost" || strings.HasSuffix(h, ".localhost") {
