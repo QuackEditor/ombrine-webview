@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+
+	"browser/internal/widgetid"
 )
 
 // NetURL converts the URL record to a *url.URL whose String() is the
@@ -162,7 +164,7 @@ type recCacheEntry struct {
 
 // BlobInner returns the URL a blob: URL takes its origin from: the URL's
 // path parsed as a URL, when that is an http or https URL (URL Standard
-// "origin" for blob:). Anything else, a nested blob: URL included, gives
+// "origin" for blob:) or a app: URL (its tuple origin, docs/widgets.md). Anything else, a nested blob: URL included, gives
 // nil (an opaque origin). It does not recurse: the inner URL is parsed
 // once. Policy code (origins, secure contexts, sites, address spaces)
 // must use it instead of parsing u.Opaque with net/url.
@@ -183,7 +185,7 @@ func (rec *URL) BlobInner() *URL {
 		return nil
 	}
 	inner, ok := Parse(rec.PathString(), nil)
-	if !ok || (inner.Scheme != "http" && inner.Scheme != "https") || inner.Host == "" {
+	if !ok || (inner.Scheme != "http" && inner.Scheme != "https" && inner.Scheme != widgetid.Scheme) || inner.Host == "" {
 		return nil
 	}
 	return inner
