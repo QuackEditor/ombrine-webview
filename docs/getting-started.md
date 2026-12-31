@@ -126,6 +126,31 @@ For a portable copy, download `ombrine-VERSION-windows-amd64.zip` or
 You need macOS 12 or later. The first time a site asks for the camera,
 microphone or screen, macOS asks you to allow Ombrine too.
 
+### FreeBSD, NetBSD and OpenBSD
+
+We don't publish BSD builds yet. [Superarch](https://superarch.org/)
+packages Ombrine for FreeBSD, NetBSD and OpenBSD (amd64 and arm64), as
+well as Linux and macOS, through its package manager, orz. orz installs
+without root access:
+
+```sh
+curl -fsSL https://superarch.org/orz/install | sh
+orz install ombrine
+```
+
+The [Ombrine package](https://superarch.org/packages/ombrine) is built
+by Superarch from a pinned revision of our source, with its checksum in
+the recipe. It isn't one of the files on our Releases page, so
+**Verify a downloaded file** doesn't apply to it, and a new version can
+reach orz a little after our release. Its recipe installs the desktop
+entry, icons, manual page and color emoji font too.
+
+On the BSDs, Ombrine runs on X11 (and on Wayland where the desktop
+offers it), with these limits: no H.264 or HEVC video, WebGL drawn in
+software, and no sandboxed helper processes. Sound needs a
+PulseAudio-compatible server, such as PulseAudio or PipeWire. To build
+it yourself, see [Building](building.md#bsd).
+
 ### Android
 
 Ombrine for Android is an early preview. It is not on the Play Store; you

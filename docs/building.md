@@ -143,8 +143,9 @@ GOOS=darwin go build ./...
 
 Supported desktop targets are Linux (X11 and Wayland), Windows 10 and
 later, and macOS 12 and later. The tree also compiles for `linux/386`,
-`linux/arm`, `linux/riscv64`, `windows/386`, `freebsd/amd64` and
-`openbsd/amd64`, but those builds are not tested.
+`linux/arm`, `linux/riscv64` and `windows/386`, and for FreeBSD, NetBSD,
+OpenBSD and DragonFly BSD (see [BSD](#bsd)), but our CI doesn't test
+those builds yet.
 
 ### Windows
 
@@ -202,6 +203,34 @@ codesign --force --deep -s - Ombrine.app
 
 Release builds aren't signed with an Apple Developer ID or notarized, by
 project decision (see [releasing.md](releasing.md#what-is-not-covered-yet)).
+
+### BSD
+
+FreeBSD, NetBSD, OpenBSD and DragonFly BSD use the same window, audio,
+accessibility and file dialog code as Linux. Build on the BSD itself or
+cross-compile from any system, without cgo:
+
+```sh
+GOOS=freebsd GOARCH=amd64 go build -trimpath -o ombrine ./cmd/browser
+GOOS=openbsd GOARCH=arm64 go build -trimpath -o ombrine ./cmd/browser
+go run ./cmd/mkicons -xdg ~/.local/share -exec ombrine   # menu entry and icons
+```
+
+There are no sandboxed helper processes on the BSDs, so no GPU WebGL and
+no system video decoders (no H.264 or HEVC); VP8, VP9 and AV1 are
+decoded in Go. Sound goes through a PulseAudio-compatible server.
+
+[Superarch's orz package](https://superarch.org/packages/ombrine?tab=recipe)
+builds these targets and installs the binary with `share/` (desktop
+entry, icons, the metainfo and manual page from `debian/`, and the Noto
+color emoji font in `share/ombrine/fonts/`). Its checks are a quick way
+to test a build:
+
+```sh
+./ombrine -dump about:version          # prints the version
+./ombrine -dump file://$PWD/test.html  # page text, after its scripts ran
+./ombrine -headless -o page.png file://$PWD/test.html
+```
 
 ## Icons and the Linux desktop entry
 

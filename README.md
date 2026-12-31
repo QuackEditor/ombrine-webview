@@ -74,7 +74,9 @@ HTTPS-Only mode in new profiles, and sends no telemetry.
 | Windows | 10 and later, amd64 and arm64 | |
 | macOS | 12 and later, Apple silicon and Intel | One universal `Ombrine.app`, not notarized (allow it once with Open Anyway). |
 
-From source, Ombrine also builds for other architectures.
+From source, Ombrine also builds for other architectures, and for
+FreeBSD, NetBSD and OpenBSD, where [Superarch's orz](https://superarch.org/packages/ombrine)
+packages it (see [Getting started](docs/getting-started.md#freebsd-netbsd-and-openbsd)).
 Android is an early preview: an APK you install yourself (see
 [Getting started](docs/getting-started.md#android)).
 iPhone and iPad have a native preview too: [sign and install the IPA
