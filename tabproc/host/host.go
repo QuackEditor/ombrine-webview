@@ -229,6 +229,7 @@ type Tab struct {
 
 	act   activation  // pageui.go
 	sheet sheetState  // sheet.go
+	text  textState   // textinput.go
 	clip  clipState   // clipboard.go
 	perm  permState   // perm.go
 	capt  captState   // capture.go

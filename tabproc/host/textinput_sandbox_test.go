@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"browser/netload"
 	"browser/platform"
 	"browser/tabproc/proto"
+	"browser/tabproc/wire"
 )
 
 // An input method in a tab process: composition events reach the page,
@@ -81,5 +83,65 @@ document.title = "ready";
 	case <-carets:
 	case <-time.After(5 * time.Second):
 		t.Fatal("no caret report")
+	}
+}
+
+// A tab's text input reports stay in its viewport, claim a keyboard
+// gesture once per user input, and are coalesced.
+func TestTextInputReportLimits(t *testing.T) {
+	var mu sync.Mutex
+	var reps []TextInputReport
+	var carets []image.Rectangle
+	tab := &Tab{o: Options{
+		OnTextInputState: func(r TextInputReport) { mu.Lock(); reps = append(reps, r); mu.Unlock() },
+		OnCaretRect: func(r image.Rectangle, ok bool) {
+			mu.Lock()
+			if ok {
+				carets = append(carets, r)
+			} else {
+				carets = append(carets, image.Rectangle{})
+			}
+			mu.Unlock()
+		}}}
+	tab.layout.W, tab.layout.H = 300, 200
+	report := func(seq uint64, gesture bool) {
+		tab.textInput(wire.Msg{Payload: proto.TextInput{Focused: true, FocusSeq: seq, Gesture: gesture,
+			State: platform.TextInputState{Rect: image.Rect(10, -50, 12, -30), FieldRect: image.Rect(-100, 10, 400, 40), CompStart: -1, CompEnd: -1}}.Encode()})
+		time.Sleep(3 * textReportGap)
+	}
+	last := func() TextInputReport { mu.Lock(); defer mu.Unlock(); return reps[len(reps)-1] }
+	report(1, true)
+	if r := last(); r.Gesture || r.State.FieldRect != image.Rect(0, 10, 300, 40) || !r.State.Rect.Empty() {
+		t.Fatalf("first report %+v", r)
+	}
+	tab.activated()
+	report(2, true)
+	if !last().Gesture {
+		t.Fatal("gesture after input refused")
+	}
+	report(2, true) // the same focus keeps it
+	if !last().Gesture {
+		t.Fatal("same focus lost its gesture")
+	}
+	report(3, true) // another focus needs another input
+	if last().Gesture {
+		t.Fatal("one input opened the keyboard twice")
+	}
+	tab.caretRect(wire.Msg{Payload: proto.CaretRect{Rect: image.Rect(5, -40, 7, -20), OK: true}.Encode()})
+	time.Sleep(3 * textReportGap)
+	mu.Lock()
+	if len(carets) != 1 || carets[0] != (image.Rectangle{}) {
+		t.Fatalf("caret above the page placed: %v", carets)
+	}
+	n := len(reps)
+	mu.Unlock()
+	for i := range 1000 {
+		tab.textInput(wire.Msg{Payload: proto.TextInput{Focused: true, FocusSeq: uint64(10 + i%2)}.Encode()})
+	}
+	time.Sleep(5 * textReportGap)
+	mu.Lock()
+	defer mu.Unlock()
+	if got := len(reps) - n; got > 3 {
+		t.Fatalf("%d reports delivered for a burst", got)
 	}
 }
