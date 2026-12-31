@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -142,5 +145,41 @@ func TestPackBoundsInput(t *testing.T) {
 	f.Close()
 	if _, err = readFiles(files); err == nil {
 		t.Fatal("read a file over the package limit")
+	}
+}
+
+// An app's listing.jpg goes into the catalogue unchanged; a missing one is
+// not an error, and one the browser would refuse is refused here.
+func TestListingIcon(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, w, h, q int) string {
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, h)), &jpeg.Options{Quality: q}); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, b.Bytes(), 0644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if s, err := readListingIcon(filepath.Join(dir, "none.jpg")); s != "" || err != nil {
+		t.Fatal("missing listing icon:", s, err)
+	}
+	p := write("ok.jpg", 80, 80, 80)
+	raw, _ := os.ReadFile(p)
+	if s, err := readListingIcon(p); err != nil || s != base64.StdEncoding.EncodeToString(raw) {
+		t.Fatal("valid listing icon changed or refused:", err)
+	}
+	for _, p := range []string{write("wide.jpg", 80, 64, 80), write("tiny.jpg", 16, 16, 80), write("big.jpg", 4096, 4096, 10)} {
+		if _, err := readListingIcon(p); err == nil {
+			t.Fatal("accepted", p)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "junk.jpg"), []byte("not a jpeg"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readListingIcon(filepath.Join(dir, "junk.jpg")); err == nil {
+		t.Fatal("accepted junk")
 	}
 }

@@ -158,6 +158,11 @@ func pack(appsDir, seedPath, out, prev string) error {
 		if err != nil {
 			return fmt.Errorf("%s/icon.png: %w", slug, err)
 		}
+		if l, err := readListingIcon(filepath.Join(dir, "listing.jpg")); err != nil {
+			return fmt.Errorf("%s/listing.jpg: %w", slug, err)
+		} else if l != "" {
+			listingIcon = l
+		}
 		files, err := readFiles(filepath.Join(dir, "files"))
 		if err != nil {
 			return fmt.Errorf("%s/files: %w", slug, err)
@@ -249,6 +254,30 @@ func readIcon(path string) ([]byte, string, error) {
 }
 
 const maxIconBytes = 64 << 10
+
+// readListingIcon returns an app's optional listing.jpg, the larger icon
+// Discover shows, as the catalogue carries it: a square JPEG of 32 to 128
+// pixels and at most 4 KiB (internal/appcatalog). "" if there is none.
+func readListingIcon(path string) (string, error) {
+	raw, err := readLimited(path, 4096)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return "", err
+	}
+	if cfg.Width != cfg.Height || cfg.Width < 32 || cfg.Width > 128 {
+		return "", errors.New("must be a square of 32 to 128 pixels")
+	}
+	if _, err = jpeg.Decode(bytes.NewReader(raw)); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
+}
 
 // readLimited reads a regular file of at most limit bytes, never through
 // a symbolic link (app sources come from pull requests).
