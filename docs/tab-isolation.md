@@ -126,10 +126,12 @@ authentication (Basic, Digest) is answered in the browser: its loader
 meets the challenge and asks the user, with the engine's limits (one
 prompt at a time, at most eight a minute, none for 20 seconds from a
 server whose prompt was cancelled), so the credentials never reach the
-tab; saved logins are not filled in such prompts yet. The clipboard,
-notifications, location, camera, microphone and screen sharing work
-(see "Permissions in tab processes"); passwords, printing and the
-inspector are not there yet. An iframe sandboxed by
+tab; the prompt fills an exact-origin saved login, as in one process.
+The clipboard, notifications, location, camera, microphone and screen
+sharing work (see "Permissions in tab processes"); saved passwords and
+passkeys are served by the browser (the tab gets only the login the
+user picks for its top-level document); printing and the inspector are
+not there yet. An iframe sandboxed by
 its `sandbox` attribute only is known to the browser by its URL's
 origin: a compromised tab can act as it, which is the limit accepted
 above (a tab can act as any frame it hosts). The tab reports discarded

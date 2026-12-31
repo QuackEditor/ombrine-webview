@@ -62,6 +62,15 @@ func (t *Tab) credentialsMessage(m wire.Msg, r wire.Responder) {
 		if len(q.Offer.Username) > vault.MaxUsernameLen || len(q.Offer.Password) > vault.MaxPasswordLen || q.Offer.Password == "" || q.Offer.Origin != d.Origin {
 			return
 		}
+		// A candidate follows the user's own input in this document (as
+		// in one process, only typed values are offered), in a shown tab.
+		act := t.lastActivation()
+		t.perm.mu.Lock()
+		committed := t.perm.commit
+		t.perm.mu.Unlock()
+		if t.hidden.Load() || act.IsZero() || !act.After(committed) {
+			return
+		}
 		t.credentials.mu.Lock()
 		if time.Since(t.credentials.offered) > time.Minute {
 			q.Offer.Origin = d.Origin
