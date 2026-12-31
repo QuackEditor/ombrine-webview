@@ -62,6 +62,11 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 				prev := t.ai.draft
 				if prev != nil {
 					draft.id, draft.base, draft.container = prev.id, prev.base, prev.container
+					draft.tests = prev.tests
+				}
+				if in.HTML == turn.passed {
+					draft.tests = turn.tests
+					draft.checked = true
 				}
 				err := b.openAssistantPreview(in.HTML)
 				if err == nil {

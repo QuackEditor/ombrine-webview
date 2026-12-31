@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image/jpeg"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,9 +16,11 @@ import (
 	"browser/engine"
 	"browser/internal/i18n"
 	"browser/platform"
+	"browser/profile/widgets"
 )
 
 type previewTurn struct {
+	tests    []widgets.PreviewTest
 	passed   string // only successful checks can be opened by name
 	html     string
 	attempts int
@@ -55,9 +58,9 @@ const previewCheckSchema = `{
 
 func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *previewTurn) {
 	ts.Add(&assistant.Tool{
-		Spec: assistant.ToolSpec{Name: "test_html_preview", Description: "Before opening an app, run a fresh isolated copy. Inspect title, accessible content and console errors. Each step clicks a CSS selector or viewport x,y, presses a key, or waits. Optional wait_ms after input. Up to three tests per turn. Test state is discarded.", Schema: json.RawMessage(previewCheckSchema)},
+		Spec: assistant.ToolSpec{Name: "test_html_preview", Description: "Before opening an app, run a fresh isolated copy. Inspect title, accessible content and console errors. Each step clicks a CSS selector or viewport x,y, presses a key, or waits. Optional wait_ms after input. Up to three tests per turn. Saved tests run automatically on this candidate. Passing checks with expected text and no coordinates are retained when the user saves. Test state is discarded.", Schema: json.RawMessage(previewCheckSchema)},
 		Describe: func(context.Context, json.RawMessage) assistant.Action {
-			return assistant.Action{Risk: assistant.RiskAct, Title: i18n.T("assistant_preview.test", "Test an offline app preview"), Detail: i18n.T("assistant_preview.test_detail", "Run a temporary copy and share test results with the model. Saved app data stays on this device.")}
+			return assistant.Action{Risk: assistant.RiskAct, Title: i18n.T("assistant_preview.test", "Test an offline app preview"), Detail: i18n.T("assistant_preview.test_detail", "Run this check and saved tests on temporary copies. Share results with the model. Saving the app also saves passing checks. App data stays on this device.")}
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (assistant.ToolOutput, error) {
 			var in previewCheck
@@ -74,8 +77,9 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 				return assistant.ToolOutput{}, errors.New("provide a complete HTML document under 128 KiB")
 			}
 
-			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 			defer cancel()
+			var saved []widgets.PreviewTest
 			ready := make(chan engine.Config, 1)
 			b.postUser(func() {
 				if ctx.Err() != nil || b.cur() == nil || b.cur().ai != rp.as || b.as != rp.as {
@@ -88,6 +92,9 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 				}
 				cfg := b.offlinePreviewConfig(in.HTML, w, h, 1)
 				cfg.DisplayScale = 1
+				if d := rp.as.draft; d != nil {
+					saved = d.tests
+				}
 				ready <- cfg
 			})
 			select {
@@ -104,17 +111,81 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 				}
 				turn.attempts++
 				in.Screenshot = in.Screenshot && !rp.pc.NoVision
-				out, err := runPreviewCheck(ctx, cfg, in)
-				if err == nil {
-					turn.html = in.HTML
-					if !out.IsError {
-						turn.passed = in.HTML
-					}
+				turn.html = in.HTML
+				if turn.tests != nil {
+					saved = turn.tests
 				}
-				return out, err
+				out, err := runPreviewCheck(ctx, cfg, in)
+				if err != nil {
+					return out, err
+				}
+				if err = replayPreviewTests(ctx, cfg, saved, &out); err != nil {
+					return assistant.ToolOutput{}, err
+				}
+				if !out.IsError {
+					turn.passed = in.HTML
+					turn.tests = rememberPreviewTest(saved, in)
+				}
+				return out, nil
 			}
 		},
 	})
+}
+
+// Keep only portable inputs and a concrete expectation, never source,
+// screenshots or page observations. Prefer the three latest distinct checks.
+func rememberPreviewTest(saved []widgets.PreviewTest, in previewCheck) []widgets.PreviewTest {
+	if strings.TrimSpace(in.Expect) == "" {
+		return saved
+	}
+	test := widgets.PreviewTest{Expect: in.Expect}
+	for _, step := range in.Steps {
+		if step.X != nil || step.Y != nil {
+			return saved
+		}
+		test.Steps = append(test.Steps, widgets.PreviewInput{Click: step.Click, Key: step.Key, Wait: step.Wait})
+	}
+	out := []widgets.PreviewTest{test}
+	for _, old := range saved {
+		if old.Expect == test.Expect && slices.Equal(old.Steps, test.Steps) {
+			continue
+		}
+		out = append(out, old)
+		if len(out) == widgets.MaxPreviewTests {
+			break
+		}
+	}
+	return out
+}
+
+// All replays share the tool deadline but each starts on a new page.
+func replayPreviewTests(ctx context.Context, cfg engine.Config, saved []widgets.PreviewTest, out *assistant.ToolOutput) error {
+	for i, test := range saved {
+		in := previewCheck{Expect: test.Expect}
+		for _, input := range test.Steps {
+			step := previewStep{Click: input.Click, Key: input.Key, Wait: input.Wait}
+			if err := step.validate(cfg); err != nil {
+				return err
+			}
+			in.Steps = append(in.Steps, step)
+		}
+		result, err := runPreviewCheck(ctx, cfg, in)
+		if err != nil {
+			return err
+		}
+		if result.IsError {
+			out.IsError = true
+			out.Summary = i18n.T("assistant_preview.regression", "Saved app test failed")
+			details, _ := json.Marshal(test)
+			out.Parts = append(out.Parts, assistant.Part{Kind: assistant.PartText, Text: fmt.Sprintf("Saved test %d failed. ", i+1) + assistant.WrapUntrusted("saved-test", string(details))}, result.Parts[0])
+		} else {
+			out.Parts = append(out.Parts, assistant.Part{Kind: assistant.PartText, Text: fmt.Sprintf("Saved test %d passed.", i+1)})
+		}
+	}
+	if len(saved) > 0 && !out.IsError {
+		out.Summary = i18n.T("assistant_preview.passed", "Preview and saved tests passed")
+	}
+	return nil
 }
 
 // No live tab, input queue, storage or console is shared with the user.

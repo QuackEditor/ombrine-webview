@@ -12,6 +12,8 @@ import (
 // A draft belongs to one preview. Only browser chrome can choose an
 // existing installation or save a revision. The model supplies HTML only.
 type appDraft struct {
+	tests                 []widgets.PreviewTest
+	checked               bool
 	html, name, container string
 	chatID                string
 	sourceAt              int // transcript length before first edit request
@@ -40,7 +42,20 @@ func (b *Browser) appDraftMenu(act func(func()) func()) []popItem {
 			if d.id != "" {
 				label = i18n.T("assistant_preview.update", "Update app")
 			}
+			if d.id != "" && len(d.tests) > 0 && !d.checked {
+				label = i18n.T("assistant_preview.unverified", "Update without passing saved tests")
+			}
 			add("save-app", label, func() { b.saveAppDraft(t, d) })
+			if d.id != "" && len(d.tests) > 0 && !d.checked {
+				add("reset-app-tests", i18n.T("assistant_preview.reset_tests", "Update and reset saved tests"), func() {
+					old := d.tests
+					d.tests = []widgets.PreviewTest{}
+					b.saveAppDraft(t, d)
+					if !d.saved {
+						d.tests = old
+					}
+				})
+			}
 		}
 		for _, other := range b.tabs {
 			if other.ai != nil && other.ai.draft == d && b.isTabPrivate(other) == b.curPrivate() {
@@ -84,7 +99,11 @@ func (b *Browser) appEditor(id widgetid.ID, container string) (*appDraft, error)
 	if err != nil || !validPreviewHTML(string(src)) {
 		return nil, errors.New(i18n.T("assistant_preview.unreadable", "Could not read the app source."))
 	}
-	return &appDraft{html: string(src), name: w.Name, id: id, base: w.Invalidated(), container: container}, nil
+	tests, err := s.PreviewTests(id)
+	if err != nil {
+		return nil, err
+	}
+	return &appDraft{tests: tests, html: string(src), name: w.Name, id: id, base: w.Invalidated(), container: container}, nil
 }
 
 func (as *assistWin) attachEditor(d *appDraft) bool {
@@ -154,7 +173,7 @@ func (d *appDraft) save(s *widgets.Store) error {
 	} else if w, ok := s.Get(id); !ok || d.base == nil || w.Source != widgets.Made || w.Kind != widgets.Offline || w.Invalidated() != d.base {
 		return errors.New("app changed or was removed; reopen it to edit the latest version")
 	}
-	_, err := s.Apply(id, widgets.Change{IfCurrent: d.base, Write: map[string][]byte{"index.html": []byte(d.html)}, Author: "assistant"})
+	_, err := s.Apply(id, widgets.Change{PreviewTests: d.tests, IfCurrent: d.base, Write: map[string][]byte{"index.html": []byte(d.html)}, Author: "assistant"})
 	if err != nil {
 		if d.id == "" {
 			_ = s.Delete(id)

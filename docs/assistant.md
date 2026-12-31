@@ -118,6 +118,24 @@ It can check for text in the title or accessibility outline. For games
 drawn on a canvas, ask it to inspect a screenshot as well. A passing
 check only covers the behavior exercised. You still choose when to save.
 
+### Reuse tests across updates
+
+Saving a tested preview keeps the three most recent distinct passing
+checks with that version, even with **Save chats** off. A reusable check
+needs expected text. Use selectors or keys for actions. Screen coordinates
+vary by device, so checks that use them run only once. The saved checks
+contain inputs and expected text. Screenshots and console output are omitted.
+
+Each time you approve a preview test during an edit, Ombrine also runs
+the saved checks on fresh copies of the proposed code. A failure reports
+the steps, expectation and observations to the model for repair. Opening
+a preview directly can skip testing. In that case the update menu warns
+you when saved tests have yet to pass.
+
+If you intentionally changed the behavior, **Update and reset saved tests**
+saves the revised code and clears the old checks for that version. Choose
+**Undo last change** to recover the previous code and checks together.
+
 ### Continue editing
 
 After a restart, open the saved app in **Apps and games**. The app can

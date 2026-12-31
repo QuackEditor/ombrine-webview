@@ -119,6 +119,7 @@ type Revision struct {
 
 // Change is one change to a widget's files, applied as one revision.
 type Change struct {
+	PreviewTests []PreviewTest // nil inherits the previous tests, empty clears them
 	// IfCurrent binds an edit to the revision the editor opened.
 	IfCurrent <-chan struct{}
 	Write     map[string][]byte // path -> new content
@@ -551,7 +552,22 @@ func (s *Store) open(id widgetid.ID) (*kv.Store, error) {
 }
 
 // revision is the stored form of a revision.
+// PreviewTest is a portable assertion for a disposable offline preview.
+// It is revision metadata, never a file accessible to the app.
+type PreviewTest struct {
+	Steps  []PreviewInput
+	Expect string
+}
+
+type PreviewInput struct {
+	Click, Key string
+	Wait       int
+}
+
+const MaxPreviewTests = 3
+
 type revision struct {
+	Tests  []PreviewTest      `json:"tests,omitempty"`
 	Time   time.Time          `json:"t"`
 	Author string             `json:"a,omitempty"`
 	Note   string             `json:"n,omitempty"`
@@ -608,6 +624,25 @@ func keptRevs(k *kv.Store) []int {
 		return len(out) < 4*MaxUndo // bounded even for a damaged store
 	})
 	return out
+}
+
+// PreviewTests reads the assertions saved with the current source.
+func (s *Store) PreviewTests(id widgetid.ID) ([]PreviewTest, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k, err := s.open(id)
+	if err != nil {
+		return nil, err
+	}
+	n, err := current(k)
+	if err != nil {
+		return nil, err
+	}
+	r, err := loadRev(k, n)
+	if err != nil {
+		return nil, err
+	}
+	return r.Tests, nil
 }
 
 // Files lists the current files, sorted by path.
@@ -768,6 +803,19 @@ func (s *Store) Apply(id widgetid.ID, c Change) (int, error) {
 			return 0, fmt.Errorf("%w: %q", ErrBadPath, p)
 		}
 	}
+	if len(c.PreviewTests) > MaxPreviewTests {
+		return 0, ErrLimit
+	}
+	for _, check := range c.PreviewTests {
+		if len(check.Steps) > 6 || len(check.Expect) > 256 || strings.TrimSpace(check.Expect) == "" {
+			return 0, ErrLimit
+		}
+		for _, step := range check.Steps {
+			if len(step.Click) > 256 || len(step.Key) > 32 || step.Wait < 0 || step.Wait > 1000 {
+				return 0, ErrLimit
+			}
+		}
+	}
 	note := cleanText(c.Note, MaxNoteRunes)
 
 	s.mu.Lock()
@@ -789,7 +837,10 @@ func (s *Store) Apply(id widgetid.ID, c Change) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	next := &revision{Time: s.now().UTC(), Author: c.Author, Note: note, Files: make(map[string]fileRef, len(base.Files)+len(c.Write))}
+	if c.PreviewTests == nil {
+		c.PreviewTests = base.Tests
+	}
+	next := &revision{Time: s.now().UTC(), Author: c.Author, Note: note, Tests: c.PreviewTests, Files: make(map[string]fileRef, len(base.Files)+len(c.Write))}
 	for p, f := range base.Files {
 		next.Files[p] = f
 	}

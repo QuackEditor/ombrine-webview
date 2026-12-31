@@ -10,6 +10,8 @@ import (
 
 	"browser/assistant"
 	"browser/engine"
+	"browser/internal/widgetid"
+	"browser/profile"
 )
 
 func TestPreviewCheckAndRepair(t *testing.T) {
@@ -200,4 +202,111 @@ func TestPreviewCheckApproval(t *testing.T) {
 			t.Error("preview was saved automatically")
 		}
 	})
+}
+
+// A new browser process can replay an assertion even without chat history.
+func TestPreviewCheckPersistent(t *testing.T) {
+	dir := t.TempDir()
+	const first = `<html><title>Start</title><button id="inc" onclick="document.title='Count 1'">Add</button></html>`
+	var id widgetid.ID
+	for phase := 0; phase < 2; phase++ {
+		func() {
+			p, err := profile.Open(profile.Options{Dir: dir, CacheBytes: -1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			h := startTabs(t, Config{Profile: p}, false)
+			defer h.stop()
+			b := h.b
+			s, err := p.Widgets()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var chat *tab
+			h.on(func() {
+				chat = b.openAITab(nil)
+				if phase == 1 {
+					d, err := b.appEditor(id, "")
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					chat.ai.attachEditor(d)
+				}
+			})
+			ts := assistant.NewToolSet()
+			b.addHTMLPreviewTool(ts, runParams{as: chat.ai})
+			ctx := context.Background()
+			run := func(in previewCheck) assistant.ToolOutput {
+				t.Helper()
+				args, _ := json.Marshal(in)
+				out, err := ts.Get("test_html_preview").Run(ctx, args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out
+			}
+			open := func() error { _, err := ts.Get("open_html_preview").Run(ctx, []byte(`{"name":"Sample"}`)); return err }
+			if phase == 0 {
+				if out := run(previewCheck{HTML: first, Steps: []previewStep{{Click: "#inc"}}, Expect: "Count 1"}); out.IsError {
+					t.Fatal(out)
+				}
+			} else {
+				broken := strings.Replace(first, "Count 1", "Count 0", 1)
+				bad := run(previewCheck{HTML: broken, Expect: "Start"})
+				if !bad.IsError || len(bad.Parts) < 3 || !strings.Contains(bad.Parts[1].Text, "Saved test 1 failed") || !strings.Contains(bad.Parts[1].Text, "Count 1") {
+					t.Fatal(bad)
+				}
+				if open() == nil {
+					t.Fatal("opened failed revision by name")
+				}
+				fixed := strings.Replace(first, ">Add<", ">Increment<", 1)
+				good := run(previewCheck{HTML: fixed, Expect: "Start"})
+				if good.IsError || len(good.Parts) < 2 || !strings.Contains(good.Parts[1].Text, "Saved test 1 passed") {
+					t.Fatal(good)
+				}
+			}
+			if err := open(); err != nil {
+				t.Fatal(err)
+			}
+			h.on(func() {
+				d := b.cur().draft
+				if !d.checked || len(d.tests) != phase+1 {
+					t.Error("wrong tests on preview")
+				}
+				if err := d.save(s); err != nil {
+					t.Error(err)
+				}
+				id = d.id
+			})
+			if phase == 1 {
+				if _, err := s.Restore(id, 2, 1); err != nil {
+					t.Fatal(err)
+				}
+				if tests, err := s.PreviewTests(id); err != nil || len(tests) != 1 || tests[0].Expect != "Count 1" {
+					t.Fatal(tests, err)
+				}
+				if _, err := s.Undo(id); err != nil {
+					t.Fatal(err)
+				}
+				if tests, err := s.PreviewTests(id); err != nil || len(tests) != 2 {
+					t.Fatal(tests, err)
+				}
+			}
+		}()
+	}
+}
+
+func TestPreviewCheckRetention(t *testing.T) {
+	tests := rememberPreviewTest(nil, previewCheck{Expect: "A", HTML: "source", Screenshot: true})
+	for _, want := range []string{"B", "B", "C", "D"} {
+		tests = rememberPreviewTest(tests, previewCheck{Expect: want})
+	}
+	x := 1
+	tests = rememberPreviewTest(tests, previewCheck{Steps: []previewStep{{X: &x, Y: &x}}, Expect: "E"})
+	tests = rememberPreviewTest(tests, previewCheck{Expect: " "})
+	if len(tests) != 3 || tests[0].Expect != "D" || tests[1].Expect != "C" || tests[2].Expect != "B" {
+		t.Fatal(tests)
+	}
 }

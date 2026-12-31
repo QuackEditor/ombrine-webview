@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -421,4 +422,37 @@ func TestRestoreFileSet(t *testing.T) {
 	if _, err := s.Undo(w.ID); err != nil || read(t, s, w.ID, "second.js") != "b" {
 		t.Fatal("undo restore", err)
 	}
+}
+
+func TestPreviewTestMetadata(t *testing.T) {
+	s := OpenMemory()
+	defer s.Close()
+	w, err := s.Create("Sample", Offline, nil, Made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []PreviewTest{{Steps: []PreviewInput{{Click: "#control", Wait: 80}}, Expect: "Changed"}}
+	save := func(src string, tests []PreviewTest) {
+		t.Helper()
+		mustApply(t, s, w.ID, Change{Write: map[string][]byte{"index.html": []byte(src)}, PreviewTests: tests})
+	}
+	check := func(src string, want []PreviewTest) {
+		t.Helper()
+		got, err := s.PreviewTests(w.ID)
+		if err != nil || !reflect.DeepEqual(got, want) || read(t, s, w.ID, "index.html") != src {
+			t.Fatal("source and checks diverged", got, err)
+		}
+		if files, err := s.Files(w.ID); err != nil || len(files) != 1 || files[0].Path != "index.html" || files[0].Size != int64(len(src)) {
+			t.Fatal(files, err)
+		}
+	}
+	save("original", tests)
+	save("edited", nil)
+	check("edited", tests)
+	save("reset", []PreviewTest{})
+	check("reset", nil)
+	if _, err := s.Undo(w.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("edited", tests)
 }
