@@ -115,6 +115,11 @@ func (b *Browser) handleLifecycle(e platform.LifecycleEvent) {
 func (b *Browser) handleOpenURL(e platform.OpenURLEvent) {
 	u := ""
 	switch e.Kind {
+	case platform.OpenPackage:
+		if path := packageLaunchPath(e.Text); path != "" {
+			b.openPackageTab(path)
+		}
+		return
 	case platform.OpenURL:
 		u = webURL(e.Text)
 	case platform.OpenSearch:

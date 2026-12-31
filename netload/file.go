@@ -47,6 +47,10 @@ func typeByExtension(name string) string {
 	return ""
 }
 
+// LocalFilePath translates an OS-provided file URL with the same platform
+// rules as ordinary file navigation. Callers must check the authority.
+func LocalFilePath(u *url.URL) (string, error) { return filePath(u) }
+
 // filePath converts a file: URL to a local path of the running OS
 // (Windows drive letters, UNC shares and device-name checks: fileurl.go).
 func filePath(u *url.URL) (string, error) {

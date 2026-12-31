@@ -238,6 +238,11 @@ func (b *Browser) openStartupTabs() {
 		return
 	}
 	if b.cfg.Home != "" || opened == 0 {
+		if path := packageLaunchPath(b.cfg.Home); path != "" {
+			b.openPackageTab(path)
+			b.fixTabOrder()
+			return
+		}
 		t := b.newTab(b.cfg.Home)
 		if b.cfg.Home == "" {
 			b.loadNewTabPage(t)      // newtab.go

@@ -61,8 +61,9 @@ const (
 	MemoryModerate = ptypes.MemoryModerate
 	MemoryCritical = ptypes.MemoryCritical
 
-	OpenURL    = ptypes.OpenURL
-	OpenSearch = ptypes.OpenSearch
+	OpenURL     = ptypes.OpenURL
+	OpenSearch  = ptypes.OpenSearch
+	OpenPackage = ptypes.OpenPackage
 
 	TextInputNone     = ptypes.TextInputNone
 	TextInputText     = ptypes.TextInputText

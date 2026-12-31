@@ -171,6 +171,8 @@ type tab struct {
 	sec         tabSec              // the engine's security state of the shown URL (siteinfo.go)
 	vlayers     []engine.VideoLayer // guarded by mu (videolayer.go)
 
+	pendingPackage atomic.Pointer[string]
+
 	indPending bool                   // latest OnScrollIndicator waiting for next render (guarded by mu)
 	ind        engine.ScrollIndicator // guarded by mu
 	indAt      time.Time              // guarded by mu
@@ -881,6 +883,12 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 		cfg.RunWidgetTile = widgetTileRunner(cfg.Profile, cfg.Loader)
 	}
 	if cfg.Profile != nil && !cfg.Profile.Private() && !t.priv && !t.x.sandbox.On {
+		cfg.TakeAppPackage = func() string {
+			if path := t.pendingPackage.Swap(nil); path != nil {
+				return *path
+			}
+			return ""
+		}
 		cfg.OpenAppEditor = func(id widgetid.ID) {
 			t.postUser(func(w *Browser) {
 				if w.cur() != t || w.curPrivate() || (t.url != "about:apps" && !strings.HasPrefix(t.url, "about:apps?")) {

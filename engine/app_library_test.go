@@ -165,3 +165,71 @@ func TestLibraryPackageActions(t *testing.T) {
 		t.Fatal(list)
 	}
 }
+
+func TestLibraryPicker(t *testing.T) {
+	prof := profile.OpenInMemory()
+	t.Cleanup(func() { prof.Close() })
+	s, _ := prof.Widgets()
+	installTestWidget(t, s)
+	id := s.List()[0].ID
+	var buf bytes.Buffer
+	if err := s.WritePackage(id, &buf); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "Test.ombrine")
+	if err := os.WriteFile(path, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	icon := path + ".png"
+	buf.Reset()
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 32, 32))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(icon, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	type request struct {
+		icon  bool
+		reply func(string)
+	}
+	requests := make(chan request, 1)
+	tp := newTestPage(t, false, func(c *Config) {
+		c.Profile = prof
+		c.PickAppFile = func(icon bool, reply func(string)) { requests <- request{icon, reply} }
+	})
+	tp.load("about:apps")
+	pick := func(action string) func(string) {
+		t.Helper()
+		ipAct(tp, formWith("do", action), nil, "do="+action)
+		select {
+		case req := <-requests:
+			if req.icon != (action == "pick-icon") {
+				t.Fatal(action)
+			}
+			return req.reply
+		default:
+			t.Fatalf("no request for %s", action)
+			return nil
+		}
+	}
+	pick("pick-package")("")
+	tp.idle()
+	if strings.Contains(docText(tp), "unverified") {
+		t.Fatal("cancel opened review")
+	}
+	pick("pick-package")(path)
+	tp.waitFor("review", func(d *Doc) bool { return findForm(d, formWith("do", "install")) != nil })
+	if len(s.List()) != 1 {
+		t.Fatal("picker installed package")
+	}
+	late := pick("pick-icon")
+	tp.load("about:blank")
+	late(icon)
+	tp.idle()
+	if w, _ := s.Get(id); len(w.Icon) != 0 {
+		t.Fatal("late reply changed icon")
+	}
+	tp.load("about:apps")
+	pick("pick-icon")(icon)
+	tp.waitFor("icon", func(d *Doc) bool { w, _ := s.Get(id); return len(w.Icon) == widgets.IconBytes })
+}

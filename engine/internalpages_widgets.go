@@ -48,6 +48,7 @@ type wgVersion struct {
 	Bytes int64
 }
 type wgPage struct {
+	CanPick                      bool
 	Review                       *packageReview
 	Query, View                  string
 	HasApps, CanCreate, Writable bool
@@ -136,10 +137,11 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <form action="about:apps" method="post"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="digest" value="{{.Digest}}">
 <a href="about:apps" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a> <button type="submit" name="do" value="install" data-guard>{{T "library.install" "Install app"}}</button></form></section>
 {{else}}
-<details class="import"><summary>{{T "library.import" "Import an app"}}</summary>
+{{if .CanPick}}<form class="import" action="about:apps" method="post"><button type="submit" name="do" value="pick-package">{{T "library.import" "Import an app"}}</button></form>
+{{else}}<details class="import"><summary>{{T "library.import" "Import an app"}}</summary>
 <form action="about:apps" method="post"><label>{{T "library.path" "Full path to a .ombrine file"}}<br><input type="text" name="path" maxlength="4096" required></label>
 <button type="submit" name="do" value="review">{{T "library.review" "Review app"}}</button></form></details>
-{{end}}{{end}}
+{{end}}{{end}}{{end}}
 {{with .Ask}}<div class="ask" role="alertdialog" aria-labelledby="askt"><p id="askt">{{T "internalpages_widgets.delete_ask" "Delete {name}? Its files and its data (saved games, settings) are deleted. This cannot be undone." "name" .Name}}</p>
 <form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="danger" name="do" value="delete" data-guard>{{T "internalpages_widgets.delete" "Delete"}}</button> <a href="about:apps" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a></form></div>{{end}}
 {{with .History}}
@@ -173,8 +175,9 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 {{if $.Writable}}<details><summary>{{T "library.manage" "Manage"}}</summary><div class="dt">{{T "internalpages_widgets.changed" "changed {date}" "date" .Changed}}</div>
 <div class="acts">
 <form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}">
+{{if $.CanPick}}<button type="submit" name="do" value="pick-icon" class="link">{{T "library.pick_icon" "Choose an app icon"}}</button>{{else}}
 <label>{{T "library.icon_path" "Icon image path (PNG or JPEG)"}}<br><input class="path" type="text" name="path" maxlength="4096"></label>
-<button type="submit" name="do" value="icon" class="link">{{T "library.icon" "Set icon"}}</button>
+<button type="submit" name="do" value="icon" class="link">{{T "library.icon" "Set icon"}}</button>{{end}}
 {{if .Icon}} <button type="submit" name="do" value="reset-icon" class="link">{{T "library.reset" "Reset icon"}}</button>{{end}}</form>
 {{if .Local}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><p>{{T "library.sharing" "Packages include source files and the custom icon. Check your code for private information before sharing."}}</p>
 <button type="submit" class="link" name="do" value="package" data-guard>{{T "library.package" "Export app package"}}</button></form>{{end}}
@@ -210,6 +213,12 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 		d.View = ""
 	}
 	d.Writable = !prof.Private()
+	d.CanPick = d.Writable && p.cfg.PickAppFile != nil
+	if d.Writable && !ic.Action && p.cfg.TakeAppPackage != nil {
+		if path := p.cfg.TakeAppPackage(); path != "" {
+			reviewAppPackage(s, &d, path, "", false)
+		}
+	}
 	d.CanCreate = d.Writable && p.cfg.OpenAppEditor != nil
 	var just widgetid.ID
 	if ic.Action && d.Writable {
@@ -267,6 +276,10 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 // highlight.
 func (p *Page) widgetsAction(s *widgets.Store, q url.Values, d *wgPage) widgetid.ID {
 	do := q.Get("do")
+	if do == "pick-package" && d.CanPick {
+		p.chooseLibraryFile("")
+		return ""
+	}
 	if do == "review" || do == "install" {
 		return reviewAppPackage(s, d, q.Get("path"), q.Get("digest"), do == "install")
 	}
@@ -285,6 +298,11 @@ func (p *Page) widgetsAction(s *widgets.Store, q url.Values, d *wgPage) widgetid
 		return ""
 	}
 	switch do {
+	case "pick-icon":
+		if d.CanPick {
+			p.chooseLibraryFile(id)
+		}
+		return ""
 	case "icon", "reset-icon":
 		var pix []byte
 		var err error

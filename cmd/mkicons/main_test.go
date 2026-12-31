@@ -16,7 +16,7 @@ func TestDesktopEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Exec=/opt/ombrine/ombrine %u\n", "Icon=" + brand.AppID + "\n",
+	for _, want := range []string{"application/x-ombrine;", "Exec=/opt/ombrine/ombrine %u\n", "Icon=" + brand.AppID + "\n",
 		"StartupWMClass=" + brand.AppID + "\n", "Name=" + brand.Name + "\n"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("missing %q in\n%s", want, d)
@@ -58,6 +58,10 @@ func TestRunWritesFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "share", "icons", "hicolor", "scalable", "apps", brand.AppID+".svg")); err != nil {
 		t.Error(err)
+	}
+	mime, err := os.ReadFile(filepath.Join(dir, "share", "mime", "packages", brand.AppID+".xml"))
+	if err != nil || !bytes.Contains(mime, []byte("application/x-ombrine")) || !bytes.Contains(mime, []byte("*.ombrine")) {
+		t.Fatalf("package MIME registration %q: %v", mime, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "share", "applications", brand.AppID+".desktop")); err != nil {
 		t.Error(err)

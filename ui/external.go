@@ -2,9 +2,13 @@ package ui
 
 import (
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"weak"
+
+	"browser/netload"
 )
 
 // Requests from outside the windows, for cmd/browser: a quit asked for
@@ -105,6 +109,10 @@ func (b *Browser) openHandedOff(text string) {
 		if !safeHandedOffFile(text, p) {
 			return
 		}
+		if path := packageLaunchPath(text); path != "" {
+			b.openPackageTab(path)
+			return
+		}
 		u = p.String()
 	} else {
 		c := ClassifyInput(text)
@@ -133,4 +141,47 @@ func (b *Browser) openHandedOff(text string) {
 		}
 	}
 	b.dirtyCh = true
+}
+
+// Resolve only local launch arguments. Ordinary web navigations do not
+// invoke the installer, even when a URL happens to end in .ombrine.
+func packageLaunchPath(raw string) string {
+	path := raw
+	if strings.HasPrefix(strings.ToLower(raw), "file:") {
+		u, err := url.Parse(raw)
+		if err != nil || !safeHandedOffFile(raw, u) || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return ""
+		}
+		path, err = netload.LocalFilePath(u)
+		if err != nil {
+			return ""
+		}
+	} else if strings.Contains(raw, "://") {
+		return ""
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".ombrine") || strings.HasPrefix(path, "//") || strings.HasPrefix(path, `\\`) {
+		return ""
+	}
+	if !filepath.IsAbs(path) {
+		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+			return ""
+		}
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return ""
+		}
+		path = abs
+	}
+	return path
+}
+
+func (b *Browser) openPackageTab(path string) {
+	t := b.newTab("")
+	if t == nil {
+		return
+	}
+	if !b.isTabPrivate(t) && b.tabProfile(t) != nil && !b.tabProfile(t).Private() {
+		t.pendingPackage.Store(&path)
+	}
+	b.navigateInput(t, "about:apps")
 }

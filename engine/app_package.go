@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,7 +56,7 @@ func readLibraryFile(path string, limit int) ([]byte, error) {
 func reviewAppPackage(s *widgets.Store, d *wgPage, path, digest string, install bool) widgetid.ID {
 	data, err := readLibraryFile(path, widgets.MaxPackageBytes)
 	if err != nil {
-		d.Err = i18n.T("library.read_error", "Enter the full path of a readable app package.")
+		d.Err = i18n.T("library.read_error", "Could not read the app package. Check the file and try again.")
 		return ""
 	}
 	pkg, err := widgets.ReadPackage(data)
@@ -132,4 +133,29 @@ func libraryThumbnail(data []byte) htmltemplate.URL {
 		return ""
 	}
 	return htmltemplate.URL("data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data))
+}
+
+// A chooser reply belongs only to the requesting library document. The
+// native dialog may outlive that document. Selecting a package only reviews it.
+func (p *Page) chooseLibraryFile(id widgetid.ID) {
+	ds := p.cur
+	if ds == nil || !ds.channelOK() || ds.ipage.name != "apps" {
+		return
+	}
+	p.cfg.PickAppFile(id != "", func(path string) {
+		if path == "" {
+			return
+		}
+		p.post("user-interaction", func() {
+			if p.cur != ds || !ds.channelOK() || ds.ipage.name != "apps" {
+				return
+			}
+			q := url.Values{"do": {"review"}, "path": {path}}
+			if id != "" {
+				q.Set("do", "icon")
+				q.Set("id", string(id))
+			}
+			ds.ipageRun(q, false, nil)
+		})
+	})
 }

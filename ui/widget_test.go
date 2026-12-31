@@ -3,12 +3,15 @@ package ui
 import (
 	"context"
 	"image"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"browser/dom"
 	"browser/engine"
+	"browser/netload"
 	"browser/platform"
 	"browser/profile"
 	"browser/profile/widgets"
@@ -195,5 +198,69 @@ func TestLibraryPrivateLaunch(t *testing.T) {
 	h.waitFor("private app", func() bool { return h.b.cur().title == "Private game" })
 	if w, ok := s.Get(d.id); !ok || w.LastOpened != 0 {
 		t.Fatal("private launch recorded")
+	}
+}
+
+func TestLibraryPackageLaunch(t *testing.T) {
+	for _, mode := range []string{"0", "1"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "1" {
+				skipNoTabProcess(t)
+			}
+			t.Setenv("BROWSER_TAB_PROCESS", mode)
+			prof := profile.OpenInMemory()
+			defer prof.Close()
+			s, _ := prof.Widgets()
+			d := appDraft{name: "Example", html: "<html><title>Example</title></html>"}
+			if err := d.save(s); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "Été game.OMBRINE")
+			f, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.WritePackage(d.id, f); err != nil {
+				t.Fatal(err)
+			}
+			if err = f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			h := startTabs(t, Config{Profile: prof, Home: path}, false)
+			defer h.stop()
+			b := h.b
+			check := func(count int) {
+				t.Helper()
+				h.waitFor("review", func() bool {
+					return len(b.tabs) == count && !b.cur().loading && b.cur().url == "about:apps" && b.cur().title == "App Library"
+				})
+				var page *engine.Page
+				h.on(func() { page = enginePage(b.cur().page) })
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				install := false
+				page.Do(ctx, func(doc *engine.Doc) {
+					doc.Document().Walk(func(n *dom.Node) bool {
+						if n.IsHTMLElement("button") && n.GetAttr("value") == "install" {
+							install = true
+						}
+						return true
+					})
+				})
+				if !install || len(s.List()) != 1 {
+					t.Fatalf("launch %d: install button %v, apps %d", count, install, len(s.List()))
+				}
+			}
+			check(1)
+			h.on(func() { b.openHandedOff(netload.FilePathToURL(path)) })
+			check(2)
+			h.on(func() { b.handleOpenURL(platform.OpenURLEvent{Kind: platform.OpenPackage, Text: path}) })
+			check(3)
+		})
+	}
+	for _, raw := range []string{"https://example.org/a.ombrine", "file://host/a.ombrine", "file:////host/a.ombrine", "file:///tmp/a.ombrine?x", "/tmp/demo.zip"} {
+		if packageLaunchPath(raw) != "" {
+			t.Error(raw)
+		}
 	}
 }

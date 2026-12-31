@@ -52,7 +52,10 @@ type Sandbox struct {
 type Config struct {
 	// OpenAppEditor opens the AI tab from a confirmed library action. Empty ID creates an app.
 	OpenAppEditor func(widgetid.ID)
-	RunWidgetTile WidgetTileRunner // desktop new-tab app processes
+	// TakeAppPackage consumes a single OS launch request, never a URL parameter.
+	TakeAppPackage func() string
+	PickAppFile    func(icon bool, reply func(string))
+	RunWidgetTile  WidgetTileRunner // desktop new-tab app processes
 	// WidgetStorage connects a sandboxed app document to its profile area.
 	WidgetStorage  func(client uint64) StorageArea
 	WidgetDatabase func(client uint64) *idb.Factory
