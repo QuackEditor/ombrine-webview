@@ -32,6 +32,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The warning for risky downloads says they can harm your "device", not
   your "computer".
 
+### Fixed
+
+- A focused field's outline no longer shows through a dropdown or popup
+  positioned over it: outlines are drawn after the element's own
+  content and before positioned elements on top, as in other browsers.
+  Contributed by [@stagas](https://github.com/stagas) in
+  [#37](https://github.com/ombrine/ombrine/pull/37).
+
 ## [0.6.0] - 2026-12-30
 
 ### Added
