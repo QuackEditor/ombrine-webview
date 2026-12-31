@@ -2,6 +2,7 @@ package webapi
 
 import (
 	"browser/js"
+	"bytes"
 	"browser/profile/idb"
 	"errors"
 	"runtime"
@@ -258,9 +259,16 @@ func (storageIPCCodec) ExtractKeys(v []byte, k idb.KeyPath, m bool) []idb.Key {
 }
 func (storageIPCCodec) NewKeyExtractor(reserve func(int) bool) func([]byte, idb.KeyPath, bool) ([]idb.Key, error) {
 	extract := (idbCodec{}).NewKeyExtractor(reserve)
+	// One record's value is checked once, not once per index (a value
+	// decode for each of a thousand indexes is a gigabyte of churn).
+	var checked []byte
+	var checkErr error
 	return func(v []byte, k idb.KeyPath, m bool) ([]idb.Key, error) {
-		if e := ValidateStorageIPC(v); e != nil {
-			return nil, e
+		if checked == nil || !bytes.Equal(checked, v) {
+			checked, checkErr = v, ValidateStorageIPC(v)
+		}
+		if checkErr != nil {
+			return nil, checkErr
 		}
 		return extract(v, k, m)
 	}
