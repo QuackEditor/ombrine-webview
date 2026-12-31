@@ -10,6 +10,20 @@ For the rules a change must follow, see
 [testing.md](testing.md). For release builds and the checksum file, see
 [releasing.md](releasing.md).
 
+## Which machine builds what
+
+| You build on | Desktop browser | Android APK | iOS app | Web page (Wasm) |
+| --- | --- | --- | --- | --- |
+| Linux | every desktop target ([cross-compiling](#cross-compiling)) | yes ([Android](#android)) | no | yes |
+| macOS | every desktop target, and the [app bundle](#macos) | yes ([Android](#android)) | yes ([iOS](#ios), needs Xcode) | yes |
+| Windows | every desktop target ([PowerShell and cmd](#on-windows)) | in WSL ([from Windows](#from-windows)) | no | in WSL |
+| FreeBSD, NetBSD, OpenBSD, DragonFly | every desktop target ([BSD](#bsd)) | not tested | no | not tested |
+| An Android phone (Termux) | not covered here | yes, for that phone ([Termux](#on-the-phone-itself-termux)) | no | not covered here |
+
+The desktop browser needs only Go. The Android, iOS and Wasm builds run
+POSIX shell scripts (`android/build.sh`, `ios/build.sh`,
+`cmd/wasmdemo/build.sh`), so on Windows they need WSL.
+
 ## What you need
 
 - **Go 1.27.5 or later.** `go.mod` asks for `go 1.27.5`. With an older Go
@@ -30,9 +44,14 @@ For the rules a change must follow, see
   go env -w CGO_ENABLED=0       # or: every go command, for your user
   ```
 
+  On Windows, `go env -w CGO_ENABLED=0` works the same way; for one
+  window only, type `$env:CGO_ENABLED = "0"` in PowerShell or
+  `set CGO_ENABLED=0` in cmd.
+
   The commands below assume it is set. (On Linux with a C compiler
   installed, Go enables cgo by default. The build still works, but it is
-  not the configuration we test or ship.)
+  not the configuration we test or ship.) They use POSIX shell syntax;
+  [On Windows](#on-windows) gives the PowerShell and cmd forms.
 
 The Go toolchain is sufficient for the desktop binary. App packaging,
 installers and mobile builds have the additional requirements described
@@ -140,6 +159,38 @@ To check that the whole tree compiles for another system:
 GOOS=windows go build ./...
 GOOS=darwin go build ./...
 ```
+
+### On Windows
+
+The Go commands are the same on Windows, but PowerShell and cmd don't
+accept the `VAR=value command` prefix used above. Set the variables
+first. In PowerShell:
+
+```powershell
+$env:CGO_ENABLED = "0"
+go build -o ombrine.exe ./cmd/browser        # for this PC
+.\ombrine.exe
+
+$env:GOOS = "linux"; $env:GOARCH = "arm64"   # another system
+go build -o ombrine-linux-arm64 ./cmd/browser
+Remove-Item Env:GOOS, Env:GOARCH             # back to this PC
+```
+
+In cmd:
+
+```bat
+set CGO_ENABLED=0
+set GOOS=darwin
+set GOARCH=arm64
+go build -o ombrine-darwin-arm64 ./cmd/browser
+set GOOS=
+set GOARCH=
+```
+
+The variables last until you close the window. Git for Windows provides
+`git`; no other tools are needed for the desktop build. `go run
+./cmd/mkicons` and `go run ./cmd/mkapp` work in either shell, so
+Windows can also make the macOS app bundle.
 
 Supported desktop targets are Linux (X11 and Wayland), Windows 10 and
 later, and macOS 12 and later. The tree also compiles for `linux/386`,
@@ -364,6 +415,18 @@ never change once releases are published.
   certificate (`apksigner verify --print-certs`) next to the download, so
   users can check it. This key is separate from the release's
   `SHA256SUMS`, which is not signed (see [releasing.md](releasing.md)).
+
+### From Windows
+
+`android/build.sh` is a POSIX shell script and also needs `zip`,
+Python 3 and a JDK, so on Windows run it in
+[WSL](https://learn.microsoft.com/windows/wsl/install) (for example
+with Ubuntu), following the Linux instructions above inside WSL: install
+Go, the JDK and the SDK command-line tools there, not the Windows
+versions. To install the APK with `adb` from Windows, copy it out of WSL
+(`cp android/out/ombrine.apk /mnt/c/Users/$USER/Downloads/` — adjust
+the Windows user name) or use the Linux `adb` inside WSL. The same
+applies to `cmd/wasmdemo/build.sh`.
 
 ### On the phone itself (Termux)
 
