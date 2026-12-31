@@ -40,6 +40,7 @@ type LoopEvent struct {
 	IsError bool
 	Wait    time.Duration
 	Usage   Usage
+	Limit   bool // LoopNotice: the run stopped at a tool or iteration limit
 	Network bool // LoopRetry: after a network failure
 }
 
@@ -233,11 +234,11 @@ func runLoop(ctx context.Context, cfg *Config, conv *Conversation, maxIt, budget
 			return err
 		}
 		if stepsOver {
-			cfg.event(LoopEvent{Kind: LoopNotice, Text: fmt.Sprintf("Stopped after %d actions (the step limit). Send a message to continue.", cfg.MaxSteps)})
+			cfg.event(LoopEvent{Kind: LoopNotice, Limit: true, Text: fmt.Sprintf("Stopped after %d actions (the step limit). Send a message to continue.", cfg.MaxSteps)})
 			return ErrMaxSteps
 		}
 	}
-	cfg.event(LoopEvent{Kind: LoopNotice, Text: fmt.Sprintf("Stopped after %d steps. Send a message to continue.", maxIt)})
+	cfg.event(LoopEvent{Kind: LoopNotice, Limit: true, Text: fmt.Sprintf("Stopped after %d steps. Send a message to continue.", maxIt)})
 	return ErrMaxIterations
 }
 

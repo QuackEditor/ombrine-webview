@@ -267,6 +267,11 @@ func (b *Browser) startAssistRun(x *assistApp, s assistant.Settings, pc assistan
 		case err == nil:
 		case errors.Is(err, context.Canceled):
 			as.addLocked(&chatItem{kind: chatNotice, text: i18n.T("assistant_run.stopped", "Stopped.")})
+		case preview != nil && preview.last.entry != "" && !preview.opened && (errors.Is(err, assistant.ErrMaxSteps) || errors.Is(err, assistant.ErrMaxIterations)):
+			if as.runID == runID && as.conv == conv {
+				as.retryPreview = preview
+				as.addLocked(&chatItem{kind: chatError, text: i18n.T("assistant_preview.limit", "Step limit reached. Continue this build to keep the files prepared so far."), retry: true, continueBuild: true})
+			}
 		case errors.Is(err, assistant.ErrMaxSteps):
 			// the loop's notice says it
 		case errors.Is(err, assistant.ErrMaxIterations):
@@ -451,7 +456,12 @@ func (b *Browser) assistRun(ctx context.Context, rp runParams) error {
 				rp.aa.addSession(br.Session, cleanAgentText(rp.label, 60), "assistant")
 			}
 		},
-		OnEvent: func(e assistant.LoopEvent) { b.assistEventIn(as, rp.host, e) },
+		OnEvent: func(e assistant.LoopEvent) {
+			if e.Limit && rp.preview != nil && rp.preview.last.entry != "" && !rp.preview.opened {
+				return
+			}
+			b.assistEventIn(as, rp.host, e)
+		},
 	}
 	if as.dedicated {
 		cfg.RetryPartialTools = true

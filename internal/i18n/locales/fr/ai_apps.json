@@ -1,4 +1,5 @@
 {
+  "assistant_preview.limit": {"en": "Step limit reached. Continue this build to keep the files prepared so far.", "fr": "Limite d’étapes atteinte. Continuez pour conserver les fichiers déjà préparés."},
   "assistant_preview.stage": {"en": "Prepare an app file", "fr": "Préparer un fichier de l’appli"},
   "assistant_preview.reset_tests": {"en": "Update and reset saved tests", "fr": "Mettre à jour et réinitialiser les tests"},
   "assistant_preview.unverified": {"en": "Update without passing saved tests", "fr": "Mettre à jour sans valider les tests"},

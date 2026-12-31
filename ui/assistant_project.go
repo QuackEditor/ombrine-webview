@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"path"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -186,16 +187,27 @@ func projectDataURL(file, body string) string {
 	return "data:" + projectTypes[path.Ext(file)] + ";base64," + body
 }
 
+var previewScriptURL = regexp.MustCompile(`data:text/javascript;base64,[A-Za-z0-9+/]+=*`)
+
 // Keep filenames and line numbers in the limited console report. Otherwise
 // the first embedded script URL can fill the whole diagnostic with base64.
 func previewScriptLocations(msg string, files map[string]string) string {
 	if !strings.Contains(msg, "data:text/javascript;base64,") {
 		return msg
 	}
+	names := make(map[string]string)
 	for file, body := range files {
 		if path.Ext(file) == ".js" {
-			msg = strings.ReplaceAll(msg, projectDataURL(file, body), file)
+			key := projectDataURL(file, body)
+			if old := names[key]; old == "" || file < old {
+				names[key] = file
+			}
 		}
 	}
-	return msg
+	return previewScriptURL.ReplaceAllStringFunc(msg, func(url string) string {
+		if name := names[url]; name != "" {
+			return name
+		}
+		return url
+	})
 }

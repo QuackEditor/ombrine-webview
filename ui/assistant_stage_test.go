@@ -303,3 +303,68 @@ func TestStageBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestStageContinueAtLimit(t *testing.T) {
+	fm := &fakeModel{steps: []func(string) string{
+		func(string) string {
+			return fakeToolCall("file", "stage_app_file", `{"path":"index.html","content":"<html><title>Hi</title></html>"}`)
+		},
+		func(body string) string {
+			if !strings.Contains(body, "Staged index.html") {
+				t.Error("entry never staged")
+			}
+			return fakeToolCall("other", "stage_app_file", `{"path":"new.js","content":"void 0"}`)
+		},
+		func(body string) string {
+			if !strings.Contains(body, "Staged new.js") {
+				t.Error("Continue lost the staged entry")
+			}
+			return fakeText("Done")
+		},
+	}}
+	server := httptest.NewServer(fm)
+	defer server.Close()
+	h := startTabs(t, Config{}, false)
+	defer h.stop()
+	b := h.b
+	assistSetup(t, h, server.URL)
+	var as *assistWin
+	send := func(q string, n int) {
+		s := readAssistSettings(b.prof.Prefs())
+		s.MaxSteps = n
+		if err := writeAssistSettings(b.prof.Prefs(), s); err != nil {
+			t.Error(err)
+		}
+		b.assistSend(assistReq{kind: reqPlain, q: q, shown: q})
+	}
+	idle := func() bool { as.mu.Lock(); defer as.mu.Unlock(); return !as.running }
+	h.on(func() { as = b.openAITab(nil).ai; send("Build game", 1) })
+	h.waitFor("limit", idle)
+	h.on(func() {
+		as.mu.Lock()
+		item := as.chat[len(as.chat)-1]
+		if !item.continueBuild || !item.retry {
+			t.Error("missing Continue button")
+		}
+		as.mu.Unlock()
+		b.assistRetry()
+	})
+	h.waitFor("second limit", idle)
+	h.on(func() { b.assistRetry() })
+	h.waitFor("end", idle)
+	fm.mu.Lock()
+	defer fm.mu.Unlock()
+	if fm.n != 3 {
+		t.Fatalf("got %d model requests, want 3", fm.n)
+	}
+}
+
+func TestStageScriptPrefix(t *testing.T) {
+	files := map[string]string{"common.js": "//me\n ", "main.js": "//me\n throw Error('boom')"}
+	for i := 0; i < 100; i++ {
+		got := previewScriptLocations(projectDataURL("main.js", files["main.js"])+":2", files)
+		if got != "main.js:2" {
+			t.Fatalf("incorrect source %s", got)
+		}
+	}
+}

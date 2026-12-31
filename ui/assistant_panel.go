@@ -54,19 +54,20 @@ const (
 )
 
 type chatItem struct {
-	appPreview  bool
-	historyHint bool // transient guidance when reopening a transcript
-	kind        chatKind
-	text        string
-	title       string
-	detail      string
-	summary     string
-	callID      string
-	isErr       bool
-	running     bool
-	done        bool // assistant text: the model call finished
-	retry       bool // error: the message can be retried (Retry button)
-	ver         int
+	appPreview    bool
+	historyHint   bool // transient guidance when reopening a transcript
+	kind          chatKind
+	text          string
+	title         string
+	detail        string
+	summary       string
+	callID        string
+	isErr         bool
+	running       bool
+	done          bool // assistant text: the model call finished
+	continueBuild bool
+	retry         bool // error: the message can be retried (Retry button)
+	ver           int
 	// key is the live item a paint snapshot copies (chatSnapshot): the
 	// identity of layout caches and copy buttons. nil in live items.
 	key *chatItem
@@ -1708,6 +1709,9 @@ func (b *Browser) paintItem(p *painter, it *chatItem, lay *itemLayout, y, cy, wi
 	case it.kind == chatError && it.retry && last:
 		r := geom.RectXYWH(x0, ly+6, 0, 28)
 		retry := i18n.T("assistant_panel.retry", "Retry")
+		if it.continueBuild {
+			retry = i18n.T("common.continue", "Continue")
+		}
 		r.Max.X = r.Min.X + p.measure(retry) + 28
 		bg := colSurface
 		if b.as.hover == "retry" {
