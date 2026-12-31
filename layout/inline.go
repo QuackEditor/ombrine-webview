@@ -1213,6 +1213,9 @@ type lineBreaker struct {
 	vertical          bool // (with emph) the IFC is in a vertical writing mode root
 	annoOK            bool
 	annoPrev, annoEnd float64
+	// text-wrap-style: balance (textwrap.go): lines break as if narrow
+	// px less space were available after their first segment
+	narrow float64
 }
 
 // layoutInlineContent lays out the inline-level content of block container
@@ -1229,7 +1232,11 @@ func (l *lctx) layoutInlineContent(root *Box, f *bfc, bx, by, cbH float64) float
 	}
 	nfl := len(f.floats)
 	lb := l.runLines(root, f, bx, by, cbH)
-	if fl, bs := l.firstLineStyle(root); fl != nil && len(lb.lines) > 0 {
+	fl, bs := l.firstLineStyle(root)
+	if fl == nil || !firstLineChangesMetrics(fl, bs) {
+		lb = l.wrapStyle(root, f, bx, by, cbH, nfl, lb)
+	}
+	if fl != nil && len(lb.lines) > 0 {
 		cache := map[*css.ComputedStyle]*css.ComputedStyle{}
 		derive := func(s *css.ComputedStyle) *css.ComputedStyle {
 			if s == nil {
@@ -1378,6 +1385,16 @@ func (l *lctx) runLinesBreakAt(root *Box, f *bfc, bx, by, cbH float64, pos int, 
 
 // runLines shapes the items and breaks them into lines.
 func (l *lctx) runLines(root *Box, f *bfc, bx, by, cbH float64, first ...*css.ComputedStyle) *lineBreaker {
+	lb := l.newLineBreaker(root, f, bx, by, cbH)
+	if len(first) > 0 {
+		lb.firstStyle = first[0]
+	}
+	lb.run(l.prepareLines(lb))
+	return lb
+}
+
+// newLineBreaker returns a line breaker for root's inline content.
+func (l *lctx) newLineBreaker(root *Box, f *bfc, bx, by, cbH float64) *lineBreaker {
 	d := root.ifc
 	lb := &lineBreaker{l: l, root: root, d: d, f: f, bx: bx, by: by, cx: root.contentX(), cy: root.contentY(), cw: root.contentW(), cbH: cbH, first: true, fresh: !d.aliased}
 	if !holdsFirstLine(root) {
@@ -1389,12 +1406,17 @@ func (l *lctx) runLines(root *Box, f *bfc, bx, by, cbH float64, first ...*css.Co
 	l.clampStartIFC(root)
 	lb.strut = l.font(root.Style)
 	lb.strutH = l.lineHeight(root.Style, lb.strut)
-	if len(first) > 0 {
-		lb.firstStyle = first[0]
-	}
 	if m := root.marker(); m != nil && m.kind == kindMarker {
 		lb.markerTop, lb.markerBot, lb.hasMarker = l.markerExtent(m)
 	}
+	return lb
+}
+
+// prepareLines shapes lb's items and lays out their inline boxes and
+// atomic inlines before the lines are broken. It returns the
+// text-wrap: pretty state for lb.run (nil: greedy breaks).
+func (l *lctx) prepareLines(lb *lineBreaker) *prettyWrap {
+	root, d, cbH := lb.root, lb.d, lb.cbH
 	// prepare items
 	l.shapeItems(d)
 	var pretty *prettyWrap
@@ -1435,8 +1457,7 @@ func (l *lctx) runLines(root *Box, f *bfc, bx, by, cbH float64, first ...*css.Co
 			it.box.X, it.box.Y = 0, 0
 		}
 	}
-	lb.run(pretty)
-	return lb
+	return pretty
 }
 
 // layoutAtomic lays out an atomic inline box.
@@ -1587,7 +1608,11 @@ func (lb *lineBreaker) run(pretty *prettyWrap) {
 			// a segment of nothing but hanging spaces and space separators
 			// (U+3000 after a space) hangs with the spaces before it
 			allHang := segContent && segOnlyHang && segTrail > 0
-			fits := lw+segW-segTrail <= avail+eps || allHang && lw-trail <= avail+eps
+			brk := avail
+			if hasContent && lb.narrow > 0 {
+				brk -= lb.narrow // never narrower than a line's first segment
+			}
+			fits := lw+segW-segTrail <= brk+eps || allHang && lw-trail <= brk+eps
 			if hasContent && !fits {
 				break
 			}

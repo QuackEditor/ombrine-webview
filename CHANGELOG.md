@@ -31,6 +31,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   existing break points, keeping the line count. Contributed by
   [@stagas](https://github.com/stagas) in
   [#38](https://github.com/ombrine/ombrine/pull/38).
+- `text-wrap: balance` evens out the lines of headings and other short
+  blocks (up to 10 lines), around floats and with `text-indent`.
 
 ### Changed
 

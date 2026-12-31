@@ -10,6 +10,12 @@
   emergency break keep their ordinary wrapping. Consecutive hyphens
   aren't scored separately.
 
+- **`text-wrap: balance`** (textwrap.go) lays out blocks of up to 10
+  lines again with each line's break width narrowed by the largest
+  constant that keeps the line count. Gaps: inside -webkit-line-clamp
+  the greedy breaks stay (Blink balances only the lines shown), and a
+  block-in-inline paragraph is not balanced.
+
 - **CSS anchor positioning** (anchor.go): anchored abspos/fixed boxes are
   placed after their containing block's content, anchors resolved by name
   with the acceptable-anchor rules (inside the containing block, laid out

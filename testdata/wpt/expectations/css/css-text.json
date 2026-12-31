@@ -1756,12 +1756,6 @@
   "/css/css-text/white-space/tab-stop-with-float-001.html?class=rtl": {
    "status": "FAIL"
   },
-  "/css/css-text/white-space/text-wrap-balance-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-003.html": {
-   "status": "FAIL"
-  },
   "/css/css-text/white-space/text-wrap-balance-004.html": {
    "status": "FAIL"
   },
@@ -1769,21 +1763,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/text-wrap-balance-bidi-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-float-001.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-float-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-float-003.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-float-004.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-float-005.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/text-wrap-balance-line-clamp-002.html": {
@@ -1811,15 +1790,6 @@
    "status": "FAIL"
   },
   "/css/css-text/white-space/text-wrap-balance-line-clamp-011.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-line-clamp-012.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-overflow-002.html": {
-   "status": "FAIL"
-  },
-  "/css/css-text/white-space/text-wrap-balance-text-indent-001.html": {
    "status": "FAIL"
   },
   "/css/css-text/white-space/text-wrap-balance-word-spacing-001.html": {
