@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -46,5 +47,32 @@ func TestTabRestoreHistory(t *testing.T) {
 	// an internal page or a non-web URL is not restored in the tab
 	if err := tab.RestoreHistory([]proto.RestoreEntry{{URL: "about:settings"}}, 0, 0, 0); err == nil {
 		t.Fatal("restored an internal page in the tab")
+	}
+}
+
+// The tab's session history reaches the browser (session file,
+// back/forward menu), web entries only.
+func TestTabSessionHistory(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<title>page " + strings.TrimPrefix(r.URL.Path, "/") + "</title>"))
+	}))
+	defer srv.Close()
+	w := newWatcher()
+	tab, err := Start(Options{W: 100, H: 100, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	for _, p := range []string{"a", "b"} {
+		if err := tab.Navigate(srv.URL + "/" + p); err != nil {
+			t.Fatal(err)
+		}
+		w.until(t, "page "+p, func(s proto.State, _ *image.RGBA) bool { return s.Title == "page "+p })
+	}
+	es, cur, ok := tab.SessionHistory(context.Background())
+	if !ok || len(es) != 2 || cur != 1 || es[0].URL != srv.URL+"/a" || es[1].Title != "page b" {
+		t.Fatalf("history %+v current %d ok %v", es, cur, ok)
 	}
 }

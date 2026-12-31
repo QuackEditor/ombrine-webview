@@ -82,6 +82,7 @@ const (
 	KCookieSet             // call (tab to parent): DocCookie with Line; empty reply once stored (cookie.go)
 	KProceed               // call (tab to parent): Proceed; empty reply if the browser let the navigation through (neterr.go)
 	KRestore               // notify (parent to tab): Restore, a restored session history (restore.go)
+	KSessionHistory        // call (parent to tab): empty; reply Restore (Token 0), the tab's session history (restore.go)
 )
 
 // Command ops (KCommand).

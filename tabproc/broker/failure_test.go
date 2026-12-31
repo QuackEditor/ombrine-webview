@@ -58,3 +58,23 @@ func TestTakeFailure(t *testing.T) {
 		t.Fatal("an older navigation's failure was recorded")
 	}
 }
+
+// Session history entries the tab reports are kept only for origins it
+// committed a top-level document of.
+func TestVisitedOrigin(t *testing.T) {
+	n := &Net{navChanged: make(chan struct{})}
+	a, _ := url.Parse("https://Bank.example/home")
+	n.visit(a)
+	for s, want := range map[string]bool{
+		"https://bank.example/pushed?x": true,
+		"http://bank.example/":          false,
+		"https://bank.example:8443/":    false,
+		"https://evil.example/":         false,
+		"https://sub.bank.example/":     false,
+	} {
+		u, _ := url.Parse(s)
+		if got := n.VisitedOrigin(u); got != want {
+			t.Errorf("%s: %v, want %v", s, got, want)
+		}
+	}
+}

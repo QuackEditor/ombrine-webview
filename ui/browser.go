@@ -628,12 +628,13 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 	// Not yet for private tabs and sandboxed popups (their settings are
 	// not passed to a tab process yet).
 	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
-		cfg, _ := b.tabPageConfig(t)
+		cfg, sw := b.tabPageConfig(t)
 		// muted from the start: syncMute only reaches it once started
 		p, err := newBoundRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames), b.tabMuted(t), id) // on an error, a page that says so
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
 		}
+		sw.remote.Store(p) // tabsession.go: its back/forward list for the session
 		// Page.Navigate is browser-owned. Requests from content use
 		// NavigateFrom/NewTab instead, and cannot enter this handoff.
 		p.internalNavigate = func(u string) {

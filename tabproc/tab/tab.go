@@ -181,6 +181,33 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			}
 			p.RestoreHistoryAt(es, rs.Current, rs.ScrollX, rs.ScrollY)
 		}
+	case proto.KSessionHistory:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if p == nil || m.ID == 0 {
+			r.Error("no page")
+			return
+		}
+		got := make(chan []byte, 1)
+		p.SessionHistory(func(es []engine.SessionEntry, cur int) {
+			rs := proto.Restore{Current: cur}
+			for _, e := range es {
+				rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title})
+			}
+			got <- rs.Encode()
+		})
+		select {
+		case b := <-got:
+			if b == nil {
+				r.Error("no history")
+				return
+			}
+			r.Reply(proto.KSessionHistory, b)
+		case <-time.After(5 * time.Second):
+			r.Error("busy")
+		case <-r.Canceled():
+		}
 	case proto.KInput:
 		t.mu.Lock()
 		p := t.page

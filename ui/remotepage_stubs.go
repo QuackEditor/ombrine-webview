@@ -72,8 +72,6 @@ func (p *remotePage) SelectInspectedElement(id string, target *engine.Page, gene
 
 func (p *remotePage) SelectSheetDone(id uint64, picked []int) {}
 
-func (p *remotePage) SessionHistoryNow() (entries []engine.SessionEntry, current int) { return }
-
 func (p *remotePage) SetAccessibility(m *a11y.Mirror) {}
 
 func (p *remotePage) SetCaretBrowsing(on bool) {}

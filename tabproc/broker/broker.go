@@ -484,6 +484,26 @@ func (n *Net) visit(u *url.URL) {
 	}
 }
 
+// VisitedOrigin reports whether u has the origin of a top-level URL the
+// tab committed (or the browser restored in it): a session history entry
+// the tab reports is kept only then, since restoring it later loads it as
+// the browser's navigation. A page's pushState stays on its own origin,
+// whose authority the tab had anyway.
+func (n *Net) VisitedOrigin(u *url.URL) bool {
+	if u == nil || u.Host == "" {
+		return false
+	}
+	o := strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, v := range n.visited {
+		if vu, err := url.Parse(v); err == nil && strings.ToLower(vu.Scheme)+"://"+strings.ToLower(vu.Host) == o {
+			return true
+		}
+	}
+	return false
+}
+
 // Restored records the URLs of a session history the browser restores in
 // the tab (its own list, from the saved session), as committed ones: the
 // user's back and forward to them are history steps, as in one process.

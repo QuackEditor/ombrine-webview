@@ -90,7 +90,9 @@ type remotePage struct {
 	tab      *host.Tab
 	st       proto.State
 	shownURL string
-	shownSec engine.PageSecurity // with shownURL: a reload's certificate error must drop the padlock
+	shownSec engine.PageSecurity   // with shownURL: a reload's certificate error must drop the padlock
+	hist     []engine.SessionEntry // the tab's session history as last reported (remotepage_hist.go)
+	histCur  int
 	visible  bool
 	closed   bool
 	w, h     int

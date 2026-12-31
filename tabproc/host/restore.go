@@ -1,8 +1,10 @@
 package host
 
 import (
+	"context"
 	"net/url"
 	"strings"
+	"time"
 
 	"browser/netload"
 	"browser/tabproc/broker"
@@ -54,4 +56,41 @@ func (t *Tab) RestoreHistory(entries []proto.RestoreEntry, current int, scrollX,
 	}
 	t.net.Restored(us)
 	return t.mux.Notify(proto.KRestore, b)
+}
+
+// SessionHistory asks the tab for its session history (for the session
+// file and the back/forward menu): oldest first, and the current entry.
+// The tab's word, so only web entries of origins the tab committed a
+// document of are kept (tabproc/broker VisitedOrigin): restoring the
+// list later loads them as the browser's navigations. ok is false when
+// the tab did not answer or kept nothing.
+func (t *Tab) SessionHistory(ctx context.Context) (entries []proto.RestoreEntry, current int, ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	m, err := t.mux.Call(ctx, proto.KSessionHistory, nil)
+	if err != nil {
+		return nil, 0, false
+	}
+	rs, err := proto.DecodeRestore(m.Payload)
+	if err != nil {
+		return nil, 0, false
+	}
+	cur := -1
+	for i, e := range rs.Entries {
+		u, err := netload.ParseURL(e.URL)
+		if err != nil || u == nil || u.User != nil || !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") || !t.net.VisitedOrigin(u) {
+			continue
+		}
+		if i <= rs.Current {
+			cur = len(entries) // the current entry, or the nearest kept before it
+		}
+		entries = append(entries, proto.RestoreEntry{URL: u.String(), Title: e.Title})
+	}
+	if len(entries) == 0 {
+		return nil, 0, false
+	}
+	if cur < 0 {
+		cur = 0
+	}
+	return entries, cur, true
 }

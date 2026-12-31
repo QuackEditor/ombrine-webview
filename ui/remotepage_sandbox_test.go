@@ -284,3 +284,32 @@ func newTouchKbdHarness(t *testing.T, home string) *kbdHarness {
 	t.Cleanup(h.close)
 	return h
 }
+
+// A tab-process tab's back/forward list reaches the session (saved,
+// restored, the back menu), not only its current URL.
+func TestRemoteTabSessionHistory(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<title>" + r.URL.Path + "</title>"))
+	}))
+	defer srv.Close()
+	h := newKbdHarness(t, srv.URL+"/a")
+	h.waitFor("the remote page", func(b *Browser) bool {
+		_, ok := b.cur().page.(*remotePage)
+		return ok && b.cur().title == "/a"
+	})
+	h.onUI(func(b *Browser) { b.cur().page.Navigate(srv.URL + "/b") })
+	h.waitFor("the session history", func(b *Browser) bool {
+		x := &b.cur().x
+		return len(x.sess) == 2 && x.sessIdx == 1 && x.sess[0].URL == srv.URL+"/a" && x.sess[1].URL == srv.URL+"/b"
+	})
+	h.onUI(func(b *Browser) {
+		if es, cur := b.cur().page.SessionHistoryNow(); len(es) != 2 || cur != 1 {
+			t.Errorf("back menu history %v %d", es, cur)
+		}
+	})
+}
