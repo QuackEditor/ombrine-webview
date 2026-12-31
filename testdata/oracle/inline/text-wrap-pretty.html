@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>text-wrap: pretty</title>
+<style>
+  body { margin: 0; font: 20px/24px "DejaVu Sans Mono"; }
+  div { width: 170px; }
+  section { text-wrap: pretty; }
+  #long { width: 245px; }
+  #forced { text-wrap-style: pretty; }
+  #off { text-wrap-mode: nowrap; }
+  #float { float: left; width: 5px; height: 7px; }
+  #clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+</style>
+<div id="normal">one two <span id="stay">three</span> four</div>
+<section>
+  <div id="short">one two <span id="move">three</span> four</div>
+  <div id="long">The quick brown <span id="fox">fox</span> jumps over the <span id="lazy">lazy</span> dog</div>
+  <div>one two <span id="pair">three</span> a b</div>
+  <div>one two <span id="wide">three</span> birds</div>
+  <div id="off">one two three <span id="last">four</span></div>
+  <div><span id="float"></span>one two <span id="beside">three</span> four</div>
+  <div id="clamp">one two <span id="visible">three</span> four</div>
+</section>
+<div id="forced">one two <span id="before">three</span> four<br>one two <span id="after">three</span> four</div>
