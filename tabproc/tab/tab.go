@@ -343,6 +343,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		}
 	case proto.KAudioOutState:
 		t.audioState(m.Payload) // audio.go
+	case proto.KInspectDOM, proto.KMarkDOM:
+		t.inspectDOM(m, r)
 	case proto.KContextImage:
 		t.contextImage(m.Payload, r) // menu.go
 	case proto.KSheetDone:

@@ -130,8 +130,16 @@ tab; the prompt fills an exact-origin saved login, as in one process.
 The clipboard, notifications, location, camera, microphone and screen
 sharing work (see "Permissions in tab processes"); saved passwords and
 passkeys are served by the browser (the tab gets only the login the
-user picks for its top-level document); printing and the inspector are
-not there yet. An iframe sandboxed by
+user picks for its top-level document). Printing is still pending.
+
+F12 and the **Inspect** context menu open the read-only Element panel.
+The browser requests one page of DOM rows or one element at a time.
+The tab resolves selectors and paints hover highlights on its own page.
+Each reply fits in a single 128 KiB message. The browser scopes element
+references to the tab process and uses its own committed URL in the
+inspector. A replacement process cannot reuse an old selection.
+
+An iframe sandboxed by
 its `sandbox` attribute only is known to the browser by its URL's
 origin: a compromised tab can act as it, which is the limit accepted
 above (a tab can act as any frame it hosts). The tab reports discarded

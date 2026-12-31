@@ -57,8 +57,9 @@
   pinch and double-tap zoom, long press and the touch selection are
   forwarded (host/touch.go, host/menu.go). Fast-pan eligibility is reported
   with the page feature state after compositor frames.
-- ContextInspect returns a bounded current-document element reference. The full
-  inspector still needs its separate document inspection transport.
+- Developer tools support read-only DOM inspection via F12 and the
+  context menu. Editing, matched CSS rules and the other panels still
+  need cross-process support.
 - Input methods: compositions and soft keyboard edits reach the tab;
   its caret and field reports are clipped to its viewport and paced
   (host/textinput.go). Touch sheets for <select>, date, time and color
@@ -88,7 +89,7 @@
   missing in tab processes: the agent and the assistant (refused with
   an explanation: agent needs bounded commands to the tab's document),
   service workers through the browser,
-  inspector and WebTransport. GPU and hardware video now have in-tab paths;
+  WebTransport. GPU and hardware video now have in-tab paths;
   the remaining parity work is listed below. Credentials: save
   offers need a top-level POST the broker carried (GET forms, script
   and single-page logins offer nothing; no failed-login suppression);

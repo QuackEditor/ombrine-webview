@@ -4,12 +4,12 @@ package engine
 // browser supplies the page and commit generation that produced the
 // context menu reference. Keep the inspector document and its sessions.
 func (p *Page) SelectInspectedElement(id string, target *Page, generation uint64, ref string) {
-	if target == nil || !inspectRefOK(ref) {
+	if !inspectSelectionOK(ref) {
 		return
 	}
 	p.post("internal-page", func() {
 		st := p.inspectState()
-		if st == nil || target.AgentGeneration() != generation {
+		if st == nil || target != nil && target.AgentGeneration() != generation {
 			return
 		}
 		ds := p.cur
@@ -18,7 +18,7 @@ func (p *Page) SelectInspectedElement(id string, target *Page, generation uint64
 			return
 		}
 		tgt := p.inspectTarget(q)
-		if tgt == nil || tgt.Page() != target {
+		if tgt == nil || tgt.Page() != target || target == nil && domLocalRef(remoteDOM(tgt), ref) == "" {
 			return
 		}
 		// References are resolved on the target loop against its current

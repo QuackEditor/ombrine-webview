@@ -638,6 +638,7 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
 		}
+		b.inspectPageCreated(t, p)
 		sw.remote.Store(p) // tabsession.go: its back/forward list for the session
 		// Page.Navigate is browser-owned. Requests from content use
 		// NavigateFrom/NewTab instead, and cannot enter this handoff.

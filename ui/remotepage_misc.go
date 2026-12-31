@@ -87,12 +87,23 @@ func (p *remotePage) SendZoomWheel(e platform.WheelEvent, fn func(bool)) {
 		}
 	})
 }
+
 func (p *remotePage) ContextInspect(id uint64, fn func(string)) {
 	if fn == nil {
 		return
 	}
-	p.misc(proto.Misc{Op: "inspect", ID: id}, func(v proto.Misc) { fn(v.Text) })
+	m, ok := p.menu(id)
+	if !ok {
+		go fn("")
+		return
+	}
+	p.misc(proto.Misc{Op: "inspect", ID: m.id}, func(v proto.Misc) {
+		if _, live := p.menu(id); live {
+			fn(engine.ScopedDOMRef(m.tab, v.Text))
+		}
+	})
 }
+
 func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
 	if fn == nil {
 		return

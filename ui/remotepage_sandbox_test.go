@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -362,4 +363,53 @@ if(location.pathname==='/first') {
 	})
 	h.onUI(func(b *Browser) { first.page.Back() })
 	h.waitFor("restored back history", func(b *Browser) bool { return first.title == "/prior" && !first.loading })
+}
+
+func TestInspectSandboxDock(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	h, target, dock := startInspectDock(t)
+	if _, ok := target.page.(*remotePage); !ok {
+		t.Fatal("expected sandboxed tab")
+	}
+	waitBody := func(text string) {
+		t.Helper()
+		waitUntil(t, text, func() bool {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			found := false
+			return dock.page.Do(ctx, func(d *engine.Doc) {
+				if body := d.Document().Body(); body != nil {
+					found = strings.Contains(body.TextContent(), text)
+				}
+			}) && found
+		})
+	}
+	waitBody("p#chosen")
+	h.call(func() {
+		for _, kind := range []platform.MouseKind{platform.MouseMove, platform.MouseDown, platform.MouseUp} {
+			ev := platform.MouseEvent{X: 18, Y: 24, Kind: kind, Button: platform.ButtonRight}
+			if kind == platform.MouseDown {
+				ev.Buttons = platform.ButtonsRight
+			}
+			target.page.SendInput(ev)
+		}
+	})
+	waitUntil(t, "Inspect menu", func() bool {
+		clicked := false
+		h.call(func() {
+			if m := h.b.fx.menu; m != nil && len(m.entries) > 0 {
+				i := len(m.entries) - 1
+				if m.entries[i].label == i18n.T("inspect.inspect", "Inspect") {
+					h.b.activateEntry(m, i)
+					clicked = true
+				}
+			}
+		})
+		return clicked
+	})
+	waitBody("Computed style")
+	waitBody("p#chosen")
 }

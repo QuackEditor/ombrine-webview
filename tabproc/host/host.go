@@ -224,6 +224,7 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
+	domSession   uint64
 	rtc          rtcService
 	translation  translationWatch
 	blobs        blobState
@@ -363,7 +364,7 @@ func Start(o Options) (*Tab, error) {
 		return nil, err
 	}
 	network.RetainDownloads = true
-	t := &Tab{caps: caps, o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
+	t := &Tab{domSession: domSessions.Add(1), caps: caps, o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
 	if o.Mute != nil {
 		t.audible.ShareMute(o.Mute)
 	}

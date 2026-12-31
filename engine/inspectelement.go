@@ -103,6 +103,8 @@ func (p *Page) inspectApplyInline(st *inspectDoc, e *inspectElem, src string, to
 // inspectMark is shared as an immutable token between the two loops.
 // A late leave from another inspector must not clear a newer highlight.
 type inspectMark struct {
+	remote DOMInspector
+	token  uint64
 	page   *Page
 	ref    string
 	layout bool
@@ -115,12 +117,20 @@ func (ds *docState) inspectHover(target *dom.Node) {
 	st := ds.ipage.insp
 	tgt := ds.p.inspectTarget(ds.inspectView())
 	ref := target.GetAttr("value")
+	if r := st.snap.remote; r != nil && r == remoteDOM(tgt) && st.snap.Answered && !st.snap.Internal && target.GetAttr("name") == "el" {
+		if raw := domLocalRef(r, ref); raw != "" {
+			ds.clearInspectHover()
+			st.mark = &inspectMark{remote: r, token: domMarkSeq.Add(1)}
+			r.MarkDOM(DOMMark{Ref: raw, Token: st.mark.token, Commit: st.snap.commit})
+		}
+		return
+	}
 	if tgt == nil || !st.snap.Answered || st.snap.page == nil || st.snap.page != tgt.Page() || st.snap.Internal || !inspectRefOK(ref) {
 		return
 	}
 	switch target.GetAttr("name") {
 	case "el":
-		if st.snap.El == nil || st.snap.El.page != st.snap.page {
+		if !st.snap.DOM.contains(ref) && (st.snap.El == nil || st.snap.El.page != st.snap.page) {
 			return
 		}
 	case "pick":
@@ -148,6 +158,10 @@ func (ds *docState) clearInspectHover() {
 	}
 	m := ds.ipage.insp.mark
 	ds.ipage.insp.mark = nil
+	if m.remote != nil {
+		m.remote.MarkDOM(DOMMark{Token: m.token})
+		return
+	}
 	m.page.post("internal-page", func() {
 		if cur := m.page.cur; cur != nil && cur.inspectMark == m {
 			cur.inspectMark = nil

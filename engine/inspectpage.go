@@ -153,6 +153,8 @@ type inspectDoc struct {
 	labelEdit     inspectLabelEditor
 	ruleEdit      inspectRuleEditor
 	accessOrder   bool
+	domAnchor     string
+	domCollapsed  []string
 	values        inspectValueState
 	network       inspectNetworkState
 	engineTool    string
@@ -205,6 +207,7 @@ type inspectEval struct {
 
 // inspectSnap is what the inspected page reported (on its own loop).
 type inspectSnap struct {
+	remote         DOMInspector
 	inspectEpoch   uint64
 	Access         *inspectAXPanel
 	network        InspectNetworkScope
@@ -232,7 +235,8 @@ type inspectSnap struct {
 	Scripting      bool
 	Loading        bool
 	Storage        []inspectStorageArea // only for Storage and Application
-	ElRef          string               // the element view asked about
+	DOM            *inspectDOMView
+	ElRef          string // the element view asked about
 	El             *inspectElem
 	ElErr          string
 	ElAll          bool
@@ -346,6 +350,11 @@ func (ds *docState) inspectSnapshot(user bool) {
 	if tgt != nil {
 		tp = tgt.Page()
 	}
+	remote := remoteDOM(tgt)
+	if remote != nil {
+		view = "element"
+		ref = q.Get("el")
+	}
 	all := q.Get("all") == "1"
 	// Only a snapshot started after the page applied this edit may
 	// release the textarea's dirty value.
@@ -357,6 +366,14 @@ func (ds *docState) inspectSnapshot(user bool) {
 	debug := st.debug
 	dbRequest := st.databases.pending
 	accessOrder := st.accessOrder
+	domAnchor := st.domAnchor
+	if remote != nil {
+		domAnchor = domLocalRef(remote, domAnchor)
+	}
+	var collapsed []string
+	if view == "element" && ref == "" {
+		collapsed = st.collapsedRefs(remote)
+	}
 	engine, prevPage, prevGen, prevCommit := st.engine, st.snap.page, st.snap.gen, st.snap.commit
 	var lastCode *inspectCodeView
 	if st.snap.Engine != nil {
@@ -366,7 +383,11 @@ func (ds *docState) inspectSnapshot(user bool) {
 	go func() {
 		var s inspectSnap
 		var dbResponse *inspectDBResult
-		if tp != nil {
+		if remote != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), inspectSnapTimeout)
+			s = remoteSnapshot(ctx, remote, ref, all, domAnchor, prevCommit, collapsed)
+			cancel()
+		} else if tp != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), inspectSnapTimeout)
 			// A timeout can leave the task running. Only publish its
 			// result after Do confirms the callback has returned.
@@ -376,6 +397,13 @@ func (ds *docState) inspectSnapshot(user bool) {
 				defer func() { _ = recover() }()
 				result = inspectTake(d, ref, all)
 				sameDocument := prevPage == tp && prevGen == result.gen && prevCommit == result.commit
+				if view == "element" && !inspectRefOK(ref) && !result.Internal {
+					if !sameDocument {
+						domAnchor = ""
+						collapsed = nil
+					}
+					result.DOM = inspectDOM(d, domAnchor, collapsed)
+				}
 				if view == "accessibility" && !result.Internal {
 					result.Access = inspectAccess(d, q.Get("el"), accessOrder)
 				}
@@ -439,20 +467,27 @@ func (ds *docState) inspectSnapshot(user bool) {
 				return
 			}
 			var current *Page
+			var currentRemote DOMInspector
 			if tgt := ds.p.inspectTarget(ds.inspectView()); tgt != nil {
 				current = tgt.Page()
+				currentRemote = remoteDOM(tgt)
 			}
-			targetChanged := st.snap.page != nil && st.snap.page != current
-			if s.page != current || current != nil && s.Answered && !s.currentDocument() {
+			targetChanged := (st.snap.page != nil && st.snap.page != current) || st.snap.remote != currentRemote
+			if remote != currentRemote && currentRemote != nil {
+				// A reply from a retired process cannot populate its replacement.
+				// Request the new tree immediately instead of waiting for a tick.
+				st.snapWant = true
+			}
+			if s.remote != currentRemote || s.page != current || current != nil && s.Answered && !s.currentDocument() {
 				s = inspectSnap{}
 			}
-			documentChanged := targetChanged || s.Answered && s.page != nil &&
+			documentChanged := targetChanged || s.Answered && (s.page != nil || s.remote != nil) &&
 				(st.snap.page != s.page || st.snap.gen != s.gen || st.snap.commit != s.commit)
 			// A failed refresh says nothing about navigation. Keep the last
 			// confirmed state and refuse commands until the target answers.
-			if !s.Answered || s.page == nil {
+			if !s.Answered || (s.page == nil && s.remote == nil) {
 				if targetChanged {
-					s = inspectSnap{}
+					s = inspectSnap{remote: currentRemote}
 				} else {
 					s = st.snap
 					s.Answered = false
@@ -481,6 +516,9 @@ func (ds *docState) inspectSnapshot(user bool) {
 				ds.resetInspectDocument(s)
 			} else if len(st.snap.Sources) != len(s.Sources) {
 				st.source.view = nil
+			}
+			if s.DOM != nil && s.DOM.Start == 1 && !st.snapWant {
+				st.domAnchor = ""
 			}
 			st.snap, st.snapped = s, true
 			if s.Answered && view == "application" && inspectViewName(ds.inspectView()) == view {
@@ -533,6 +571,8 @@ func (ds *docState) resetInspectDocument(s inspectSnap) {
 	st.databases = inspectDBPanel{}
 	st.storageEdit.reset()
 	st.accessOrder = false
+	st.domAnchor = ""
+	st.domCollapsed = nil
 	st.ruleEdit = inspectRuleEditor{}
 	st.labelEdit = inspectLabelEditor{}
 	for i := range st.evals {
@@ -629,6 +669,7 @@ func (ds *docState) inspectSignature() uint64 {
 			h.str(row.V)
 		}
 	}
+	s.DOM.signature(h)
 	h.str(s.ElErr)
 	if e := s.El; e != nil {
 		h.str(e.Inline)
@@ -783,6 +824,9 @@ func inspectElement(d *Doc, n *dom.Node, all bool) *inspectElem {
 		}
 	}
 	addKids(n, "")
+	if frame := inspectFrame(d.agentDocOf(n), n); frame != nil {
+		addKids(&frame.doc.Node, "#document › ")
+	}
 	if sr := n.ShadowRoot(); sr != nil {
 		addKids(sr, "#shadow-root › ")
 	}
@@ -1025,6 +1069,7 @@ type inspectBoxView struct {
 }
 
 type inspectPageData struct {
+	Remote bool
 	Access *inspectAXPanel
 	inspectDebuggerData
 	Engine        *inspectEngineView
@@ -1082,6 +1127,7 @@ type inspectPageData struct {
 
 	// element
 	El        string
+	DOM       *inspectDOMView
 	Elem      *inspectElem
 	EditLabel *inspectLabelView
 	ElErr     string
@@ -1108,6 +1154,18 @@ func (p *Page) inspectPage(q url.Values, ic *ipCtx) string {
 		}
 	}
 	tgt := p.inspectTarget(q)
+	if _, ok := tgt.(interface{ RemoteDOM() DOMInspector }); ok {
+		d.Remote = true
+		q.Set("view", "element")
+		d.View = "element"
+		if ic.Action {
+			switch lastValue(q["op"]) {
+			case "sel", "dom", "find", "filter":
+			default:
+				ic.Action = false
+			}
+		}
+	}
 	if ic.Action {
 		d.Msg = p.inspectAction(st, tgt, q, ic)
 		d.View = inspectViewName(q)
@@ -1127,14 +1185,14 @@ func (p *Page) inspectPage(q url.Values, ic *ipCtx) string {
 	var snap inspectSnap
 	if st != nil {
 		snap = st.snap
-		if snap.page != tgt.Page() {
+		if snap.page != tgt.Page() || snap.remote != remoteDOM(tgt) {
 			snap = inspectSnap{}
 		}
 		d.Document = st.document
 		d.Responsive = snap.Responsive
 		d.Busy = st.snapped && !snap.Answered && st.pause == nil
 	}
-	if snap.page != nil {
+	if snap.page != nil || snap.remote != nil {
 		d.URL, d.PageTitle = inspectText(snap.URL, 2048), agentClean(snap.Title, 200)
 		d.Loading, d.JS = snap.Loading, snap.Scripting
 		if u, err := url.Parse(snap.URL); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
@@ -1353,7 +1411,16 @@ func (p *Page) inspectAction(st *inspectDoc, tgt InspectTarget, q url.Values, ic
 	case "engine", "enginerow", "enginecode", "codescript", "codefunction", "enginegc",
 		"memory", "responsive", "inspectdb", "storageedit", "srcsearch", "srcfile", "srcmatch", "srcline", "srcgoto",
 		"srctrace", "srcmap", "togglecss", "rulecss", "labeltext", "inline", "sel", "eval", "find", "ax":
-		if st == nil || !st.snap.Answered || st.snap.Internal || tgt == nil || st.snap.page != tgt.Page() || !st.snap.currentDocument() {
+		if st == nil || !st.snap.Answered || st.snap.Internal || tgt == nil || st.snap.page != tgt.Page() {
+			return ""
+		}
+		if r := remoteDOM(tgt); r != nil {
+			// Node references are process-scoped and the tab resolves them
+			// against its current document. All mutations require a local page.
+			if r != st.snap.remote || (op != "sel" && op != "find") {
+				return ""
+			}
+		} else if !st.snap.currentDocument() {
 			return ""
 		}
 	}
@@ -1457,8 +1524,12 @@ func (p *Page) inspectAction(st *inspectDoc, tgt InspectTarget, q url.Values, ic
 		return p.inspectEditLabel(st, tgt, q, ic.View)
 	case "inline":
 		return p.inspectInline(st, tgt, q)
+	case "dom":
+		st.domAction(q)
 	case "sel":
-		if ref := lastValue(q["el"]); inspectRefOK(ref) {
+		if q.Has("branch") && inspectViewName(q) == "element" && !ic.View.Has("el") {
+			st.toggleDOM(q.Get("branch"))
+		} else if ref := lastValue(q["el"]); inspectSelectionOK(ref) {
 			q.Set("el", ref)
 			q.Set("view", "element")
 		}
@@ -1611,7 +1682,12 @@ func (p *Page) inspectFind(st *inspectDoc, tgt InspectTarget, sel string, q url.
 		return i18n.T("inspectpage.sel_too_long", "The selector is too long.")
 	}
 	tp := tgt.Page()
-	if tp == nil || tp != st.snap.page || !st.snap.currentDocument() || tp.inspectEpoch.Load() != st.snap.inspectEpoch {
+	remote := remoteDOM(tgt)
+	if remote != nil {
+		if remote != st.snap.remote || !st.snap.Answered || st.snap.Internal {
+			return ""
+		}
+	} else if tp == nil || tp != st.snap.page || !st.snap.currentDocument() || tp.inspectEpoch.Load() != st.snap.inspectEpoch {
 		return ""
 	}
 	ds, doc, gen, commit, epoch := p.cur, st.document, st.snap.gen, st.snap.commit, st.snap.inspectEpoch
@@ -1623,22 +1699,36 @@ func (p *Page) inspectFind(st *inspectDoc, tgt InspectTarget, sel string, q url.
 		// Page.Do may time out with its callback still running. Only
 		// publish the callback's variables after a completed Do.
 		var found, problem string
-		ok := tp.Do(ctx, func(d *Doc) {
-			defer func() { _ = recover() }()
-			if ctx.Err() != nil || d.ds == nil || d.ds.gen != gen || tp.AgentGeneration() != commit ||
-				tp.inspectEpoch.Load() != epoch || agentInternal(d.ds) {
-				return
-			}
-			nodes, err := d.AgentQuery(sel, 1)
+		var ok bool
+		if remote != nil {
+			v, answered := remote.InspectDOM(ctx, DOMQuery{Selector: sel, Commit: commit})
+			ok = answered && !v.Internal && v.Commit == commit
 			switch {
-			case err != nil:
-				problem = i18n.T("inspectpage.bad_selector", "Invalid selector: {err}", "err", agentClean(err.Error(), 200))
-			case len(nodes) == 0:
-				problem = i18n.T("inspectpage.no_match", "No element matches {sel}.", "sel", agentClean(sel, 200))
+			case v.Invalid:
+				problem = i18n.T("inspectpage.bad_selector", "Invalid selector: {err}", "err", agentClean(sel, 200))
+			case inspectRefOK(v.Ref):
+				found = domPrefix(remote) + v.Ref
 			default:
-				found = d.AgentRef(nodes[0])
+				problem = i18n.T("inspectpage.no_match", "No element matches {sel}.", "sel", agentClean(sel, 200))
 			}
-		})
+		} else {
+			ok = tp.Do(ctx, func(d *Doc) {
+				defer func() { _ = recover() }()
+				if ctx.Err() != nil || d.ds == nil || d.ds.gen != gen || tp.AgentGeneration() != commit ||
+					tp.inspectEpoch.Load() != epoch || agentInternal(d.ds) {
+					return
+				}
+				nodes, err := d.AgentQuery(sel, 1)
+				switch {
+				case err != nil:
+					problem = i18n.T("inspectpage.bad_selector", "Invalid selector: {err}", "err", agentClean(err.Error(), 200))
+				case len(nodes) == 0:
+					problem = i18n.T("inspectpage.no_match", "No element matches {sel}.", "sel", agentClean(sel, 200))
+				default:
+					found = d.AgentRef(nodes[0])
+				}
+			})
+		}
 		var ref, msg string
 		if ok && ctx.Err() == nil {
 			ref, msg = found, problem
@@ -1653,11 +1743,13 @@ func (p *Page) inspectFind(st *inspectDoc, tgt InspectTarget, sel string, q url.
 			view := ds.inspectView()
 			current := p.inspectTarget(view)
 			if st.document != doc || st.pause != nil || current == nil || current.Page() != tp || st.snap.page != tp ||
-				st.snap.commit != commit || !st.snap.currentDocument() || tp.inspectEpoch.Load() != epoch ||
-				inspectViewName(view) != "element" || view.Get("el") != req.ref {
+				st.snap.commit != commit || remoteDOM(current) != remote || st.snap.remote != remote ||
+				(remote == nil && (!st.snap.currentDocument() || tp.inspectEpoch.Load() != epoch)) ||
+				(remote == nil && inspectViewName(view) != "element") || view.Get("el") != req.ref {
 				return
 			}
 			if ref != "" {
+				view.Set("view", "element")
 				view.Set("el", ref)
 				st.syncInspectView(view)
 				ds.ipageReplaceURL(inspectURL(view))
@@ -2066,12 +2158,15 @@ func inspectHeaders(h http.Header) []inspectKV {
 func inspectElementView(d *inspectPageData, st *inspectDoc, snap inspectSnap, q url.Values) {
 	d.Visits = snap.inspectEpoch
 	d.El = q.Get("el")
-	if !inspectRefOK(d.El) {
+	if !inspectSelectionOK(d.El) {
 		d.El = ""
 	}
 	d.All = q.Get("all") == "1"
 	d.SQ = agentClean(q.Get("sq"), 256)
 	if d.El == "" {
+		if snap.Answered {
+			d.DOM = snap.DOM
+		}
 		return
 	}
 	if !snap.Answered || snap.ElRef != d.El {
@@ -2356,7 +2451,7 @@ var inspectTemplate = lazyTemplate(func() *htmltemplate.Template {
 	return htmltemplate.Must(htmltemplate.New("inspect").Funcs(i18n.Funcs()).Parse(`<!DOCTYPE html>
 <html lang="{{Lang}}" spellcheck="false"><head><meta charset="utf-8"><title>{{.Title}}</title><style>` + internalCSS + inspectCSS + inspectValueCSS + inspectAccessCSS + inspectDBCSS + inspectEngineCSS + `</style></head><body>
 <header class="ih"><div class="tt"><h1>{{T "inspectpage.tools" "Developer tools"}}</h1>{{if .URL}}<span class="u">{{if .PageTitle}}{{.PageTitle}} · {{end}}{{.URL}}{{if .Loading}} {{T "inspectpage.loading" "(loading)"}}{{end}}</span>{{end}}</div>
-{{if and .HasTab (not .Problem)}}<form class="tabs" action="about:inspect" method="post" aria-label="{{T "inspectpage.views" "Views"}}"><input type="hidden" name="op" value="view">
+{{if and .HasTab (not .Problem) (not .Remote)}}<form class="tabs" action="about:inspect" method="post" aria-label="{{T "inspectpage.views" "Views"}}"><input type="hidden" name="op" value="view">
 <button type="submit" name="view" value="console"{{if eq .View "console"}} class="on" aria-current="page"{{end}}>{{T "inspectpage.console" "Console"}}{{if .ErrN}} <span class="badge" aria-label="{{T "inspectpage.errors_aria" "errors"}}">{{.ErrN}}</span>{{end}}</button>
 <button type="submit" name="view" value="network"{{if eq .View "network"}} class="on" aria-current="page"{{end}}>{{T "inspectpage.network" "Network"}}</button>
 <button type="submit" name="view" value="element"{{if eq .View "element"}} class="on" aria-current="page"{{end}}>{{T "inspectpage.element" "Element"}}</button>
@@ -2465,13 +2560,14 @@ var inspectTemplate = lazyTemplate(func() *htmltemplate.Template {
 <input type="hidden" name="document" value="{{.Document}}"><input type="hidden" name="epoch" value="{{.Visits}}"><input type="hidden" name="ref" value="{{.El}}">
 <input type="text" name="sel" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="{{T "inspectpage.sel_ph" "CSS selector, e.g. main h1"}}" aria-label="{{T "inspectpage.sel_aria" "Find an element by CSS selector"}}"><button type="submit">{{T "inspectpage.find" "Find"}}</button></form>
 {{if not .El}}<p class="note">{{T "inspectpage.el_hint" "Right-click an element in the page and choose Inspect, or find one by CSS selector."}}</p>{{end}}
+` + inspectDOMHTML + `
 {{if .ElWait}}<p class="note">{{T "inspectpage.el_reading" "Reading the element…"}}</p>{{end}}
 {{if .ElErr}}<p class="warn">{{.ElErr}}</p>{{end}}
 {{with .Elem}}<form action="about:inspect" method="post"><input type="hidden" name="op" value="sel">
 <nav class="path" aria-label="{{T "inspectpage.el_path" "Element path"}}">{{range $i, $p := .Path}}{{if $i}}<span class="sep">›</span>{{end}}{{if $p.Ref}}<button type="submit" name="el" value="{{$p.Ref}}"{{if $p.Cur}} class="cur" aria-current="true"{{end}}>{{$p.Label}}</button>{{else}}<span class="x">{{$p.Label}}</span>{{end}}{{end}}</nav>
 <h2>{{T "inspectpage.children" "Children"}}</h2>{{if .Children}}<div class="kids">{{range .Children}}<button type="submit" name="el" value="{{.Ref}}">{{.Label}}</button>{{end}}{{if .MoreChildren}}<span class="small">{{T "inspectpage.and_more" "and {n} more" "n" .MoreChildren}}</span>{{end}}</div>{{else}}<p class="small">{{T "inspectpage.no_children" "No child elements."}}</p>{{end}}
 </form>
-{{if not .InFrame}}<form class="bar" method="post" action="about:inspect"><input type="hidden" name="op" value="engine"><input type="hidden" name="document" value="{{$.Document}}">
+{{if not $.Remote}}{{if not .InFrame}}<form class="bar" method="post" action="about:inspect"><input type="hidden" name="op" value="engine"><input type="hidden" name="document" value="{{$.Document}}">
 <button type="submit" name="tool" value="layout">{{T "inspectpage.layout_tree" "Layout tree"}}</button>
 <button type="submit" name="tool" value="paint">{{T "inspectpage.paint" "Paint"}}</button></form>
 <form class="bar" method="post" action="about:inspect"><input type="hidden" name="op" value="view"><button type="submit" name="view" value="accessibility">{{T "inspectax.title" "Accessibility"}}</button></form>{{end}}
@@ -2480,7 +2576,7 @@ var inspectTemplate = lazyTemplate(func() *htmltemplate.Template {
 <form class="inline" action="about:inspect" method="post"><input type="hidden" name="op" value="inline"><input type="hidden" name="ref" value="{{.Ref}}">
 <textarea id="inline-{{.Ref}}" name="css" data-filter data-inline rows="2" maxlength="16384" autocomplete="off" spellcheck="false">
 {{.Inline}}</textarea></form>{{end}}
-` + inspectRulesHTML + inspectLabelHTML + `
+` + inspectRulesHTML + inspectLabelHTML + `{{end}}
 <h2>{{T "inspectpage.attributes" "Attributes"}}</h2>{{if .Attrs}}<table class="kv">{{range .Attrs}}<tr><td class="k">{{.Name}}</td><td class="v">{{.Value}}</td></tr>{{end}}</table>{{if .MoreAttrs}}<p class="small">{{T "inspectpage.and_more" "and {n} more" "n" .MoreAttrs}}</p>{{end}}{{else}}<p class="small">{{T "inspectpage.no_attributes" "No attributes."}}</p>{{end}}
 {{end}}
 {{if .Elem}}<h2>{{T "inspectpage.box_model" "Box model"}}</h2>{{with .BoxView}}` + inspectBoxModelHTML + `{{else}}<p class="small">{{T "inspectpage.no_box" "The element is not rendered (no box)."}}</p>{{end}}

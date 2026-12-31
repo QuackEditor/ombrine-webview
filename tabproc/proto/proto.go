@@ -120,7 +120,9 @@ const (
 	KBlob
 	KTranslateChanged
 	KBlobDocument
-	KRTC // browser-owned ICE service
+	KRTC        // browser-owned ICE service
+	KInspectDOM // call: bounded read-only DOM snapshot, selector or context menu ref
+	KMarkDOM    // notify: highlight or clear a DOM node
 )
 
 // Command ops (KCommand).
