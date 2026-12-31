@@ -29,6 +29,26 @@ func (ds *docState) inWidget() bool {
 	return false
 }
 
+// offlineApp reports whether this is an installed offline app's own
+// document. Use the profile loader's record, never a URL alone. Isolated
+// tab processes lack the profile's acceleration preferences and stay on
+// their existing policy until those settings can be propagated.
+func (ds *docState) offlineApp() bool {
+	if ds.p.cfg.Profile == nil || ds.org.IsOpaque() || ds.org.Scheme() != widgetid.Scheme {
+		return false
+	}
+	top := ds.topDoc()
+	if top.url == nil || top.url.Scheme != widgetid.Scheme || !top.org.SameOrigin(ds.org) || top.ipage != nil || top.viewSource || top.pdf != nil {
+		return false
+	}
+	l := ds.p.cfg.Loader
+	if l == nil || l.Widgets == nil {
+		return false
+	}
+	info, ok := l.Widgets(ds.org.Serialize())
+	return ok && !info.Online
+}
+
 // sameWidget reports whether initiator is a document of the widget u
 // belongs to (both app://<id> of the same id, valid).
 func sameWidget(initiator, u *url.URL) bool {

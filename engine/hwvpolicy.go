@@ -22,7 +22,8 @@ import (
 // Hardware video policy (owner decision 2026-12-24): hardware and OS
 // video decoders and encoders (VA-API, V4L2, Media Foundation,
 // VideoToolbox: GPU drivers and OS codecs parsing untrusted video) are
-// allowed by default only on the sites that need them most; elsewhere
+// allowed by default on selected sites. Installed offline apps also get
+// platform decoding, subject to settings and availability. Elsewhere
 // the pure-Go decoders (VP8, VP9, AV1) and the Go VP8 encoder run. This
 // limits the attack surface while the sandboxed media helper is not
 // everywhere yet.
@@ -487,6 +488,12 @@ func (ds *docState) hwVideoAllowed() bool {
 	if ds == nil || ds.p == nil || ds.hwvInternal() {
 		return false
 	}
+	if ds.offlineApp() {
+		if v, ok := HWVideoEnvOverride(); ok {
+			return v != "off"
+		}
+		return hwvDecide(HWVideoModeOf(ds.p.gpuGlobalPrefs()), HWVideoPermission(ds.p.prefStore(), ds.org.Serialize()), true)
+	}
 	return hwvAllowed(ds.p.gpuGlobalPrefs(), ds.p.prefStore(), ds.hwvHost(), ds.jsSite)
 }
 
@@ -498,6 +505,17 @@ func (h webHost) HardwareVideoAllowed() bool {
 		ds.p.hwv.top.Store(ds.topDoc())
 	}
 	return v
+}
+
+// HardwareVideoEncodingAllowed retains the ordinary site policy for
+// encoders. Offline app acceleration grants decoding only.
+func (h webHost) HardwareVideoEncodingAllowed() bool {
+	ds := h.ds
+	if ds == nil || ds.p == nil || ds.hwvInternal() {
+		return false
+	}
+	ds.p.hwv.top.Store(ds.topDoc())
+	return hwvAllowed(ds.p.gpuGlobalPrefs(), ds.p.prefStore(), ds.hwvHost(), ds.jsSite)
 }
 
 // HWVideoPrompt is the "needs hardware decoding" prompt for the UI

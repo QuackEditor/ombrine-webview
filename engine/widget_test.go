@@ -122,3 +122,59 @@ func TestWidgetPageLoads(t *testing.T) {
 		}
 	})
 }
+
+func TestAppAccelerationDefaults(t *testing.T) {
+	t.Setenv("BROWSER_GPU", "")
+	t.Setenv("BROWSER_HWCODEC", "")
+	prof := profile.OpenInMemory()
+	s, _ := prof.Widgets()
+	for _, kind := range []widgets.Kind{widgets.Online, widgets.Offline} {
+		w, err := s.Create("Renderer", kind, nil, widgets.Made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.Apply(w.ID, widgets.Change{Write: map[string][]byte{"index.html": []byte("<p>Test")}}); err != nil {
+			t.Fatal(err)
+		}
+		tp := newTestPage(t, true, func(c *Config) { c.Profile = prof })
+		tp.load(w.ID.Origin() + "/")
+		check := func(gpu, video bool) {
+			tp.do(func(d *Doc) {
+				ds := d.ds
+				if g, v := ds.gpuAllowed(), ds.hwVideoAllowed(); g != gpu || v != video {
+					t.Errorf("%s (%s) got GPU %t video %t, want %t %t", kind, ds.jsSite, g, v, gpu, video)
+				}
+			})
+		}
+		check(kind == widgets.Offline, kind == widgets.Offline)
+		if kind == widgets.Offline {
+			tp.do(func(d *Doc) {
+				if (webHost{&host{ds: d.ds}}).HardwareVideoEncodingAllowed() {
+					t.Error("offline decoding granted encoding")
+				}
+			})
+			for _, perm := range []profile.Toggle{profile.ToggleBlock, profile.ToggleDefault} {
+				if err := SetGPUPermission(prof.PermissionPrefs(), w.ID.Origin(), perm); err != nil {
+					t.Fatal(err)
+				}
+				if err := SetHWVideoPermission(prof.PermissionPrefs(), w.ID.Origin(), perm); err != nil {
+					t.Fatal(err)
+				}
+				check(perm == profile.ToggleDefault, perm == profile.ToggleDefault)
+			}
+			t.Setenv("BROWSER_GPU", "0")
+			check(false, true)
+			t.Setenv("BROWSER_GPU", "")
+			t.Setenv("BROWSER_HWCODEC", "off")
+			check(true, false)
+			t.Setenv("BROWSER_HWCODEC", "")
+			if err := SetGPUMode(prof.Prefs(), GPUModeOff); err != nil {
+				t.Fatal(err)
+			}
+			if err := SetHWVideoMode(prof.Prefs(), HWVideoOff); err != nil {
+				t.Fatal(err)
+			}
+			check(false, false)
+		}
+	}
+}

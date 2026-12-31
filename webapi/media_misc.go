@@ -270,7 +270,12 @@ func (w *Window) installMediaCapabilities(nav *Class) {
 			return w.RejectedPromise(TypeErr("Failed to execute '%s' on 'MediaCapabilities': The configuration dictionary has neither |video| nor |audio| specified.", name))
 		}
 		supported, smooth, powerEfficient := true, true, aud != nil && vid == nil
-		noPlat := w.noPlatformVideo() // hwvideo_policy.go: per-site answers
+		var noPlat bool
+		if decoding {
+			noPlat = w.noPlatformVideo()
+		} else {
+			noPlat = w.noPlatformVideoEncoding()
+		}
 		check := func(o *js.Object, video bool) {
 			if o == nil {
 				return

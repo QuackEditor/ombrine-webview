@@ -207,7 +207,8 @@ type workerConfig struct {
 	useGPU           bool // the creator's GPU WebGL decision (webgl_gpu.go)
 	// noPlatformVideo: the creator's site may not use hardware/OS video
 	// codecs (hwvideo_policy.go; WebCodecs in the worker)
-	noPlatformVideo bool
+	noPlatformVideo         bool
+	noPlatformVideoEncoding bool
 	// canvasShared: the creating page's canvas budget (offscreen_xfer.go)
 	canvasShared *canvasShared
 	clusterID    uint64 // browsing context group identity (isolation.go)
@@ -302,7 +303,8 @@ func (w *Window) installWorker() {
 			origin: org, creatorOrigin: creator, creatorURL: w.docURL(), creatorRefURL: refURL, creatorNoRef: noRef, creatorSpace: w.addrSpace(), topURL: w.topDocURL(),
 			secure: w.secureContext(), loader: w.host.Loader(), fonts: w.host.Fonts(),
 			nb: w.netBudget(), creatorCSP: w.CSPList(), creatorRefPolicy: w.docReferrerPolicy(),
-			useGPU: w.webglGPUAllowed(), noPlatformVideo: w.noPlatformVideo(), clusterID: w.clusterID}
+			useGPU: w.webglGPUAllowed(), noPlatformVideo: w.noPlatformVideo(),
+			noPlatformVideoEncoding: w.noPlatformVideoEncoding(), clusterID: w.clusterID}
 		if w.wk == nil {
 			if top := w.topWindow(); top != nil && top.clusterID != 0 {
 				cfg.clusterID = top.clusterID

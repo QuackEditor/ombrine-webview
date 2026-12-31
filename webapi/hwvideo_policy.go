@@ -15,7 +15,7 @@ import (
 // encoder. A host without it allows them (tools, tests).
 //
 //   - HardwareVideoAllowed reports whether the window's document may use
-//     them now. Asked when a media session starts (a player, a
+//     them now. Hosts may separately restrict encoding (noPlatformVideoEncoding). Asked when a media session starts (a player, a
 //     MediaSource, a WebCodecs configure, an RTCPeerConnection codec
 //     probe) and for every capability answer (canPlayType,
 //     isTypeSupported, MediaCapabilities, isConfigSupported,
@@ -37,6 +37,19 @@ type HWVideoPolicy interface {
 func (w *Window) noPlatformVideo() bool {
 	p, ok := w.host.(HWVideoPolicy)
 	return ok && !p.HardwareVideoAllowed()
+}
+
+// noPlatformVideoEncoding lets hosts grant platform decoding separately.
+// Hosts with a single codec policy keep their previous behavior.
+func (w *Window) noPlatformVideoEncoding() bool {
+	if p, ok := w.host.(interface{ HardwareVideoEncodingAllowed() bool }); ok {
+		return !p.HardwareVideoEncodingAllowed()
+	}
+	return w.noPlatformVideo()
+}
+
+func (h *workerHost) HardwareVideoEncodingAllowed() bool {
+	return h.wk != nil && h.wk.h != nil && !h.wk.h.cfg.noPlatformVideoEncoding
 }
 
 // hwVideoNeeded forwards a playback that needs hardware video to the host

@@ -885,7 +885,7 @@ func (c *Call) wcVEncConfig(v js.Value, pfx string) *wcVEncConfig {
 	const dict = "VideoEncoderConfig"
 	d := c.wcDict(v, pfx, dict)
 	cfg := &wcVEncConfig{accel: "no-preference", alpha: "discard", bitrateMode: "variable", latencyMode: "quality",
-		noPlatform: c.W != nil && c.W.noPlatformVideo()}
+		noPlatform: c.W != nil && c.W.noPlatformVideoEncoding()}
 	// members in lexicographic order
 	if x := c.wcGet(d, "alpha"); !x.IsUndefined() {
 		cfg.alpha = c.wcEnum(x, []string{"keep", "discard"}, pfx, "alpha", dict, "AlphaOption")

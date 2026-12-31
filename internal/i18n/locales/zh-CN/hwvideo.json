@@ -5,6 +5,7 @@
   "hwvinfobar.msg_short": {"en": "Video needs hardware decoding. Allow?", "zh-CN": "视频需要硬件解码。是否允许？"},
   "hwvinfobar.label": {"en": "Hardware video", "zh-CN": "硬件视频"},
   "hwvinfobar.hint_builtin": {"en": "Allowed (built-in list)", "zh-CN": "已允许（内置列表）"},
+  "settings.hwvideo.apps": {"en": "Installed offline apps can use platform video decoding by default. Choose Off to disable it.", "zh-CN": "已安装的离线应用默认可以使用系统视频解码。选择“关闭”即可停用。"},
   "settings.hwvideo.desc": {"en": "Videos and calls can be decoded and encoded by your graphics hardware or by the operating system. That is fast and saves battery, but the hardware drivers and system codecs then read video sent by the site, which gives an attack more ways in. By default only the sites below, which need it most, use hardware video; other sites get the browser's own decoders (VP8, VP9, AV1). If a site's video only plays with hardware decoding, the browser asks once.", "zh-CN": "视频和通话可由您的图形硬件或操作系统进行解码和编码。这样速度更快且更省电，但硬件驱动程序和系统编解码器会读取网站发送的视频，从而增加潜在攻击面。默认情况下，仅下方最需要的网站使用硬件视频；其他网站使用浏览器自带的解码器（VP8、VP9、AV1）。如果某个网站的视频只能通过硬件解码播放，浏览器会询问一次。"},
   "settings.hwvideo.off": {"en": "Off: never use hardware video", "zh-CN": "关闭：从不使用硬件视频"},
   "settings.hwvideo.sites_mode": {"en": "Allowed sites: the list below and the sites you allow (recommended)", "zh-CN": "允许的网站：下方列表和您允许的网站（推荐）"},

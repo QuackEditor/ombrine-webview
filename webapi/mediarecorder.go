@@ -117,7 +117,7 @@ func (w *Window) installMediaRecorder() {
 		if len(c.Args) < 1 {
 			c.TypeError("Failed to execute 'isTypeSupported' on 'MediaRecorder': 1 argument required, but only 0 present.")
 		}
-		return Bool(recorder.IsTypeSupportedFor(c.Str(0), w.noPlatformVideo()))
+		return Bool(recorder.IsTypeSupportedFor(c.Str(0), w.noPlatformVideoEncoding()))
 	})
 	mr.Getter("stream", func(c *Call) js.Value { return h(c).stream.obj.Value() })
 	mr.Getter("mimeType", func(c *Call) js.Value { return Str(h(c).mime) })
@@ -231,7 +231,7 @@ func (w *Window) parseRecorderOptions(c *Call, m *mediaRecorderObj, v js.Value, 
 		}
 		m.kfDur = time.Duration(min(d, 1e9)) * time.Millisecond
 	}
-	spec, ok := recorder.ParseFor(mime, w.noPlatformVideo())
+	spec, ok := recorder.ParseFor(mime, w.noPlatformVideoEncoding())
 	if !ok {
 		c.DOMError("NotSupportedError", pfx+"Failed to initialize native MediaRecorder the type provided ("+mime+") is not supported.")
 	}
@@ -289,7 +289,7 @@ func (m *mediaRecorderObj) start(c *Call, timeslice time.Duration) {
 	w := m.w
 	cfg := recorder.Config{Format: f, AudioBitrate: m.audioBps, VideoBitrate: m.videoBps, ConstantAudioBitrate: m.constant,
 		KeyFrameInterval: m.kfDur, KeyFrameCount: m.kfCount, Timeslice: timeslice, Done: w.ctx.Done(),
-		NoPlatformVideo: w.noPlatformVideo()}
+		NoPlatformVideo: w.noPlatformVideoEncoding()}
 	r, err := recorder.Start(m.stream.s, cfg, func(ev recorder.Event) {
 		w.Post("mediarecorder", func() { m.handle(s, ev) })
 	})

@@ -21,7 +21,7 @@ import (
 
 var hwvSettingsT = lazyTemplate(func() *htmltemplate.Template {
 	return htmltemplate.Must(htmltemplate.New("hwv").Funcs(i18n.Funcs()).Parse(`
-{{define "s-hwvideo"}}<p class="desc">{{T "settings.hwvideo.desc" "Videos and calls can be decoded and encoded by your graphics hardware or by the operating system. That is fast and saves battery, but the hardware drivers and system codecs then read video sent by the site, which gives an attack more ways in. By default only the sites below, which need it most, use hardware video; other sites get the browser's own decoders (VP8, VP9, AV1). If a site's video only plays with hardware decoding, the browser asks once."}}</p>
+{{define "s-hwvideo"}}<p class="desc">{{T "settings.hwvideo.desc" "Videos and calls can be decoded and encoded by your graphics hardware or by the operating system. That is fast and saves battery, but the hardware drivers and system codecs then read video sent by the site, which gives an attack more ways in. By default only the sites below, which need it most, use hardware video; other sites get the browser's own decoders (VP8, VP9, AV1). If a site's video only plays with hardware decoding, the browser asks once."}} {{T "settings.hwvideo.apps" "Installed offline apps can use platform video decoding by default. Choose Off to disable it."}}</p>
 {{if .Env}}<p class="note">{{.Env}}</p>{{end}}
 <form action="about:settings" method="get" data-apply="change" id="hwv-mode">{{.C.Hidden}}<input type="hidden" name="op" value="mode">
 <label><input type="radio" name="mode" value="off"{{if eq .Mode "off"}} checked{{end}}> {{T "settings.hwvideo.off" "Off: never use hardware video"}}</label>
