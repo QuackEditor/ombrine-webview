@@ -20,6 +20,7 @@ import (
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/sandbox"
+	"browser/profile/idb"
 	"browser/tabproc"
 	"browser/tabproc/broker"
 	"browser/tabproc/frames"
@@ -84,15 +85,16 @@ type navToken struct {
 const maxNavTokens = 16
 
 type tab struct {
-	artwork  image.Image // the media session's, last sent (page goroutine; artwork.go)
-	shm      []byte
-	mux      *wire.Mux
-	muxReady chan struct{} // closed once mux is set (handle waits for it)
-	kick     chan struct{}
-	stop     chan struct{}
-	names    chan string    // KProcName, for the main goroutine
-	perm     perms          // perm.go
-	capture  *remoteCapture // capture.go
+	artwork   image.Image // the media session's, last sent (page goroutine; artwork.go)
+	shm       []byte
+	mux       *wire.Mux
+	muxReady  chan struct{} // closed once mux is set (handle waits for it)
+	kick      chan struct{}
+	stop      chan struct{}
+	names     chan string    // KProcName, for the main goroutine
+	perm      perms          // perm.go
+	capture   *remoteCapture // capture.go
+	storageMu sync.Mutex     // The host assembles one app storage request at a time across all documents.
 
 	mu         sync.Mutex
 	page       *engine.Page
@@ -309,7 +311,34 @@ func (t *tab) start(in proto.Init) error {
 	setZone(in.Zone) // zone.go: before the page's first Date
 	t.producer = frames.NewProducer(t.shm, in.Layout)
 	loader := &netload.Loader{Remote: &remote{t: t}}
-	t.page = engine.NewPage(engine.Config{
+	if in.Widget != "" {
+		info := netload.WidgetInfo{Online: in.Online, Servers: strings.Split(in.Servers, "\n")}
+		loader.Widgets = func(o string) (netload.WidgetInfo, bool) { return info, o == "app://"+in.Widget }
+	}
+	var area func(uint64) engine.StorageArea
+	var db func(uint64) *idb.Factory
+	if in.Widget != "" {
+		db = func(client uint64) *idb.Factory {
+			if in.Online {
+				return nil
+			}
+			a := widgetStorage{t, client}
+			data, ok := a.call(proto.StorageSnapshot, "", "")
+			if !ok {
+				return nil
+			}
+			return idb.NewReplica([]byte(data), func(name string, batch []byte) bool {
+				op := byte(proto.StorageCommit)
+				if batch == nil {
+					op = proto.StorageDeleteDB
+				}
+				_, ok := a.call(op, name, string(batch))
+				return ok
+			})
+		}
+		area = func(client uint64) engine.StorageArea { return widgetStorage{t, client} }
+	}
+	t.page = engine.NewPage(engine.Config{WidgetStorage: area, WidgetDatabase: db,
 		Width: in.W, Height: in.H, DPR: in.DPR,
 		Loader: loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
 		MobileViewport: in.MobileViewport, PhoneUI: in.PhoneUI,

@@ -53,3 +53,8 @@
   The browser's own autoplay gate is coarser than the engine's block
   modes (host/autoplay.go: any input since the origin changed). Not yet:
   samples in shared memory instead of 64 KiB messages.
+- Apps and games (docs/widgets.md) have dedicated processes, broker
+  policy, Web Storage and offline IndexedDB. Replace the 16 MiB
+  IndexedDB snapshot with shared browser-side transactions so a
+  concurrent writer can continue without reopening the app. Cache
+  API, online WebSockets and private app processes remain open.

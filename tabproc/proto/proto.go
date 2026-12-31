@@ -67,6 +67,7 @@ const (
 	KTouchSelection        // notify (tab to parent): TouchSelection; the touch selection's extent changed
 	KLongPressAck          // notify (tab to parent): LongPressAck, what a long press sent as input (EncodeLongPress) did
 	KContextImage          // stream call (parent to tab): a context menu ID; stream: ImageHead (8 bytes), then the RGBA rows
+	KWidgetStorage         // stream call (tab to parent): app storage operations (widget.go)
 	KAudioOutOpen          // call (tab to parent): AudioOutOpen; reply: AudioOutReady (audio.go)
 	KAudioOutData          // notify (tab to parent): AudioOutData, samples for a stream
 	KAudioOutCtl           // call (tab to parent): AudioOutCtl; reply: AudioOutState once done
@@ -232,10 +233,12 @@ const (
 // Init starts the page: viewport in device pixels, scale, scripting, and
 // the frame layout in the shared memory.
 type Init struct {
-	W, H      int
-	DPR       float64
-	Scripting bool
-	Layout    frames.Layout
+	Widget, Servers string // app ID and newline-separated approved origins
+	Online          bool
+	W, H            int
+	DPR             float64
+	Scripting       bool
+	Layout          frames.Layout
 	// Zone is the browser's IANA time zone name ("" keeps the tab's).
 	Zone string
 	// MaxTouchPoints: engine.Config.MaxTouchPoints (a touch screen).
@@ -262,6 +265,9 @@ func (m Init) Encode() []byte {
 	w.U8(uint8(min(max(m.MaxTouchPoints, 0), platform.MaxTouchPoints)))
 	w.Bool(m.MobileViewport)
 	w.Bool(m.PhoneUI)
+	w.Str(m.Widget)
+	w.Bool(m.Online)
+	w.Str(m.Servers)
 	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
 }
@@ -271,6 +277,7 @@ func DecodeInit(b []byte, shm int64) (Init, error) {
 	r := wire.NewReader(b)
 	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone), MaxTouchPoints: int(r.U8())}
 	m.MobileViewport, m.PhoneUI = r.Bool(), r.Bool()
+	m.Widget, m.Online, m.Servers = r.Str(33), r.Bool(), r.Str(8*270)
 	l, err := frames.DecodeLayout(r, shm)
 	if err != nil || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H || m.MaxTouchPoints > platform.MaxTouchPoints {
 		return Init{}, ErrBad

@@ -16,6 +16,7 @@ import (
 
 	"browser/internal/coi"
 	"browser/internal/origin"
+	"browser/internal/widgetid"
 	"browser/netload"
 )
 
@@ -235,10 +236,14 @@ type NetRequest struct {
 	Replaces DocID
 }
 type Net struct {
-	Docs   *Docs
-	Loader *netload.Loader
-	mu     sync.Mutex
-	tokens map[uint64]navGrant
+	// An app process is dedicated to one installation for its lifetime.
+	// nil is an ordinary web process and cannot receive app files.
+	app         *url.URL
+	invalidated <-chan struct{}
+	Docs        *Docs
+	Loader      *netload.Loader
+	mu          sync.Mutex
+	tokens      map[uint64]navGrant
 	// The top-level URLs this tab committed (without fragments, newest
 	// last), and until when the user's last back, forward or reload
 	// lets one of them be fetched as the browser's navigation.
@@ -268,6 +273,41 @@ func NewNet(d *Docs, l *netload.Loader) *Net {
 		d = NewDocs()
 	}
 	return &Net{Docs: d, Loader: l, tokens: make(map[uint64]navGrant)}
+}
+
+// NewWidgetNet binds a fresh broker to an installed app. There is no
+// operation to convert an existing web process to an app, or vice versa.
+func NewWidgetNet(l *netload.Loader, id widgetid.ID) (*Net, netload.WidgetInfo, error) {
+	if !id.Valid() || l == nil || l.Widgets == nil {
+		return nil, netload.WidgetInfo{}, ErrDenied
+	}
+	info, ok := l.Widgets(id.Origin())
+	if !ok {
+		return nil, netload.WidgetInfo{}, ErrDenied
+	}
+	n := NewNet(nil, l)
+	n.app = &url.URL{Scheme: widgetid.Scheme, Host: string(id), Path: "/"}
+	n.invalidated = info.Invalidated
+	return n, info, nil
+}
+
+func (n *Net) allows(u *url.URL, dest netload.Destination) bool {
+	if n.app == nil {
+		return validURL(u)
+	}
+	select {
+	case <-n.invalidated:
+		return false
+	default:
+	}
+	if u == nil || n.Loader.CheckWidget(n.app, u, dest) != nil {
+		return false
+	}
+	if u.Scheme == widgetid.Scheme {
+		parsed, err := netload.ParseURL(u.String())
+		return err == nil && parsed.String() == u.String() && u.Host == n.app.Host
+	}
+	return validURL(u)
 }
 
 // FormContentType reports whether ct is a Content-Type an HTML form
@@ -385,6 +425,9 @@ func (n *Net) CommitLocalAt(gen uint64) (DocID, error) {
 }
 
 func (n *Net) commitLocal(gen uint64) (DocID, error) {
+	if n.app != nil {
+		return 0, ErrDenied
+	}
 	n.mu.Lock()
 	if gen != 0 && gen != n.navGen {
 		n.mu.Unlock()
@@ -461,7 +504,7 @@ func (n *Net) IssueNavTokenFrom(u *url.URL, from Doc, refPolicy string) uint64 {
 }
 
 func (n *Net) issue(u *url.URL, g navGrant) uint64 {
-	if !validURL(u) || len(u.String()) > 16384 {
+	if !n.allows(u, netload.DestDocument) || n.app != nil && (g.from != nil || g.opaque) || len(u.String()) > 16384 {
 		return 0
 	}
 	n.mu.Lock()
@@ -529,7 +572,7 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 		return deny()
 	}
 	u, err := url.Parse(r.URL)
-	if err != nil || !validURL(u) {
+	if err != nil || !n.allows(u, r.Dest) {
 		return deny()
 	}
 	q.URL = u
@@ -710,6 +753,13 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 				q.Referrer, q.NoReferrer = nil, true
 			}
 		}
+	}
+	if n.app != nil {
+		// Keep the process identity on every hop, even for opaque documents.
+		q.TopLevel = copyURL(n.app)
+		q.Credentials = netload.CredentialsOmit
+		q.Referrer = nil
+		q.NoReferrer = true
 	}
 	return q, nil
 }

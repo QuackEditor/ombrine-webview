@@ -20,11 +20,13 @@ import (
 
 	"browser/internal/audible"
 	"browser/internal/ddgsearch"
+	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/helper"
 	"browser/platform/location"
 	"browser/platform/sandbox"
+	"browser/profile"
 	"browser/tabproc"
 	"browser/tabproc/broker"
 	"browser/tabproc/frames"
@@ -40,6 +42,8 @@ type Options struct {
 	W, H           int     // viewport in device pixels
 	DPR            float64 // 0: 1
 	Scripting      bool
+	WidgetProfile  *profile.Profile // profile that owns the app storage
+	Widget         widgetid.ID      // dedicate this process to this installation
 	// MaxTouchPoints > 0: the window is a touch screen (engine.Config).
 	MaxTouchPoints int
 	// MobileViewport, PhoneUI: engine.Config's.
@@ -169,10 +173,11 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
-	o    Options
-	proc *tabproc.Proc
-	mux  *wire.Mux
-	net  *broker.Net
+	storage widgetStorageState
+	o       Options
+	proc    *tabproc.Proc
+	mux     *wire.Mux
+	net     *broker.Net
 
 	frameMu  sync.Mutex
 	consumer *frames.Consumer
@@ -222,6 +227,22 @@ func Start(o Options) (*Tab, error) {
 	if o.Loader == nil || o.Loader.Remote != nil {
 		return nil, errors.New("host: need a local loader")
 	}
+	network := broker.NewNet(nil, o.Loader)
+	var info netload.WidgetInfo
+	if o.Widget != "" {
+		var err error
+		network, info, err = broker.NewWidgetNet(o.Loader, o.Widget)
+		if err != nil {
+			return nil, err
+		}
+		o.OnAuth = nil
+		o.OnOpenTab = nil
+		o.OnDownload = nil
+		o.Clipboard = nil
+		o.OnPermission = nil
+		o.Capture = nil
+		o.Location = nil
+	}
 	if o.DPR == 0 {
 		o.DPR = 1
 	}
@@ -241,10 +262,11 @@ func Start(o Options) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Tab{o: o, proc: proc, net: broker.NewNet(nil, o.Loader), waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
+	t := &Tab{o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
 	if o.Mute != nil {
 		t.audible.ShareMute(o.Mute)
 	}
+	t.storage.invalidated = info.Invalidated
 	t.clip.busy = make(chan struct{}, 1)
 	t.clip.reading = make(chan struct{}, 1)
 	t.perm.streams = make(chan struct{}, maxLocationStreams)
@@ -315,7 +337,16 @@ func Start(o Options) (*Tab, error) {
 	t.setLayout(l, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), readyTimeout)
 	defer cancel()
-	in := proto.Init{W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
+	if info.Invalidated != nil {
+		go func() {
+			select {
+			case <-info.Invalidated:
+				t.failAs(ExitClosed, broker.ErrDenied)
+			case <-proc.Done():
+			}
+		}()
+	}
+	in := proto.Init{Widget: string(o.Widget), Online: info.Online, Servers: strings.Join(info.Servers, "\n"), W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
 		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
@@ -410,6 +441,9 @@ func (t *Tab) Err() error {
 // Done is closed when the tab process has exited.
 func (t *Tab) Done() <-chan struct{} { return t.proc.Done() }
 
+// WidgetInvalidated closes when this app process's revision expires.
+func (t *Tab) WidgetInvalidated() <-chan struct{} { return t.storage.invalidated }
+
 // Kill ends the tab process (a hung or misbehaving tab); Close still
 // releases it.
 func (t *Tab) Kill() { t.failAs(ExitKilled, errors.New("host: killed")) }
@@ -446,6 +480,20 @@ func (t *Tab) Navigate(u string) error {
 	pu, err := url.Parse(u)
 	if err != nil {
 		return err
+	}
+	if t.o.Widget != "" {
+		if pu.Scheme != widgetid.Scheme || pu.Host != string(t.o.Widget) {
+			return broker.ErrDenied
+		}
+		pu, err = netload.ParseURL(u)
+		if err != nil {
+			return err
+		}
+		tok := t.net.IssueNavToken(pu)
+		if tok == 0 {
+			return broker.ErrDenied
+		}
+		return t.mux.Notify(proto.KNavigate, proto.Navigate{URL: pu.String(), Token: tok}.Encode())
 	}
 	if strings.EqualFold(pu.Scheme, "view-source") {
 		return t.viewSource(u[len("view-source:"):])
@@ -733,6 +781,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.openTab(m)
 	case proto.KDownload:
 		t.download(m)
+	case proto.KWidgetStorage:
+		t.widgetStorage(m, r)
 	case proto.KFetch:
 		if m.ID == 0 {
 			// A fetch is a stream call: as a notification it would escape
