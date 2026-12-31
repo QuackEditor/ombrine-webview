@@ -412,6 +412,7 @@ func (b *Browser) assistOpenSaved(c assistant.SavedChat) {
 	if as.dedicated && hadPreview && editor == nil {
 		as.addLocked(&chatItem{kind: chatNotice, historyHint: true, text: i18n.T("assistant_preview.history_hint", "This conversation is not linked to an available app. To update an app, open it in Apps and games and choose Edit app with AI.")})
 	}
+	as.retryPreview = nil
 	as.conv = assistant.ConversationFromTranscript(tr)
 	as.session = ""
 	as.usage = assistant.Usage{}

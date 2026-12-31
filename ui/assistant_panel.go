@@ -148,6 +148,7 @@ type assistWin struct {
 	touchedPrivate            bool // true once any turn in this chat ran from a private tab
 	usage                     assistant.Usage
 	conv                      *assistant.Conversation
+	retryPreview              *previewTurn // only while Retry is available
 	session                   string
 	cancel                    func()
 	runID                     int
@@ -874,6 +875,7 @@ func (b *Browser) assistNewChat() {
 	b.assistStop()
 	b.as.mu.Lock()
 	b.as.chat = nil
+	b.as.retryPreview = nil
 	b.as.conv = nil
 	b.as.session = ""
 	b.as.usage = assistant.Usage{}

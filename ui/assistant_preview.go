@@ -27,8 +27,12 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 	}
 	// The assistant loop invokes tools serially. Keep candidates local to
 	// this turn so a later chat cannot publish an earlier test.
-	var turn previewTurn
-	b.addPreviewTestTool(ts, rp, &turn)
+	turn := rp.preview
+	if turn == nil {
+		turn = &previewTurn{}
+	}
+	addStageTool(ts, turn)
+	b.addPreviewTestTool(ts, rp, turn)
 	ts.Add(&assistant.Tool{
 		Spec: assistant.ToolSpec{Name: "open_html_preview", Description: "Open a complete self-contained HTML/CSS/JavaScript demo or game in an isolated offline tab. Use this when the user asks to build and run a preview, instead of asking them to copy code. No network or local files.", Schema: json.RawMessage(`{"type":"object","properties":{` + projectFilesSchema + `,"name":{"type":"string","description":"Short app name"},"html":{"type":"string","description":"Complete HTML source, without Markdown fences, at most 128 KiB. Omit to open the last successful test_html_preview candidate from this turn unchanged."}},"additionalProperties":false}`)},
 		Describe: func(context.Context, json.RawMessage) assistant.Action {
@@ -57,6 +61,10 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 					return
 				}
 				prev := t.ai.draft
+				if turn.staged && in.HTML == "" && len(in.Files) == 0 {
+					result <- errors.New("test the staged files before opening by name")
+					return
+				}
 				candidate := turn.passed
 				if in.HTML != "" || len(in.Files) > 0 {
 					base := prev.project()

@@ -45,12 +45,15 @@ type LoopEvent struct {
 
 // Config configures a run of the loop.
 type Config struct {
-	Provider  Provider
-	Model     string
-	System    string
-	Tools     *ToolSet
-	MaxTokens int // per model call (0: adapter default)
-	Reasoning string
+	Provider Provider
+	Model    string
+	System   string
+	Tools    *ToolSet
+	// RetryPartialTools allows the existing bounded network retry when
+	// the UI ignores tool-start deltas. No tool runs before Stream succeeds.
+	RetryPartialTools bool
+	MaxTokens         int // per model call (0: adapter default)
+	Reasoning         string
 	// MaxIterations bounds the model calls of one user message.
 	MaxIterations int
 	// ContextTokens is the history budget (estimated tokens) sent per
@@ -249,7 +252,9 @@ func callModel(ctx context.Context, cfg *Config, req *Request) (*Response, error
 				emitted = true
 				cfg.event(LoopEvent{Kind: LoopText, Text: e.Text})
 			case EvToolStart:
-				emitted = true
+				if !cfg.RetryPartialTools {
+					emitted = true
+				}
 				cfg.event(LoopEvent{Kind: LoopToolStart, Name: e.Name})
 			case EvRetry:
 				cfg.event(LoopEvent{Kind: LoopRetry, Wait: e.Wait, Text: e.Text, Network: e.Network})

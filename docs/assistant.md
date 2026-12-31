@@ -101,6 +101,26 @@ start, pause and reset buttons. Open a preview so I can try it.”
    undo a revision in **Apps and games**. Undo restores files and tests
    while keeping local progress.
 
+### Build a game from one prompt
+
+In a new AI tab, describe the controls, objective and one observable
+result. For example, “Build an offline space shooter with enemy waves,
+touch and keyboard controls, and a saved best score. Line up the first
+target so one shot scores a hit. Test that and open the game.”
+
+For larger games, the assistant can prepare files one at a time.
+**Prepare an app file** lists each completed file in the conversation.
+Ombrine checks staged JavaScript syntax and reports missing direct file
+references before running anything. Preparing files only changes the
+in-memory draft. In Ask mode you still approve testing and opening the
+preview separately. Return to the AI tab for those steps.
+
+If the connection drops, Ombrine can retry an interrupted tool response
+before it displays answer text or executes the tool. If **Retry** appears,
+use it in the same tab to continue with the completed files and test results.
+Starting another message, closing the tab or restarting discards unfinished
+work. Chat history does not restore partially built projects.
+
 ### Test a draft before opening it
 
 In a new AI tab, try asking “Build a counter, click Add twice, check it
@@ -115,7 +135,9 @@ preview you open starts fresh.
 
 The assistant can try up to three tests per message. Each test can use
 six steps, including clicks, arrow keys, Enter, Space and short waits.
-It can check for text in the title or accessibility outline. For games
+It can check for text in the title or accessibility outline. After the last
+input it allows up to one extra second for a delayed result unless the
+model chose an explicit wait. For games
 drawn on a canvas, ask it to inspect a screenshot as well. A passing
 check only covers the behavior exercised. You still choose when to save.
 

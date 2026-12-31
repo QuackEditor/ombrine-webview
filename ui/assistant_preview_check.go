@@ -20,6 +20,7 @@ import (
 )
 
 type previewTurn struct {
+	staged   bool
 	tests    []widgets.PreviewTest
 	passed   appProject // only successful checks can be opened by name
 	last     appProject
@@ -46,14 +47,14 @@ const previewCheckSchema = `{
  "type":"object","additionalProperties":false,
  "properties":{
   ` + projectFilesSchema + `,
-  "html":{"type":"string","description":"Complete offline HTML up to 128 KiB. Omit to retest the last candidate this turn."},
+  "html":{"type":"string","description":"Complete offline HTML up to 128 KiB. Omit to test staged files or retest this turn."},
   "steps":{"type":"array","maxItems":6,"items":{"type":"object","additionalProperties":false,"properties":{
     "click":{"type":"string","description":"Unique CSS selector of a visible control"},
     "x":{"type":"integer"},"y":{"type":"integer"},
     "key":{"type":"string","description":"ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Enter or Space"},
     "wait_ms":{"type":"integer","minimum":0,"maximum":1000}
   }}},
-  "expect":{"type":"string","description":"Literal text expected in the final title or accessible outline"},
+  "expect":{"type":"string","description":"Literal text expected in the final title or accessible outline. After the last input allow up to one extra second for animation unless wait_ms was set."},
   "screenshot":{"type":"boolean","description":"Include a final viewport image if the model accepts images"}
  }
 }`
@@ -130,14 +131,16 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 				if turn.tests != nil {
 					saved = turn.tests
 				}
+				in.Files = candidate.files
 				out, err := runPreviewCheck(ctx, cfg, in)
 				if err != nil {
 					return out, err
 				}
-				if err = replayPreviewTests(ctx, cfg, saved, &out); err != nil {
+				if err = replayPreviewTests(ctx, cfg, saved, candidate.files, &out); err != nil {
 					return assistant.ToolOutput{}, err
 				}
 				if !out.IsError {
+					turn.staged = false
 					turn.passed = candidate
 					turn.tests = rememberPreviewTest(saved, in)
 				}
@@ -174,9 +177,9 @@ func rememberPreviewTest(saved []widgets.PreviewTest, in previewCheck) []widgets
 }
 
 // All replays share the tool deadline but each starts on a new page.
-func replayPreviewTests(ctx context.Context, cfg engine.Config, saved []widgets.PreviewTest, out *assistant.ToolOutput) error {
+func replayPreviewTests(ctx context.Context, cfg engine.Config, saved []widgets.PreviewTest, files map[string]string, out *assistant.ToolOutput) error {
 	for i, test := range saved {
-		in := previewCheck{Expect: test.Expect}
+		in := previewCheck{Expect: test.Expect, Files: files}
 		for _, input := range test.Steps {
 			step := previewStep{Click: input.Click, Key: input.Key, Wait: input.Wait}
 			if err := step.validate(cfg); err != nil {
@@ -215,6 +218,7 @@ func runPreviewCheck(ctx context.Context, cfg engine.Config, in previewCheck) (a
 		defer mu.Unlock()
 		if len(messages) < 6 {
 			msg = strings.ReplaceAll(msg, cfg.InlinePreviewURL, "preview.html")
+			msg = previewScriptLocations(msg, in.Files)
 			messages = append(messages, oneLine(msg, 320))
 		}
 	}
@@ -261,13 +265,27 @@ func runPreviewCheck(ctx context.Context, cfg engine.Config, in previewCheck) (a
 			case <-time.After(time.Duration(max(60, step.Wait)) * time.Millisecond):
 			}
 		}
+		// An action may start an animation (for example, a projectile
+		// in flight). Observe its result without repeating the action.
 		var state string
-		if !p.Do(ctx, func(d *engine.Doc) {
-			info := d.AgentInfo()
-			snap := d.AgentSnapshot(engine.AgentSnapshotOptions{ViewportOnly: true, MaxNodes: 100, MaxChars: 2000})
-			state = oneLine(info.Title, 120) + "\n" + snap.Text
-		}) {
-			return assistant.ToolOutput{}, errors.New("preview inspection timed out")
+		poll := i > 0 && i == len(in.Steps) && in.Expect != "" && in.Steps[i-1].Wait == 0
+		deadline := time.Now().Add(time.Second)
+		for {
+			if !p.Do(ctx, func(d *engine.Doc) {
+				info := d.AgentInfo()
+				snap := d.AgentSnapshot(engine.AgentSnapshotOptions{ViewportOnly: true, MaxNodes: 100, MaxChars: 2000})
+				state = oneLine(info.Title, 120) + "\n" + snap.Text
+			}) {
+				return assistant.ToolOutput{}, errors.New("preview inspection timed out")
+			}
+			if !poll || strings.Contains(state, in.Expect) || !time.Now().Before(deadline) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return assistant.ToolOutput{}, ctx.Err()
+			case <-time.After(60 * time.Millisecond):
+			}
 		}
 		if i > 0 && state == last {
 			fmt.Fprintf(&report, "Step %d: title and outline unchanged\n", i)

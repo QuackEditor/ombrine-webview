@@ -157,10 +157,7 @@ func (p appProject) preview() (string, error) {
 				if !ok {
 					return "", fmt.Errorf("missing project file %.256q", file)
 				}
-				if !projectBinary(file) {
-					body = base64.StdEncoding.EncodeToString([]byte(body))
-				}
-				tok.Attr[i].Val = "data:" + projectTypes[path.Ext(file)] + ";base64," + body
+				tok.Attr[i].Val = projectDataURL(file, body)
 				raw = tok.String()
 				break
 			}
@@ -170,4 +167,25 @@ func (p appProject) preview() (string, error) {
 		}
 		b.WriteString(raw)
 	}
+}
+
+func projectDataURL(file, body string) string {
+	if !projectBinary(file) {
+		body = base64.StdEncoding.EncodeToString([]byte(body))
+	}
+	return "data:" + projectTypes[path.Ext(file)] + ";base64," + body
+}
+
+// Keep filenames and line numbers in the limited console report. Otherwise
+// the first embedded script URL can fill the whole diagnostic with base64.
+func previewScriptLocations(msg string, files map[string]string) string {
+	if !strings.Contains(msg, "data:text/javascript;base64,") {
+		return msg
+	}
+	for file, body := range files {
+		if path.Ext(file) == ".js" {
+			msg = strings.ReplaceAll(msg, projectDataURL(file, body), file)
+		}
+	}
+	return msg
 }

@@ -1,4 +1,5 @@
 {
+  "assistant_preview.stage": {"en": "Prepare an app file", "es": "Preparar un archivo de la aplicación"},
   "assistant_preview.reset_tests": {"en": "Update and reset saved tests", "es": "Actualizar y restablecer las pruebas"},
   "assistant_preview.unverified": {"en": "Update without passing saved tests", "es": "Actualizar sin superar las pruebas guardadas"},
   "assistant_preview.regression": {"en": "Saved app test failed", "es": "Falló una prueba guardada"},

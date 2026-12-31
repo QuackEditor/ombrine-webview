@@ -428,3 +428,26 @@ func TestChatGPTPlanYoloKeepsConsequentialGates(t *testing.T) {
 		t.Fatalf("ran %v, asked %v", runs, asked)
 	}
 }
+
+func TestPartialToolRetry(t *testing.T) {
+	old := loopRetryWait
+	loopRetryWait = time.Millisecond
+	defer func() { loopRetryWait = old }()
+	for _, tc := range []struct {
+		enabled, text bool
+		calls         int
+	}{{true, false, 2}, {true, true, 1}, {false, false, 1}} {
+		sp := &scripted{steps: []func(*Request, func(Event)) (*Response, error){
+			func(_ *Request, emit func(Event)) (*Response, error) {
+				if tc.text {
+					emit(Event{Kind: EvText, Text: "visible"})
+				}
+				emit(Event{Kind: EvToolStart, Name: "stage_app_file"})
+				return nil, ErrStalled
+			}, say("recovered")}}
+		err := Run(ctxT(t), &Config{Provider: sp, RetryPartialTools: tc.enabled}, &Conversation{}, TextMessage(RoleUser, "build"))
+		if len(sp.reqs) != tc.calls || (err == nil) != (tc.calls == 2) {
+			t.Fatalf("%+v requests=%d error=%v", tc, len(sp.reqs), err)
+		}
+	}
+}
