@@ -321,7 +321,7 @@ func (s *RemoteServer) Call(method string, id uint64, args ...json.RawMessage) (
 	if !allowed {
 		return nil, storageipc.ErrLimit
 	}
-	if method == "Schema" || method == "CreateStore" || method == "CreateIndex" {
+	if method == "Schema" {
 		var d *database
 		switch x := v.(type) {
 		case *Conn:
@@ -331,26 +331,12 @@ func (s *RemoteServer) Call(method string, id uint64, args ...json.RawMessage) (
 		}
 		if d != nil {
 			d.f.lock()
-			n := 0
-			size := 0
+			count, size := 0, 0
 			if d.schema != nil {
-				for _, st := range d.schema.Stores {
-					n++
-					size += len(st.Name)
-					for _, p := range st.KeyPath.Paths {
-						size += len(p)
-					}
-					for _, ix := range st.Indexes {
-						n++
-						size += len(ix.Name)
-						for _, p := range ix.KeyPath.Paths {
-							size += len(p)
-						}
-					}
-				}
+				count, size = d.schema.resourceUsage()
 			}
 			d.f.unlock()
-			if n >= 1024 || size > 128<<10 {
+			if count > remoteSchemaCount || size > remoteSchemaBytes {
 				return nil, storageipc.ErrLimit
 			}
 		}

@@ -214,6 +214,10 @@ func (t *Txn) Commit(sync bool) error {
 		t.schemaDirty = true
 	}
 	if t.schemaDirty && d.schema != nil {
+		if e := t.checkSchemaGrowth(0, 0); e != nil {
+			t.abortLocked()
+			return e
+		}
 		if err := t.kvt.Put(metaKey, d.schema.marshal()); err != nil {
 			t.abortLocked()
 			return errorf("UnknownError", err.Error())
@@ -399,6 +403,9 @@ func (t *Txn) CreateStore(name string, kp KeyPath, autoIncrement bool) (*StoreMe
 	if err := t.checkVC(); err != nil {
 		return nil, err
 	}
+	if e := t.checkSchemaGrowth(1, len(name)+keyPathBytes(kp)); e != nil {
+		return nil, e
+	}
 	st, e := t.d.schema.AddStore(name, kp, autoIncrement)
 	if e != nil {
 		return nil, e
@@ -451,6 +458,11 @@ func (t *Txn) RenameStore(id int64, name string) error {
 	if err := t.checkVC(); err != nil {
 		return err
 	}
+	if st := t.d.schema.StoreByID(id); st != nil {
+		if e := t.checkSchemaGrowth(0, len(name)-len(st.Name)); e != nil {
+			return e
+		}
+	}
 	if e := t.d.schema.RenameStore(id, name); e != nil {
 		return e
 	}
@@ -472,6 +484,9 @@ func (t *Txn) CreateIndex(storeID int64, name string, kp KeyPath, unique, multiE
 	defer f.unlock()
 	if err := t.checkVC(); err != nil {
 		return nil, err
+	}
+	if e := t.checkSchemaGrowth(1, len(name)+keyPathBytes(kp)); e != nil {
+		return nil, e
 	}
 	st, ix, e := t.d.schema.AddIndex(storeID, name, kp, unique, multiEntry)
 	if e != nil {
@@ -523,6 +538,13 @@ func (t *Txn) RenameIndex(storeID, indexID int64, name string) error {
 	if err := t.checkVC(); err != nil {
 		return err
 	}
+	if st := t.d.schema.StoreByID(storeID); st != nil {
+		if ix := st.IndexByID(indexID); ix != nil {
+			if e := t.checkSchemaGrowth(0, len(name)-len(ix.Name)); e != nil {
+				return e
+			}
+		}
+	}
 	if e := t.d.schema.RenameIndex(storeID, indexID, name); e != nil {
 		return e
 	}
@@ -537,4 +559,41 @@ func (t *Txn) setRemoteMemoryBudget(b *atomic.Int64) {
 	if t.kvt != nil {
 		t.kvt.SetMemoryBudget(b)
 	}
+}
+
+const remoteSchemaCount = 1024
+const remoteSchemaBytes = 128 << 10
+
+func keyPathBytes(kp KeyPath) int {
+	n := 0
+	for _, p := range kp.Paths {
+		n += len(p)
+	}
+	return n
+}
+
+func (s *Schema) resourceUsage() (count, size int) {
+	for _, st := range s.Stores {
+		count++
+		size += len(st.Name) + keyPathBytes(st.KeyPath)
+		for _, ix := range st.Indexes {
+			count++
+			size += len(ix.Name) + keyPathBytes(ix.KeyPath)
+		}
+	}
+	return
+}
+
+// Called under the factory lock before applying a remote schema mutation,
+// and again before serializing metadata at commit. Deltas describe the
+// resulting schema, including the proposed name and key paths.
+func (t *Txn) checkSchemaGrowth(countDelta, sizeDelta int) *Error {
+	if t.readLimit == 0 {
+		return nil
+	}
+	n, size := t.d.schema.resourceUsage()
+	if n+countDelta > remoteSchemaCount || size+sizeDelta > remoteSchemaBytes {
+		return errorf("QuotaExceededError", "Database schema limit exceeded")
+	}
+	return nil
 }

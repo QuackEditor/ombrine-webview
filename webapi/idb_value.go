@@ -567,8 +567,10 @@ const (
 )
 
 type keyBudget struct {
-	elems int
-	bytes int
+	elems   int
+	bytes   int
+	reserve func(int) bool
+	failed  bool
 }
 
 func newKeyBudget() *keyBudget {
@@ -578,7 +580,15 @@ func newKeyBudget() *keyBudget {
 func (b *keyBudget) take(nbytes int) bool {
 	b.elems--
 	b.bytes -= nbytes
-	return b.elems >= 0 && b.bytes >= 0
+	if b.elems < 0 || b.bytes < 0 {
+		b.failed = true
+		return false
+	}
+	if b.reserve != nil && !b.reserve(nbytes+256) {
+		b.failed = true
+		return false
+	}
+	return true
 }
 
 // svToKey implements "convert a value to a key" on a cloned value.
@@ -608,7 +618,7 @@ func svToKey(s *sval, seen map[*sval]bool, depth int, b *keyBudget) (idb.Key, bo
 				n++
 			}
 		}
-		if b.bytes -= n * 2; b.bytes < 0 {
+		if !b.take(n * 2) {
 			return idb.Key{}, false
 		}
 		u := make([]uint16, 0, n)
@@ -622,7 +632,7 @@ func svToKey(s *sval, seen map[*sval]bool, depth int, b *keyBudget) (idb.Key, bo
 		}
 		return idb.DateKey(s.f), true
 	case svBuffer:
-		if b.bytes -= len(s.bytes); b.bytes < 0 {
+		if !b.take(len(s.bytes)) {
 			return idb.Key{}, false
 		}
 		return idb.BinaryKey(bytes.Clone(s.bytes)), true
@@ -634,7 +644,7 @@ func svToKey(s *sval, seen map[*sval]bool, depth int, b *keyBudget) (idb.Key, bo
 		if s.off < 0 || n < 0 || s.off+n > len(s.buf.bytes) {
 			return idb.Key{}, false
 		}
-		if b.bytes -= n; b.bytes < 0 {
+		if !b.take(n) {
 			return idb.Key{}, false
 		}
 		return idb.BinaryKey(bytes.Clone(s.buf.bytes[s.off : s.off+n])), true
@@ -706,7 +716,10 @@ func viewElemSize(name string) int {
 // (multiEntry: "convert a value to a multiEntry key"). ok is false for
 // failure (a path step missing); valid false for an invalid key.
 func extractKey(s *sval, kp idb.KeyPath, multiEntry bool) (k idb.Key, ok, valid bool) {
-	budget := newKeyBudget()
+	return extractKeyBudget(s, kp, multiEntry, newKeyBudget())
+}
+
+func extractKeyBudget(s *sval, kp idb.KeyPath, multiEntry bool, budget *keyBudget) (k idb.Key, ok, valid bool) {
 	if kp.IsArray() {
 		arr := make([]idb.Key, 0, len(kp.Paths))
 		for _, p := range kp.Paths {
@@ -859,22 +872,40 @@ func keyToSval(k idb.Key) *sval {
 type idbCodec struct{}
 
 func (idbCodec) ExtractKeys(value []byte, kp idb.KeyPath, multiEntry bool) []idb.Key {
-	s, err := decodeSval(value)
-	if err != nil {
-		return nil
-	}
-	k, ok, valid := extractKey(s, kp, multiEntry)
-	if !ok || !valid {
-		return nil
-	}
-	if multiEntry && k.Type == idb.KeyArray && !kp.IsArray() {
-		// the members (extractKey already dropped invalid ones and
-		// duplicates) unless the value itself was not an array
-		if v, _ := evalKeyPathString(s, kp.Paths[0]); v != nil && v.kind == svArray {
-			return k.Arr
+	keys, _ := (idbCodec{}).NewKeyExtractor(nil)(value, kp, multiEntry)
+	return keys
+}
+
+func (idbCodec) NewKeyExtractor(reserve func(int) bool) func([]byte, idb.KeyPath, bool) ([]idb.Key, error) {
+	var cached []byte
+	var s *sval
+	var err error
+	budget := newKeyBudget()
+	budget.reserve = reserve
+	return func(value []byte, kp idb.KeyPath, multiEntry bool) ([]idb.Key, error) {
+		if s == nil || !bytes.Equal(cached, value) {
+			s, err = decodeSval(value)
+			cached = value
 		}
+		if err != nil {
+			return nil, nil
+		}
+		k, ok, valid := extractKeyBudget(s, kp, multiEntry, budget)
+		if budget.failed || budget.bytes <= 0 || budget.elems <= 0 {
+			return nil, &idb.Error{Name: "QuotaExceededError", Message: "Index key extraction budget exceeded"}
+		}
+		if !ok || !valid {
+			return nil, nil
+		}
+		if multiEntry && k.Type == idb.KeyArray && !kp.IsArray() {
+			// the members (extractKey already dropped invalid ones and
+			// duplicates) unless the value itself was not an array
+			if v, _ := evalKeyPathString(s, kp.Paths[0]); v != nil && v.kind == svArray {
+				return k.Arr, nil
+			}
+		}
+		return []idb.Key{k}, nil
 	}
-	return []idb.Key{k}
 }
 
 func (idbCodec) InjectKey(value []byte, kp idb.KeyPath, key idb.Key) ([]byte, error) {

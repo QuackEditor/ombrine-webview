@@ -49,3 +49,39 @@ func TestSharedTransactionMemoryBudget(t *testing.T) {
 		t.Fatal("failed range delete changed data")
 	}
 }
+
+func TestSavepointRestoresMemoryBudget(t *testing.T) {
+	s := OpenMemory(Options{})
+	defer s.Close()
+	var budget atomic.Int64
+	tx := s.Begin()
+	tx.SetMemoryBudget(&budget)
+	if e := tx.Put([]byte("before"), []byte("v")); e != nil {
+		t.Fatal(e)
+	}
+	before := budget.Load()
+	sp := tx.Savepoint()
+	if e := tx.Put([]byte("after"), []byte("v")); e != nil {
+		t.Fatal(e)
+	}
+	// Exhaust the shared budget without a large allocation.
+	external := int64(32<<20) - budget.Load()
+	budget.Add(external)
+	if e := tx.Put([]byte("fail"), []byte("v")); e != ErrTxnTooLarge {
+		t.Fatal(e)
+	}
+	budget.Add(-external)
+	tx.Restore(sp)
+	if budget.Load() != before {
+		t.Fatal("rollback leaked charge", budget.Load(), before)
+	}
+	if e := tx.Put([]byte("retry"), []byte("v")); e != nil {
+		t.Fatal("sticky budget error", e)
+	}
+	if e := tx.Commit(false); e != nil {
+		t.Fatal(e)
+	}
+	if budget.Load() != 0 {
+		t.Fatal("commit leaked charge", budget.Load())
+	}
+}

@@ -214,17 +214,56 @@ func (t *Txn) Put(storeID int64, value []byte, key *Key, noOverwrite bool) (Key,
 	if exists && noOverwrite {
 		return Key{}, errorf("ConstraintError", "Key already exists in the object store.")
 	}
+	// Derived keys are transient staging, charged before copying or encoding.
+	var staged int64
+	defer func() {
+		if t.memoryBudget != nil {
+			t.memoryBudget.Add(-staged)
+		}
+	}()
+	reserve := func(n int) bool {
+		if t.memoryBudget != nil {
+			if t.memoryBudget.Add(int64(n)) > 32<<20 {
+				t.memoryBudget.Add(-int64(n))
+				return false
+			}
+			staged += int64(n)
+		}
+		return true
+	}
+	extract := func(value []byte, kp KeyPath, multi bool) ([]Key, error) {
+		if t.conn.codec == nil {
+			return nil, nil
+		}
+		return t.conn.codec.ExtractKeys(value, kp, multi), nil
+	}
+	if c, ok := t.conn.codec.(BudgetCodec); ok {
+		extract = c.NewKeyExtractor(reserve)
+	}
 	var newIdxKeys [][]byte
 	for _, ix := range st.Indexes {
-		keys := t.indexKeys(ix, value)
+		keys, e := extract(value, ix.KeyPath, ix.MultiEntry)
+		if e != nil {
+			return Key{}, e
+		}
 		for _, ik := range keys {
 			if !ik.Valid() {
 				continue
 			}
-			ek := indexEntry(ix.ID, ik, k)
-			if len(ek) > kv.MaxKeySize {
+			n := 9 + ik.EncodedLen() + k.EncodedLen()
+			if n > kv.MaxKeySize {
 				return Key{}, errorf("DataError", "The index key is too large.")
 			}
+			charge := n + 256
+			if ix.Unique {
+				// Conflict checking also encodes a prefix and copies/decodes the
+				// existing entry. Reserve that scratch space before the lookup.
+				charge += 7 * n
+			}
+			if !reserve(charge) {
+				return Key{}, errorf("QuotaExceededError", "Index key staging limit")
+			}
+			ek := k.AppendEncode(ik.AppendEncode(append(make([]byte, 0, n), indexPrefix(ix.ID)...)))
 			if ix.Unique && t.uniqueConflict(ix, ik, k) {
 				return Key{}, errorf("ConstraintError", "Unable to add key to index '"+ix.Name+"': at least one key does not satisfy the uniqueness requirements.")
 			}
@@ -243,7 +282,21 @@ func (t *Txn) Put(storeID int64, value []byte, key *Key, noOverwrite bool) (Key,
 		return Key{}, errorf("DataError", "The value is too large to be stored: "+e.Error())
 	}
 	if exists {
-		t.removeIndexEntries(st, k, old)
+		for _, ix := range st.Indexes {
+			keys, e := extract(old, ix.KeyPath, ix.MultiEntry)
+			if e != nil {
+				t.kvt.Restore(sp)
+				return Key{}, e
+			}
+			for _, ik := range keys {
+				n := 9 + ik.EncodedLen() + k.EncodedLen()
+				if n > kv.MaxKeySize || !reserve(n+256) {
+					t.kvt.Restore(sp)
+					return Key{}, errorf("QuotaExceededError", "Index cleanup staging limit")
+				}
+				t.kvt.Delete(k.AppendEncode(ik.AppendEncode(append(make([]byte, 0, n), indexPrefix(ix.ID)...))))
+			}
+		}
 	}
 	for _, ek := range newIdxKeys {
 		if e := t.kvt.Put(ek, nil); e != nil {

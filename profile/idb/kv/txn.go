@@ -282,18 +282,20 @@ func (t *Txn) HasPut() bool {
 // Savepoint records the transaction's state so partial multi-key mutations can
 // be undone atomically via Restore without aborting the whole transaction.
 type Savepoint struct {
-	ops    int
-	undo   int
-	size   int64
-	delta  int64
-	putOps int
+	memoryBytes int64
+	memoryErr   error
+	ops         int
+	undo        int
+	size        int64
+	delta       int64
+	putOps      int
 }
 
 // Savepoint returns a mark that Restore can roll back to.
 func (t *Txn) Savepoint() Savepoint {
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
-	return Savepoint{ops: len(t.ops), undo: len(t.undo), size: t.size, delta: t.delta, putOps: t.putOps}
+	return Savepoint{memoryBytes: t.memoryBytes, memoryErr: t.memoryErr, ops: len(t.ops), undo: len(t.undo), size: t.size, delta: t.delta, putOps: t.putOps}
 }
 
 // Restore undoes every operation recorded after sp.
@@ -320,6 +322,11 @@ func (t *Txn) Restore(sp Savepoint) {
 	t.size = sp.size
 	t.delta = sp.delta
 	t.putOps = sp.putOps
+	if t.memory != nil {
+		t.memory.Add(sp.memoryBytes - t.memoryBytes)
+	}
+	t.memoryBytes = sp.memoryBytes
+	t.memoryErr = sp.memoryErr
 }
 
 // finish releases the transaction. Caller holds s.mu.

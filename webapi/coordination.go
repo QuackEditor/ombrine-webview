@@ -256,6 +256,15 @@ func (storageIPCCodec) ExtractKeys(v []byte, k idb.KeyPath, m bool) []idb.Key {
 	}
 	return (idbCodec{}).ExtractKeys(v, k, m)
 }
+func (storageIPCCodec) NewKeyExtractor(reserve func(int) bool) func([]byte, idb.KeyPath, bool) ([]idb.Key, error) {
+	extract := (idbCodec{}).NewKeyExtractor(reserve)
+	return func(v []byte, k idb.KeyPath, m bool) ([]idb.Key, error) {
+		if e := ValidateStorageIPC(v); e != nil {
+			return nil, e
+		}
+		return extract(v, k, m)
+	}
+}
 func (storageIPCCodec) InjectKey(v []byte, k idb.KeyPath, key idb.Key) ([]byte, error) {
 	if e := ValidateStorageIPC(v); e != nil {
 		return nil, e
