@@ -16,13 +16,16 @@ const svgSpritePage = `<!DOCTYPE html><style>.ic{width:40px;height:40px} .blue p
 <linearGradient id=g><stop id=s0 offset=0 stop-color=red /><stop offset=1 stop-color=yellow /></linearGradient>
 <linearGradient id=g2 href="#g" x2="0.5" />
 <marker id=m markerWidth=4 markerHeight=4 refX=2 refY=2><circle id=mc cx=2 cy=2 r=2 fill=green /></marker>
+<clipPath id=cp><rect id=cr width=5 height=5 /></clipPath>
+<mask id=mk><rect id=mr width=10 height=10 fill=white /></mask>
 </defs>
 <symbol id=icon viewBox="0 0 10 10"><path id=ip d="M1 1h8v8h-8z" fill="url(#g2)" /></symbol>
 <symbol id=icon2 viewBox="0 0 10 10"><use href="#icon" /><circle id=c2 cx=5 cy=5 r=2 fill=navy /></symbol>
 </svg>
 <div id=d><svg class=ic id=a><use href="#icon" /></svg>
 <svg class=ic id=b><use id=u href="#icon2" /></svg>
-<svg class=ic id=c viewBox="0 0 10 10"><polyline points="1,1 5,9 9,1" stroke=black fill=none marker-mid="url(#m)" /></svg></div>`
+<svg class=ic id=c viewBox="0 0 10 10"><polyline points="1,1 5,9 9,1" stroke=black fill=none marker-mid="url(#m)" /></svg>
+<svg class=ic id=e viewBox="0 0 10 10"><g clip-path="url(#cp)" mask="url(#mk)"><rect width=10 height=10 fill=red /></g></svg></div>`
 
 // Inline SVG icons that use same-document sprites get signatures that
 // stay the same while nothing changes and follow the referenced content
@@ -42,6 +45,9 @@ func TestSVGSigFollowsReferences(t *testing.T) {
 		{"nested use", func(doc *dom.Document) { doc.GetElementByID("c2").SetAttribute("fill", "orange") }, []string{"b"}},
 		{"use target", func(doc *dom.Document) { doc.GetElementByID("u").SetAttribute("href", "#icon") }, []string{"b"}},
 		{"marker", func(doc *dom.Document) { doc.GetElementByID("mc").SetAttribute("fill", "purple") }, []string{"c"}},
+		{"path display", func(doc *dom.Document) { doc.GetElementByID("ip").SetAttribute("style", "display:none") }, []string{"a", "b"}},
+		{"clip path", func(doc *dom.Document) { doc.GetElementByID("cr").SetAttribute("width", "6") }, []string{"d"}},
+		{"mask", func(doc *dom.Document) { doc.GetElementByID("mr").SetAttribute("fill", "gray") }, []string{"d"}},
 		{"new child", func(doc *dom.Document) {
 			c, _ := doc.CreateElementNS(dom.NamespaceSVG, "circle")
 			c.SetAttribute("r", "3")
@@ -69,8 +75,8 @@ func TestSVGSigFollowsReferences(t *testing.T) {
 			return out
 		}
 		s0 := sigs(tr)
-		if len(s0) != 3 {
-			t.Fatalf("%s: icons %v, want a, b and c", m.name, s0)
+		if len(s0) != 4 {
+			t.Fatalf("%s: icons %v, want a, b, c and d", m.name, s0)
 		}
 		m.f(doc)
 		ntr := Relayout(tr, doc, r, resource.Null{}, vp)
@@ -95,6 +101,21 @@ func TestSVGFragment(t *testing.T) {
 		got, ok := svgFragment(u)
 		if ok != (want != "") || got != want {
 			t.Errorf("svgFragment(%q) = %q, %v; want %q", u, got, ok, want)
+		}
+	}
+}
+
+func TestSVGDocRef(t *testing.T) {
+	doc := html.ParseString(`<!DOCTYPE html><p>x`, html.ParseOptions{})
+	doc.URL = "https://example.com/watch?v=1#t"
+	for u, want := range map[string]string{
+		"https://example.com/watch?v=1#cp": "#cp",
+		"https://example.com/other#cp":     "https://example.com/other#cp",
+		"#cp":                              "#cp",
+		"https://example.com/watch?v=1":    "https://example.com/watch?v=1",
+	} {
+		if got := svgDocRef(doc, u); got != want {
+			t.Errorf("svgDocRef(%q) = %q, want %q", u, got, want)
 		}
 	}
 }

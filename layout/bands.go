@@ -1313,7 +1313,8 @@ type VolatileRect struct {
 	// state is known to the tree (form controls: value, checkedness,
 	// attributes, label): while an item keeps its rectangle and
 	// signature its pixels do not change. 0: unknown (canvas bitmaps,
-	// frame documents, inline SVG), repaint whenever it may have changed.
+	// frame documents and inline SVG the tree or its provider cannot
+	// summarise), repaint whenever it may have changed.
 	Sig uint64
 }
 
@@ -1354,6 +1355,41 @@ type FrameStateProvider interface {
 	FrameState(n *dom.Node) uint64
 }
 
+// CanvasStateProvider is optionally implemented by a resource provider
+// whose Canvas bitmaps can be versioned: CanvasState changes whenever the
+// bitmap of canvas element n may have changed (0: unknown, repaint
+// whenever the canvas may have changed).
+type CanvasStateProvider interface {
+	CanvasState(n *dom.Node) uint64
+}
+
+// canvasSig is volatileSig for a canvas element: its item's hash with the
+// element and the provider's state of its bitmap, or 0. A canvas drawn
+// once (or rarely) then keeps its pixels while the page lays out again
+// every frame.
+func (t *Tree) canvasSig(it *ditem, gen int) uint64 {
+	cp, ok := t.res.(CanvasStateProvider)
+	if !ok {
+		return 0
+	}
+	st := cp.CanvasState(it.box.Node)
+	if st == 0 {
+		return 0
+	}
+	if t.styleHashes == nil {
+		t.styleHashes = map[*css.ComputedStyle]uint64{}
+	}
+	var h hasher
+	h.reset()
+	t.hashItem(&h, it, gen)
+	h.wu(identity(it.box.Node))
+	h.wu(st)
+	if v := h.Sum64(); v != 0 {
+		return v
+	}
+	return 1
+}
+
 // frameSig is volatileSig for a frame element: its item's hash with the
 // provider's state of the nested document, or 0.
 func (t *Tree) frameSig(it *ditem, gen int) uint64 {
@@ -1386,11 +1422,11 @@ func (t *Tree) frameSig(it *ditem, gen int) uint64 {
 // element subtree with the resolver's styles, so a signature of the
 // nodes, attributes, text and computed style objects (immutable) covers
 // it. Same-document references (<use href="#icon">, fill="url(#grad)",
-// gradient and pattern hrefs, markers) are followed: the referenced
-// subtrees are part of the signature (sprite icons). Anything else that
-// refers outside the document or animates without changing the DOM
-// (SMIL), masks, clip paths and filters by reference, and large subtrees
-// get 0.
+// gradient and pattern hrefs, markers, clip-path and mask) are
+// followed: the referenced subtrees are part of the signature (sprite
+// icons; Lottie animations clip every layer). Anything else that refers
+// outside the document or animates without changing the DOM (SMIL),
+// filters by reference, and large subtrees get 0.
 func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 	root := it.box.Node
 	if t.r == nil || root == nil || root.Namespace != dom.NamespaceSVG {
@@ -1461,8 +1497,20 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 				}
 				if n != root {
 					cs := t.r.Style(n)
-					if cs != nil && (cs.ClipPath.Kind == css.ShapeURL || cs.MaskLayers() != nil) {
+					if cs != nil && cs.ClipPath.Kind == css.ShapeURL && !follow(svgDocRef(doc, cs.ClipPath.URL)) {
 						return 0
+					}
+					if cs != nil && cs.MaskLayers() != nil {
+						// <mask> elements of the document only (what
+						// the renderer resolves: svg maskURL)
+						for _, im := range cs.MaskImage {
+							if im == nil {
+								continue
+							}
+							if u, ok := im.(*css.URLImage); !ok || !follow(svgDocRef(doc, u.URL)) {
+								return 0
+							}
+						}
 					}
 					if cs != nil {
 						for _, ref := range [...]string{svgPaintRef(cs.Fill), svgPaintRef(cs.Stroke), cs.MarkerStart, cs.MarkerMid, cs.MarkerEnd} {
@@ -1515,6 +1563,32 @@ func svgPaintRef(p css.Paint) string {
 	return p.URL
 }
 
+// svgDocRef returns the computed (resolved) reference u as "#id" when it
+// names an element of doc, as the SVG renderer resolves it (svg
+// fragmentID: the document's URL or base URL, without fragment, before
+// the "#"); else u unchanged.
+func svgDocRef(doc *dom.Document, u string) string {
+	i := strings.IndexByte(u, '#')
+	if i <= 0 || doc == nil {
+		return u
+	}
+	if base := doc.BaseURL(); base != nil {
+		b := *base
+		b.Fragment = ""
+		if u[:i] == b.String() {
+			return u[i:]
+		}
+	}
+	d := doc.URL
+	if j := strings.IndexByte(d, '#'); j >= 0 {
+		d = d[:j]
+	}
+	if u[:i] == d {
+		return u[i:]
+	}
+	return u
+}
+
 // svgFragment returns the id of a same-document reference: "#id",
 // "url(#id)" or url("#id"); ok is false for anything else (other
 // documents, several references in one value).
@@ -1548,6 +1622,8 @@ func (t *Tree) volatileSig(it *ditem, gen int) uint64 {
 		return t.svgSig(it, gen)
 	case replIframe, replEmbed:
 		return t.frameSig(it, gen)
+	case replCanvas:
+		return t.canvasSig(it, gen)
 	case replVideo, replAudio:
 		return t.mediaSig(it, gen) // media.go
 	default:
