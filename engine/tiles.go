@@ -523,6 +523,16 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 			if why == "" {
 				why = "no layer split"
 			}
+		} else {
+			// The compositor can only clear rectangles through lower
+			// layers. Paint the page in one pass for rounded holes above
+			// the base so the painter's clips apply through the whole page.
+			for _, c := range p.vlayers.rounded {
+				if !tree.VideoInBaseLayer(c) {
+					why = "rounded video in upper layer"
+					break
+				}
+			}
 		}
 	}
 	if why != "" {

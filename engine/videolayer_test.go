@@ -222,6 +222,17 @@ func TestHardwareVideoLayerLifecycleAndFallbacks(t *testing.T) {
 		t.Errorf("overlay pixel above video = %v, want opaque red {255,0,0,255}", px)
 	}
 
+	// Moving the video above the base must preserve both its rounded
+	// corners and the transparent hole through the lower page.
+	p.Eval(`document.getElementById('v').style.cssText += ';position:fixed;left:0;top:0;border-radius:20px'`)
+	deadline = time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) && getPixel(1, 1).A != 255 {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if len(getLayers()) != 1 || getPixel(1, 1).A != 255 || getPixel(100, 50).A != 0 {
+		t.Errorf("fixed rounded video: layers=%+v corner=%v center=%v", getLayers(), getPixel(1, 1), getPixel(100, 50))
+	}
+
 	// Pixel readback (canvas drawImage) must switch the element back to software.
 	p.Eval(`document.getElementById('c').getContext('2d').drawImage(document.getElementById('v'), 0, 0)`)
 	deadline = time.Now().Add(4 * time.Second)

@@ -53,6 +53,7 @@ type pageVideoLayers struct {
 	doc      *docState
 	nodeIDs  map[*dom.Node]uint32
 	active   map[*dom.Node]bool
+	rounded  []layout.VideoLayerCandidate // active holes requiring rounded clips
 	comm     []compVideoLayer
 	candTree *layout.Tree
 	candGen  int
@@ -169,6 +170,7 @@ func (p *Page) updateVideoLayers(ds *docState, tree *layout.Tree) {
 	if vl.nodeIDs == nil && len(eligible) > 0 {
 		vl.nodeIDs = map[*dom.Node]uint32{}
 	}
+	vl.rounded = nil
 	nextActive := map[*dom.Node]bool{}
 	layers := make([]VideoLayer, 0, len(eligible))
 	comm := make([]compVideoLayer, 0, len(eligible))
@@ -182,6 +184,9 @@ func (p *Page) updateVideoLayers(ds *docState, tree *layout.Tree) {
 		_, active := hw.VideoHardwareLayerActive(pk.c.Node)
 		if active {
 			nextActive[pk.c.Node] = true
+			if pk.c.Rounded {
+				vl.rounded = append(vl.rounded, pk.c)
+			}
 		}
 		layer := VideoLayer{
 			ID:      id,
@@ -214,6 +219,7 @@ func (p *Page) clearVideoLayers() {
 	vl.doc = nil
 	vl.nodeIDs = nil
 	vl.active = nil
+	vl.rounded = nil
 	vl.comm = nil
 	vl.candTree, vl.candGen, vl.noVideo = nil, 0, false
 	p.emitVideoLayers(nil)
