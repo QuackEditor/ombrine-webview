@@ -42,6 +42,10 @@ type dialogState struct {
 	// waiting on reply.
 	checkText string // "" = dialogCheckText
 	okText    string // "" = "OK"
+	// notBefore: OK does nothing until then (the browser's interstitial
+	// confirmation, proceed.go: input meant for the page must not answer
+	// it); focus starts on Cancel.
+	notBefore time.Time
 	onAnswer  func(engine.DialogResult)
 
 	// auth: an HTTP authentication prompt (authdialog.go). Prompts do not
@@ -80,6 +84,9 @@ func (b *Browser) dialogHandler(t *tab) func(engine.DialogRequest) engine.Dialog
 		}
 		if req.Kind == "beforeunload" {
 			unloadDialog(d) // beforeunload.go: "Leave site?"
+		}
+		if isProceedKind(req.Kind) {
+			proceedDialog(d) // proceed.go: "Continue to an insecure site?"
 		}
 		if req.Kind == "prompt" {
 			d.input = []rune(cleanDialogText(req.Default, true))
@@ -154,6 +161,9 @@ func (b *Browser) showDialog(t *tab, d *dialogState) {
 		}
 	}
 	t.dialog = d
+	if isProceedKind(d.req.Kind) {
+		d.focus, d.notBefore = "cancel", time.Now().Add(proceedArmDelay)
+	}
 	if b.tch.pull.t == t {
 		b.clearPull()
 	}
@@ -193,6 +203,9 @@ func (b *Browser) answerDialog(t *tab, r engine.DialogResult) {
 
 func (b *Browser) acceptDialog(t *tab) {
 	d := t.dialog
+	if d != nil && time.Now().Before(d.notBefore) {
+		return
+	}
 	r := engine.DialogResult{OK: true, Suppress: d.suppress}
 	if d.req.Kind == "prompt" {
 		r.Value = string(d.input)
@@ -465,7 +478,7 @@ func (b *Browser) paintDialog(t *tab) {
 	line := p.lineHeight(dialogLineH)
 	y := l.box.Min.Y + dialogPad
 	title := d.title
-	if d.req.Kind != "beforeunload" {
+	if d.req.Kind != "beforeunload" && !isProceedKind(d.req.Kind) {
 		if o := noticeHost(d.req.Origin); o != "" {
 			suffix := i18n.T("dialog.site_says", "{site} says", "site", "")
 			avail := inner - p.measure(suffix)

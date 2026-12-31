@@ -385,5 +385,12 @@
   "csd.maximize": {"en": "Maximize", "pt-BR": "Maximizar"},
   "csd.restore": {"en": "Restore", "pt-BR": "Restaurar"},
   "a11y.switch_tabs": {"en": "Switch tabs ({n})", "pt-BR": "Alternar guias ({n})"},
-  "phone_layout.js_state_n": {"en": "{state} ({n})", "pt-BR": "{state} ({n})"}
+  "phone_layout.js_state_n": {"en": "{state} ({n})", "pt-BR": "{state} ({n})"},
+  "proceed.http_title": {"en": "Continue to an insecure site?", "pt-BR": "Continuar para um site não seguro?"},
+  "proceed.http_message": {"en": "{site} does not support a secure connection. HTTPS-Only mode will stop protecting this site; others on the network could see or change what you send and receive.", "pt-BR": "{site} não oferece suporte a uma conexão segura. O modo somente HTTPS deixará de proteger este site; outras pessoas na rede poderão ver ou alterar o que você envia e recebe."},
+  "proceed.threat_title": {"en": "Open a dangerous site?", "pt-BR": "Abrir um site perigoso?"},
+  "proceed.threat_message": {"en": "{site} is on a list of deceptive or harmful sites. It may try to steal your information or install malicious software.", "pt-BR": "{site} está em uma lista de sites enganosos ou nocivos. Ele pode tentar roubar suas informações ou instalar software malicioso."},
+  "proceed.blocked_title": {"en": "Open a blocked page?", "pt-BR": "Abrir uma página bloqueada?"},
+  "proceed.blocked_message": {"en": "A filter list blocks pages from {site}. Opening it allows them for this session.", "pt-BR": "Uma lista de filtros bloqueia páginas de {site}. Abrir a página as permite nesta sessão."},
+  "proceed.continue": {"en": "Continue", "pt-BR": "Continuar"}
 }

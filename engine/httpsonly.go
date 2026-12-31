@@ -87,19 +87,22 @@ func (p *Page) httpsOnlyProceed(req navRequest, u *url.URL) {
 		p.console("error", "not allowed to bypass HTTPS-Only mode: "+redactURL(u))
 		return
 	}
-	p.hso = httpsOnlyState{}
 	ds.consumeActivation()
-	if prof := p.cfg.Profile; prof != nil {
-		if site := profile.SiteKey(st.target); site != "" {
-			_ = prof.Prefs().AllowInsecureHTTP(site)
-		}
-	} else if p.cfg.Proceed != nil {
-		// a tab process: the browser checks the request, remembers the
-		// choice in the profile and navigates
+	if prof := p.cfg.Profile; prof == nil && p.cfg.Proceed != nil {
+		// a tab process: the browser checks the request, asks the user
+		// in its own prompt, remembers the choice and navigates. The
+		// interstitial stays usable (the user may decline there); the
+		// browser lets it through once.
 		if !p.cfg.Proceed("httpsonly", st.target) {
 			p.console("error", "the browser did not let the navigation through: "+redactURL(u))
 		}
 		return
+	}
+	p.hso = httpsOnlyState{}
+	if prof := p.cfg.Profile; prof != nil {
+		if site := profile.SiteKey(st.target); site != "" {
+			_ = prof.Prefs().AllowInsecureHTTP(site)
+		}
 	}
 	p.navigate(st.req)
 	p.notifyURL(false)

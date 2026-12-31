@@ -385,5 +385,12 @@
   "csd.maximize": {"en": "Maximize", "ru": "Развернуть"},
   "csd.restore": {"en": "Restore", "ru": "Восстановить"},
   "a11y.switch_tabs": {"en": "Switch tabs ({n})", "ru": "Переключить вкладки ({n})"},
-  "phone_layout.js_state_n": {"en": "{state} ({n})", "ru": "{state} ({n})"}
+  "phone_layout.js_state_n": {"en": "{state} ({n})", "ru": "{state} ({n})"},
+  "proceed.http_title": {"en": "Continue to an insecure site?", "ru": "Перейти на небезопасный сайт?"},
+  "proceed.http_message": {"en": "{site} does not support a secure connection. HTTPS-Only mode will stop protecting this site; others on the network could see or change what you send and receive.", "ru": "{site} не поддерживает защищённое соединение. Режим «Только HTTPS» перестанет защищать этот сайт; другие пользователи сети смогут видеть или изменять то, что вы отправляете и получаете."},
+  "proceed.threat_title": {"en": "Open a dangerous site?", "ru": "Открыть опасный сайт?"},
+  "proceed.threat_message": {"en": "{site} is on a list of deceptive or harmful sites. It may try to steal your information or install malicious software.", "ru": "{site} находится в списке мошеннических или вредоносных сайтов. Он может попытаться украсть ваши данные или установить вредоносные программы."},
+  "proceed.blocked_title": {"en": "Open a blocked page?", "ru": "Открыть заблокированную страницу?"},
+  "proceed.blocked_message": {"en": "A filter list blocks pages from {site}. Opening it allows them for this session.", "ru": "Список фильтров блокирует страницы {site}. Если открыть её, они будут разрешены до конца сеанса."},
+  "proceed.continue": {"en": "Continue", "ru": "Продолжить"}
 }

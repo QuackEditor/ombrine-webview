@@ -116,12 +116,7 @@ func EncodeNetError(err error) string {
 	return netErrPrefix + string(w.Out())
 }
 
-func clipErr(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
-}
+func clipErr(s string, n int) string { return clip(s, n) }
 
 // DecodeNetError rebuilds the error a fetch stream ended with: err itself
 // when it is not an encoded network error.
@@ -136,7 +131,7 @@ func DecodeNetError(err error) error {
 	r := wire.NewReader([]byte(s))
 	kind := r.Str(32)
 	n := int(r.U32())
-	if n > 16 {
+	if n < 0 || n > 16 {
 		return errors.New("tab: bad network error")
 	}
 	f := map[string]string{}

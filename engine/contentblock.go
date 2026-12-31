@@ -582,21 +582,24 @@ func (p *Page) cbProceed(req navRequest, u *url.URL) {
 		p.console("error", "not allowed to bypass the content blocker: "+redactURL(u))
 		return
 	}
-	p.cb.blockToken = ""
 	ds.consumeActivation()
+	if remote {
+		// a tab process: the browser checks and records it (it tells a
+		// threat entry from a $document rule itself) after asking the
+		// user in its own prompt, then navigates. The page stays usable
+		// (the user may decline there); the browser lets it through once.
+		if !p.cfg.Proceed("blocked", p.cb.blockHop) {
+			p.console("error", "the browser did not let the navigation through: "+redactURL(u))
+		}
+		return
+	}
+	p.cb.blockToken = ""
 	target := p.cb.blockURL
 	host := p.cb.blockHost
 	if host == "" {
 		host = target.Hostname()
 	}
 	switch {
-	case remote:
-		// a tab process: the browser checks and records it (it tells a
-		// threat entry from a $document rule itself), then navigates
-		if !p.cfg.Proceed("blocked", p.cb.blockHop) {
-			p.console("error", "the browser did not let the navigation through: "+redactURL(u))
-		}
-		return
 	case p.cb.blockThreat:
 		svc.AllowThreat(p.cb.threatURL) // that list entry only (a host, or a page of a shared host)
 	default:

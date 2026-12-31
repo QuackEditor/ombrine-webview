@@ -629,7 +629,9 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 	if r.Dest == netload.DestDocument {
 		q.UpgradeHTTP = n.UpgradeHTTP
 	}
-	if r.UpgradeInsecure && q.UpgradeHTTP == nil {
+	if r.UpgradeInsecure {
+		// the page's upgrade-insecure-requests: every http URL, also
+		// one the user allowed over http (it only adds upgrades)
 		q.UpgradeHTTP = func(*url.URL) bool { return true }
 	}
 	docNav := r.Dest == netload.DestDocument || r.Dest == netload.DestIframe
@@ -808,6 +810,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		return n.doSubresource(n.withAuth(ctx, r, 0), r, q) // auth.go
 	}
 	var gen uint64
+	var from *Doc // a navigation's authority, for its failure record (nil: the browser's)
 	if r.Dest == netload.DestDocument {
 		n.mu.Lock()
 		// A page navigation carries its document's authority, checked
@@ -815,9 +818,13 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		// since. Checked again under the lock commits take, so a
 		// revoked document can never get a generation.
 		if r.NavToken == 0 {
-			if _, ok := n.Docs.Get(r.Client); !ok {
+			d, ok := n.Docs.Get(r.Client)
+			if !ok {
 				n.mu.Unlock()
 				return nil, nil, ErrDenied
+			}
+			if q.Initiator != nil { // else the user's history step (Build)
+				from = &d
 			}
 		} else if grant.gen != n.navGen {
 			// The browser issued a newer token since this one.
@@ -844,16 +851,14 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 	ctx = n.withAuth(ctx, r, gen) // auth.go
 	resp, s, err := n.Loader.FetchStream(ctx, q)
 	if err != nil && r.Dest == netload.DestDocument {
-		var from *Doc // the authority it went with (nil: the browser's)
-		if r.NavToken == 0 {
-			if d, ok := n.Docs.Get(r.Client); ok {
-				from = &d
-			}
-		} else if grant.from != nil {
+		// The authority it went with, taken before the fetch (a revoked
+		// document never becomes the browser's own).
+		if r.NavToken != 0 && grant.from != nil {
 			d := *grant.from
 			from = &d
 		}
-		n.noteFailure(gen, q.URL, from, err)
+		browser := r.NavToken != 0 && grant.from == nil && !grant.opaque || r.NavToken == 0 && from == nil
+		n.noteFailure(gen, q.URL, from, browser, err)
 	}
 	if err != nil || resp == nil {
 		return resp, s, err

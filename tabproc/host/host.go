@@ -82,6 +82,10 @@ type Options struct {
 	// u over http, from HTTPS-Only's interstitial (interstitial.go checks
 	// the request first).
 	AllowInsecureHTTP func(u *url.URL)
+	// ConfirmProceed asks the user, in the browser's own prompt, to go
+	// past an interstitial (HTTPS-Only, a block page, a threat warning);
+	// it may block until answered. nil: never (interstitial.go).
+	ConfirmProceed func(ProceedPrompt) bool
 	// OnAuth asks the user for HTTP authentication credentials for a
 	// request of the tab (netload.AuthPrompter; it should rate-limit per
 	// tab). The credentials never reach the tab process.
@@ -212,6 +216,8 @@ type Tab struct {
 	perm permState   // perm.go
 	capt captState   // capture.go
 	pl   pointerLock // pointerlock.go
+	// proceeding: a ProceedPrompt is open (interstitial.go)
+	proceeding atomic.Bool
 	// permSeq numbers the PermStates sent (under stateMu).
 	permSeq uint64
 	fs      pointerLock     // fullscreen (pointerlock.go)

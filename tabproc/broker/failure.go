@@ -15,7 +15,9 @@ import (
 // browser's state (a site allowed over http, a blocker exception), so the
 // browser does it, and only for the failure it recorded itself here:
 // the newest top-level navigation, while no newer one started, once,
-// within failureTTL.
+// within failureTTL, after the user confirmed it in the browser's own
+// prompt (the tab's interstitial is drawn by the tab: tabproc/host
+// interstitial.go).
 
 // failureTTL bounds how long an interstitial's proceed stays possible.
 const failureTTL = 30 * time.Minute
@@ -41,19 +43,25 @@ type Failure struct {
 	// from is the document whose authority the navigation had (nil: the
 	// browser's own): going past the interstitial navigates with it.
 	from *Doc
-	gen  uint64
-	when time.Time
+	// Browser: the browser started the navigation itself (the address
+	// bar, a bookmark, a restore: a token with no document's authority).
+	// Only then does the address bar show Req: a navigation a page
+	// started may fail behind the page it keeps drawing.
+	Browser bool
+	gen     uint64
+	// When the failure was recorded: a proceed needs user input after it.
+	When time.Time
 	// TLS: the navigation failed on a certificate or TLS error (the
 	// address bar's "Not secure"); with no Kind of its own.
 	TLS bool
 }
 
 // noteFailure records the error of top-level navigation gen.
-func (n *Net) noteFailure(gen uint64, req *url.URL, from *Doc, err error) {
+func (n *Net) noteFailure(gen uint64, req *url.URL, from *Doc, browser bool, err error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, ErrSuperseded) || req == nil {
 		return // nothing shown for it
 	}
-	f := Failure{gen: gen, when: time.Now(), TLS: netload.IsTLSError(err), Req: copyURL(req), from: from}
+	f := Failure{gen: gen, When: time.Now(), TLS: netload.IsTLSError(err), Req: copyURL(req), from: from, Browser: browser}
 	var he *netload.HTTPSOnlyError
 	var be *netload.BlockedError
 	switch {
@@ -69,21 +77,36 @@ func (n *Net) noteFailure(gen uint64, req *url.URL, from *Doc, err error) {
 	n.mu.Unlock()
 }
 
-// TakeFailure reports whether the tab's newest top-level navigation
+// PeekFailure reports whether the tab's newest top-level navigation
 // failed with an interstitial of kind for u, no newer one started and the
-// record was not used yet; it then uses it up. target is the URL that
-// navigation requested and from the document whose authority it had
-// (nil: the browser's own), to navigate again with.
-func (n *Net) TakeFailure(kind string, u *url.URL) (target *url.URL, from *Doc, ok bool) {
+// record was not used yet (TakeFailure then uses it).
+func (n *Net) PeekFailure(kind string, u *url.URL) (Failure, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if !n.failureFor(kind, u) {
+		return Failure{}, false
+	}
+	return n.failure, true
+}
+
+func (n *Net) failureFor(kind string, u *url.URL) bool {
 	f := n.failure
-	if f.Kind == "" || f.Kind != kind || u == nil || f.URL == nil || f.URL.String() != u.String() ||
-		f.Req == nil || f.gen != n.navGen || time.Since(f.when) > failureTTL {
+	return f.Kind != "" && f.Kind == kind && u != nil && f.URL != nil && f.URL.String() == u.String() &&
+		f.Req != nil && f.gen == n.navGen && time.Since(f.When) <= failureTTL
+}
+
+// TakeFailure uses up the record PeekFailure returned as f, if it is
+// still the one (no newer navigation since): target is the URL that
+// navigation requested and from the document whose authority it had
+// (nil: the browser's own), to navigate again with.
+func (n *Net) TakeFailure(f Failure) (target *url.URL, from *Doc, ok bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !n.failureFor(f.Kind, f.URL) || n.failure.gen != f.gen || !n.failure.When.Equal(f.When) {
 		return nil, nil, false
 	}
 	n.failure.Kind = "" // used up; the error page stays shown
-	return copyURL(f.Req), f.from, true
+	return copyURL(n.failure.Req), n.failure.from, true
 }
 
 // LastFailure is the failure of the newest top-level navigation, if it

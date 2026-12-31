@@ -385,5 +385,12 @@
   "csd.maximize": {"en": "Maximize", "it": "Ingrandisci"},
   "csd.restore": {"en": "Restore", "it": "Ripristina"},
   "a11y.switch_tabs": {"en": "Switch tabs ({n})", "it": "Cambia scheda ({n})"},
-  "phone_layout.js_state_n": {"en": "{state} ({n})", "it": "{state} ({n})"}
+  "phone_layout.js_state_n": {"en": "{state} ({n})", "it": "{state} ({n})"},
+  "proceed.http_title": {"en": "Continue to an insecure site?", "it": "Continuare verso un sito non sicuro?"},
+  "proceed.http_message": {"en": "{site} does not support a secure connection. HTTPS-Only mode will stop protecting this site; others on the network could see or change what you send and receive.", "it": "{site} non supporta una connessione sicura. La modalità solo HTTPS smetterà di proteggere questo sito; altri sulla rete potrebbero vedere o modificare ciò che invii e ricevi."},
+  "proceed.threat_title": {"en": "Open a dangerous site?", "it": "Aprire un sito pericoloso?"},
+  "proceed.threat_message": {"en": "{site} is on a list of deceptive or harmful sites. It may try to steal your information or install malicious software.", "it": "{site} è in un elenco di siti ingannevoli o dannosi. Potrebbe tentare di rubare le tue informazioni o installare software dannoso."},
+  "proceed.blocked_title": {"en": "Open a blocked page?", "it": "Aprire una pagina bloccata?"},
+  "proceed.blocked_message": {"en": "A filter list blocks pages from {site}. Opening it allows them for this session.", "it": "Un elenco di filtri blocca le pagine di {site}. Aprendola le consenti per questa sessione."},
+  "proceed.continue": {"en": "Continue", "it": "Continua"}
 }

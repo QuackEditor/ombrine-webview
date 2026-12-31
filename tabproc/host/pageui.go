@@ -76,6 +76,17 @@ func (t *Tab) consumeActivation() bool {
 	return true
 }
 
+// consumeActivationAfter is consumeActivation for input at or after at.
+func (t *Tab) consumeActivationAfter(at time.Time) bool {
+	t.act.mu.Lock()
+	defer t.act.mu.Unlock()
+	if t.act.consumed || t.act.last.IsZero() || t.act.last.Before(at) || time.Since(t.act.last) > activationWindow {
+		return false
+	}
+	t.act.consumed = true
+	return true
+}
+
 func (t *Tab) lastActivation() time.Time {
 	t.act.mu.Lock()
 	defer t.act.mu.Unlock()

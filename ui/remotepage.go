@@ -90,6 +90,7 @@ type remotePage struct {
 	tab      *host.Tab
 	st       proto.State
 	shownURL string
+	shownSec engine.PageSecurity // with shownURL: a reload's certificate error must drop the padlock
 	visible  bool
 	closed   bool
 	w, h     int
@@ -185,7 +186,8 @@ func (p *remotePage) start() error {
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
-		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
+		ConfirmProceed: p.confirmProceed, // proceed.go
+		Clipboard:      p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
@@ -399,7 +401,10 @@ func (p *remotePage) showURL(t *host.Tab, claimed string, force bool) {
 	p.addrMu.Lock()
 	defer p.addrMu.Unlock()
 	committed, opaque := t.Committed() // read in turn
-	if opaque && remoteLocalURL(claimed) == "" && claimed != "view-source:"+committed {
+	if fu, _, failed := t.Failed(); failed && claimed == fu {
+		// the error page of the browser's own failed navigation
+		// (showAddressLocked), whatever the document before it was
+	} else if opaque && remoteLocalURL(claimed) == "" && claimed != "view-source:"+committed {
 		// An opaque document speaks for no origin: of its claims only
 		// the local ones (less trust) and its exact source view.
 		claimed = committed
@@ -466,8 +471,8 @@ func (p *remotePage) showAddressLocked(committed, claimed, search string, force 
 	if p.localURL != "" {
 		u = p.localURL
 	}
-	changed := u != p.shownURL || force
-	p.shownURL = u
+	changed := u != p.shownURL || sec != p.shownSec || force
+	p.shownURL, p.shownSec = u, sec
 	p.mu.Unlock()
 	if !changed {
 		return

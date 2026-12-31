@@ -9,15 +9,15 @@ import (
 	"browser/tabproc/proto"
 )
 
+// maxVisited is broker.maxVisited: the restored URLs a history step may
+// go to without the page's authority (the nearest to the current one).
+const maxVisited = 64
+
 // RestoreHistory restores a session history in the tab (session restore,
 // reopening a closed tab): entries oldest first, current loaded as the
 // browser's navigation (a token for its URL, as Navigate), the others
 // offered by back and forward. Only web pages (http, https): the caller
 // navigates to anything else itself.
-
-// maxVisited is broker.maxVisited: the restored URLs a history step may
-// go to without the page's authority (the nearest to the current one).
-const maxVisited = 64
 func (t *Tab) RestoreHistory(entries []proto.RestoreEntry, current int, scrollX, scrollY float64) error {
 	if t.o.Widget != "" || current < 0 || current >= len(entries) {
 		return broker.ErrDenied

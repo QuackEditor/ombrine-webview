@@ -385,5 +385,12 @@
   "csd.maximize": {"en": "Maximize", "ja": "最大化"},
   "csd.restore": {"en": "Restore", "ja": "元のサイズに戻す"},
   "a11y.switch_tabs": {"en": "Switch tabs ({n})", "ja": "タブを切り替え ({n})"},
-  "phone_layout.js_state_n": {"en": "{state} ({n})", "ja": "{state} ({n})"}
+  "phone_layout.js_state_n": {"en": "{state} ({n})", "ja": "{state} ({n})"},
+  "proceed.http_title": {"en": "Continue to an insecure site?", "ja": "安全でないサイトに進みますか？"},
+  "proceed.http_message": {"en": "{site} does not support a secure connection. HTTPS-Only mode will stop protecting this site; others on the network could see or change what you send and receive.", "ja": "{site} は安全な接続に対応していません。HTTPS-Only モードはこのサイトを保護しなくなり、ネットワーク上の他者が送受信する内容を見たり変更したりできるようになります。"},
+  "proceed.threat_title": {"en": "Open a dangerous site?", "ja": "危険なサイトを開きますか？"},
+  "proceed.threat_message": {"en": "{site} is on a list of deceptive or harmful sites. It may try to steal your information or install malicious software.", "ja": "{site} は詐欺的または有害なサイトのリストに含まれています。情報を盗んだり、悪意のあるソフトウェアをインストールしたりするおそれがあります。"},
+  "proceed.blocked_title": {"en": "Open a blocked page?", "ja": "ブロックされたページを開きますか？"},
+  "proceed.blocked_message": {"en": "A filter list blocks pages from {site}. Opening it allows them for this session.", "ja": "フィルタリストが {site} のページをブロックしています。開くと、このセッションの間は許可されます。"},
+  "proceed.continue": {"en": "Continue", "ja": "続行"}
 }
