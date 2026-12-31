@@ -150,3 +150,7 @@
   multiplying staging memory. Native driver allocations also need accounting.
 - No spare pool or cap-based sharing exists yet. Future reuse must require an
   exact hardware capability match plus the browser profile/partition/site key.
+- Frames in a GPU or media tab process: a frame runs in its parent's
+  process, so a frame from a site without the same permission is
+  refused there (host AcceptHardwareFrame), where one process would
+  show it. Out-of-process frames would let it load in a strict process.

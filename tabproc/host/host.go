@@ -413,6 +413,7 @@ func Start(o Options) (*Tab, error) {
 		}
 	}
 	t.net.AcceptNavigation = t.AcceptHardwareNavigation
+	t.net.AcceptFrame = t.AcceptHardwareFrame
 	// One worker keeps the tab's messages in order; no handler blocks
 	// (fetches run on their own goroutines, bounded by MaxStreams).
 	t.mux = wire.NewMux(wire.NewMsgConn(proc.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})

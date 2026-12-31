@@ -54,6 +54,14 @@ func (t *Tab) AcceptHardwareNavigation(u *url.URL, from *broker.Doc) bool {
 	return false
 }
 
+// AcceptHardwareFrame admits a frame into this process only if its site
+// has every hardware capability the process was started with: a strict
+// process takes any frame; a GPU or media process only frames of sites
+// the user allowed the same.
+func (t *Tab) AcceptHardwareFrame(u *url.URL) bool {
+	return t.caps == 0 || HardwareCaps(t.o.Profile, u.String())&t.caps == t.caps
+}
+
 // HardwarePolicy is fixed for the lifetime of this process.
 func (t *Tab) HardwarePolicy() sandbox.Cap { return t.caps }
 

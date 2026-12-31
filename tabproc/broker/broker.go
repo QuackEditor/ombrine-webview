@@ -303,6 +303,11 @@ type Net struct {
 	OnCommit func()
 	// AcceptNavigation checks process policy against the browser-fetched final URL.
 	AcceptNavigation func(*url.URL, *Doc) bool
+	// AcceptFrame checks a frame's browser-fetched final URL against the
+	// process policy: a frame runs in its parent's process, so a site
+	// without the process's GPU or hardware video permission is refused
+	// there (no process of its own for a frame yet).
+	AcceptFrame func(*url.URL) bool
 	// UpgradeHTTP, if set, is HTTPS-Only mode for the tab's top-level
 	// navigations (netload.Request.UpgradeHTTP: the browser's profile
 	// decides, never the tab).
@@ -1086,6 +1091,8 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			if e == nil && n.OnCommit != nil {
 				n.OnCommit()
 			}
+		} else if n.AcceptFrame != nil && !n.AcceptFrame(resp.URL) {
+			e = ErrDenied
 		} else {
 			// A frame of a revoked document has no parent any more.
 			id, e = n.Docs.add(v)
