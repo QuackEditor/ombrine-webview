@@ -2,9 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,9 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"io/fs"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,16 +29,22 @@ import (
 )
 
 // The library's app signing keys. Every package release is signed with
-// an Ed25519 key of its own app (profile/widgets); a later release must
-// use the same key. Rather than one key file per app, the owner keeps one
+// a P-384 key of its own app (profile/widgets); a later release must use
+// the same key. Rather than one key file per app, the owner keeps one
 // 32-byte seed offline (next to the release keystore) and each app's key
-// is derived from it and the app's short name.
-const appKeyDomain = "Ombrine app signing key v1\n"
+// is derived from it and the app's short name: 512 bits of HMAC-SHA512
+// reduced to a scalar in [1, n-1] (the extra bits make the bias
+// negligible, as in FIPS 186-5 A.2.1).
+const appKeyDomain = "Ombrine app signing key v2 (P-384)\n"
 
-func appSeed(master []byte, slug string) []byte {
-	m := hmac.New(sha256.New, master)
+func appKey(master []byte, slug string) []byte {
+	m := hmac.New(sha512.New, master)
 	m.Write([]byte(appKeyDomain + slug))
-	return m.Sum(nil)
+	n := elliptic.P384().Params().N
+	d := new(big.Int).SetBytes(m.Sum(nil))
+	d.Mod(d, new(big.Int).Sub(n, big.NewInt(1)))
+	d.Add(d, big.NewInt(1))
+	return d.FillBytes(make([]byte, widgets.SigningKeyBytes))
 }
 
 // newSeed writes a new random seed to path, never overwriting a file.
@@ -98,12 +107,15 @@ func pack(appsDir, seedPath, out, prev string) error {
 			return err
 		}
 		var c appcatalog.Catalog
-		if !updates.DecodeMetadata(raw, &c) {
+		if !updates.DecodeMetadata(raw, &c) || !c.Valid() {
 			return fmt.Errorf("%s is not a catalogue", prev)
 		}
 		for _, e := range c.Apps {
 			published[e.Slug] = e
 		}
+	}
+	if st, err := os.Lstat(appsDir); err != nil || !st.IsDir() {
+		return fmt.Errorf("%s is not a directory", appsDir)
 	}
 	dirs, err := os.ReadDir(appsDir)
 	if err != nil {
@@ -121,7 +133,7 @@ func pack(appsDir, seedPath, out, prev string) error {
 	}
 	var list []built
 	for _, d := range dirs {
-		if !d.IsDir() {
+		if !d.IsDir() { // DirEntry types come from Lstat: links are skipped
 			continue
 		}
 		slug := d.Name()
@@ -130,7 +142,7 @@ func pack(appsDir, seedPath, out, prev string) error {
 		}
 		dir := filepath.Join(appsDir, slug)
 		var m appMeta
-		raw, err := os.ReadFile(filepath.Join(dir, "app.json"))
+		raw, err := readLimited(filepath.Join(dir, "app.json"), 64<<10)
 		if err != nil {
 			return err
 		}
@@ -151,7 +163,7 @@ func pack(appsDir, seedPath, out, prev string) error {
 			return fmt.Errorf("%s/files: %w", slug, err)
 		}
 		var buf bytes.Buffer
-		if err = widgets.BuildPackage(m.Name, icon, files, appSeed(master, slug), m.Release, &buf); err != nil {
+		if err = widgets.BuildPackage(m.Name, icon, files, appKey(master, slug), m.Release, &buf); err != nil {
 			return fmt.Errorf("%s: %w", slug, err)
 		}
 		pkg, err := widgets.ReadPackage(buf.Bytes())
@@ -198,17 +210,21 @@ func pack(appsDir, seedPath, out, prev string) error {
 // catalogue's listing icon (a base64 JPEG of it at 64x64, at most 4096
 // bytes, on white since JPEG has no alpha).
 func readIcon(path string) ([]byte, string, error) {
-	f, err := os.Open(path)
+	raw, err := readLimited(path, maxIconBytes)
 	if err != nil {
 		return nil, "", err
 	}
-	defer f.Close()
-	img, err := png.Decode(f)
+	// Check the size before decoding: a small file can declare a huge image.
+	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
 	if err != nil {
 		return nil, "", err
 	}
-	if img.Bounds().Dx() != 32 || img.Bounds().Dy() != 32 {
+	if cfg.Width != 32 || cfg.Height != 32 {
 		return nil, "", errors.New("must be 32x32 pixels")
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, "", err
 	}
 	rgba := image.NewNRGBA(image.Rect(0, 0, 32, 32))
 	draw.Draw(rgba, rgba.Bounds(), img, img.Bounds().Min, draw.Src)
@@ -232,9 +248,41 @@ func readIcon(path string) ([]byte, string, error) {
 	return nil, "", errors.New("too detailed for a 4 KiB listing icon")
 }
 
-// readFiles reads every regular file under dir, keyed by its slash path.
+const maxIconBytes = 64 << 10
+
+// readLimited reads a regular file of at most limit bytes, never through
+// a symbolic link (app sources come from pull requests).
+func readLimited(path string, limit int64) ([]byte, error) {
+	if st, err := os.Lstat(path); err != nil {
+		return nil, err
+	} else if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > limit {
+		return nil, fmt.Errorf("%s: not a regular file of at most %d bytes", path, limit)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err == nil && int64(len(b)) > limit {
+		err = fmt.Errorf("%s: larger than %d bytes", path, limit)
+	}
+	return b, err
+}
+
+// readFiles reads every regular file under dir, keyed by its slash path,
+// within the package limits (checked before reading, so a contributed
+// app can't make packing load more than a package may hold).
 func readFiles(dir string) (map[string][]byte, error) {
 	files := map[string][]byte{}
+	total := 0
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -256,11 +304,12 @@ func readFiles(dir string) (map[string][]byte, error) {
 		if len(files) >= widgets.MaxFiles {
 			return widgets.ErrLimit
 		}
-		b, err := os.ReadFile(path)
+		b, err := readLimited(path, int64(min(widgets.MaxFileBytes, widgets.MaxTotalBytes-total)))
 		if err != nil {
-			return err
+			return fmt.Errorf("%w (packages hold at most %d bytes a file, %d in all)", err, widgets.MaxFileBytes, widgets.MaxTotalBytes)
 		}
 		files[rel] = b
+		total += len(b)
 		return nil
 	})
 	return files, err

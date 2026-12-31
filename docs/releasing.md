@@ -467,9 +467,9 @@ scripts/release.sh sign-catalog -keystore ombrine-release.p12 -alias ombrine \
     -out ./catalog-N -base https://apps.ombrine.org/catalog/ -sequence N
 ```
 
-Every package release is signed with an Ed25519 key of its own app, and
-a later release must carry the same key, so each app's key is derived
-from the seed and the app's short name: back the seed up like the
+Every package release is signed with a P-384 key of its own app (ECDSA,
+SHA-384, package format 3), and a later release must carry the same
+key, so each app's key is derived from the seed and the app's short name: back the seed up like the
 keystore (losing it means existing apps can't be updated, only
 republished under new names). `-prev` (the last published catalogue,
 left out the first time) makes packing refuse a release number that goes

@@ -3,9 +3,12 @@ package widgets
 import (
 	"bytes"
 	"cmp"
-	"crypto/ed25519"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,9 +26,22 @@ type packageInfo struct {
 
 func (p *Package) Release() int { return p.header.Release }
 
+// Releases (package format 3) are signed with ECDSA P-384 over SHA-384,
+// with deterministic RFC 6979 signatures, so packing the same content
+// twice gives the same package. (Format 2 used Ed25519, which NIST
+// deprecated in 2026 and disallows for signing after 2027; only preview
+// builds made such packages, and they are no longer accepted. ML-DSA-65
+// can be added as a second signature later.)
+const (
+	signedVersion = 3
+	// SigningKeyBytes is the size of a raw P-384 private key.
+	SigningKeyBytes = 48
+	publicKeyBytes  = 97 // uncompressed P-384 point
+)
+
 // The signed representation is independent of ZIP order and compression.
 // encoding/json sorts map keys. Paths are restricted to ASCII by ValidPath.
-func releaseDigest(h packageHeader, files map[string][]byte) [32]byte {
+func releaseDigest(h packageHeader, files map[string][]byte) [48]byte {
 	h.Signature = nil
 	hashes := make(map[string][32]byte, len(files))
 	for path, data := range files {
@@ -35,7 +51,32 @@ func releaseDigest(h packageHeader, files map[string][]byte) [32]byte {
 		Header packageHeader
 		Files  map[string][32]byte
 	}{h, hashes})
-	return sha256.Sum256(data)
+	return sha512.Sum384(data)
+}
+
+// signRelease fills in the header's public key and signature for files
+// with the raw P-384 private key.
+func signRelease(h *packageHeader, files map[string][]byte, key []byte) error {
+	priv, err := ecdsa.ParseRawPrivateKey(elliptic.P384(), key)
+	if err != nil {
+		return err
+	}
+	if h.PublicKey, err = priv.PublicKey.Bytes(); err != nil {
+		return err
+	}
+	h.Version = signedVersion
+	digest := releaseDigest(*h, files)
+	h.Signature, err = priv.Sign(nil, digest[:], crypto.SHA384) // nil: RFC 6979
+	return err
+}
+
+// newSigningKey returns a new random raw P-384 private key.
+func newSigningKey() ([]byte, error) {
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	return priv.Bytes()
 }
 
 func (p *Package) validSignature() bool {
@@ -43,11 +84,15 @@ func (p *Package) validSignature() bool {
 	if h.Version == 1 {
 		return h.Release == 0 && len(h.PublicKey) == 0 && len(h.Signature) == 0
 	}
-	if h.Version != 2 || h.Release <= 0 || len(h.PublicKey) != ed25519.PublicKeySize {
+	if h.Version != signedVersion || h.Release <= 0 || len(h.PublicKey) != publicKeyBytes || len(h.Signature) == 0 || len(h.Signature) > 128 {
+		return false
+	}
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P384(), h.PublicKey)
+	if err != nil {
 		return false
 	}
 	digest := releaseDigest(h, p.files)
-	return ed25519.Verify(h.PublicKey, digest[:], h.Signature)
+	return ecdsa.VerifyASN1(pub, digest[:], h.Signature)
 }
 
 // Keep the signing seed and publication counter outside undoable revisions.
@@ -65,34 +110,37 @@ func (s *Store) signedSource(id widgetid.ID) (packageHeader, Change, error) {
 	k := s.kvs[id]
 	key := []byte("publication")
 	var state struct {
-		Seed   []byte
+		Key    []byte // raw P-384 private key
 		Number int
-		Last   [32]byte
+		Last   []byte // releaseDigest of the last release
 	}
 	raw, ok, err := k.Get(key)
 	if err != nil {
 		return h, c, err
 	}
-	if ok {
-		if json.Unmarshal(raw, &state) != nil || len(state.Seed) != ed25519.SeedSize || state.Number <= 0 {
-			return h, c, errors.New("widgets: damaged publication record")
-		}
-	} else {
-		state.Seed = make([]byte, ed25519.SeedSize)
-		if _, err = rand.Read(state.Seed); err != nil {
+	if ok && (json.Unmarshal(raw, &state) != nil || state.Number <= 0) {
+		return h, c, errors.New("widgets: damaged publication record")
+	}
+	if len(state.Key) != SigningKeyBytes {
+		// none yet, or a format 2 (Ed25519) record: a new key, while
+		// release numbers keep increasing
+		if state.Key, err = newSigningKey(); err != nil {
 			return h, c, err
 		}
+		state.Last = nil
 	}
-	private := ed25519.NewKeyFromSeed(state.Seed)
-	h = packageHeader{Version: 2, Kind: Offline, Name: w.Name, Icon: bytes.Clone(w.Icon)}
-	h.PublicKey = private.Public().(ed25519.PublicKey)
+	h = packageHeader{Kind: Offline, Name: w.Name, Icon: bytes.Clone(w.Icon)}
+	if err = signRelease(&h, c.Write, state.Key); err != nil {
+		return h, c, err
+	}
+	h.Signature = nil
 	content := releaseDigest(h, c.Write)
-	if !ok || state.Last != content {
+	if !bytes.Equal(state.Last, content[:]) {
 		state.Number++
 		if state.Number <= 0 {
 			return h, c, ErrLimit
 		}
-		state.Last = content
+		state.Last = content[:]
 		raw, err = json.Marshal(state)
 		if err != nil {
 			return h, c, err
@@ -107,8 +155,9 @@ func (s *Store) signedSource(id widgetid.ID) (packageHeader, Change, error) {
 		}
 	}
 	h.Release = state.Number
-	digest := releaseDigest(h, c.Write)
-	h.Signature = ed25519.Sign(private, digest[:])
+	if err = signRelease(&h, c.Write, state.Key); err != nil {
+		return h, c, err
+	}
 	return h, c, nil
 }
 
@@ -148,14 +197,14 @@ func (s *Store) importedLocked(id widgetid.ID) (int, *revision, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	if r.Package == nil || len(r.Package.PublicKey) != ed25519.PublicKeySize {
+	if r.Package == nil || len(r.Package.PublicKey) != publicKeyBytes {
 		return 0, nil, ErrPackageMismatch
 	}
 	return n, r, nil
 }
 
 func (p *Package) updates(r *revision) bool {
-	return p != nil && p.header.Version == 2 && bytes.Equal(p.header.PublicKey, r.Package.PublicKey) && p.Release() > r.Package.Release
+	return p != nil && p.header.Version == signedVersion && bytes.Equal(p.header.PublicKey, r.Package.PublicKey) && p.Release() > r.Package.Release
 }
 
 func (s *Store) PackageUpdates(p *Package) []InstalledRelease {

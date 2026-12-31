@@ -110,3 +110,37 @@ func TestPack(t *testing.T) {
 		t.Fatal("a different seed accepted:", err)
 	}
 }
+
+// Hostile app sources fail before they are loaded: an icon declaring a
+// huge image, and files beyond the package limits. Adapted from the
+// reproductions by Codex (GPT-6.1 Sol) in the review of this tool.
+func TestPackBoundsInput(t *testing.T) {
+	dir := t.TempDir()
+	var buf strings.Builder
+	img := image.NewGray(image.Rect(0, 0, 4096, 4096))
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	icon := filepath.Join(dir, "big.png")
+	if err := os.WriteFile(icon, []byte(buf.String()), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readIcon(icon); err == nil {
+		t.Fatal("accepted a 4096x4096 icon")
+	}
+	files := filepath.Join(dir, "files")
+	if err := os.MkdirAll(files, 0755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(files, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Truncate(widgets.MaxFileBytes + 1); err != nil { // sparse
+		t.Fatal(err)
+	}
+	f.Close()
+	if _, err = readFiles(files); err == nil {
+		t.Fatal("read a file over the package limit")
+	}
+}

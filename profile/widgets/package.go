@@ -3,7 +3,6 @@ package widgets
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/ed25519"
 	"encoding/json"
 	"io"
 	"maps"
@@ -14,7 +13,7 @@ import (
 	"browser/internal/ziplimit"
 )
 
-// Packages carry offline source and the user-selected icon. Version 2 signs releases.
+// Packages carry offline source and the user-selected icon. Version 3 signs releases (releases.go).
 // Installation identity, storage, tests and preview images stay local.
 const MaxPackageBytes = 24 << 20
 
@@ -44,13 +43,13 @@ func (s *Store) WritePackage(id widgetid.ID, dst io.Writer) error {
 	return writePackage(header, source.Write, dst)
 }
 
-// BuildPackage writes a signed offline package (format 2) of files, named
+// BuildPackage writes a signed offline package (format 3) of files, named
 // name with the 32x32 RGBA icon (or none), as release number release of
-// the app whose Ed25519 signing key is made from seed. It is what
+// the app whose signing key is key (a raw P-384 private key). It is what
 // cmd/appcatalog pack uses to build library packages from reviewed source
 // outside any profile; the result is checked with ReadPackage.
-func BuildPackage(name string, icon []byte, files map[string][]byte, seed []byte, release int, dst io.Writer) error {
-	if name == "" || CleanName(name) != name || len(icon) != 0 && len(icon) != IconBytes || len(seed) != ed25519.SeedSize || release <= 0 || len(files) > MaxFiles || len(files["index.html"]) == 0 {
+func BuildPackage(name string, icon []byte, files map[string][]byte, key []byte, release int, dst io.Writer) error {
+	if name == "" || CleanName(name) != name || len(icon) != 0 && len(icon) != IconBytes || len(key) != SigningKeyBytes || release <= 0 || len(files) > MaxFiles || len(files["index.html"]) == 0 {
 		return ErrLimit
 	}
 	total := 0
@@ -66,12 +65,11 @@ func BuildPackage(name string, icon []byte, files map[string][]byte, seed []byte
 	if err := fileDirClash(files); err != nil {
 		return err
 	}
-	private := ed25519.NewKeyFromSeed(seed)
-	h := packageHeader{Version: 2, Kind: Offline, Name: name, Icon: bytes.Clone(icon)}
-	h.PublicKey = private.Public().(ed25519.PublicKey)
+	h := packageHeader{Kind: Offline, Name: name, Icon: bytes.Clone(icon)}
 	h.Release = release
-	digest := releaseDigest(h, files)
-	h.Signature = ed25519.Sign(private, digest[:])
+	if err := signRelease(&h, files, key); err != nil {
+		return err
+	}
 	return writePackage(h, files, dst)
 }
 
@@ -116,7 +114,7 @@ func ReadPackage(raw []byte) (*Package, error) {
 				return nil, zip.ErrFormat
 			}
 			data, err := ziplimit.Read(entry)
-			if err != nil || json.Unmarshal(data, &p.header) != nil || (p.header.Version != 1 && p.header.Version != 2) || p.header.Kind != Offline || p.header.Name == "" || CleanName(p.header.Name) != p.header.Name || len(p.header.Icon) != 0 && len(p.header.Icon) != IconBytes {
+			if err != nil || json.Unmarshal(data, &p.header) != nil || (p.header.Version != 1 && p.header.Version != signedVersion) || p.header.Kind != Offline || p.header.Name == "" || CleanName(p.header.Name) != p.header.Name || len(p.header.Icon) != 0 && len(p.header.Icon) != IconBytes {
 				return nil, zip.ErrFormat
 			}
 			continue
@@ -158,7 +156,7 @@ func ReadPackage(raw []byte) (*Package, error) {
 }
 
 func (s *Store) InstallPackage(p *Package) (Widget, error) {
-	if p == nil || (p.header.Version != 1 && p.header.Version != 2) {
+	if p == nil || (p.header.Version != 1 && p.header.Version != signedVersion) {
 		return Widget{}, zip.ErrFormat
 	}
 	return s.add(widgetid.NewLocal(), p.Name(), Offline, nil, Imported, "", &Change{Write: p.files, Author: "import", packageInfo: p.header.packageInfo}, p.header.Icon)
