@@ -390,6 +390,8 @@ final class MediaCodecs implements MediaServer.Backend {
 
         /** Serializes short non-blocking MediaCodec calls with present() and onSurfaceChanged(). */
         private final Object codecOpLock = new Object();
+        // Session requests are serialized. Publish layer changes under
+        // codecOpLock so surface callbacks see one mode throughout recovery.
         private volatile int layerID;
         private boolean configuredSurface;
         private MediaCodec codec;
@@ -490,16 +492,24 @@ final class MediaCodecs implements MediaServer.Backend {
         }
 
         @Override public void setSurfaceLayer(int newLayerID) throws MediaServer.Fail {
-            int oldLayer = this.layerID;
-            if (newLayerID == oldLayer) return;
-            if (oldLayer != 0) registry.unregister(oldLayer, this);
-            this.layerID = newLayerID;
-            if (newLayerID != 0) registry.register(newLayerID, this);
+            if (newLayerID == layerID) return;
+            // Keep the old binding live during the wait. SurfaceRegistry.set
+            // must still notify us before releasing the old output, and
+            // present() must be able to return buffers during this wait.
             if (newLayerID != 0) registry.waitForSurface(newLayerID, 150);
-            Log.i(TAG, "switching " + name + " layer " + oldLayer + " -> " + newLayerID);
             synchronized (codecOpLock) {
+                if (codec == null) {
+                    throw new MediaServer.Fail(MediaProto.ST_UNSUPPORTED, "decoder lost");
+                }
+                int oldLayer = layerID;
+                Log.i(TAG, "switching " + name + " layer " + oldLayer + " -> " + newLayerID);
                 releaseHeldSurfaceLocked();
+                layerID = newLayerID;
+                registry.register(newLayerID, this);
                 recoverLocked();
+                // The old codec output is detached now. A callback already
+                // in flight rechecks its layer ID after taking this lock.
+                registry.unregister(oldLayer, this);
                 if (codec == null) {
                     throw new MediaServer.Fail(MediaProto.ST_UNSUPPORTED, "failed to switch surface mode");
                 }
@@ -792,11 +802,10 @@ final class MediaCodecs implements MediaServer.Backend {
             draining = eosSent = eosSeen = false;
             pts.clear();
             boolean surfaceMode = layerID != 0;
-            Surface target = outputLocked();
             try {
                 if (codec != null) {
                     codec.reset();
-                    codec.configure(buildFormat(surfaceMode), target, null, 0);
+                    codec.configure(buildFormat(surfaceMode), outputLocked(), null, 0);
                     configuredSurface = surfaceMode;
                     codec.start();
                     outFormat = null;
@@ -1033,11 +1042,10 @@ final class MediaCodecs implements MediaServer.Backend {
         }
 
         @Override public void close() {
-            int lid = layerID;
-            if (lid != 0) registry.unregister(lid, this);
             synchronized (codecOpLock) {
                 heldBufs.clear();
                 closeCodecLocked();
+                registry.unregister(layerID, this);
                 if (dummy != null) {
                     try { dummy.close(); } catch (RuntimeException ignored) { }
                     dummy = null;
