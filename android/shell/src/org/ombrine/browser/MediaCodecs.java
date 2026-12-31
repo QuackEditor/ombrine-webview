@@ -86,7 +86,7 @@ final class MediaCodecs implements MediaServer.Backend {
                 notifyAll();
             }
             if (d != null) {
-                d.onSurfaceChanged(s);
+                d.onSurfaceChanged(layerID);
             }
             if (old != null && old != s) {
                 try { old.release(); } catch (RuntimeException ignored) { }
@@ -101,18 +101,21 @@ final class MediaCodecs implements MediaServer.Backend {
             if (layerID != 0 && decs.get(layerID) == d) decs.remove(layerID);
         }
 
-        Surface waitForSurface(int layerID, long waitMs) {
+        synchronized Surface current(int layerID) {
+            return surfaces.get(layerID);
+        }
+
+        void waitForSurface(int layerID, long waitMs) {
             long deadline = System.nanoTime() + waitMs * 1_000_000L;
             synchronized (this) {
                 while (true) {
                     Surface s = surfaces.get(layerID);
-                    if (s != null && s.isValid()) return s;
+                    if (s != null && s.isValid()) return;
                     long leftMs = (deadline - System.nanoTime()) / 1_000_000L;
                     if (leftMs <= 0) break;
                     try { wait(Math.min(leftMs, 25)); } catch (InterruptedException e) { break; }
                 }
             }
-            return null;
         }
 
         /** A new draining 1x1 Surface for one decoder; the caller closes it. */
@@ -418,7 +421,10 @@ final class MediaCodecs implements MediaServer.Backend {
             this.nals = MediaFormat.MIMETYPE_VIDEO_AVC.equals(mime) ? 4 : MediaFormat.MIMETYPE_VIDEO_HEVC.equals(mime) ? 5 : 0;
             if (layerID != 0) registry.register(layerID, this);
             try {
-                start(layerID != 0 ? registry.waitForSurface(layerID, 150) : null);
+                if (layerID != 0) registry.waitForSurface(layerID, 150);
+                synchronized (codecOpLock) {
+                    startLocked();
+                }
             } catch (Exception e) {
                 close();
                 throw new MediaServer.Fail(MediaProto.ST_UNSUPPORTED, name + ": " + e);
@@ -436,15 +442,19 @@ final class MediaCodecs implements MediaServer.Backend {
             return f;
         }
 
-        private void start(Surface s) throws Exception {
-            synchronized (codecOpLock) {
-                startLocked(s);
-            }
+        // Surface creation and resize callbacks can replace and release
+        // the surface between waitForSurface and codec configuration. Read
+        // the latest registration under codecOpLock so a concurrent change
+        // either precedes this lookup or updates the codec after it.
+        private Surface outputLocked() {
+            if (layerID == 0) return null;
+            Surface s = registry.current(layerID);
+            return s != null && s.isValid() ? s : dummySurface();
         }
 
-        private void startLocked(Surface s) throws Exception {
+        private void startLocked() throws Exception {
             boolean surfaceMode = layerID != 0;
-            Surface target = surfaceMode ? (s != null && s.isValid() ? s : dummySurface()) : null;
+            Surface target = outputLocked();
             codec = MediaCodec.createByCodecName(name);
             codec.configure(buildFormat(surfaceMode), target, null, 0);
             configuredSurface = surfaceMode;
@@ -465,16 +475,16 @@ final class MediaCodecs implements MediaServer.Backend {
             }
         }
 
-        void onSurfaceChanged(Surface s) {
+        void onSurfaceChanged(int changedLayer) {
             synchronized (codecOpLock) {
                 // a decoder closed meanwhile makes no placeholder
-                if (codec == null || layerID == 0 || !configuredSurface) return;
-                Surface target = (s != null && s.isValid()) ? s : dummySurface();
+                if (codec == null || layerID != changedLayer || !configuredSurface) return;
+                Surface target = outputLocked();
                 try {
                     codec.setOutputSurface(target);
                 } catch (Exception e) {
                     Log.w(TAG, "setOutputSurface failed, recovering: " + e);
-                    recoverLocked(target);
+                    recoverLocked();
                 }
             }
         }
@@ -485,11 +495,11 @@ final class MediaCodecs implements MediaServer.Backend {
             if (oldLayer != 0) registry.unregister(oldLayer, this);
             this.layerID = newLayerID;
             if (newLayerID != 0) registry.register(newLayerID, this);
-            Surface target = newLayerID != 0 ? registry.waitForSurface(newLayerID, 150) : null;
+            if (newLayerID != 0) registry.waitForSurface(newLayerID, 150);
             Log.i(TAG, "switching " + name + " layer " + oldLayer + " -> " + newLayerID);
             synchronized (codecOpLock) {
                 releaseHeldSurfaceLocked();
-                recoverLocked(target);
+                recoverLocked();
                 if (codec == null) {
                     throw new MediaServer.Fail(MediaProto.ST_UNSUPPORTED, "failed to switch surface mode");
                 }
@@ -761,7 +771,7 @@ final class MediaCodecs implements MediaServer.Backend {
                 try {
                     codec.flush();
                 } catch (RuntimeException e) {
-                    recoverLocked(null);
+                    recoverLocked();
                 }
                 codecOpLock.notifyAll();
             }
@@ -769,20 +779,20 @@ final class MediaCodecs implements MediaServer.Backend {
 
         /** Rebuilds the codec after an error (reset, else a new instance). */
         private void recover() {
-            Surface s = layerID != 0 ? registry.waitForSurface(layerID, 50) : null;
+            if (layerID != 0) registry.waitForSurface(layerID, 50);
             synchronized (codecOpLock) {
-                recoverLocked(s);
+                recoverLocked();
             }
         }
 
-        private void recoverLocked(Surface s) {
+        private void recoverLocked() {
             lastConfig = null;
             held = -1;
             heldBufs.clear();
             draining = eosSent = eosSeen = false;
             pts.clear();
             boolean surfaceMode = layerID != 0;
-            Surface target = surfaceMode ? (s != null && s.isValid() ? s : dummySurface()) : null;
+            Surface target = outputLocked();
             try {
                 if (codec != null) {
                     codec.reset();
@@ -796,7 +806,7 @@ final class MediaCodecs implements MediaServer.Backend {
             } catch (Exception ignored) { }
             closeCodecLocked();
             try {
-                startLocked(target);
+                startLocked();
             } catch (Exception e2) {
                 closeCodecLocked();
             }
@@ -839,7 +849,7 @@ final class MediaCodecs implements MediaServer.Backend {
                     try {
                         idx = codec.dequeueOutputBuffer(info, 0);
                     } catch (MediaCodec.CodecException e) {
-                        recoverLocked(null);
+                        recoverLocked();
                         throw new MediaServer.Fail(MediaProto.ST_CORRUPT, e.getDiagnosticInfo());
                     }
                     if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
