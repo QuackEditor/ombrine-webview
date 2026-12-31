@@ -107,6 +107,10 @@ func (ds *docState) jsoffInit() {
 		ps = ds.p.cfg.Profile.Prefs()
 	}
 	pr := ReadJSOffPrefs(ps)
+	if ds.cb.remote != nil && ds.cb.remote.Fixups != nil {
+		pr.LazyImages = ds.cb.remote.Fixups.LazyImages
+		pr.EmptyShell = ds.cb.remote.Fixups.EmptyShell
+	}
 	ds.jsoff.lazy = pr.LazyImages
 	ds.jsoff.shell = pr.EmptyShell && ds.parent == nil
 }

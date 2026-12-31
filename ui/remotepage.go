@@ -189,7 +189,11 @@ func (p *remotePage) start() error {
 	p.mu.Unlock()
 	p.audibleReset()    // whatever an earlier process reported
 	disp := p.display() // remotepage_display.go
-	t, err := host.Start(host.Options{Profile: p.cfg.Profile, Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
+	t, err := host.Start(host.Options{OnContentBlocked: p.cfg.OnContentBlocked, OnPrivacyState: func(s proto.PrivacyState) {
+		if p.cfg.OnScriptsBlocked != nil {
+			p.cfg.OnScriptsBlocked(s.Scripts)
+		}
+	}, SiteJSTier: p.cfg.SiteJSTier, OnReloadNotice: p.cfg.OnReloadNotice, Profile: p.cfg.Profile, Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
@@ -761,7 +765,9 @@ func (p *remotePage) Reload() {
 	p.command(proto.Command{Op: proto.CmdReload})
 }
 
-func (p *remotePage) ReloadForSetting(engine.ReloadNoticeReason) { p.Reload() }
+func (p *remotePage) ReloadForSetting(reason engine.ReloadNoticeReason) {
+	p.command(proto.Command{Op: proto.CmdReloadSetting, Str: string(reason)})
+}
 
 // restart replaces an ended tab process with a new one on u.
 func (p *remotePage) restart(u string, from *openerRef) {
@@ -896,16 +902,9 @@ func (p *remotePage) ConfirmClose(done func(ok bool)) {
 func (p *remotePage) SendZoomWheel(_ platform.WheelEvent, done func(canceled bool)) {
 	go done(false)
 }
-func (p *remotePage) SelectedText(_ int, fn func(string))            { go fn("") }
-func (p *remotePage) PickerUnzap(fn func(bool))                      { go fn(false) }
-func (p *remotePage) PickerZap(_, _ int, fn func(bool))              { go fn(false) }
-func (p *remotePage) PickerHover(_, _ int, fn func(engine.PickInfo)) { go fn(engine.PickInfo{}) }
-func (p *remotePage) PickerParent(_ int, fn func(engine.PickInfo))   { go fn(engine.PickInfo{}) }
-func (p *remotePage) PickerPreview(_ string, _ bool, fn func(engine.PickInfo)) {
-	go fn(engine.PickInfo{})
-}
-func (p *remotePage) PickerSelect(_, _ int, fn func(engine.PickInfo)) { go fn(engine.PickInfo{}) }
-func (p *remotePage) ContextInspect(_ uint64, fn func(ref string))    { go fn("") }
+func (p *remotePage) SelectedText(_ int, fn func(string)) { go fn("") }
+
+func (p *remotePage) ContextInspect(_ uint64, fn func(ref string)) { go fn("") }
 func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
 	go fn(engine.TranslatePageInfo{})
 }

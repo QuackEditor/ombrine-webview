@@ -2,6 +2,7 @@ package engine
 
 import (
 	"browser/anim"
+	"browser/contentblock"
 	"bytes"
 	"context"
 	"html"
@@ -416,7 +417,22 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 		scripting = false // sandboxed frame without allow-scripts
 	}
 	realm0 := realm
-	site := p.siteSettings(u, parent)                         // user's JavaScript/images settings (sitesettings.go)
+	var remoteRules *contentblock.DocumentRules
+	if p.cfg.DocumentRules != nil && !isInternalPage(u) && !failed {
+		var parentURL *url.URL
+		if parent != nil {
+			parentURL = parent.url
+		}
+		remoteRules = p.cfg.DocumentRules(u, parentURL)
+		if remoteRules == nil {
+			remoteRules = &contentblock.DocumentRules{}
+		}
+	}
+	site := p.siteSettings(u, parent) // user's JavaScript/images settings (sitesettings.go)
+	if remoteRules != nil {
+		site.JSTier = remoteRules.Tier
+		site.JavaScript = site.JSTier != profile.JSBlocked
+	}
 	jsSite, thirdFrame := docJSTier(site, u, parent, creator) // first-party only: a third-party frame runs nothing
 	if !site.JavaScript || thirdFrame {
 		scripting, realm = false, false
@@ -453,6 +469,10 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 		images:     map[string]*imgEntry{},
 		imgNodes:   map[*dom.Node]string{},
 		elemScroll: map[*dom.Node][2]float64{},
+	}
+	if remoteRules != nil {
+		ds.cb.remote = remoteRules
+		ds.cb.page = remoteRules.DocumentPage()
 	}
 	trackDoc(ds) // livecount.go
 	ds.perf = p.takePerf()
@@ -536,8 +556,12 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	ds.res.SetMedia(ds.mediaEnv())
 	ds.installTimeline() // before any style is computed (animations.go)
 	ds.cb.page = cbPage
+	if remoteRules != nil {
+		ds.cb.page = remoteRules.DocumentPage()
+	}
 	// sitesettings.go: the first-party tier, at the network
 	ds.limitPageScripts()
+
 	ds.cbInit(parent) // content-blocking hiding sheets (contentblock.go)
 	ds.textModeInit() // text mode (textgrid.go)
 	doc.ActivationHook = ds.activation

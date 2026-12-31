@@ -101,6 +101,12 @@ const (
 	KStopOOM               // notify: stop this page for memory
 	KDiscard               // call: discard safety snapshot
 	KDownloadBody          // stream call: browser pulls a transferred response
+	KPrivacyRules          // call: document-matched privacy policy, tab to browser
+	KPrivacyState          // call: JS state, browser to tab
+	KPick                  // call: browser picker operation
+	KReloadNotice          // notify: reload notice, tab to browser
+	KRefreshPrivacy        // notify: browser filter engine changed
+
 )
 
 // Command ops (KCommand).
@@ -116,6 +122,7 @@ const (
 	CmdRevealEditable // scroll the focused editable into view (a soft keyboard opened)
 	CmdAllowSelection // let the user select text the page made unselectable
 	CmdCaretBrowsing  // N: 1 on, 0 off
+	CmdReloadSetting  // Str: setting reason
 	cmdEnd
 )
 

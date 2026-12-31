@@ -190,6 +190,15 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			}
 			p.RestoreHistoryAt(es, rs.Current, rs.ScrollX, rs.ScrollY)
 		}
+	case proto.KRefreshPrivacy:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if p != nil && len(m.Payload) == 0 {
+			p.RefreshDocumentRules()
+		}
+	case proto.KPrivacyState, proto.KPick:
+		t.privacyCommand(m, r)
 	case proto.KDisplay:
 		d, err := proto.DecodeDisplay(m.Payload)
 		t.mu.Lock()
@@ -266,6 +275,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			p.Forward()
 		case proto.CmdGoTo:
 			p.GoToOffset(int(c.N))
+		case proto.CmdReloadSetting:
+			p.ReloadForSetting(engine.ReloadNoticeReason(c.Str))
 		case proto.CmdReload:
 			p.Reload()
 		case proto.CmdStop:
@@ -410,8 +421,11 @@ func (t *tab) start(in proto.Init) error {
 	t.page = engine.NewPage(engine.Config{LocalStorage: t.localStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
 		Width: in.W, Height: in.H, DPR: in.DPR,
 		PrefersDark: in.Display.PrefersDark, ForcedDark: in.Display.ForcedDark, MediaPrefs: mediaPrefs(in.Display), // display.go
-		DisplayScale: in.Display.DisplayScale,
-		Loader:       loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
+		DisplayScale:   in.Display.DisplayScale,
+		DocumentRules:  t.documentRules,
+		SiteJSTier:     t.siteTier,
+		OnReloadNotice: func(n engine.ReloadNotice) { t.mux.Notify(proto.KReloadNotice, proto.EncodePrivacy(n)) },
+		Loader:         loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
 		MobileViewport: in.MobileViewport, PhoneUI: in.PhoneUI,
 		Fonts: fonts, // files.go: nil but in the Android sandbox
 		OnPointerLock: func(on bool, origin string) {

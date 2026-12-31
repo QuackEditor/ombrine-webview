@@ -14,10 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"browser/contentblock"
 	"browser/internal/coi"
 	"browser/internal/origin"
 	"browser/internal/widgetid"
 	"browser/netload"
+	"browser/profile"
 )
 
 const MaxDocs = 4096
@@ -30,6 +32,8 @@ var ErrSuperseded = errors.New("broker: navigation superseded")
 
 type DocID uint64
 type Doc struct {
+	JSTier           profile.JSTier
+	BlockPage        *contentblock.Page
 	ID               DocID
 	URL              *url.URL
 	Origin           string
@@ -204,6 +208,8 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 			return 0, ErrDenied
 		}
 		v.Top = p.Top
+		v.JSTier = p.JSTier
+		v.BlockPage = p.BlockPage
 		v.Sandbox = v.Sandbox || p.Sandbox
 		v.DownloadsBlocked = v.DownloadsBlocked || p.DownloadsBlocked
 		v.ModalsBlocked = v.ModalsBlocked || p.ModalsBlocked
@@ -256,6 +262,7 @@ type NetRequest struct {
 	Upload uint64
 }
 type Net struct {
+	SiteJSTier func(*url.URL) profile.JSTier
 	// RetainDownloads hands attachment bodies to the trusted browser caller.
 	// They must never be serialized to a tab. Default false for other callers.
 	RetainDownloads bool
@@ -924,6 +931,17 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			return nil
 		}
 	}
+	var pg *contentblock.Page
+	if r.Dest == netload.DestDocument {
+		if svc, ok := n.Loader.Blocker.(*contentblock.Service); ok {
+			pg = svc.NewPage(q.URL, nil)
+		}
+	} else if d, ok := n.Docs.Get(r.Client); ok {
+		pg = d.BlockPage
+	}
+	if pg != nil {
+		ctx = contentblock.WithPage(ctx, pg)
+	}
 	ctx = n.withAuth(ctx, r, gen) // auth.go
 	resp, s, err := n.Loader.FetchStream(ctx, q)
 	if err != nil && r.Dest == netload.DestDocument {
@@ -980,7 +998,7 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			return nil, nil, ErrBlocked
 		}
 		org := origin.FromURL(resp.URL)
-		v := Doc{URL: resp.URL, Parent: r.FrameParent}
+		v := Doc{URL: resp.URL, Parent: r.FrameParent, JSTier: n.Tier(resp.URL)}
 		if !org.IsOpaque() {
 			v.Origin = org.Serialize()
 		}
@@ -1008,6 +1026,10 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 				// before the replacement.
 				e = ErrDenied
 			} else {
+				if old, ok := n.Docs.Top(); ok && old.BlockPage != nil {
+					old.BlockPage.Close()
+				}
+				v.BlockPage = pg
 				id, e = n.Docs.replaceAll(v)
 				clear(n.tokens) // a new page: no earlier navigation is pending
 				// A source view records nothing: its plain URL would

@@ -7,34 +7,19 @@ import (
 	"browser/a11y"
 	"browser/engine"
 	"browser/platform"
-	"browser/profile"
 )
 
 func (p *remotePage) AgentGeneration() (r0 uint64) { return }
 
-func (p *remotePage) ContentBlockLogID() (r0 uint64) { return }
-
-func (p *remotePage) ContentBlocking() (blocked int, enabled, active bool) { return }
-
 func (p *remotePage) DesktopSite() (r0 bool) { return }
 
 func (p *remotePage) ExternalDrag(e platform.DragEvent) {}
-
-func (p *remotePage) JavaScriptNeeded() (r0 bool) { return }
-
-func (p *remotePage) JavaScriptTier() (tier profile.JSTier, scripts int, known bool) { return }
 
 func (p *remotePage) LayoutPending() (r0 bool) { return }
 
 func (p *remotePage) PDFZoom() (r0 float64, r1 bool) { return }
 
 func (p *remotePage) PDFZoomStep(dir int) {}
-
-func (p *remotePage) PickerCommit(filter string) {}
-
-func (p *remotePage) PickerEnd() {}
-
-func (p *remotePage) PickerUnlockScroll() {}
 
 func (p *remotePage) ReaderState() (r0 engine.ReaderState) { return }
 

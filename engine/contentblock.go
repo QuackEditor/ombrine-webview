@@ -55,6 +55,7 @@ type pageCB struct {
 
 // docCB is the per-document state (docState.cb).
 type docCB struct {
+	remote      *contentblock.DocumentRules
 	page        *contentblock.Page
 	cosm        *contentblock.Cosmetic
 	pending     []*dom.Node // elements whose keyed selectors are not injected yet
@@ -709,6 +710,17 @@ func getCBScriptletStats(pageID uint64) (applied, unknown, skipped, disallowed i
 // Opaque-scheme frames (about:blank, about:srcdoc, data:, blob:) inherit
 // their nearest ancestor with an http(s) URL, matching cbCosmetic.
 func (ds *docState) cbScriptlets() []webapi.ScriptletCall {
+	if ds.cb.remote != nil {
+		if !ds.scripting {
+			return nil
+		}
+		var out []webapi.ScriptletCall
+		for _, s := range ds.cb.remote.Scriptlets {
+			out = append(out, webapi.ScriptletCall{Name: s.Name, Args: s.Args, Trusted: s.Trusted})
+		}
+		return out
+	}
+
 	if !ds.scripting || ds.cb.page == nil || !ds.cb.page.Enabled() || ds.cb.eng == nil {
 		return nil
 	}

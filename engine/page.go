@@ -14,6 +14,7 @@
 package engine
 
 import (
+	"browser/contentblock"
 	"context"
 	"errors"
 	"fmt"
@@ -404,6 +405,9 @@ type Config struct {
 	// goroutines (the profile's registry asks before running a worker,
 	// serviceworker.go), so it must be goroutine-safe; must not block.
 	SiteJavaScript func(top *url.URL) (allow, ok bool)
+	// DocumentRules supplies browser-matched rules for sandboxed documents.
+	// It runs on the page loop before parsing; nil keeps the local blocker path.
+	DocumentRules func(u, parent *url.URL) *contentblock.DocumentRules
 	// SiteJSTier is SiteJavaScript with the trust tiers (blocked,
 	// first-party only, allowed: profile.JSTier); it wins over
 	// SiteJavaScript when both answer. Goroutine-safe, like

@@ -53,6 +53,10 @@ func cbOpaqueScheme(u *url.URL) bool {
 // flags, ds.cb.flags, for its own frames). parent is the embedding
 // document (nil for the top level).
 func (ds *docState) cbCosmetic(parent *docState) *contentblock.Cosmetic {
+	if ds.cb.remote != nil {
+		return ds.cb.remote.Cosmetic()
+	}
+
 	if ds.cb.page == nil {
 		return nil
 	}

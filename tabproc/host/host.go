@@ -18,7 +18,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
+	"browser/contentblock"
+	"browser/engine"
 	"browser/internal/audible"
 	"browser/internal/ddgsearch"
 	"browser/internal/widgetid"
@@ -39,13 +42,17 @@ import (
 type Options struct {
 	// SearchEndpoint overrides about:search's endpoint (tests; ""
 	// for DuckDuckGo's, internal/ddgsearch).
-	SearchEndpoint string
-	W, H           int     // viewport in device pixels
-	DPR            float64 // 0: 1
-	Scripting      bool
-	Profile        *profile.Profile // web storage authority; never sent to the child
-	WidgetProfile  *profile.Profile // profile that owns the app storage
-	Widget         widgetid.ID      // dedicate this process to this installation
+	SearchEndpoint   string
+	W, H             int     // viewport in device pixels
+	DPR              float64 // 0: 1
+	SiteJSTier       func(*url.URL) (profile.JSTier, bool)
+	OnPrivacyState   func(proto.PrivacyState)
+	OnContentBlocked func(int)
+	OnReloadNotice   func(engine.ReloadNotice)
+	Scripting        bool
+	Profile          *profile.Profile // web storage authority; never sent to the child
+	WidgetProfile    *profile.Profile // profile that owns the app storage
+	Widget           widgetid.ID      // dedicate this process to this installation
 	// MaxTouchPoints > 0: the window is a touch screen (engine.Config).
 	MaxTouchPoints int
 	// MobileViewport, PhoneUI: engine.Config's.
@@ -225,14 +232,20 @@ type Tab struct {
 	stateSeq uint64
 	closed   bool // no OnState after Close
 
-	closeOnce sync.Once
-	err       error
-	reason    ExitReason
-	errMu     sync.Mutex
-	exit      Exit          // set before exitDone closes
-	resizeMu  sync.Mutex    // Resize
-	fetches   chan struct{} // fetches running: at most maxFetches
-	exitDone  chan struct{} // closed once the exit is known and OnExit returned
+	closeOnce     sync.Once
+	err           error
+	reason        ExitReason
+	errMu         sync.Mutex
+	exit          Exit       // set before exitDone closes
+	resizeMu      sync.Mutex // Resize
+	pickRequests  chan pickRequest
+	privacyCancel func()
+	privacyBusy   atomic.Bool
+	privacyMu     sync.Mutex
+	privacyAt     time.Time
+	privacyValue  proto.PrivacyState
+	fetches       chan struct{} // fetches running: at most maxFetches
+	exitDone      chan struct{} // closed once the exit is known and OnExit returned
 
 	act   activation  // pageui.go
 	sheet sheetState  // sheet.go
@@ -322,6 +335,20 @@ func Start(o Options) (*Tab, error) {
 	// HTTP authentication is answered in the browser: the challenge, the
 	// prompt and the credentials stay here (netload decides which
 	// requests may ask; the broker ends a prompt with its document).
+	t.net.SiteJSTier = func(u *url.URL) profile.JSTier {
+		if !o.Scripting {
+			return profile.JSBlocked
+		}
+		if o.SiteJSTier != nil {
+			if tier, ok := o.SiteJSTier(u); ok {
+				return tier
+			}
+		}
+		if o.Profile != nil {
+			return o.Profile.Prefs().For(u).JSTier
+		}
+		return profile.JSAllowed
+	}
 	t.net.Auth = o.OnAuth
 	t.net.UpgradeHTTP = o.UpgradeHTTP
 	t.net.OnCommit = func() {
@@ -419,6 +446,18 @@ func Start(o Options) (*Tab, error) {
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)
+	}
+	t.pickRequests = make(chan pickRequest, 64)
+	go t.pickWorker()
+	if svc, ok := o.Loader.Blocker.(*contentblock.Service); ok {
+		wp := weak.Make(t)
+		t.privacyCancel = svc.OnEngineChange(func() bool {
+			t := wp.Value()
+			if t == nil {
+				return false
+			}
+			return t.mux.Notify(proto.KRefreshPrivacy, nil) == nil
+		})
 	}
 	return t, nil
 }
@@ -524,6 +563,12 @@ func (t *Tab) Pid() int { return t.proc.Pid }
 // called from OnFrame or OnState.
 func (t *Tab) Close() {
 	t.closeOnce.Do(func() {
+		if t.privacyCancel != nil {
+			t.privacyCancel()
+		}
+		if d, ok := t.net.Docs.Top(); ok && d.BlockPage != nil {
+			d.BlockPage.Close()
+		}
 		t.life.mu.Lock()
 		t.life.downloadClosing = true
 		t.life.mu.Unlock()
@@ -876,6 +921,13 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.webSocket(m, r)
 	case proto.KWebSocketSend:
 		t.webSocketSend(m, r)
+	case proto.KPrivacyRules:
+		t.privacyRules(m, r)
+	case proto.KReloadNotice:
+		var n engine.ReloadNotice
+		if proto.DecodePrivacy(m.Payload, &n) == nil && len(n.Site) <= 1024 && (n.Reason == "" || n.Reason == engine.ReloadReasonJS || n.Reason == engine.ReloadReasonGPU) && t.o.OnReloadNotice != nil {
+			t.o.OnReloadNotice(n)
+		}
 	case proto.KFetch:
 		if m.ID == 0 {
 			// A fetch is a stream call: as a notification it would escape
@@ -1030,6 +1082,13 @@ func (t *Tab) frame(epoch uint32, a frames.Announce) {
 const maxFetches = 64
 
 func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan struct{}) {
+	defer func() {
+		if t.o.OnContentBlocked != nil {
+			n, _, _, _ := t.ContentBlocking()
+			t.o.OnContentBlocked(n)
+		}
+	}()
+
 	ctx, cancel := context.WithCancel(context.Background())
 	handed := false
 	handedCh := make(chan struct{})
