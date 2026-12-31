@@ -63,10 +63,27 @@ func (b *Browser) syncAssistSession() {
 		}
 		want = b.privTabs.as
 	}
+	if t := b.cur(); t != nil && t.ai != nil {
+		want = t.ai
+	}
 	if b.as == want {
 		return
 	}
 	b.as = want
+	if b.as.restoreChat {
+		b.as.restoreChat = false
+		id := b.as.savedID()
+		if x := b.assistApp(); x != nil {
+			x.openKeys()
+			if c, ok := x.chatStore().Get(id); ok {
+				b.assistOpenSaved(c)
+			} else {
+				b.as.mu.Lock()
+				b.as.chatID = ""
+				b.as.mu.Unlock()
+			}
+		}
+	}
 	if b.as.confirm != nil && !b.as.open {
 		b.as.open = true
 	}

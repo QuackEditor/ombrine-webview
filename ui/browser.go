@@ -129,7 +129,10 @@ const (
 )
 
 type tab struct {
-	widgetBadge string      // browser-owned label for an installed app
+	widgetBadge string // browser-owned label for an installed app
+	htmlPreview bool
+	draft       *appDraft   // isolated preview source, never serialized
+	ai          *assistWin  // tab-owned assistant; UI goroutine
 	visit       siteVisit   // guarded by app.visits.mu
 	preview     image.Point // active responsive preview dimensions (device pixels)
 	dock        *inspectDock
@@ -889,6 +892,10 @@ func (b *Browser) closeTab(i int) {
 	// owns its address edit and fullscreen state.
 	if len(b.tabs) == 1 && iosenv.Active() {
 		b.loadNewTabPage(b.newTab(""))
+	}
+	if t.ai != nil {
+		b.stopAssistWin(t.ai)
+		t.ai = nil
 	}
 	backgroundPlaceholder := i != b.active && t.x.disc != nil && !t.priv
 	if len(b.tabs) == 1 && b.prof != nil && b.prof.Persistent() {

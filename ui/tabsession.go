@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/internal/i18n"
 	"browser/platform"
 	"browser/profile"
 )
@@ -20,6 +21,12 @@ import (
 // s.Groups; idx maps the groups already added to their 1-based index.
 func (b *Browser) sessionTab(s *profile.Session, idx map[*tabGroup]int, t *tab) profile.SessionTab {
 	st := profile.SessionTab{URL: t.url, Title: t.title, Pinned: t.x.pinned, Container: t.ctr.id}
+	if t.ai != nil {
+		st.URL = "about:blank"
+		st.AIChatID = t.ai.savedID()
+		st.Title = i18n.T("assistant_tab.title", "AI chat")
+		return st
+	}
 	if t.x.disc != nil {
 		st.URL, st.Title = t.x.disc.url, t.x.disc.title
 	}

@@ -1,0 +1,145 @@
+package ui
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"image"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"browser/assistant"
+	"browser/engine"
+	"browser/internal/i18n"
+	"browser/netload"
+)
+
+const previewLimit = 128 << 10
+
+func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
+	// Only dedicated chats get this tool. Their transcript is not sourced
+	// from a webpage and the resulting tab has no access to the profile.
+	if !rp.as.dedicated {
+		return
+	}
+	used := false
+	ts.Add(&assistant.Tool{
+		Spec: assistant.ToolSpec{Name: "open_html_preview", Description: "Open a complete self-contained HTML/CSS/JavaScript demo or game in an isolated offline tab. Use this when the user asks to build and run a preview, instead of asking them to copy code. No network or local files.", Schema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Short app name"},"html":{"type":"string","description":"Complete HTML source, without Markdown fences, at most 128 KiB"}},"required":["html"],"additionalProperties":false}`)},
+		Describe: func(context.Context, json.RawMessage) assistant.Action {
+			return assistant.Action{Title: i18n.T("assistant_preview.open", "Open isolated HTML preview"), Risk: assistant.RiskAct}
+		},
+		Run: func(ctx context.Context, args json.RawMessage) (assistant.ToolOutput, error) {
+			var in struct{ HTML, Name string }
+			if len(args) > previewArgLimit() || json.Unmarshal(args, &in) != nil || !validPreviewHTML(in.HTML) {
+				return assistant.ToolOutput{}, errors.New("provide complete HTML under 128 KiB, without Markdown fences")
+			}
+			if used {
+				return assistant.ToolOutput{}, errors.New("only one HTML preview can be opened per message")
+			}
+			result := make(chan error, 1)
+			b.postUser(func() {
+				if ctx.Err() != nil {
+					result <- ctx.Err()
+					return
+				}
+				t := b.cur()
+				if t == nil || t.ai != rp.as || b.as != rp.as {
+					result <- errors.New("switch back to the AI tab before opening a preview")
+					return
+				}
+				draft := &appDraft{html: in.HTML, name: in.Name, container: t.ctr.id}
+				prev := t.ai.draft
+				if prev != nil {
+					draft.id, draft.base, draft.container = prev.id, prev.base, prev.container
+				}
+				err := b.openAssistantPreview(in.HTML)
+				if err == nil {
+					t.ai.draft = draft
+					b.cur().draft = draft
+					// Keep one runnable preview per chat. Replace the old
+					// version only after the new page opened successfully.
+					if prev != nil {
+						for i, old := range b.tabs {
+							if old.htmlPreview && old.draft == prev {
+								b.closeTab(i)
+								break
+							}
+						}
+					}
+					b.hideTextInput()
+				}
+				result <- err
+			})
+			select {
+			case err := <-result:
+				if err != nil {
+					return assistant.ToolOutput{}, err
+				}
+				used = true
+				return assistant.ToolOutput{Summary: "Opened isolated preview", Parts: []assistant.Part{{Kind: assistant.PartText, Text: "Opened the HTML in an isolated preview tab. The user can try it now. Runtime functionality has not been verified."}}}, nil
+			case <-ctx.Done():
+				return assistant.ToolOutput{}, ctx.Err()
+			}
+		},
+	})
+}
+
+func previewArgLimit() int { return previewLimit*6 + 1024 }
+
+func validPreviewHTML(html string) bool {
+	if len(html) == 0 || len(html) > previewLimit || !utf8.ValidString(html) || strings.ContainsRune(html, 0) {
+		return false
+	}
+	s := strings.ToLower(strings.TrimSpace(html))
+	return (strings.HasPrefix(s, "<!doctype html") || strings.HasPrefix(s, "<html")) && strings.HasSuffix(s, "</html>")
+}
+
+func (b *Browser) openAssistantPreview(html string) error {
+	if !validPreviewHTML(html) {
+		return errors.New("invalid HTML preview")
+	}
+	if len(b.tabs) >= maxTabs {
+		return errors.New("tab limit reached")
+	}
+	n := 0
+	for _, t := range b.tabs {
+		if t.htmlPreview && (b.as == nil || t.draft == nil || t.draft != b.as.draft) {
+			n++
+		}
+	}
+	if n >= 4 {
+		return errors.New("close an existing HTML preview first (limit: four)")
+	}
+	src := "data:text/html;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte(html))
+	t := &tab{zoom: b.defaultZoom(), title: i18n.T("assistant_preview.title", "Offline HTML preview"), url: "about:blank", htmlPreview: true}
+	t.x.host.Store(b)
+	if b.curPrivate() && b.canOpenPrivateTabs() {
+		if !b.acquirePrivateTab() {
+			return errors.New("could not create private preview tab")
+		}
+		t.priv = true
+	}
+	// Deliberately do not use tabPageConfig: it wires profile services,
+	// permissions, clipboard, downloads and other browser privileges.
+	w, h := b.pageSize()
+	t.page = engine.NewPage(engine.Config{
+		Width: w, Height: h, DPR: t.zoom, DisplayScale: b.cfg.DPR, Fonts: b.fonts,
+		Loader:           &netload.Loader{InlineOnly: true, MaxBodySize: 2 << 20},
+		ScriptingEnabled: true, ScriptTimeLimit: 2 * time.Second, InlinePreviewURL: src,
+		Sandbox:        engine.Sandbox{On: true, Allow: "allow-scripts"},
+		MobileViewport: b.mobileViewport(), MaxTouchPoints: b.touchPoints(), MediaPrefs: b.a11yp.media,
+		OnFrame: func(_ *image.RGBA, dirty image.Rectangle) {
+			t.post(func(b *Browser) {
+				if b.cur() == t {
+					b.pgRect = b.pgRect.Union(dirty)
+				}
+			})
+		},
+	})
+	b.tabs = append(b.tabs, t)
+	b.switchTab(len(b.tabs) - 1)
+	t.page.Navigate(src)
+	return nil
+}

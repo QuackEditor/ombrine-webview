@@ -456,7 +456,7 @@ func (b *Browser) openInternal(u string) {
 		b.closeDownloadsBubble()
 	}
 	t := b.cur()
-	if t == nil || (!isNewTabURL(t.url) && !strings.HasPrefix(t.url, "about:")) {
+	if t == nil || t.htmlPreview || t.ai != nil || (!isNewTabURL(t.url) && !strings.HasPrefix(t.url, "about:")) {
 		if b.curPrivate() {
 			b.withPrivateTab(func() { t = b.newTab("") })
 		} else {

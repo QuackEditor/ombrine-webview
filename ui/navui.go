@@ -63,6 +63,14 @@ func addrInput(t *tab, typed string) string {
 // applyURL applies an OnURL update of t (UI goroutine).
 func (b *Browser) applyURL(t *tab, s string) {
 	prev := t.url
+	if t.ai != nil && !isNewTabURL(s) {
+		b.stopAssistWin(t.ai)
+		t.ai = nil
+		if b.cur() == t {
+			b.syncAssistSession()
+			b.resizePage()
+		}
+	}
 	t.url = s
 	t.widgetBadge = b.widgetBadge(t, s)
 	b.dlTabNavigated(t, s) // downloads.go: drop prompts after cross-origin navigation

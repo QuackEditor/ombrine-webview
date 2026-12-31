@@ -98,7 +98,7 @@ func (b *Browser) xlTranslateSelection(t *tab, frame, sel string, at geom.Point)
 	go func() {
 		defer cancel()
 		var text, msg string
-		prov, err := assistant.NewProviderSession(x.withHeaders(pc), x.key(pc.ID), model, assistant.NewSessionID())
+		prov, err := x.provider(pc, model, assistant.NewSessionID())
 		if err == nil {
 			text, _, err = assistant.TranslateText(ctx, prov, model, assistant.TranslateOptions{Target: pop.to, Source: pop.from, Origin: origin}, sel)
 		}

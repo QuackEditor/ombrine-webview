@@ -49,7 +49,7 @@ func assistBrowserLang() string {
 // layoutChips places the quick-action chips in rows ending above bottom
 // and returns the top of the first row.
 func (b *Browser) layoutChips(p *painter, l *assistLayout, bottom float64) float64 {
-	if ok, _ := b.assistEnabled(); !ok {
+	if ok, _ := b.assistEnabled(); !ok || b.as.dedicated {
 		return bottom + 6
 	}
 	ask := i18n.T("assistant_actions.summarize", "Summarize page")

@@ -341,8 +341,7 @@ func (b *Browser) xlStart(t *tab, auto bool, after *xlRun, prep func()) {
 		if prep != nil {
 			prep()
 		}
-		key := x.key(pc.ID)
-		prov, err := assistant.NewProviderSession(x.withHeaders(pc), key, model, assistant.NewSessionID())
+		prov, err := x.provider(pc, model, assistant.NewSessionID())
 		if err != nil {
 			r.end(assistErrText(err, pc.DisplayName(), r.host), false)
 			t.post(func(b *Browser) { b.fxDirty() })

@@ -408,6 +408,10 @@ func (b *Browser) phoneMenuItems() []popItem {
 		reload.label = i18n.T("phone_layout.stop", "Stop")
 	}
 	items = append(items, fwd, reload)
+	items = append(items, b.aiTabMenu(act)...)
+	if b.as != nil {
+		items = append(items, popItem{kind: itemAction, id: "tb-assistant", label: i18n.T("toolbar_custom.assistant", "AI assistant"), act: act(func() { b.toggleAssistant() })})
+	}
 	if t != nil && bookmarkable(t.url) && b.bookmarks() != nil {
 		label := i18n.T("phone_layout.add_bookmark", "Add bookmark")
 		if b.isBookmarked(t) {

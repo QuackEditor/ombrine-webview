@@ -559,7 +559,7 @@ func (b *Browser) pagePlaceholder(t *tab, area image.Rectangle) bool {
 // full-width sheet over the page (assistant_panel.go assistW) and the
 // page keeps its size underneath.
 func (b *Browser) assistPageDevW() int {
-	if b.phoneLayout() {
+	if b.phoneLayout() || b.as != nil && b.as.dedicated {
 		return 0
 	}
 	return b.assistDevW()

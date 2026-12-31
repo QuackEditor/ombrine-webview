@@ -119,10 +119,12 @@ type Revision struct {
 
 // Change is one change to a widget's files, applied as one revision.
 type Change struct {
-	Write  map[string][]byte // path -> new content
-	Delete []string          // paths to remove
-	Author string
-	Note   string
+	// IfCurrent binds an edit to the revision the editor opened.
+	IfCurrent <-chan struct{}
+	Write     map[string][]byte // path -> new content
+	Delete    []string          // paths to remove
+	Author    string
+	Note      string
 }
 
 // Errors.
@@ -770,6 +772,11 @@ func (s *Store) Apply(id widgetid.ID, c Change) (int, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if c.IfCurrent != nil {
+		if w := s.ws[id]; w == nil || w.Invalidated() != c.IfCurrent {
+			return 0, errors.New("widgets: app changed since editing started")
+		}
+	}
 	k, err := s.open(id)
 	if err != nil {
 		return 0, err

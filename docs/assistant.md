@@ -5,13 +5,13 @@ It answers questions, summarizes or translates the page you are on, and,
 with your permission, operates the browser for you: it reads pages,
 clicks, types, opens pages and manages tabs.
 
-You choose the model provider: a cloud service with your own API key, or
-a model server running on your own computer.
+You can use a cloud provider with your own API key, a local model server,
+or [sign in with ChatGPT](chatgpt-signin.md) on an eligible plan.
 
 **The assistant is off until you set up a provider.** Ombrine sends
 nothing to any AI service before that. Once it is set up, a provider is
-contacted only when you send a message, use a quick action or press
-**Refresh models** in settings.
+contacted when you sign in, manage a connected account, send a message,
+use a quick action or refresh the model list.
 
 ## Set up a provider
 
@@ -82,6 +82,40 @@ which one is used.
 - Keys are never shown again after you save them, never written to the
   preferences file and never logged. They are sent only to the address of
   the provider you entered them for, never to a redirect target.
+
+## Build an offline app
+
+Choose **New AI tab** in the browser menu. Select a model that supports
+tools and describe what you want. For example, “Build a timer with big
+start, pause and reset buttons. Open a preview so I can try it.”
+
+1. Allow the preview if prompted. Try the controls in the new tab.
+2. Choose **Back to AI chat** from the preview menu to ask for a change.
+   Each new preview replaces the previous one in that chat.
+3. Choose **Save as new app** from the preview menu. The browser opens the
+   saved version. You can reopen or rename it in **Apps and games**.
+4. To revise a saved app, open it and choose **Edit app with AI**. When
+   you send the first message, the selected provider receives the app’s
+   source code. The editor does not include localStorage or IndexedDB
+   records. Try the revised preview, then choose **Update app**. You can
+   undo a revision in **Apps and games**. Undo restores code only.
+
+After a restart, open the saved app in **Apps and games**. The app can
+read progress it saved on this device. For example, a game can restore
+a high score if its code saves the score and reads it on startup.
+To continue editing, choose **Edit app with AI** again. This starts a
+new conversation with the current version of the code.
+
+Use a separate AI tab for each app. The preview tool accepts one complete
+HTML file of up to 128 KiB with inline CSS and JavaScript. Previews have
+no profile or network access. Only the source transfers to the saved
+app. A private preview cannot be saved. Use the regular assistant panel
+for webpage actions and connected MCP tools.
+
+**AI history** reopens saved conversations when **Save chats** is
+enabled. Saved transcripts are local and unencrypted. They do not
+restore running tools, approvals, preview tabs or the link to an app.
+Private chats stay in memory and never enter history.
 
 ## Use the panel
 

@@ -1,0 +1,333 @@
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"browser/assistant"
+	"browser/profile"
+	"browser/profile/widgets"
+)
+
+func TestAppDraftRevisions(t *testing.T) {
+	s := widgets.OpenMemory()
+	defer s.Close()
+	d := appDraft{html: "<html>first</html>", name: "Counter"}
+	if err := d.save(s); err != nil {
+		t.Fatal(err)
+	}
+	if d.id == "" || d.base == nil || !d.saved {
+		t.Fatal("missing saved revision")
+	}
+	if err := d.save(s); err == nil {
+		t.Fatal("duplicate save")
+	}
+	next := appDraft{html: "<html>second</html>", id: d.id, base: d.base}
+	stale := next
+	if err := next.save(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := stale.save(s); err == nil {
+		t.Fatal("stale edit accepted")
+	}
+	if len(s.List()) != 1 {
+		t.Fatal("update created a second app")
+	}
+	if _, err := s.Undo(d.id); err != nil {
+		t.Fatal(err)
+	}
+	if src, err := s.ReadFile(d.id, "index.html"); err != nil || string(src) != d.html {
+		t.Fatal("undo", string(src), err)
+	}
+	if err := stale.save(s); err == nil {
+		t.Fatal("undo revived stale editor")
+	}
+}
+
+func TestAssistantDraftPreviewAndSave(t *testing.T) {
+	t.Run("in-process", func(t *testing.T) {
+		t.Setenv("BROWSER_TAB_PROCESS", "0")
+		testAssistantDraftPreviewAndSave(t, false)
+	})
+	t.Run("tab-process", func(t *testing.T) {
+		skipNoTabProcess(t)
+		t.Setenv("BROWSER_TAB_PROCESS", "1")
+		testAssistantDraftPreviewAndSave(t, true)
+	})
+}
+
+func testAssistantDraftPreviewAndSave(t *testing.T, remote bool) {
+	h := startTabs(t, Config{}, false)
+	b := h.b
+	var chat *tab
+	run := func(title string) {
+		t.Helper()
+		ts := assistant.NewToolSet()
+		b.addHTMLPreviewTool(ts, runParams{as: chat.ai})
+		tool := ts.Get("open_html_preview")
+		args, _ := json.Marshal(map[string]string{"html": "<!doctype html><html><title>" + title + "</title></html>", "name": "Counter"})
+		if _, err := tool.Run(context.Background(), args); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tool.Run(context.Background(), args); err == nil {
+			t.Fatal("duplicate tool call")
+		}
+	}
+	action := func(id string) {
+		t.Helper()
+		h.on(func() {
+			for _, it := range b.menuItems() {
+				if it.id == id {
+					it.act()
+					return
+				}
+			}
+			t.Errorf("no action %s", id)
+		})
+	}
+	action("new-ai-tab")
+	h.on(func() { chat = b.cur() })
+	if chat == nil || chat.ai == nil {
+		t.Fatal("missing AI tab")
+	}
+	run("First")
+	action("back-ai")
+	run("Second")
+	h.on(func() {
+		n := 0
+		for _, tab := range b.tabs {
+			if tab.htmlPreview {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("got %d previews", n)
+		}
+	})
+	action("save-app")
+	h.waitFor("saved app", func() bool { return b.cur().title == "Second" && pageWidget(b.cur().url) != "" })
+	var original *tab
+	var addr string
+	h.on(func() {
+		original = b.cur()
+		addr = original.url
+		if rp, ok := original.page.(*remotePage); ok != remote || ok && rp.widget != pageWidget(addr) {
+			t.Errorf("unexpected app process for %s", addr)
+		}
+	})
+	area := b.prof.LocalStorage(pageWidget(addr).Origin())
+	if err := area.Set("count", "1"); err != nil {
+		t.Fatal(err)
+	}
+	action("edit-app")
+	h.on(func() {
+		chat = b.cur()
+		if chat.ai == nil || chat.ai.draft == nil || !strings.Contains(chat.ai.draft.html, "Second") {
+			t.Error("wrong editing context")
+		}
+	})
+	run("Third")
+	action("save-app")
+	h.waitFor("updated app", func() bool { return b.cur() == original && b.cur().title == "Third" && b.cur().url == addr })
+	store, err := b.prof.Widgets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Undo(pageWidget(addr)); err != nil {
+		t.Fatal(err)
+	}
+	h.waitFor("undo in original tab", func() bool {
+		return b.cur() == original && b.cur().title == "Second" && b.cur().url == addr
+	})
+	if value, ok := area.Get("count"); !ok || value != "1" {
+		t.Fatal("app data lost across edit and undo")
+	}
+}
+
+func TestAppDraftPrivatePreview(t *testing.T) {
+	h := startTabs(t, Config{Private: true}, false)
+	h.on(func() {
+		b := h.b
+		if err := b.openAssistantPreview("<html>private</html>"); err != nil {
+			t.Error(err)
+			return
+		}
+		b.cur().draft = &appDraft{name: "Test", html: "<html>private</html>"}
+		for _, it := range b.appDraftMenu(func(f func()) func() { return f }) {
+			if it.id == "save-app" {
+				t.Error("private save offered")
+			}
+		}
+		b.saveAppDraft(b.cur(), b.cur().draft)
+		if b.cur().draft.saved {
+			t.Error("private preview persisted")
+		}
+	})
+}
+
+// Exercise the editor against a reopened disk profile. The script reads
+// the stored value at startup so the test observes what the app sees.
+func TestAssistantAppRestart(t *testing.T) {
+	for _, mode := range []string{"0", "1"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "1" {
+				skipNoTabProcess(t)
+			}
+			t.Setenv("BROWSER_TAB_PROCESS", mode)
+			dir := t.TempDir()
+			open := func() *profile.Profile {
+				p, err := profile.Open(profile.Options{Dir: dir, CacheBytes: -1})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			// Copy a one-time seed into IndexedDB. A fresh database after an
+			// edit would have no seed and could not reproduce the title.
+			const readState = `
+const db = indexedDB.open("state", 1);
+db.onupgradeneeded = () => {
+  db.result.createObjectStore("scores").put(localStorage.getItem("seed"), "best");
+  localStorage.removeItem("seed");
+};
+db.onsuccess = () => {
+  const read = db.result.transaction("scores").objectStore("scores").get("best");
+  read.onsuccess = () => {
+    document.title = version + localStorage.getItem("value") + " " + read.result;
+    db.result.close();
+  };
+};
+</script></html>`
+			const first = `<html><script>const version = "First ";` + readState
+			const second = `<html><script>const version = "Second ";` + readState
+			p := open()
+			s, err := p.Widgets()
+			if err != nil {
+				t.Fatal(err)
+			}
+			draft := appDraft{html: first, name: "Example"}
+			if err := draft.save(s); err != nil {
+				t.Fatal(err)
+			}
+			origin := draft.id.Origin()
+			if err := p.LocalStorage(origin).Set("seed", "saved-score"); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.LocalStorage(origin).Set("value", "device-only"); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			reply := func(body string) string {
+				if !strings.Contains(body, "First ") || !strings.Contains(body, "untrusted-page-content") || strings.Contains(body, "device-only") || strings.Contains(body, "saved-score") {
+					t.Error("wrong source or profile data in edit request")
+				}
+				args, _ := json.Marshal(map[string]string{"html": second})
+				return fakeToolCall("edit", "open_html_preview", string(args))
+			}
+			done := func(string) string { return fakeText("Done") }
+			fm := &fakeModel{steps: []func(string) string{reply, done, reply, done}}
+			model := httptest.NewServer(fm)
+			defer model.Close()
+			launch := func() (*tabsHarness, *profile.Profile) {
+				p := open()
+				t.Cleanup(func() {
+					if err := p.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				return startTabs(t, Config{Profile: p, Home: origin + "/"}, false), p
+			}
+			h, p := launch()
+			action := func(id string) {
+				t.Helper()
+				h.on(func() {
+					for _, it := range h.b.menuItems() {
+						if it.id == id {
+							it.act()
+							return
+						}
+					}
+					t.Errorf("no action %s", id)
+				})
+			}
+			title := func(want string) {
+				t.Helper()
+				h.waitFor(want, func() bool { return h.b.cur().title == want && pageWidget(h.b.cur().url) == draft.id })
+			}
+			title("First device-only saved-score")
+			assistSetup(t, h, model.URL)
+			action("edit-app")
+			var as *assistWin
+			h.on(func() {
+				as = h.b.as
+				// A user replaces a failed first message instead of pressing Retry.
+				as.conv = &assistant.Conversation{Messages: []assistant.Message{assistant.TextMessage(assistant.RoleUser, "failed request")}}
+				h.b.assistSend(assistReq{kind: reqPlain, q: "Change the title", shown: "Change the title"})
+			})
+			h.waitFor("preview approval", func() bool { return as.confirm != nil })
+			h.on(func() {
+				if h.b.cur().ai != as || as.draft == nil || as.draft.html != first {
+					t.Error("editor changed before approval")
+				}
+				h.b.answerConfirmNow(false)
+			})
+			h.waitFor("declined turn", func() bool {
+				as.mu.Lock()
+				defer as.mu.Unlock()
+				return !as.running
+			})
+			h.on(func() {
+				for _, tab := range h.b.tabs {
+					if tab.htmlPreview {
+						t.Error("declined preview opened")
+					}
+				}
+				h.b.assistSend(assistReq{kind: reqPlain, q: "Try again", shown: "Try again"})
+			})
+			h.waitFor("second preview approval", func() bool { return as.confirm != nil })
+			h.on(func() { h.b.answerConfirmNow(true) })
+			h.waitFor("revised preview", func() bool {
+				as.mu.Lock()
+				defer as.mu.Unlock()
+				return !as.running && h.b.cur().htmlPreview
+			})
+			fm.mu.Lock()
+			for _, body := range fm.bodies {
+				if strings.Contains(body, "device-only") || strings.Contains(body, "saved-score") {
+					t.Error("provider received stored app values")
+				}
+			}
+			fm.mu.Unlock()
+			action("save-app")
+			title("Second device-only saved-score")
+			h.stop()
+			if err := p.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			h, p = launch()
+			title("Second device-only saved-score")
+			action("edit-app")
+			h.on(func() {
+				if d := h.b.as.draft; d == nil || d.html != second || d.id != draft.id {
+					t.Error("editor did not reopen latest revision")
+				}
+				h.b.closeTab(h.b.tabIndex(h.b.cur()))
+			})
+			s, err = p.Widgets()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Undo(draft.id); err != nil {
+				t.Fatal(err)
+			}
+			title("First device-only saved-score")
+		})
+	}
+}

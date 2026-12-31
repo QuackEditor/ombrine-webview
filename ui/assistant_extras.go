@@ -142,7 +142,7 @@ type histRow struct {
 func (b *Browser) assistSaveAllowed(s assistant.Settings) bool {
 	x := b.assistApp()
 	return s.SaveChats && x != nil && x.prof != nil && !x.prof.InMemory() &&
-		!b.curPrivate() && b.as == &b.asReg && !b.as.hasTouchedPrivate()
+		!b.curPrivate() && (b.as == &b.asReg || b.as.dedicated) && !b.as.hasTouchedPrivate()
 }
 
 // assistHistoryOffered: the history button is shown in regular windows
@@ -198,17 +198,19 @@ func (x *assistApp) chatsChanged() {
 // message finished).
 func (b *Browser) assistSaveChat(x *assistApp, as *assistWin) {
 	cs := x.chatStore()
-	// Compare against &b.asReg (immutable field address) instead of reading
-	// b.privTabs.as, which the UI goroutine mutates without a lock.
-	if cs == nil || as == nil || as != &b.asReg || as.hasTouchedPrivate() {
+	// dedicated is immutable; the caller checks tab privacy on the UI goroutine.
+	if cs == nil || as == nil || (as != &b.asReg && !as.dedicated) || as.hasTouchedPrivate() || !x.settings().SaveChats {
 		return
 	}
 	as.mu.Lock()
 	if as.chatID == "" {
 		as.chatID = assistant.NewChatID()
 	}
-	c := assistant.SavedChat{ID: as.chatID, Model: as.label, Created: as.created.UnixMilli(), Updated: time.Now().UnixMilli()}
+	c := assistant.SavedChat{ID: as.chatID, Model: as.label, ProviderID: as.savedProvider, ModelID: as.savedModel, Created: as.created.UnixMilli(), Updated: time.Now().UnixMilli()}
 	for _, it := range as.chat {
+		if it.historyHint {
+			continue
+		}
 		si := assistant.SavedItem{Text: it.text, Title: it.title, Summary: it.summary, Err: it.isErr}
 		switch it.kind {
 		case chatUser:
@@ -217,6 +219,7 @@ func (b *Browser) assistSaveChat(x *assistApp, as *assistWin) {
 			si.Kind = "assistant"
 		case chatTool:
 			si.Kind = "tool"
+			si.Preview = it.appPreview
 			si.Summary = strings.TrimSpace(it.summary + "  ·  " + it.detail)
 		case chatNotice:
 			si.Kind = "notice"
@@ -228,6 +231,8 @@ func (b *Browser) assistSaveChat(x *assistApp, as *assistWin) {
 	as.mu.Unlock()
 	if err := cs.Put(c); err == nil {
 		x.chatsChanged()
+	} else if as.dedicated {
+		as.addItem(&chatItem{kind: chatError, text: i18n.T("assistant_tab.save_failed", "Could not save this conversation to AI history.")})
 	}
 }
 
@@ -354,7 +359,12 @@ func (b *Browser) assistHistoryClick(hit string) {
 	case strings.HasPrefix(hit, "hist:"):
 		if r, ok := row("hist:"); ok {
 			if c, ok := cs.Get(r.id); ok {
-				b.assistOpenSaved(c)
+				if b.as.dedicated || b.as.histOpenInTab {
+					b.as.histOpenInTab, b.as.history = false, false
+					b.openAITab(&c)
+				} else {
+					b.assistOpenSaved(c)
+				}
 			}
 		}
 	}
@@ -364,9 +374,11 @@ func (b *Browser) assistHistoryClick(hit string) {
 // assistOpenSaved replaces the chat with a saved one; the next message
 // continues it (with the text of its messages as context).
 func (b *Browser) assistOpenSaved(c assistant.SavedChat) {
+	b.as.draft = nil
 	b.assistStop()
 	var items []*chatItem
 	var tr []assistant.TranscriptItem
+	var hadPreview bool
 	for _, si := range c.Items {
 		it := &chatItem{text: si.Text, title: si.Title, summary: si.Summary, isErr: si.Err, done: true}
 		switch si.Kind {
@@ -377,6 +389,8 @@ func (b *Browser) assistOpenSaved(c assistant.SavedChat) {
 			it.kind = chatAssistant
 			tr = append(tr, assistant.TranscriptItem{Text: si.Text})
 		case "tool":
+			it.appPreview = si.Preview
+			hadPreview = hadPreview || si.Preview
 			it.kind = chatTool
 		case "notice":
 			it.kind = chatNotice
@@ -391,14 +405,29 @@ func (b *Browser) assistOpenSaved(c assistant.SavedChat) {
 	for _, it := range items {
 		as.addLocked(it)
 	}
+	if as.dedicated && hadPreview {
+		as.addLocked(&chatItem{kind: chatNotice, historyHint: true, text: i18n.T("assistant_preview.history_hint", "Reopening a chat does not restore its app link. To update an app, open it in Apps and games and choose Edit app with AI.")})
+	}
 	as.conv = assistant.ConversationFromTranscript(tr)
 	as.session = ""
 	as.usage = assistant.Usage{}
 	as.chatID = c.ID
 	as.created = time.UnixMilli(c.Created)
+	as.savedProvider, as.savedModel = c.ProviderID, c.ModelID
 	as.touchedPrivate = false
 	as.ver++
 	as.mu.Unlock()
+	as.choice = modelChoice{}
+	if x := b.assistApp(); x != nil {
+		for _, ch := range x.modelChoices(x.settings()) {
+			if ch.provider == c.ProviderID && ch.model == c.ModelID {
+				as.choice = ch
+				break
+			}
+		}
+	}
+	as.md.mode = "ask" // saved conversations never restore approvals or YOLO
+	b.syncAssistMode()
 	as.history = false
 	as.kf = ""
 	as.scroll, as.stick = 0, true

@@ -623,10 +623,7 @@ func (b *Browser) assistPanelAX(btn axBtnFunc, kids []a11y.NodeID, rest []a11y.N
 	if c, have := b.currentChoice(); have && ok {
 		if x := b.assistApp(); x != nil {
 			s := x.settings()
-			note := i18n.T("assistant_panel.privacy_note", "Messages and the pages the assistant reads go to {provider}", "provider", providerName(s, c.provider))
-			if h := providerHost(s, c.provider); h != "" {
-				note = i18n.T("assistant_panel.privacy_note_host", "Messages and the pages the assistant reads go to {provider} ({host})", "provider", providerName(s, c.provider), "host", h)
-			}
+			note := assistPrivacyNote(s, c.provider)
 			add(a11y.Node{ID: axAssistNote, Role: a11y.RoleStaticText, NameFrom: a11y.NameFromContents, States: a11y.StateShowing,
 				Name: note, Bounds: b.dev(win(l.note))}, axAssistPanel)
 		}

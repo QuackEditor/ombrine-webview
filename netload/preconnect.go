@@ -244,6 +244,9 @@ func (l *Loader) preconnectTarget(ctx context.Context, req *Request) (*url.URL, 
 // is up or failed. A connection already parked or being opened for the
 // same server and partition is not duplicated.
 func (l *Loader) Preconnect(ctx context.Context, req Request) error {
+	if l.InlineOnly {
+		return ErrInlineOnly
+	}
 	if l.Remote != nil {
 		return ErrRemoteUnsupported
 	}
@@ -282,6 +285,9 @@ func (l *Loader) Preconnect(ctx context.Context, req Request) error {
 // PrefetchDNS resolves req.URL's host into the DNS cache, in the
 // partition of the requests req stands for.
 func (l *Loader) PrefetchDNS(ctx context.Context, req Request) error {
+	if l.InlineOnly {
+		return ErrInlineOnly
+	}
 	if l.Remote != nil {
 		return ErrRemoteUnsupported
 	}

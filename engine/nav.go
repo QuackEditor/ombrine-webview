@@ -321,6 +321,9 @@ func (p *Page) install(ds *docState) {
 func (p *Page) navigate(req navRequest) {
 	navStart := time.Now() // the new document's time origin (perftiming.go)
 	raw := req.url
+	if p.cfg.InlinePreviewURL != "" && (raw != p.cfg.InlinePreviewURL || !req.browserInitiated()) {
+		return
+	}
 	if req.userTyped {
 		if f := FixupURL(raw); f != "" {
 			raw = f

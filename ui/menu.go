@@ -337,6 +337,7 @@ func (b *Browser) menuItems() []popItem {
 			menuFind(b)
 		}})
 	}
+	items = append(items, b.aiTabMenu(func(f func()) func() { return func() { b.closePopup(); f() } })...)
 	items = append(items, popItem{kind: itemSep},
 		popItem{kind: itemAction, id: "welcome", label: i18n.T("menu.welcome", "Welcome and tour"), act: func() {
 			b.closePopup()

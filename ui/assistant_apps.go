@@ -1,0 +1,147 @@
+package ui
+
+import (
+	"errors"
+
+	"browser/internal/i18n"
+	"browser/internal/widgetid"
+	"browser/profile/widgets"
+)
+
+// A draft belongs to one preview. Only browser chrome can choose an
+// existing installation or save a revision. The model supplies HTML only.
+type appDraft struct {
+	html, name, container string
+	id                    widgetid.ID
+	base                  <-chan struct{}
+	saved                 bool
+}
+
+func (b *Browser) appDraftMenu(act func(func()) func()) []popItem {
+	t := b.cur()
+	if t == nil || b.prof == nil {
+		return nil
+	}
+	var items []popItem
+	add := func(id, label string, f func()) {
+		items = append(items, popItem{kind: itemAction, id: id, label: label, act: act(func() {
+			if b.cur() == t {
+				f()
+			}
+		})})
+	}
+	if t.htmlPreview && t.draft != nil {
+		d := t.draft
+		if !b.curPrivate() && !d.saved {
+			label := i18n.T("assistant_preview.save", "Save as new app")
+			if d.id != "" {
+				label = i18n.T("assistant_preview.update", "Update app")
+			}
+			add("save-app", label, func() { b.saveAppDraft(t, d) })
+		}
+		for _, other := range b.tabs {
+			if other.ai != nil && other.ai.draft == d && b.isTabPrivate(other) == b.curPrivate() {
+				add("back-ai", i18n.T("assistant_preview.back", "Back to AI chat"), func() {
+					if i := b.tabIndex(other); i >= 0 {
+						b.switchTab(i)
+						b.focusAssistPane()
+					}
+				})
+				break
+			}
+		}
+	}
+	if b.curPrivate() {
+		return items
+	}
+	if id := pageWidget(t.url); id != "" {
+		add("edit-app", i18n.T("assistant_preview.edit", "Edit app with AI"), func() { b.editAppDraft(t, id) })
+	}
+	if b.phoneLayout() {
+		add("apps", i18n.T("internalpages_widgets.title", "Apps and games"), func() { b.openInternal("about:apps") })
+	}
+	return items
+}
+
+func (b *Browser) editAppDraft(t *tab, id widgetid.ID) {
+	if b.curPrivate() || b.prof == nil || b.prof.Private() {
+		return
+	}
+	s, err := b.prof.Widgets()
+	if err != nil {
+		b.showToast(err.Error())
+		return
+	}
+	w, ok := s.Get(id)
+	files, err := s.Files(id)
+	if !ok || w.Kind != widgets.Offline || w.Source != widgets.Made || err != nil || len(files) != 1 || files[0].Path != "index.html" || files[0].Size > previewLimit {
+		b.showToast(i18n.T("assistant_preview.unsupported", "Choose a single-file offline app made here."))
+		return
+	}
+	src, err := s.ReadFile(id, "index.html")
+	if err != nil || !validPreviewHTML(string(src)) {
+		b.showToast(i18n.T("assistant_preview.unreadable", "Could not read the app source."))
+		return
+	}
+	if chat := b.openAITab(nil); chat != nil {
+		chat.ai.draft = &appDraft{html: string(src), name: w.Name, id: id, base: w.Invalidated(), container: t.ctr.id}
+		chat.ai.addItem(&chatItem{kind: chatNotice, text: i18n.T("assistant_preview.edit_notice", "Describe a change to {name}. Sending your message shares the app source with your model provider. Saved app data stays on this device.", "name", w.Name)})
+	}
+}
+
+func (d *appDraft) save(s *widgets.Store) error {
+	if d.saved || !validPreviewHTML(d.html) {
+		return errors.New("invalid or already saved app preview")
+	}
+	id := d.id
+	if id == "" {
+		w, err := s.Create(d.name, widgets.Offline, nil, widgets.Made)
+		if err != nil {
+			return err
+		}
+		id = w.ID
+	} else if w, ok := s.Get(id); !ok || d.base == nil || w.Source != widgets.Made || w.Kind != widgets.Offline || w.Invalidated() != d.base {
+		return errors.New("app changed or was removed; reopen it to edit the latest version")
+	}
+	_, err := s.Apply(id, widgets.Change{IfCurrent: d.base, Write: map[string][]byte{"index.html": []byte(d.html)}, Author: "assistant"})
+	if err != nil {
+		if d.id == "" {
+			_ = s.Delete(id)
+		}
+		return err
+	}
+	d.id, d.saved = id, true
+	if w, ok := s.Get(id); ok {
+		d.base = w.Invalidated()
+	}
+	return nil
+}
+
+func (b *Browser) saveAppDraft(t *tab, d *appDraft) {
+	if t != b.cur() || !t.htmlPreview || t.draft != d || b.curPrivate() || b.prof == nil || b.prof.Private() {
+		return
+	}
+	if widgets.CleanName(d.name) == "" {
+		d.name = i18n.T("assistant_preview.untitled", "Untitled app")
+	}
+	s, err := b.prof.Widgets()
+	if err == nil {
+		err = d.save(s)
+	}
+	if err != nil {
+		b.showToast(err.Error())
+		return
+	}
+	for i, existing := range b.tabs {
+		if !b.isTabPrivate(existing) && existing.ctr.id == d.container && pageWidget(existing.url) == d.id {
+			b.switchTab(i)
+			b.closeTab(b.tabIndex(t))
+			return
+		}
+	}
+	if b.newTabIn(d.id.Origin()+"/", d.container) != nil {
+		b.closeTab(b.tabIndex(t))
+	} else {
+		b.showToast(i18n.T("assistant_preview.saved", "Saved in Apps and games."))
+	}
+}

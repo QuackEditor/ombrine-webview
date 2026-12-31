@@ -28,12 +28,16 @@ type assistApp struct {
 	a    *app
 	prof *profile.Profile
 
-	mu     sync.Mutex
-	keys   *assistant.KeyStore // nil until loaded
-	keysCh chan struct{}       // closed when keys is set
-	opened bool
-	chats  *assistant.ChatStore // saved chats (assistant_extras.go)
-	chatN  int                  // cached count (-1: unknown)
+	mu         sync.Mutex
+	keys       *assistant.KeyStore // nil until loaded
+	keysCh     chan struct{}       // closed when keys is set
+	opened     bool
+	chat       *assistant.ChatAccounts
+	chatStatus string
+	chatBusy   bool
+	chatCancel context.CancelFunc
+	chats      *assistant.ChatStore // saved chats (assistant_extras.go)
+	chatN      int                  // cached count (-1: unknown)
 }
 
 var assistReg struct {
@@ -69,6 +73,11 @@ func assistAppFor(a *app, prof *profile.Profile) *assistApp {
 func releaseAssistApp(a *app, prof *profile.Profile) {
 	assistReg.mu.Lock()
 	if x := assistReg.byProf[prof]; x != nil && x.a == a {
+		x.mu.Lock()
+		if x.chatCancel != nil {
+			x.chatCancel()
+		}
+		x.mu.Unlock()
 		delete(assistReg.byProf, prof)
 	}
 	assistReg.mu.Unlock()
@@ -127,6 +136,7 @@ func (x *assistApp) openKeys() {
 	x.mu.Unlock()
 	go func() {
 		var ks *assistant.KeyStore
+		var accounts *assistant.ChatAccounts
 		if x.prof.InMemory() {
 			ks = assistant.NewMemoryKeyStore()
 		} else {
@@ -137,9 +147,11 @@ func (x *assistApp) openKeys() {
 				prot = p
 			}
 			ks = assistant.OpenKeyStore(x.prof.Dir(), prot)
+			accounts = assistant.OpenChatAccounts(x.prof.Dir(), prot)
 		}
 		x.mu.Lock()
 		x.keys = ks
+		x.chat = accounts
 		x.mu.Unlock()
 		close(x.keysCh)
 		x.changed() // panels showing "Loading…" repaint
@@ -181,6 +193,14 @@ func (x *assistApp) configured(s assistant.Settings) bool {
 		if pre == nil {
 			continue
 		}
+		if p.Preset == assistant.ChatGPTPreset {
+			if a := x.chatAccounts(); a != nil {
+				if _, ok := a.Account(p.ID); ok {
+					return true
+				}
+			}
+			continue
+		}
 		if !pre.NeedsKey {
 			return true
 		}
@@ -199,7 +219,13 @@ func (x *assistApp) refreshModels(ctx context.Context, id string) (int, error) {
 		return 0, errors.New(i18n.T("assistant_app.unknown_provider", "unknown provider"))
 	}
 	pc = x.withHeaders(pc)
-	lister, err := assistant.ModelLister(pc, x.key(id))
+	var lister assistant.Provider
+	var err error
+	if pc.Preset == assistant.ChatGPTPreset {
+		lister, err = x.provider(pc, "", "")
+	} else {
+		lister, err = assistant.ModelLister(pc, x.key(id))
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -233,9 +259,24 @@ type modelChoice struct {
 func (x *assistApp) modelChoices(s assistant.Settings) []modelChoice {
 	var out []modelChoice
 	for _, p := range s.Providers {
+		if p.Preset == assistant.ChatGPTPreset {
+			a := x.chatAccounts()
+			if a == nil {
+				continue
+			}
+			if _, ok := a.Account(p.ID); !ok {
+				continue
+			}
+		}
 		name := p.DisplayName()
 		for _, m := range p.ModelList() {
-			out = append(out, modelChoice{provider: p.ID, model: m, label: name + " · " + m})
+			label := name + " · " + m
+			// Put the model first so narrow phone pickers do not show only the
+			// identical account label in every row.
+			if p.Preset == assistant.ChatGPTPreset {
+				label = m + " · " + name
+			}
+			out = append(out, modelChoice{provider: p.ID, model: m, label: label})
 			if len(out) >= 400 {
 				return out
 			}
@@ -253,7 +294,7 @@ func (x *assistApp) defaultChoice(s assistant.Settings) (modelChoice, bool) {
 		}
 	}
 	if s.DefaultProvider != "" && s.DefaultModel != "" {
-		if p, ok := s.Provider(s.DefaultProvider); ok {
+		if p, ok := s.Provider(s.DefaultProvider); ok && p.Preset != assistant.ChatGPTPreset {
 			return modelChoice{provider: p.ID, model: s.DefaultModel, label: p.DisplayName() + " · " + s.DefaultModel}, true
 		}
 	}

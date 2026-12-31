@@ -39,16 +39,24 @@ type mlField struct {
 	goalX   float64 // x kept by vertical moves (when hasGoal)
 	hasGoal bool
 
-	ver    int // bumped on every text or preedit change
-	layVer int
-	layW   float64
-	lay    []mlLine
-	disp   []rune
-	adv    map[rune]float64
-	face   text.Face
+	ver     int // bumped on every text or preedit change
+	layVer  int
+	layW    float64
+	laySize float64
+	lay     []mlLine
+	disp    []rune
+	adv     map[rune]float64
+	face    text.Face
 }
 
 func (f *mlField) text() string { return string(f.r) }
+
+func (f *mlField) commitPreedit(text string) {
+	f.preedit = ""
+	f.replace(text)
+}
+
+func assistInputLineHeight(p *painter) float64 { return math.Max(assistLineH, math.Ceil(p.size*1.35)) }
 
 func (f *mlField) limit() int {
 	if f.max > 0 {
@@ -145,10 +153,10 @@ func (f *mlField) wordRight(i int) int {
 
 // layout wraps the text (with the preedit at the caret) at width.
 func (f *mlField) layout(p *painter, width float64) []mlLine {
-	if f.layVer == f.ver && f.layW == width && f.lay != nil && f.face == p.face {
+	if f.layVer == f.ver && f.layW == width && f.laySize == p.size && f.lay != nil && f.face == p.face {
 		return f.lay
 	}
-	if f.face != p.face {
+	if f.face != p.face || f.laySize != p.size {
 		f.adv = nil
 		f.face = p.face
 	}
@@ -205,7 +213,7 @@ func (f *mlField) layout(p *painter, width float64) []mlLine {
 		x += w
 	}
 	lines = append(lines, mlLine{start, len(d)})
-	f.lay, f.layVer, f.layW = lines, f.ver, width
+	f.lay, f.layVer, f.layW, f.laySize = lines, f.ver, width, p.size
 	return lines
 }
 
@@ -232,7 +240,7 @@ func lineOf(lines []mlLine, i int) int {
 // height is the box's text area height for the current text.
 func (f *mlField) height(p *painter, width float64) float64 {
 	n := len(f.layout(p, width))
-	return float64(max(1, min(n, assistInputLines))) * assistLineH
+	return float64(max(1, min(n, assistInputLines))) * assistInputLineHeight(p)
 }
 
 // xAt is the x offset of display index i on its line.
@@ -264,7 +272,7 @@ func (f *mlField) indexOnLine(p *painter, ln mlLine, x float64) int {
 // position.
 func (f *mlField) indexAt(p *painter, width float64, pt geom.Point) int {
 	lines := f.layout(p, width)
-	k := int(math.Floor((pt.Y + f.scrollY) / assistLineH))
+	k := int(math.Floor((pt.Y + f.scrollY) / assistInputLineHeight(p)))
 	k = max(0, min(k, len(lines)-1))
 	i := f.indexOnLine(p, lines[k], pt.X)
 	return min(i, len(f.r))
@@ -402,17 +410,17 @@ func (f *mlField) paint(p *painter, r geom.Rect, focused bool, placeholder strin
 	dc := f.dispCaret()
 	k := lineOf(lines, dc)
 	// keep the caret line visible
-	maxScroll := math.Max(0, float64(len(lines))*assistLineH-r.H())
-	if cy := float64(k) * assistLineH; cy < f.scrollY {
+	maxScroll := math.Max(0, float64(len(lines))*assistInputLineHeight(p)-r.H())
+	if cy := float64(k) * assistInputLineHeight(p); cy < f.scrollY {
 		f.scrollY = cy
-	} else if cy+assistLineH > f.scrollY+r.H() {
-		f.scrollY = cy + assistLineH - r.H()
+	} else if cy+assistInputLineHeight(p) > f.scrollY+r.H() {
+		f.scrollY = cy + assistInputLineHeight(p) - r.H()
 	}
 	f.scrollY = math.Max(0, math.Min(f.scrollY, maxScroll))
 	p.c.Save()
 	p.c.ClipRect(r.Inset(-2, 0, -2, 0))
 	if len(f.disp) == 0 && placeholder != "" {
-		p.text(placeholder, r.Min.X, p.baseline(r.Min.Y, assistLineH), r.W(), colTextDim)
+		p.text(placeholder, r.Min.X, p.baseline(r.Min.Y, assistInputLineHeight(p)), r.W(), colTextDim)
 	}
 	s0, s1 := f.sel()
 	if f.preedit != "" {
@@ -423,10 +431,10 @@ func (f *mlField) paint(p *painter, r geom.Rect, focused bool, placeholder strin
 		pre0 = min(f.caret, len(f.r))
 		pre1 = pre0 + len([]rune(f.preedit))
 	}
-	first := int(f.scrollY / assistLineH)
+	first := int(f.scrollY / assistInputLineHeight(p))
 	for i := first; i < len(lines); i++ {
 		ln := lines[i]
-		top := r.Min.Y + float64(i)*assistLineH - f.scrollY
+		top := r.Min.Y + float64(i)*assistInputLineHeight(p) - f.scrollY
 		if top > r.Max.Y {
 			break
 		}
@@ -437,10 +445,10 @@ func (f *mlField) paint(p *painter, r geom.Rect, focused bool, placeholder strin
 				x1 += 4 // the selection continues past the line break
 			}
 			if x1 > x0 {
-				p.rect(geom.Rect{Min: geom.Pt(r.Min.X+x0, top+1), Max: geom.Pt(r.Min.X+x1, top+assistLineH-1)}, colSel)
+				p.rect(geom.Rect{Min: geom.Pt(r.Min.X+x0, top+1), Max: geom.Pt(r.Min.X+x1, top+assistInputLineHeight(p)-1)}, colSel)
 			}
 		}
-		base := p.baseline(top, assistLineH)
+		base := p.baseline(top, assistInputLineHeight(p))
 		p.text(string(f.disp[ln.start:ln.end]), r.Min.X, base, 0, colText)
 		if pre0 >= 0 && pre0 < ln.end && pre1 > ln.start {
 			x0, x1 := f.xAt(p, ln, max(pre0, ln.start)), f.xAt(p, ln, min(pre1, ln.end))
@@ -450,8 +458,8 @@ func (f *mlField) paint(p *painter, r geom.Rect, focused bool, placeholder strin
 	if focused && (time.Since(f.blink)/(530*time.Millisecond))%2 == 0 && k < len(lines) {
 		ln := lines[k]
 		cx := f.xAt(p, ln, dc)
-		top := r.Min.Y + float64(k)*assistLineH - f.scrollY
-		p.rect(geom.RectXYWH(r.Min.X+cx, top+2, 1.2, assistLineH-4), colText)
+		top := r.Min.Y + float64(k)*assistInputLineHeight(p) - f.scrollY
+		p.rect(geom.RectXYWH(r.Min.X+cx, top+2, 1.2, assistInputLineHeight(p)-4), colText)
 	}
 	p.c.Restore()
 }
@@ -463,7 +471,7 @@ func (f *mlField) caretRect(p *painter, width float64) geom.Rect {
 	dc := f.dispCaret()
 	k := lineOf(lines, dc)
 	cx := f.xAt(p, lines[k], dc)
-	return geom.RectXYWH(cx, float64(k)*assistLineH-f.scrollY, 1, assistLineH)
+	return geom.RectXYWH(cx, float64(k)*assistInputLineHeight(p)-f.scrollY, 1, assistInputLineHeight(p))
 }
 
 // devRect converts a chrome px rectangle at panel offset to device px.

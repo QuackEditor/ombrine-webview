@@ -53,6 +53,8 @@ type Config struct {
 	// WidgetStorage connects a sandboxed app document to its profile area.
 	WidgetStorage  func(client uint64) StorageArea
 	WidgetDatabase func(client uint64) *idb.Factory
+	// InlinePreviewURL locks a preview page to a single browser-supplied data URL.
+	InlinePreviewURL string
 	// Width and Height are the viewport size in device pixels.
 	Width, Height int
 	// DPR is the device pixel ratio / zoom factor (default 1).

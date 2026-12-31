@@ -379,7 +379,9 @@ var (
 // cache); NewLoader returns one with a cookie jar and cache. Fields must
 // not be changed after the first Fetch. All methods are goroutine-safe.
 type Loader struct {
-	Remote RemoteNet
+	// InlineOnly confines this loader to inline data and blob resources.
+	InlineOnly bool
+	Remote     RemoteNet
 
 	// Widgets looks up installed widgets for the widget policy
 	// (widget.go, docs/widgets.md). Nil: every widget gets the offline
@@ -587,8 +589,13 @@ func (l *Loader) fileAllowed(req *Request) bool {
 	return strings.EqualFold(req.Initiator.Scheme, "file") && req.Dest != DestEmpty
 }
 
+var ErrInlineOnly = errors.New("HTML preview: external resources are disabled")
+
 // Fetch loads req. It is safe for concurrent use; cancel ctx to abort.
 func (l *Loader) Fetch(ctx context.Context, req Request) (*Response, error) {
+	if l.InlineOnly && (req.URL == nil || req.URL.Scheme != "data" && req.URL.Scheme != "blob") {
+		return nil, ErrInlineOnly
+	}
 	if l.Remote != nil && remoteURL(req.URL) {
 		// The broker enforces the widget policy from its own records;
 		// the tab checks too, so a widget never even asks (widget.go).

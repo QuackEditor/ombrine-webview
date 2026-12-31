@@ -27,10 +27,11 @@ const (
 
 // SessionTab is one tab of a saved session.
 type SessionTab struct {
-	URL    string `json:"url"`
-	Title  string `json:"title,omitempty"`
-	Pinned bool   `json:"pinned,omitempty"`
-	Group  int    `json:"group,omitempty"` // 1-based index into Session.Groups; 0: none
+	URL      string `json:"url"`
+	AIChatID string `json:"aiChatID,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Pinned   bool   `json:"pinned,omitempty"`
+	Group    int    `json:"group,omitempty"` // 1-based index into Session.Groups; 0: none
 	// Container is the tab's container ID (containers.go; "" none)
 	Container string `json:"container,omitempty"`
 	// History is the tab's session history, oldest first, and Index the
@@ -134,6 +135,18 @@ func cleanSessionTab(t SessionTab, ngroups int, bud *sessionBudget) (SessionTab,
 		group = 0
 	}
 	st := SessionTab{URL: t.URL, Title: title, Pinned: t.Pinned, Group: group}
+	if t.URL == "about:blank" && len(t.AIChatID) == 16 {
+		valid := true
+		for _, c := range t.AIChatID {
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			st.AIChatID = t.AIChatID
+		}
+	}
 	if validContainerID(t.Container) {
 		st.Container = t.Container // (containers.go; an unknown one opens without)
 	}

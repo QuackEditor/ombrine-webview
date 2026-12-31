@@ -161,6 +161,9 @@ func (b *Browser) newRestoredTab(st profile.SessionTab, zoom float64) *tab {
 		t.title = clipRunes(st.Title, maxTitleDisplay)
 	}
 	t.url = st.URL
+	if st.AIChatID != "" && st.URL == "about:blank" && !b.cfg.Private && !b.privateWindow() {
+		t.ai = &assistWin{dedicated: true, open: true, chatID: st.AIChatID, restoreChat: true}
+	}
 	b.app.visits.commit(t, t.x.pageGen.Load(), b.tabProfile(t), st.URL)
 	t.icon = b.iconFor(st.URL) // bookmarkbar.go: the favicon store
 	t.x.sess, t.x.sessIdx = sessionToEngine(st)
