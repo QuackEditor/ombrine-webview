@@ -523,10 +523,10 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	if creator != nil && (aboutName(u) == "blank" || aboutName(u) == "srcdoc") && (!ds.org.IsOpaque() || ds.org.SameOrigin(creator.org)) {
 		ds.client = creator.client // also an opaque creator's own record: the same origin
 	}
-	if clientNext != 0 && !ds.org.IsOpaque() && aboutName(u) != "blank" && aboutName(u) != "srcdoc" {
-		ds.client = clientNext // as responseClient, which runs after
-	}
-	ds.ctx = netload.WithClient(ds.ctx, ds.client)
+	// Finalize the broker identity before constructing the script window.
+	// In particular, opaque documents need their own client before the
+	// window binds its blob store (and other per-document capabilities).
+	ds.responseClient(&netload.Response{Client: clientNext})
 	ds.addrSpace = docAddrSpace(p.loader, u, creator, internal || failed)
 	ds.refInherit(u, creator, internal || failed) // referrer policy (referrer.go)
 	ds.opaque = ds.org.IsOpaque()
@@ -864,7 +864,8 @@ func (ds *docState) destroy() {
 // ---------------------------------------------------------------------------
 // Loading
 
-// loadResponse turns a navigation response into a document.
+// responseClient binds the document to its broker record before its window is
+// created. Later response passes preserve an opaque document's own record.
 func (ds *docState) responseClient(resp *netload.Response) {
 	if resp == nil {
 		return

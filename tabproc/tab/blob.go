@@ -86,11 +86,7 @@ func (c blobProxy) Alias(u string) (string, error) {
 
 func (t *tab) blobDocument(parent uint64) uint64 {
 	if parent == 0 {
-		t.mu.Lock()
-		if t.topLocal {
-			parent = t.top
-		}
-		t.mu.Unlock()
+		return 0 // Never give an unidentified document the top document's authority.
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
