@@ -243,7 +243,9 @@ func (t *Tab) openTab(m wire.Msg) {
 		return
 	}
 	u, err := url.Parse(o.URL)
-	if err != nil || t.o.OnOpenTab == nil {
+	// An app process never opens web tabs: apps navigate only inside
+	// themselves, whatever document of theirs asks (netload/widget.go).
+	if err != nil || t.o.OnOpenTab == nil || t.o.Widget != "" {
 		return
 	}
 	// Only with a fresh user activation (one tab per click or key), to

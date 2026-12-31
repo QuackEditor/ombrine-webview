@@ -26,7 +26,7 @@ import (
 )
 
 type packageReview struct {
- Publisher string
+	Publisher          string
 	Updates            []widgets.InstalledRelease
 	Release            int
 	Name, Path, Digest string
@@ -74,11 +74,11 @@ func reviewAppPackage(s *widgets.Store, d *wgPage, path string, action url.Value
 		d.Review = &packageReview{Updates: s.PackageUpdates(pkg), Release: pkg.Release(), Name: pkg.Name(), Path: path, Digest: current, Size: pkg.Size()}
 		return ""
 	}
-	return applyReviewedPackage(s,d,pkg,current,action)
+	return applyReviewedPackage(s, d, pkg, current, action)
 }
 
-func applyReviewedPackage(s *widgets.Store,d *wgPage,pkg *widgets.Package,current string,action url.Values)widgetid.ID{
- if current != action.Get("digest") {
+func applyReviewedPackage(s *widgets.Store, d *wgPage, pkg *widgets.Package, current string, action url.Values) widgetid.ID {
+	if current != action.Get("digest") {
 		d.Err = i18n.T("library.changed", "The package changed. Review it again before installing.")
 		return ""
 	}

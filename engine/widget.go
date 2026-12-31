@@ -2,6 +2,7 @@ package engine
 
 import (
 	"net/url"
+	"strings"
 
 	"browser/internal/origin"
 	"browser/internal/widgetid"
@@ -27,6 +28,37 @@ func (ds *docState) inWidget() bool {
 		}
 	}
 	return false
+}
+
+// appContext returns the URL of the app document that ds is, or is nested
+// in (about:blank, srcdoc, blob: and sandboxed frames of an app), or nil
+// outside apps. Navigation and new-tab checks use it instead of ds.url,
+// so a nested document cannot leave the app's limits by navigating the
+// top-level context or opening a tab. A nil ds has no app context.
+func (ds *docState) appContext() *url.URL {
+	for d, i := ds, 0; d != nil; d, i = d.parent, i+1 {
+		if i > maxPPDepth {
+			// fail closed: an app URL no target belongs to
+			return &url.URL{Scheme: widgetid.Scheme, Host: "invalid"}
+		}
+		if d.url != nil && strings.EqualFold(d.url.Scheme, widgetid.Scheme) {
+			return d.url
+		}
+		if !d.org.IsOpaque() && d.org.Scheme() == widgetid.Scheme {
+			return &url.URL{Scheme: widgetid.Scheme, Host: d.org.Host(), Path: "/"}
+		}
+	}
+	return nil
+}
+
+// navInitiator is the initiator URL navigation checks use for a
+// navigation started by ds: its app context inside an app, else
+// fallback.
+func (ds *docState) navInitiator(fallback *url.URL) *url.URL {
+	if a := ds.appContext(); a != nil {
+		return a
+	}
+	return fallback
 }
 
 // offlineApp reports whether this is an installed offline app's own

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -157,7 +158,7 @@ func Open(path, profileDir string) (*Source, error) {
 		s.base = strings.TrimRight(u.String(), "/") + "/"
 	}
 	if profileDir != "" {
-		s.cache = filepath.Join(profileDir, "app-catalog-"+updates.Digest(append(t.RSA, t.ML...))+".json")
+		s.cache = filepath.Join(profileDir, "app-catalog-"+updates.Digest(slices.Concat(t.RSA, t.ML))+".json")
 		f, err := os.Open(s.cache)
 		if errors.Is(err, os.ErrNotExist) {
 			return s, nil

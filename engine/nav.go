@@ -395,7 +395,7 @@ func (p *Page) navigate(req navRequest) {
 	// The context menu may open a data image, but never a data document
 	// with active content. Check the actual response before commit.
 	dataImage := req.imageTab && u.Scheme == "data"
-	if err := navigationAllowed(req.initiator, u, true); err != nil && !(dataImage && err == errBlockedDataTop) {
+	if err := navigationAllowed(req.source.navInitiator(req.initiator), u, true); err != nil && !(dataImage && err == errBlockedDataTop) {
 		p.console("error", err.Error()+": "+redactURL(u))
 		return
 	}
@@ -503,6 +503,11 @@ func (p *Page) navigate(req navRequest) {
 	nreq := netload.Request{URL: u, Method: req.method, Body: req.body, Dest: netload.DestDocument, Initiator: req.initiator,
 		InitiatorAddressSpace: req.source.initiatorSpace()}
 	req.refApply(&nreq) // referrer policy and source (referrer.go)
+	if a := req.source.appContext(); a != nil {
+		// a navigation started inside an app (by a nested document too)
+		// keeps the app's egress policy in netload (widget.go)
+		nreq.TopLevel = a
+	}
 	if (u.Scheme == "file" || u.Scheme == widgetid.Scheme) && req.initiator != nil && isInternalPage(req.initiator) && (req.source == nil || req.source.parent == nil) {
 		// a top-level file: navigation the policy allowed from an internal
 		// page (history, bookmarks, a download's folder) is the browser's

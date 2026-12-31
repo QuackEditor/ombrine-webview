@@ -362,7 +362,7 @@ func (ds *docState) navigateFrame(el *dom.Node, req navRequest) {
 		if err != nil {
 			return
 		}
-		if err := navigationAllowed(req.initiator, u, false); err != nil {
+		if err := navigationAllowed(req.source.navInitiator(req.initiator), u, false); err != nil {
 			ds.p.console("error", err.Error()+": "+redactURL(u))
 			return
 		}

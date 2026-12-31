@@ -210,7 +210,7 @@ func (ds *docState) openTabRef(href, refPolicy string) {
 	if strings.EqualFold(u.Scheme, "javascript") {
 		return
 	}
-	if err := navigationAllowed(ds.url, u, true); err != nil {
+	if err := navigationAllowed(ds.navInitiator(ds.url), u, true); err != nil {
 		p.console("error", err.Error()+": "+redactURL(u))
 		return
 	}
