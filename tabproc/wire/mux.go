@@ -76,6 +76,17 @@ func NewMux(c Conn, h Handler, o MuxOptions) *Mux {
 			for {
 				select {
 				case r := <-m.q:
+					m.mu.Lock()
+					r.queued = false
+					skip := r.dropped
+					if skip {
+						delete(m.live, r)
+					}
+					m.mu.Unlock()
+					if skip { // canceled before it started
+						r.emit(Msg{Kind: r.req.Kind, Flags: FlagReply | FlagError, ID: r.req.ID, Payload: []byte("canceled")}, true)
+						continue
+					}
 					if m.h != nil {
 						m.h(r.req, r)
 					}
@@ -236,8 +247,15 @@ func (m *Mux) read() {
 			if r != nil {
 				r.cancel()
 				delete(m.incoming, v.ID)
-				delete(m.live, r)
-				canceled = r
+				// A queued request holds a slot of q until a worker takes
+				// and drops it: only then is the cancel answered, so the
+				// caller's own call limit bounds what waits in q.
+				if r.queued {
+					r.dropped = true
+				} else {
+					delete(m.live, r)
+					canceled = r
+				}
 			}
 		case v.Flags&FlagReply != 0:
 			c := m.calls[v.ID]
@@ -286,6 +304,7 @@ func (m *Mux) read() {
 				m.incoming[v.ID] = r
 			}
 			m.live[r] = struct{}{}
+			r.queued = true
 			select {
 			case m.q <- r:
 			default:
@@ -329,6 +348,8 @@ type response struct {
 	sent bool // first reply (or stream start) sent
 	term bool // terminal message sent: nothing more may follow
 	s    *sender
+	// queued: waiting in q; dropped: canceled there, never run (m.mu)
+	queued, dropped bool
 }
 
 // emit queues a message of this response. After the terminal message
