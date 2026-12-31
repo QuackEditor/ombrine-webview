@@ -5,10 +5,54 @@ All notable changes to Ombrine are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2027-01-01
 
 ### Added
 
+- **Apps and games**: small HTML and JavaScript apps kept in the
+  browser, each its own sandboxed origin at `app://<id>/` with its own
+  storage ([apps and games](docs/widgets.md)). Open them from the
+  toolbar, the menu, the address bar or live tiles on the new-tab page.
+  An offline app never uses the network; an online app reaches only
+  the servers you approved, and only for data, images, fonts, media and
+  WebSockets. Web pages can't load or detect apps, and apps never get
+  the camera, microphone, location, notifications, passkeys or WebRTC.
+  App data is never evicted or cleared with site data. Apps can be
+  searched, kept as favorites, given an icon, exported and imported as
+  packages you review before installing, copied for editing, and
+  updated from signed releases you review first and can roll back.
+  **Discover** browses the official signed catalogue at apps.ombrine.org
+  (19 apps and games), checked with the release key built into the
+  browser; `-app-catalog` picks another catalogue, or `off` for none.
+- **AI chat tabs** can build an offline app: the chat writes it file by
+  file, tests it and repairs what fails, then opens it as a preview
+  without permissions, clipboard or downloads. Chats can be resumed and
+  earlier app versions restored without losing the app's data. An
+  experimental ChatGPT sign-in ([ChatGPT sign-in](docs/chatgpt-signin.md))
+  works next to API keys; on Android it can use a FIDO2 security key
+  over NFC or USB.
+- Tab processes (still an experiment, off by default) now do nearly
+  everything a tab does in one process
+  ([tab isolation](docs/tab-isolation.md)):
+  - accessibility (screen readers), text selection, caret browsing,
+    input methods and soft keyboards, file inputs, touch form sheets
+    and the page's own `<select>` popups;
+  - desktop site, reader view, the PDF viewer (save included),
+    spellcheck, drag and drop, find, translation and the developer
+    tools' DOM view;
+  - WebSockets, WebRTC calls (the browser holds the network connections
+    and relays them for the tab), `blob:` URLs shared between same-site
+    tabs, and uploads of any size;
+  - localStorage, sessionStorage, IndexedDB, the Cache API,
+    BroadcastChannel and Web Locks, kept by the browser so data
+    survives a tab crash and is shared between tabs;
+  - content blocking, JavaScript tiers, HTTPS-Only, error pages,
+    session restore, saved passwords, passkeys and HTTP sign-in;
+  - GPU WebGL and hardware video: only tabs of sites you allowed run
+    with the wider sandbox they need, frames of other sites are refused
+    there, and changing a permission moves the tab to a new process.
+  Still missing in tab processes: service workers, WebTransport, and
+  the agent and assistant on a tab's page.
 - Build Ombrine for Android on the phone itself, in Termux:
   `android/build.sh` no longer needs the Android SDK when `aapt2`, `d8`
   and `apksigner` are installed, aligns with a new `cmd/zipalign`
@@ -64,6 +108,20 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   content and before positioned elements on top, as in other browsers.
   Contributed by [@stagas](https://github.com/stagas) in
   [#37](https://github.com/ombrine/ombrine/pull/37).
+
+### Security
+
+- With a proxy set, a call's relay (TURN) server given by name was
+  looked up by the proxy, so a page could make the proxy connect to
+  this computer or the local network. Ombrine now looks the name up
+  itself, checks the address like any other call destination, and asks
+  the proxy for that address only; a name it can't look up is refused.
+  Numeric spellings of addresses (`127.1`, `0x7f000001`) are checked
+  the same way.
+- One IndexedDB write into a store with many indexes could make the
+  browser allocate tens of gigabytes before any limit applied. Index
+  keys are now counted against one budget per write, before they are
+  stored.
 
 ## [0.6.0] - 2026-12-30
 
