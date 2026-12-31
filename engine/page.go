@@ -53,6 +53,12 @@ type Sandbox struct {
 // page's event-loop goroutine; they must not block for long and must not
 // call back into the Page synchronously (posting is fine).
 type Config struct {
+	// Credential services for isolated tabs; the vault remains in the browser.
+	RemotePasswords       bool
+	OnPasswordChoose      func(client, request uint64)
+	OnRemotePasswordOffer func(client uint64, offer PasswordOffer)
+	PasskeyProxy          func(client uint64) webapi.PasskeyHost
+
 	AppCatalog *appcatalog.Source
 	// OpenAppEditor opens the AI tab from a confirmed library action. Empty ID creates an app.
 	OpenAppEditor func(widgetid.ID)

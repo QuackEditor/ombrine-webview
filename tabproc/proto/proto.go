@@ -106,6 +106,7 @@ const (
 	KPick                  // call: browser picker operation
 	KReloadNotice          // notify: reload notice, tab to browser
 	KRefreshPrivacy        // notify: browser filter engine changed
+	KCredentials           // bounded browser credential service
 
 )
 
@@ -123,6 +124,7 @@ const (
 	CmdAllowSelection // let the user select text the page made unselectable
 	CmdCaretBrowsing  // N: 1 on, 0 off
 	CmdReloadSetting  // Str: setting reason
+	CmdRefreshPassword
 	cmdEnd
 )
 

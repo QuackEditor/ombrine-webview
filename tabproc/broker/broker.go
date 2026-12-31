@@ -32,16 +32,18 @@ var ErrSuperseded = errors.New("broker: navigation superseded")
 
 type DocID uint64
 type Doc struct {
-	JSTier           profile.JSTier
-	BlockPage        *contentblock.Page
-	ID               DocID
-	URL              *url.URL
-	Origin           string
-	Top              DocID
-	Parent           DocID
-	Sandbox          bool
-	DownloadsBlocked bool
-	ModalsBlocked    bool
+	// PermissionsPolicy is retained from the browser-fetched response.
+	PermissionsPolicy []string
+	JSTier            profile.JSTier
+	BlockPage         *contentblock.Page
+	ID                DocID
+	URL               *url.URL
+	Origin            string
+	Top               DocID
+	Parent            DocID
+	Sandbox           bool
+	DownloadsBlocked  bool
+	ModalsBlocked     bool
 	// Embedder is the document's Cross-Origin-Embedder-Policy (secure
 	// contexts only), for the CORP check of its no-cors requests.
 	Embedder coi.EmbedderPolicyValue
@@ -999,6 +1001,18 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		}
 		org := origin.FromURL(resp.URL)
 		v := Doc{URL: resp.URL, Parent: r.FrameParent, JSTier: n.Tier(resp.URL)}
+		pp := resp.Header.Values("Permissions-Policy")
+		ppSize := 0
+		for _, line := range pp {
+			ppSize += len(line) + 2
+		}
+		if ppSize <= 32<<10 {
+			v.PermissionsPolicy = append([]string(nil), pp...)
+		} else {
+			// over the parser's bound: kept oversized so the engine's
+			// parser ignores it, as it does in the browser process
+			v.PermissionsPolicy = []string{strings.Repeat(" ", (32<<10)+1)}
+		}
 		if !org.IsOpaque() {
 			v.Origin = org.Serialize()
 		}

@@ -1,0 +1,201 @@
+//go:build linux || (windows && !nogpu) || (darwin && !ios && !nogpu)
+
+package host
+
+import (
+	"browser/engine"
+	"browser/netload"
+	"browser/platform"
+	"browser/profile/vault"
+	"browser/tabproc/broker"
+	"browser/tabproc/proto"
+	"browser/tabproc/wire"
+	"browser/webauthn"
+	"context"
+	"image"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func approveCredential(r engine.PasskeyRequest, done func(engine.PasskeyDecision)) {
+	a := engine.PasskeyDecision{OK: true}
+	if len(r.Accounts) > 0 {
+		a.Account = r.Accounts[0].ID
+	}
+	done(a)
+}
+func TestTabCredentialsFillAndSave(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.Method == "POST" {
+			w.Write([]byte(`<title>submitted</title>`))
+			return
+		}
+		w.Write([]byte(`<body style="margin:0"><form method=post><input name=u autocomplete=username style="display:block;width:200px;height:40px"><input name=p type=password style="display:block;width:200px;height:40px"><button style="width:200px;height:40px">Submit</button></form><script>document.title='ready';setInterval(()=>{if(document.querySelector('[name=p]').value)document.title='filled:'+document.querySelector('[name=u]').value},50)</script>`))
+	}))
+	defer srv.Close()
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	if e := v.SaveLogin(srv.URL, "alice", "secret", false); e != nil {
+		t.Fatal(e)
+	}
+	watch := newWatcher()
+	offers := make(chan engine.PasswordOffer, 4)
+	tab, e := Start(Options{W: 400, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: watch.onFrame, OnState: watch.onState, Credentials: engine.Config{Vault: v, OnPasskeyRequest: approveCredential, OnPasswordOffer: func(o engine.PasswordOffer) { offers <- o }}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL)
+	watch.until(t, "form", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	click := func(x, y int) {
+		tab.SendInput(platform.MouseEvent{X: x, Y: y, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+		tab.SendInput(platform.MouseEvent{X: x, Y: y, Kind: platform.MouseUp, Button: platform.ButtonLeft})
+	}
+	click(50, 20)
+	watch.until(t, "filled credential", func(s proto.State, _ *image.RGBA) bool { return s.Title == "filled:alice" })
+	// A user edit to the filled password produces an update offer after POST.
+	click(50, 65)
+	tab.SendInput(platform.KeyEvent{Key: "End", Down: true})
+	tab.SendInput(platform.KeyEvent{Key: "x", Text: "x", Down: true})
+	click(50, 110)
+	select {
+	case o := <-offers:
+		if o.Origin != srv.URL || !o.Update || o.Username != "alice" {
+			t.Fatalf("offer %+v", o)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("no save offer")
+	}
+}
+func TestTabCredentialsPasskeys(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<script>
+(async()=>{try{let c=await navigator.credentials.create({publicKey:{challenge:new Uint8Array([1,2]),rp:{name:'test'},user:{id:new Uint8Array([1]),name:'alice',displayName:'Alice'},pubKeyCredParams:[{type:'public-key',alg:-8}]}});let a=await navigator.credentials.get({publicKey:{challenge:new Uint8Array([3,4])}});document.title=c.id===a.id?'passkey success':'wrong key'}catch(e){document.title='error:'+e.name+':'+e.message}})()
+</script>`))
+	}))
+	defer srv.Close()
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	watch := newWatcher()
+	tab, e := Start(Options{W: 400, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: watch.onFrame, OnState: watch.onState, Credentials: engine.Config{Vault: v, OnPasskeyRequest: approveCredential}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tab.Close()
+	tab.Navigate(strings.Replace(srv.URL, "127.0.0.1", "localhost", 1))
+	watch.until(t, "passkey create and get", func(s proto.State, _ *image.RGBA) bool { return s.Title == "passkey success" })
+}
+func TestBrokerCredentialCeremony(t *testing.T) {
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	cfg := engine.Config{Vault: v, OnPasskeyRequest: approveCredential}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c := webauthn.CreationOptions{Challenge: []byte{1}, User: webauthn.UserEntity{ID: []byte{1}, Name: "alice"}, PubKeyCredParams: []webauthn.CredParam{{Type: "public-key", Alg: -8}}}
+	cr, _, e := engine.BrokerPasskey(ctx, cfg, "https://example.com", "example.com", &c, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, gr, e := engine.BrokerPasskey(ctx, cfg, "https://example.com", "example.com", nil, &webauthn.RequestOptions{Challenge: []byte{2}})
+	if e != nil || string(cr.CredentialID) != string(gr.CredentialID) {
+		t.Fatalf("get %v", e)
+	}
+}
+
+// Run hostile child requests through the actual Workers=1 handler. Rejections
+// must not invoke the browser's picker or reveal a credential.
+func TestTabCredentialsRefuseAuthority(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`<title>ready</title>`)) }))
+	defer srv.Close()
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	v.SaveLogin(srv.URL, "alice", "secret", false)
+	watch := newWatcher()
+	tab, e := Start(Options{W: 300, H: 200, Loader: netload.NewLoader(), OnFrame: watch.onFrame, OnState: watch.onState, Credentials: engine.Config{Vault: v, OnPasskeyRequest: func(engine.PasskeyRequest, func(engine.PasskeyDecision)) { t.Error("unauthorized picker") }}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL)
+	watch.until(t, "page", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	d, _ := tab.net.Docs.Top()
+	a, b := net.Pipe()
+	server := wire.NewMux(wire.NewStreamConn(a), tab.credentialsMessage, wire.MuxOptions{Workers: 1})
+	defer server.Close()
+	client := wire.NewMux(wire.NewStreamConn(b), nil, wire.MuxOptions{})
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for _, id := range []uint64{uint64(d.ID), uint64(d.ID) + 12345} {
+		_, e := client.Call(ctx, proto.KCredentials, proto.EncodeCredentials(proto.Credentials{Op: "choose", Doc: id, Request: 1}))
+		if e == nil {
+			t.Fatal("fill without input or for another document allowed")
+		}
+	}
+	// An RP ID of another site is rejected using the recorded document origin.
+	q := proto.Credentials{Op: "passkey", Doc: uint64(d.ID), Get: &webauthn.RequestOptions{RPID: "unrelated.example", RPIDSet: true, Challenge: []byte{1}}}
+	m, e := client.Call(ctx, proto.KCredentials, proto.EncodeCredentials(q))
+	var res proto.CredentialResult
+	if e != nil || proto.DecodeCredentials(m.Payload, &res) != nil || res.Error == nil || res.Error.Name != "SecurityError" {
+		t.Fatalf("RP mismatch: %v %+v", e, res)
+	}
+}
+
+func TestCredentialPasswordUnlock(t *testing.T) {
+	v := vault.Open(t.TempDir(), vault.Options{})
+	defer v.Close()
+	if e := v.SetPrimaryPassword("", "primary password"); e != nil {
+		t.Fatal(e)
+	}
+	if e := v.SaveLogin("https://example.test", "alice", "secret", false); e != nil {
+		t.Fatal(e)
+	}
+	v.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cfg := engine.Config{Vault: v, OnPasskeyRequest: func(r engine.PasskeyRequest, done func(engine.PasskeyDecision)) {
+		if r.Password {
+			if e := r.CheckPassword("primary password"); e != nil {
+				t.Error(e)
+			}
+		}
+		approveCredential(r, done)
+	}}
+	tab := &Tab{}
+	got := tab.choosePassword(ctx, broker.Doc{Origin: "https://example.test"}, cfg)
+	if got.Username != "alice" || got.Password != "secret" {
+		t.Fatalf("unlock/fill %+v", got)
+	}
+}
+
+func TestTabCredentialsConditional(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<body style="margin:0"><input autocomplete="username webauthn" style="width:200px;height:60px"><script>
+(async()=>{try{await navigator.credentials.create({publicKey:{challenge:new Uint8Array([1]),rp:{name:'test'},user:{id:new Uint8Array([1]),name:'alice',displayName:'Alice'},pubKeyCredParams:[{type:'public-key',alg:-8}]}});navigator.credentials.get({mediation:'conditional',publicKey:{challenge:new Uint8Array([2])}}).then(()=>document.title='conditional success',e=>document.title=e.name);document.title='conditional ready'}catch(e){document.title=e.name}})()
+</script>`))
+	}))
+	defer srv.Close()
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	watch := newWatcher()
+	tab, e := Start(Options{W: 400, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: watch.onFrame, OnState: watch.onState, Credentials: engine.Config{Vault: v, OnPasskeyRequest: approveCredential}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tab.Close()
+	tab.Navigate(strings.Replace(srv.URL, "127.0.0.1", "localhost", 1))
+	watch.until(t, "conditional wait", func(s proto.State, _ *image.RGBA) bool { return s.Title == "conditional ready" })
+	click(tab, 50, 30)
+	watch.until(t, "conditional result", func(s proto.State, _ *image.RGBA) bool { return s.Title == "conditional success" })
+}

@@ -1,0 +1,266 @@
+package host
+
+import (
+	"browser/engine"
+	"browser/netload"
+	"browser/profile/vault"
+	"browser/tabproc/broker"
+	"browser/tabproc/proto"
+	"browser/tabproc/wire"
+	"browser/webauthn"
+	"context"
+	"sync"
+	"time"
+)
+
+type credentialState struct {
+	mu          sync.Mutex
+	busy        bool
+	used        time.Time
+	offer       *proto.Credentials
+	offered     time.Time
+	recent      []time.Time
+	stateAt     time.Time
+	candidateAt time.Time
+}
+
+func (t *Tab) credentialDoc(id uint64) (broker.Doc, bool) {
+	d, ok := t.net.Docs.Top()
+	return d, ok && uint64(d.ID) == id && !d.Sandbox && d.Origin != "" && d.URL != nil && (d.URL.Scheme == "https" || d.URL.Scheme == "http")
+}
+func (t *Tab) credentialsMessage(m wire.Msg, r wire.Responder) {
+	var q proto.Credentials
+	if proto.DecodeCredentials(m.Payload, &q) != nil {
+		r.Error("invalid credentials")
+		return
+	}
+	d, ok := t.credentialDoc(q.Doc)
+	if !ok {
+		r.Error("credential document refused")
+		return
+	}
+	cfg := t.o.Credentials
+	if q.Op == "available" {
+		r.Reply(proto.KCredentials, proto.EncodeCredentials(proto.CredentialResult{UV: cfg.Vault != nil && cfg.Vault.HasPrimaryPassword()}))
+		return
+	}
+	if q.Op == "state" {
+		if cfg.OnPasswordState != nil {
+			st := q.State
+			st.Origin = d.Origin
+			st.Saved = 0
+			st.Blocked = false
+			if cfg.Vault != nil {
+				st.Saved = cfg.Vault.CountFor(d.Origin)
+				st.Blocked = cfg.Vault.IsNever(d.Origin)
+			}
+			cfg.OnPasswordState(st)
+		}
+		return
+	}
+	if q.Op == "offer" {
+		if len(q.Offer.Username) > vault.MaxUsernameLen || len(q.Offer.Password) > vault.MaxPasswordLen || q.Offer.Password == "" || q.Offer.Origin != d.Origin {
+			return
+		}
+		t.credentials.mu.Lock()
+		if time.Since(t.credentials.offered) > time.Minute {
+			q.Offer.Origin = d.Origin
+			q.Offer.Update = false
+			q.Offer.OldUsername = ""
+			t.credentials.offer = &q
+			t.credentials.candidateAt = time.Now()
+		}
+		t.credentials.mu.Unlock()
+		return
+	}
+	if q.Op != "choose" && q.Op != "passkey" {
+		r.Error("invalid credential operation")
+		return
+	}
+	if t.hidden.Load() {
+		r.Error("hidden credential request")
+		return
+	}
+	if m.ID == 0 || cfg.Vault == nil || cfg.OnPasskeyRequest == nil {
+		r.Error("credentials unavailable")
+		return
+	}
+	t.credentials.mu.Lock()
+	recent := t.credentials.recent[:0]
+	for _, at := range t.credentials.recent {
+		if time.Since(at) < time.Minute {
+			recent = append(recent, at)
+		}
+	}
+	t.credentials.recent = recent
+	if len(recent) >= 8 {
+		t.credentials.mu.Unlock()
+		r.Error("credential prompt limit")
+		return
+	}
+	act := t.lastActivation()
+	t.perm.mu.Lock()
+	committed := t.perm.commit
+	t.perm.mu.Unlock()
+	needInput := q.Op == "choose" || q.Conditional
+	if t.credentials.busy || needInput && (!act.After(committed) || act.IsZero() || time.Since(act) > activationWindow || !act.After(t.credentials.used)) {
+		t.credentials.mu.Unlock()
+		r.Error("credential input required")
+		return
+	}
+	if needInput {
+		t.credentials.used = act
+	}
+	t.credentials.recent = append(t.credentials.recent, time.Now())
+	t.credentials.busy = true
+	t.credentials.mu.Unlock()
+	t.perm.mu.Lock()
+	if t.perm.cancel == nil {
+		t.perm.cancel = make(chan struct{})
+	}
+	gone := t.perm.cancel
+	t.perm.mu.Unlock()
+	go func() {
+		defer func() { t.credentials.mu.Lock(); t.credentials.busy = false; t.credentials.mu.Unlock() }()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		go func() {
+			select {
+			case <-gone:
+			case <-r.Canceled():
+			case <-t.proc.Done():
+			case <-ctx.Done():
+			}
+			cancel()
+		}()
+		res := proto.CredentialResult{}
+		if q.Op == "choose" {
+			res = t.choosePassword(ctx, d, cfg)
+		} else {
+			id := ""
+			set := false
+			if q.Create != nil && q.Get == nil {
+				id, set = q.Create.RP.ID, q.Create.RP.IDSet
+			} else if q.Get != nil && q.Create == nil {
+				id, set = q.Get.RPID, q.Get.RPIDSet
+			} else {
+				res.Error = webauthn.Errorf("NotAllowedError", "Invalid request")
+			}
+			if res.Error == nil {
+				domain, e := webauthn.CallerDomain(d.URL.Scheme, d.URL.Hostname())
+				if e == nil {
+					id, e = webauthn.ResolveRPID(domain, id, set)
+				}
+				if e != nil {
+					res.Error = e
+				} else if !engine.PasskeyPolicyAllows(d.URL, d.PermissionsPolicy, q.Create != nil) {
+					res.Error = webauthn.Errorf("NotAllowedError", "Permissions Policy blocks WebAuthn")
+				} else if !netload.IsPotentiallyTrustworthy(d.URL) {
+					res.Error = webauthn.Errorf("SecurityError", "Insecure origin")
+				} else {
+					res.Create, res.Get, res.Error = engine.BrokerPasskey(ctx, cfg, d.Origin, id, q.Create, q.Get)
+				}
+			}
+		}
+		if _, ok := t.credentialDoc(q.Doc); !ok || ctx.Err() != nil {
+			res = proto.CredentialResult{Error: webauthn.Errorf("NotAllowedError", "Document ended")}
+		}
+		r.Reply(proto.KCredentials, proto.EncodeCredentials(res))
+	}()
+}
+func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Config) proto.CredentialResult {
+	v := cfg.Vault
+	ask := func(req engine.PasskeyRequest) engine.PasskeyDecision {
+		req.Origin = d.Origin
+		req.Cancel = ctx.Done()
+		ch := make(chan engine.PasskeyDecision, 1)
+		var once sync.Once
+		cfg.OnPasskeyRequest(req, func(a engine.PasskeyDecision) { once.Do(func() { ch <- a }) })
+		select {
+		case a := <-ch:
+			return a
+		case <-ctx.Done():
+			return engine.PasskeyDecision{}
+		}
+	}
+	if st, _ := v.State(); st == vault.StateLocked && v.HasPrimaryPassword() {
+		var verified bool
+		var mu sync.Mutex
+		tries := 0
+		a := ask(engine.PasskeyRequest{Kind: engine.PasskeyPrimary, Title: "Unlock saved passwords", OKLabel: "Unlock", Password: true, CheckPassword: func(pw string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			tries++
+			if tries > 5 {
+				return engine.ErrPasskeyAttempts
+			}
+			e := v.Unlock(pw)
+			if e == nil {
+				e = v.VerifyPrimaryPassword(pw)
+			}
+			verified = e == nil
+			return e
+		}})
+		mu.Lock()
+		ok := verified
+		mu.Unlock()
+		if !a.OK || !ok {
+			return proto.CredentialResult{}
+		}
+	}
+	matches := v.Matches(d.Origin)
+	req := engine.PasskeyRequest{Kind: engine.PasskeyPrimary, Title: "Fill saved password", OKLabel: "Fill"}
+	for _, m := range matches {
+		if len(req.Accounts) == 8 {
+			break
+		}
+		req.Accounts = append(req.Accounts, engine.PasskeyAccount{ID: m.ID, Name: m.Username, Detail: m.Origin})
+	}
+	if len(req.Accounts) == 0 {
+		return proto.CredentialResult{}
+	}
+	a := ask(req)
+	if a.OK && ctx.Err() == nil {
+		for _, m := range matches {
+			if m.ID == a.Account {
+				v.MarkUsed(m.ID)
+				return proto.CredentialResult{Username: m.Username, Password: m.Password}
+			}
+		}
+	}
+	return proto.CredentialResult{}
+}
+
+// Only a browser-observed top-level form POST can turn a candidate into a
+// save prompt. The source origin comes from Docs, never from the candidate.
+func (t *Tab) credentialSubmission(q broker.NetRequest, d broker.Doc, ok bool) {
+	if q.Dest != netload.DestDocument || q.Method != "POST" {
+		return
+	}
+	t.credentials.mu.Lock()
+	offer := t.credentials.offer
+	t.credentials.offer = nil
+	if offer == nil || time.Since(t.credentials.candidateAt) > 30*time.Second || offer.Doc != uint64(q.Client) || time.Since(t.credentials.offered) < time.Minute {
+		t.credentials.mu.Unlock()
+		return
+	}
+	if !ok || uint64(d.ID) != offer.Doc || d.Parent != 0 || d.Sandbox || d.Origin == "" {
+		t.credentials.mu.Unlock()
+		return
+	}
+	t.credentials.offered = time.Now()
+	t.credentials.mu.Unlock()
+	cfg := t.o.Credentials
+	if cfg.Vault == nil || cfg.OnPasswordOffer == nil || cfg.Profile != nil && !cfg.Profile.Prefs().Get().OfferSavePasswords {
+		return
+	}
+	o := offer.Offer
+	o.Origin = d.Origin
+	kind, old := cfg.Vault.Classify(o.Origin, o.Username, o.Password)
+	if kind == vault.OfferNone {
+		return
+	}
+	o.Update = kind == vault.OfferUpdate
+	o.OldUsername = old.Username
+	cfg.OnPasswordOffer(o)
+}

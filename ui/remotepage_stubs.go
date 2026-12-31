@@ -25,8 +25,6 @@ func (p *remotePage) ReaderState() (r0 engine.ReaderState) { return }
 
 func (p *remotePage) RecheckSpelling() {}
 
-func (p *remotePage) RefreshPasswordState() {}
-
 func (p *remotePage) ResponsivePreview() (w, h int, touch bool) { return }
 
 func (p *remotePage) SavePDFViewer() (r0 bool) { return }

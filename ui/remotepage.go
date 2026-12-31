@@ -219,8 +219,9 @@ func (p *remotePage) start() error {
 		},
 		OnState: p.onState, OnFind: p.onFind, OnExit: func(e host.Exit) { p.onExit(gen, e) },
 		OnDialog: p.onDialog, OnOpenTab: p.onOpenTab, OnDownload: p.onDownload, // remotepage_ui.go
-		OnAuth:   p.onAuth, // remotepage_auth.go
-		OnCommit: p.onCommit,
+		Credentials: p.cfg,
+		OnAuth:      p.onAuth, // remotepage_auth.go
+		OnCommit:    p.onCommit,
 	})
 	if err != nil {
 		p.audibleReset() // what it played before it failed
@@ -649,6 +650,7 @@ func pageWidget(raw string) widgetid.ID {
 }
 
 func (p *remotePage) navigate(u string, from *openerRef, _ string) {
+	p.auth.userNavigated()
 	if from == nil && p.internalNavigate != nil && (internalURL(u) || p.widget != pageWidget(u)) {
 		p.internalNavigate(u)
 		return
@@ -747,14 +749,19 @@ func (p *remotePage) command(c proto.Command) {
 	}
 }
 
-func (p *remotePage) Back()    { p.command(proto.Command{Op: proto.CmdBack}) }
-func (p *remotePage) Forward() { p.command(proto.Command{Op: proto.CmdForward}) }
+func (p *remotePage) Back() { p.auth.userNavigated(); p.command(proto.Command{Op: proto.CmdBack}) }
+func (p *remotePage) Forward() {
+	p.auth.userNavigated()
+	p.command(proto.Command{Op: proto.CmdForward})
+}
 func (p *remotePage) GoToOffset(delta int) {
+	p.auth.userNavigated()
 	p.command(proto.Command{Op: proto.CmdGoTo, N: int64(delta)})
 }
 func (p *remotePage) Stop() { p.command(proto.Command{Op: proto.CmdStop}) }
 
 func (p *remotePage) Reload() {
+	p.auth.userNavigated()
 	p.mu.Lock()
 	crashed, u := p.crashed != nil, p.crashURL
 	p.mu.Unlock()
@@ -978,3 +985,5 @@ func (p *remotePage) DoubleTapZoom(x, y float64) {
 		t.DoubleTapZoom(x, y)
 	}
 }
+
+func (p *remotePage) RefreshPasswordState() { p.command(proto.Command{Op: proto.CmdRefreshPassword}) }

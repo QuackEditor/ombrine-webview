@@ -40,6 +40,8 @@ import (
 
 // Options describe a tab.
 type Options struct {
+	Credentials engine.Config // browser-only vault and prompt callbacks
+
 	// SearchEndpoint overrides about:search's endpoint (tests; ""
 	// for DuckDuckGo's, internal/ddgsearch).
 	SearchEndpoint   string
@@ -247,13 +249,14 @@ type Tab struct {
 	fetches       chan struct{} // fetches running: at most maxFetches
 	exitDone      chan struct{} // closed once the exit is known and OnExit returned
 
-	act   activation  // pageui.go
-	sheet sheetState  // sheet.go
-	text  textState   // textinput.go
-	clip  clipState   // clipboard.go
-	perm  permState   // perm.go
-	capt  captState   // capture.go
-	pl    pointerLock // pointerlock.go
+	act         activation // pageui.go
+	credentials credentialState
+	sheet       sheetState  // sheet.go
+	text        textState   // textinput.go
+	clip        clipState   // clipboard.go
+	perm        permState   // perm.go
+	capt        captState   // capture.go
+	pl          pointerLock // pointerlock.go
 	// proceeding: a ProceedPrompt is open (interstitial.go)
 	proceeding atomic.Bool
 	// choosing: a file chooser is open (filechooser.go)
@@ -292,6 +295,7 @@ func Start(o Options) (*Tab, error) {
 			return nil, err
 		}
 		o.OnAuth = nil
+		o.Credentials = engine.Config{}
 		o.OnOpenTab = nil
 		o.OnDownload = nil
 		o.Clipboard = nil
@@ -959,6 +963,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			defer t.releaseUpload(up)
 			t.fetch(q, s, r.Canceled())
 		}()
+	case proto.KCredentials:
+		t.credentialsMessage(m, r)
 	case proto.KTextInput:
 		t.textInput(m) // textinput.go
 	case proto.KCaretRect:
@@ -1132,6 +1138,9 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		from, hasFrom = t.net.Docs.Top()
 	}
 	resp, body, err := t.net.Do(ctx, q)
+	if err == nil {
+		t.credentialSubmission(q, from, hasFrom)
+	}
 	if err == nil && (q.Dest == netload.DestDocument || q.Dest == netload.DestIframe) && broker.DownloadResponse(resp, q.Dest == netload.DestDocument) {
 		handed = true
 		close(handedCh)

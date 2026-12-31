@@ -85,8 +85,10 @@ type navToken struct {
 const maxNavTokens = 16
 
 type tab struct {
-	downloadsMu sync.Mutex
-	downloads   map[uint64]*downloadTransfer
+	credentialMu sync.Mutex
+	conditional  map[uint64]*conditionalCredential
+	downloadsMu  sync.Mutex
+	downloads    map[uint64]*downloadTransfer
 
 	webStorageMu sync.Mutex
 	webStorage   map[uint64]*remoteStorage
@@ -279,6 +281,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			p.ReloadForSetting(engine.ReloadNoticeReason(c.Str))
 		case proto.CmdReload:
 			p.Reload()
+		case proto.CmdRefreshPassword:
+			p.RefreshPasswordState()
 		case proto.CmdStop:
 			p.Stop()
 		case proto.CmdFind:
@@ -437,6 +441,7 @@ func (t *tab) start(in proto.Init) error {
 		OnCaretRect:      t.caretRect,                // textinput.go
 		OnSelectSheet:    t.selectSheetFn(in.Sheets), // sheet.go
 		OnPickerSheet:    t.pickerSheetFn(in.Sheets),
+		RemotePasswords:  true, OnPasswordChoose: t.passwordChoose, OnRemotePasswordOffer: t.passwordOffer, OnPasswordState: t.passwordState, PasskeyProxy: t.credentialFor,
 		OnTouchSelection: t.touchSelection, // menu.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
