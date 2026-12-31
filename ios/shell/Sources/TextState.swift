@@ -158,6 +158,25 @@ final class EditableMirror {
             && s.text.utf16.elementsEqual(old.text.utf16)
     }
 
+    // Scrolling moves the caret in window coordinates without editing the
+    // document. Keep UIKit's geometry current without replacing its text.
+    // Compare the live mirror too: an optimistic edit may have changed it
+    // since the last browser report, even if the two reports look alike.
+    func applyCaretMove(_ s: TextState) -> Bool {
+        guard let old = state, s.sameTraits(as: old),
+              s.x0 != old.x0 || s.x1 != old.x1 || s.y0 != old.y0 || s.y1 != old.y1,
+              s.hasText == old.hasText, s.textStart == old.textStart,
+              s.selStart == old.selStart, s.selEnd == old.selEnd,
+              s.compStart == old.compStart, s.compEnd == old.compEnd,
+              s.compStart < 0, !hasMarkedText,
+              s.text.utf16.elementsEqual(old.text.utf16),
+              s.textStart == textStart, s.selStart == globalSelStart,
+              s.selEnd == globalSelEnd, s.text.utf16.elementsEqual(string.utf16)
+        else { return false }
+        state = s
+        return true
+    }
+
     func applyBrowserState(_ s: TextState) {
         if isCompositionEcho(s) {
             state?.x0 = s.x0

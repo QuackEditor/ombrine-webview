@@ -6,7 +6,8 @@ import UIKit
     @available(iOS 18.4, *)
     func conversationContext(_ context: UIConversationContext?, didChange textInput: UITextInput?) {}
     #endif
-    func selectionWillChange(_ textInput: UITextInput?) {}
+    var selectionChanges = 0
+    func selectionWillChange(_ textInput: UITextInput?) { selectionChanges += 1 }
     func selectionDidChange(_ textInput: UITextInput?) {}
     func textWillChange(_ textInput: UITextInput?) {
         events.append(textInput?.markedTextRange == nil ? "empty" : "marked")
@@ -97,6 +98,35 @@ struct InputSimulator {
         view.setMarkedText("字", selectedRange: NSRange(location: 1, length: 0))
         view.unmarkText()
         precondition(observer.events.isEmpty)
+        state.text = "café"
+        state.selStart = 4
+        state.selEnd = 4
+        view.applyTextState(state)
+        observer.events = []
+        observer.selectionChanges = 0
+        let first = view.caretRect(for: view.endOfDocument)
+        for offset in 1...120 {
+            state.y0 = -offset
+            state.y1 = 36 - offset
+            view.applyTextState(state)
+        }
+        precondition(view.caretRect(for: view.endOfDocument).minY < first.minY)
+        precondition(observer.events.isEmpty && observer.selectionChanges == 0)
+        state.selStart = 0
+        state.y0 -= 1
+        view.applyTextState(state)
+        precondition(observer.selectionChanges == 1)
+        precondition(view.selectedTextRange.flatMap { view.text(in: $0) } == "café")
+        observer.events = []
+        state.y0 -= 1
+        state.text = "cafe"
+        view.applyTextState(state)
+        precondition(observer.events.count == 2)
+        view.insertText("x")
+        state.y0 -= 1
+        view.applyTextState(state)
+        let full = view.textRange(from: view.beginningOfDocument, to: view.endOfDocument)
+        precondition(full.flatMap { view.text(in: $0) } == "cafe")
         print("InputSimulator passed")
     }
 }
