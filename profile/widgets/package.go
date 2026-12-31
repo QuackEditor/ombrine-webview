@@ -2,6 +2,8 @@ package widgets
 
 import (
 	"archive/zip"
+	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"io"
 	"maps"
@@ -39,6 +41,41 @@ func (s *Store) WritePackage(id widgetid.ID, dst io.Writer) error {
 	if err != nil {
 		return err
 	}
+	return writePackage(header, source.Write, dst)
+}
+
+// BuildPackage writes a signed offline package (format 2) of files, named
+// name with the 32x32 RGBA icon (or none), as release number release of
+// the app whose Ed25519 signing key is made from seed. It is what
+// cmd/appcatalog pack uses to build library packages from reviewed source
+// outside any profile; the result is checked with ReadPackage.
+func BuildPackage(name string, icon []byte, files map[string][]byte, seed []byte, release int, dst io.Writer) error {
+	if name == "" || CleanName(name) != name || len(icon) != 0 && len(icon) != IconBytes || len(seed) != ed25519.SeedSize || release <= 0 || len(files) > MaxFiles || len(files["index.html"]) == 0 {
+		return ErrLimit
+	}
+	total := 0
+	for path, data := range files {
+		if !ValidPath(path) {
+			return ErrBadPath
+		}
+		if len(data) > MaxFileBytes || len(data) > MaxTotalBytes-total {
+			return ErrLimit
+		}
+		total += len(data)
+	}
+	if err := fileDirClash(files); err != nil {
+		return err
+	}
+	private := ed25519.NewKeyFromSeed(seed)
+	h := packageHeader{Version: 2, Kind: Offline, Name: name, Icon: bytes.Clone(icon)}
+	h.PublicKey = private.Public().(ed25519.PublicKey)
+	h.Release = release
+	digest := releaseDigest(h, files)
+	h.Signature = ed25519.Sign(private, digest[:])
+	return writePackage(h, files, dst)
+}
+
+func writePackage(header packageHeader, files map[string][]byte, dst io.Writer) error {
 	meta, err := json.Marshal(header)
 	if err != nil {
 		return err
@@ -56,8 +93,8 @@ func (s *Store) WritePackage(id widgetid.ID, dst io.Writer) error {
 	if err = put("ombrine.json", meta); err != nil {
 		return err
 	}
-	for _, path := range slices.Sorted(maps.Keys(source.Write)) {
-		if err = put("files/"+path, source.Write[path]); err != nil {
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		if err = put("files/"+path, files[path]); err != nil {
 			return err
 		}
 	}

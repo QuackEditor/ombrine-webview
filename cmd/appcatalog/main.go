@@ -1,7 +1,10 @@
 // Command appcatalog builds a static catalogue from reviewed signed app
-// packages. The catalogue is signed with the release key, the RSA-4096
-// key of the Android release PKCS#12 keystore, by
-// scripts/release.sh sign-catalog, which runs three steps:
+// packages. "appcatalog pack" first builds those packages from app
+// sources, signing each with a key derived from the library's app seed
+// ("appcatalog seed" makes one; see pack.go). The catalogue is signed
+// with the release key, the RSA-4096 key of the Android release PKCS#12
+// keystore, by scripts/release.sh sign-catalog, which runs (after pack,
+// when given -apps):
 //
 //	appcatalog build -in REVIEWED -out OUT -base BASE -sequence N
 //	openssl: OUT.sign/message -> OUT.sign/rsa.sig, and the keystore's
@@ -55,9 +58,16 @@ func main() {
 	out := fs.String("out", "", "new public directory")
 	base := fs.String("base", ".", "HTTPS base URL or . for a local catalogue")
 	seq := fs.Uint64("sequence", 0, "increasing publication number")
+	apps := fs.String("apps", "", "pack: directory of apps/<slug> sources")
+	seed := fs.String("seed", "", "pack: the 32-byte app signing seed file")
+	prev := fs.String("prev", "", "pack: the last published catalog.json, to check release numbers")
 	_ = fs.Parse(os.Args[2:])
 	var err error
 	switch os.Args[1] {
+	case "seed":
+		err = newSeed(*out)
+	case "pack":
+		err = pack(*apps, *seed, *out, *prev)
 	case "build":
 		err = build(*in, *out, *base, *seq)
 	case "finish":
@@ -72,7 +82,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: appcatalog build -in DIR -out DIR [-base URL] -sequence N\n       appcatalog finish -out DIR\n(normally run by scripts/release.sh sign-catalog)")
+	fmt.Fprintln(os.Stderr, "usage: appcatalog seed -out FILE\n       appcatalog pack -apps DIR -seed FILE -out DIR [-prev catalog.json]\n       appcatalog build -in DIR -out DIR [-base URL] -sequence N\n       appcatalog finish -out DIR\n(pack, build and finish are normally run by scripts/release.sh sign-catalog)")
 	os.Exit(2)
 }
 

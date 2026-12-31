@@ -4,7 +4,8 @@
 #   scripts/release.sh [options] TARGET...
 #   scripts/release.sh sign-apk -keystore FILE [options] APK
 #   scripts/release.sh verify OUTDIR [OUTDIR2]
-#   scripts/release.sh sign-catalog -keystore FILE -in DIR -out DIR -sequence N
+#   scripts/release.sh sign-catalog -keystore FILE (-in DIR | -apps DIR -seed FILE)
+#                      -out DIR -sequence N
 #
 # Run it from a clean git checkout of the release tag. It writes the
 # archives, BUILDINFO.txt and SHA256SUMS into OUTDIR. It never deletes
@@ -21,7 +22,8 @@ Usage: scripts/release.sh [options] TARGET...
        scripts/release.sh update-manifest OUTDIR
        scripts/release.sh sign-manifest -keystore FILE [-alias NAME] [-pass-file FILE]
        scripts/release.sh sign-catalog -keystore FILE [-alias NAME] [-pass-file FILE]
-                          -in REVIEWED -out NEWDIR [-base URL] -sequence N
+                          (-in REVIEWED | -apps APPS -seed FILE [-prev catalog.json])
+                          -out NEWDIR [-base URL] -sequence N
        scripts/release.sh verify OUTDIR [OUTDIR2]
 
 Builds the Ombrine release files for the selected targets into OUTDIR,
@@ -311,12 +313,13 @@ if [ "${1:-}" = sign-manifest ]; then
 fi
 
 # sign-catalog: build an app catalogue (cmd/appcatalog) from reviewed
-# packages and sign it with the release key, like the manifest, under the
+# packages (-in), or from app sources packed and signed with the app seed
+# first (-apps, -seed: into NEWDIR.reviewed), and sign it with the release key, like the manifest, under the
 # catalogue's own signing domain. The private key passes only through
 # pipes; the certificate (public) is written next to the message.
 if [ "${1:-}" = sign-catalog ]; then
 	shift
-	in= out= base=. seq=
+	in= out= base=. seq= apps= seed= prev=
 	while [ "$#" -gt 0 ]; do
 		[ "$#" -ge 2 ] || die "missing option value"
 		case $1 in
@@ -327,17 +330,33 @@ if [ "${1:-}" = sign-catalog ]; then
 		-out) out=$2 ;;
 		-base) base=$2 ;;
 		-sequence) seq=$2 ;;
+		-apps) apps=$2 ;;
+		-seed) seed=$2 ;;
+		-prev) prev=$2 ;;
 		*) die "unknown option $1" ;;
 		esac
 		shift 2
 	done
 	[ -f "$keystore" ] || die "need -keystore FILE"
-	[ -d "$in" ] || die "need -in DIR (reviewed packages and listings.json)"
 	[ -n "$out" ] && [ -n "$seq" ] || die "need -out NEWDIR and -sequence N"
 	[ -d "$(dirname "$out")" ] || die "the parent of $out does not exist"
 	keystore=$(cd "$(dirname "$keystore")" && pwd)/$(basename "$keystore")
-	in=$(cd "$in" && pwd)
 	out=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
+	if [ -n "$apps" ]; then
+		[ -z "$in" ] || die "give -in or -apps, not both"
+		[ -d "$apps" ] && [ -f "$seed" ] || die "-apps needs a directory and -seed FILE"
+		apps=$(cd "$apps" && pwd)
+		seed=$(cd "$(dirname "$seed")" && pwd)/$(basename "$seed")
+		if [ -n "$prev" ]; then
+			[ -f "$prev" ] || die "cannot read -prev $prev"
+			prev=$(cd "$(dirname "$prev")" && pwd)/$(basename "$prev")
+		fi
+		in=$out.reviewed
+		(cd "$(dirname "$0")/.." && "$GO" run ./cmd/appcatalog pack -apps "$apps" -seed "$seed" -out "$in" -prev "$prev") ||
+			die "packing the apps failed"
+	fi
+	[ -d "$in" ] || die "need -in DIR (reviewed packages and listings.json) or -apps"
+	in=$(cd "$in" && pwd)
 	set --
 	if [ -n "$passfile" ]; then
 		[ -r "$passfile" ] || die "cannot read the password file $passfile"

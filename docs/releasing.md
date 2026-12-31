@@ -455,15 +455,31 @@ build, size, minimum OS and permissions. See
 An app catalogue (the signed list of reviewed offline apps that
 **Discover** shows) is signed with the same release keystore as the APK
 and the manifest, under its own domain string, so neither signature can
-pass for the other. Put the reviewed packages, named `<slug>.ombrine`,
-and `listings.json` in one directory, then:
+pass for the other. The library's apps live in `github.com/ombrine/apps`
+(`apps/<slug>/`: `app.json`, a 32x32 `icon.png` and the app's `files/`);
+`sign-catalog -apps` packs each of them into a signed package first:
 
 ```sh
+# once, kept offline with the keystore: the app signing seed
+go run ./cmd/appcatalog seed -out ombrine-app-seed.key
 scripts/release.sh sign-catalog -keystore ombrine-release.p12 -alias ombrine \
-    -in ./reviewed -out ./catalog-N -base https://apps.ombrine.org/ -sequence N
+    -apps ../apps/apps -seed ombrine-app-seed.key -prev ../apps/catalog/catalog.json \
+    -out ./catalog-N -base https://apps.ombrine.org/catalog/ -sequence N
 ```
 
-`cmd/appcatalog build` writes the packages and `catalog.json` into
+Every package release is signed with an Ed25519 key of its own app, and
+a later release must carry the same key, so each app's key is derived
+from the seed and the app's short name: back the seed up like the
+keystore (losing it means existing apps can't be updated, only
+republished under new names). `-prev` (the last published catalogue,
+left out the first time) makes packing refuse a release number that goes
+back, is reused for changed content, or comes with another key. Raise
+`release` in an app's `app.json` whenever its files, name or icon change.
+`-in DIR` instead takes packages already built (`<slug>.ombrine` and
+`listings.json`).
+
+`cmd/appcatalog pack` writes the packages into `catalog-N.reviewed`;
+`cmd/appcatalog build` writes them and `catalog.json` into
 `catalog-N.partial` and the bytes to sign into `catalog-N.sign`. OpenSSL
 signs `Ombrine Library catalog v1\n` followed by the exact JSON with
 RSA-4096 PSS, SHA-384 and 48 bytes of salt, the private key passing only
@@ -475,8 +491,10 @@ started with: `-app-catalog trust.json`). Nothing is deleted:
 `catalog-N.sign` holds only public data.
 
 Publish the files of `catalog-N` at the base URL exactly, with no
-redirects (GitHub Release downloads redirect, so serve the packages from
-the same site). Increase the sequence with each publication: browsers
+redirects: copy them into `catalog/` of the apps repository, whose
+GitHub Pages site (apps.ombrine.org) serves them and checks the signature
+before deploying. GitHub Release downloads redirect, so packages are
+served from the site itself. Increase the sequence with each publication: browsers
 reject an older one, or different content at the same one. A catalogue
 expires after 90 days: sign and publish a new one before then. A trust
 configuration may also pin an ML-DSA-87 key, which then makes an ML-DSA
