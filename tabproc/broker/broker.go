@@ -238,6 +238,9 @@ type NetRequest struct {
 	// over https (CSP upgrade-insecure-requests). It can only make the
 	// request more secure.
 	UpgradeInsecure bool
+	// Upload names a body the tab sent ahead in pieces (too large for one
+	// message: tabproc/host upload.go), which the host puts in Body.
+	Upload uint64
 }
 type Net struct {
 	// An app process is dedicated to one installation for its lifetime.

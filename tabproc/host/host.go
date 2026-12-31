@@ -221,6 +221,9 @@ type Tab struct {
 	pl   pointerLock // pointerlock.go
 	// proceeding: a ProceedPrompt is open (interstitial.go)
 	proceeding atomic.Bool
+	// request bodies sent ahead (upload.go)
+	upMu sync.Mutex
+	up   uploads
 	// permSeq numbers the PermStates sent (under stateMu).
 	permSeq uint64
 	fs      pointerLock     // fullscreen (pointerlock.go)
@@ -824,12 +827,22 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			t.fail(fmt.Errorf("host: bad request: %w", err))
 			return
 		}
+		if q.Upload != 0 {
+			body, ok := t.takeUpload(q.Upload) // upload.go
+			if !ok {
+				r.Error("no such upload")
+				return
+			}
+			q.Body, q.Upload = body, 0
+		}
 		s := r.Stream()
 		if wire.StreamErr(s) != nil {
 			r.Error("too many requests at once") // over MaxStreams: not fetched
 			return
 		}
 		go t.fetch(q, s, r.Canceled())
+	case proto.KUpload:
+		t.upload(m, r) // upload.go
 	case proto.KClipRead:
 		if m.ID == 0 || len(m.Payload) != 0 {
 			t.fail(errors.New("host: bad clipboard read"))

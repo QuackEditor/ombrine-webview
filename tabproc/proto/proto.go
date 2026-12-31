@@ -84,6 +84,7 @@ const (
 	KRestore               // notify (parent to tab): Restore, a restored session history (restore.go)
 	KSessionHistory        // call (parent to tab): empty; reply Restore (Token 0), the tab's session history (restore.go)
 	KDisplay               // notify (parent to tab): Display, changed display preferences (display.go)
+	KUpload                // call (tab to parent): Upload, a piece of a request body sent ahead (upload.go)
 )
 
 // Command ops (KCommand).
@@ -636,6 +637,7 @@ func EncodeRequest(q broker.NetRequest) []byte {
 	} else {
 		w.U8(0)
 	}
+	w.U64(q.Upload)
 	return w.Out()
 }
 
@@ -667,7 +669,8 @@ func DecodeRequest(b []byte) (broker.NetRequest, error) {
 	default:
 		return broker.NetRequest{}, ErrBad
 	}
-	if r.Done() != nil {
+	q.Upload = r.U64()
+	if r.Done() != nil || q.Upload != 0 && len(q.Body) != 0 {
 		return broker.NetRequest{}, ErrBad
 	}
 	return q, nil

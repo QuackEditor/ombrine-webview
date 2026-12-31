@@ -598,6 +598,13 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		q.Mode, q.FrameParent = "navigate", q.Client
 		q.Replaces = broker.DocID(netload.ReplacesFrom(ctx))
 	}
+	if len(q.Body) > proto.InlineBody {
+		id, err := n.t.sendBody(ctx, q.Body) // upload.go
+		if err != nil {
+			return nil, nil, err
+		}
+		q.Body, q.Upload = nil, id
+	}
 	payload := proto.EncodeRequest(q)
 	if payload == nil {
 		return nil, nil, broker.ErrDenied
