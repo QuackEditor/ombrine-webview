@@ -88,19 +88,19 @@ func TestSteppedTouchScrollUI(t *testing.T) {
 			x, y := h.pagePt(500, 400)
 			h.touch(platform.TouchStart, 0, 0, gp(0, x, y))
 			for i := 1; i <= 10; i++ {
-				h.touch(platform.TouchMove, int64(i*16), -1, gp(0, x, y-float64(i*20)))
+				h.touch(platform.TouchMove, int64(i*16), -1, gp(0, x, y-float64(i*21)))
 			}
-			h.touch(platform.TouchEnd, 400, 0, gp(0, x, y-200))
-			want := "y200"
+			h.touch(platform.TouchEnd, 400, 0, gp(0, x, y-210))
+			want := "y202" // all but the slop
 			if enabled {
 				want = "y192"
 			}
 			waitTitleHas(h, want)
 			if enabled {
-				// A second swipe does not inherit the previous eight-pixel remainder.
+				// A second swipe does not inherit the previous ten-pixel remainder.
 				h.touch(platform.TouchStart, 500, 0, gp(0, x, y))
-				h.touch(platform.TouchMove, 516, -1, gp(0, x, y-40))
-				h.touch(platform.TouchEnd, 800, 0, gp(0, x, y-40))
+				h.touch(platform.TouchMove, 516, -1, gp(0, x, y-48))
+				h.touch(platform.TouchEnd, 800, 0, gp(0, x, y-48))
 				time.Sleep(100 * time.Millisecond)
 				_, ti, _ := h.shown()
 				if ti != want {
@@ -115,9 +115,9 @@ func TestSteppedTouchScrollUI(t *testing.T) {
 			h.touch(platform.TouchMove, 916, -1, gp(0, x, y-20))
 			h.touch(platform.TouchEnd, 1200, 0, gp(0, x, y-20))
 			if enabled {
-				want = "y212"
+				want = "y204"
 			} else {
-				want = "y220"
+				want = "y214"
 			}
 			ti := waitTitleHas(h, want)
 			if strings.Contains(ti, "wheel") || strings.Contains(ti, "click") {
