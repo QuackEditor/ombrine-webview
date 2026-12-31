@@ -150,10 +150,18 @@ changelog for the complete list.
 - Sound, camera and microphone on iOS.
 - Trusted Types and smoother video on older phones.
 - Pointer Lock, for games that steer with the mouse.
+- One sandboxed process per tab ([tab-isolation.md](tab-isolation.md)).
+- Other fixes.
+
+## 0.7
+
+- Local apps: HTML/JS apps kept in the browser, with their data, that
+  the assistant can build ([local-apps.md](local-apps.md)). They rely
+  on the tab sandbox from 0.6.
+- The Ombrine Library at apps.ombrine.org, with reviewed apps and
+  games.
 
 ## Later
 
-- Local apps the assistant can build, and an app store on ombrine.org
-  ([local-apps.md](local-apps.md)).
 - Remaining items in the packages' TODO files.
 - Ideas from the community: open an issue.
