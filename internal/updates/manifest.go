@@ -112,7 +112,9 @@ func ValidDigest(s string) bool {
 	return true
 }
 
-func Verify(data, sig []byte, last uint64, lastDigest string, now time.Time) (*Manifest, error) {
+// ReleaseKey returns the pinned release public key (RSA-4096), which signs
+// the update notice, the APK and the official app catalogue.
+func ReleaseKey() (*rsa.PublicKey, error) {
 	b, _ := pem.Decode(pinned)
 	if b == nil {
 		return nil, invalid
@@ -121,6 +123,14 @@ func Verify(data, sig []byte, last uint64, lastDigest string, now time.Time) (*M
 	k, ok := pub.(*rsa.PublicKey)
 	if err != nil || !ok || k.N.BitLen() != 4096 {
 		return nil, invalid
+	}
+	return k, nil
+}
+
+func Verify(data, sig []byte, last uint64, lastDigest string, now time.Time) (*Manifest, error) {
+	k, err := ReleaseKey()
+	if err != nil {
+		return nil, err
 	}
 	return (keys{rsa: k}).verify(data, sig, last, lastDigest, now)
 }

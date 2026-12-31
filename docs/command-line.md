@@ -190,9 +190,11 @@ sound. Don't use them for normal browsing.
 
 ## App catalogs
 
-`-app-catalog FILE` loads a trusted catalog configuration (`base`, `rsa`,
-and optional `ml` public key) for App Library's Discover and Updates
-views. `-bundled-apps` uses that local catalog as a bundle: it is loaded
+App Library's Discover and Updates views use the official catalog at
+`https://apps.ombrine.org/catalog/`, checked with the release key built
+into the browser. `-app-catalog FILE` loads another trusted catalog
+configuration instead (`base`, `rsa`, and optional `ml` public key);
+`-app-catalog off` uses none. `-bundled-apps` uses that local catalog as a bundle: it is loaded
 at startup and offline apps open on first use. Neither option accepts
 unsigned catalog entries. Private runs do not load a catalog. Catalog
 publishing uses `cmd/appcatalog`, not `-pack-app` or `-check-app` flags.

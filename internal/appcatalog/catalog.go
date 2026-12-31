@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"browser/internal/brand"
 	"browser/internal/updates"
 	"browser/internal/widgetid"
 	"browser/netload"
@@ -164,6 +165,27 @@ func Open(path, profileDir string) (*Source, error) {
 	if err != nil || !updates.DecodeMetadata(data, &t) {
 		return nil, ErrInvalid
 	}
+	return open(t, filepath.Dir(path), profileDir)
+}
+
+// OfficialBase is where the official catalogue is published.
+const OfficialBase = "https://apps." + brand.Host + "/catalog/"
+
+// OpenOfficial opens the official catalogue at OfficialBase, signed with
+// the pinned release key. It is used when the operator configures no
+// other catalogue. Nothing is fetched until the catalogue is refreshed.
+func OpenOfficial(profileDir string) (*Source, error) {
+	k, err := updates.ReleaseKey()
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	return open(Trust{Base: OfficialBase, RSA: x509.MarshalPKCS1PublicKey(k)}, "", profileDir)
+}
+
+// open builds a source from trust configuration. dir holds the files of a
+// local catalogue (base "."); it is empty for built-in configuration,
+// which must name an https base.
+func open(t Trust, dir, profileDir string) (*Source, error) {
 	key, err := x509.ParsePKCS1PublicKey(t.RSA)
 	if err != nil || key.N.BitLen() != 4096 {
 		return nil, ErrInvalid
@@ -181,8 +203,11 @@ func Open(path, profileDir string) (*Source, error) {
 		return nil, ErrInvalid
 	}
 	if t.Base == "." {
+		if dir == "" {
+			return nil, ErrInvalid
+		}
 		s.local = true
-		s.base = filepath.Dir(path)
+		s.base = dir
 	} else {
 		u, _ := url.Parse(t.Base)
 		s.base = strings.TrimRight(u.String(), "/") + "/"

@@ -134,6 +134,13 @@ func runIOSBrowser() {
 			warn("ios: catalogue path:", err)
 		}
 	}
+	if catalog == nil && !prof.Private() {
+		var err error
+		if catalog, err = appcatalog.OpenOfficial(prof.Dir()); err != nil {
+			catalog = nil
+			warn("ios: official catalogue:", err)
+		}
+	}
 	cfg := ui.Config{
 		AppCatalog:      catalog,
 		Home:            home,
@@ -142,7 +149,7 @@ func runIOSBrowser() {
 		Scripting:       true,
 		Profile:         prof,
 		Private:         prof.Private(),
-		FirstRun:        !prof.Private() && catalog == nil,
+		FirstRun:        iosFirstRun(prof.Private(), catalog),
 		RestoreGeometry: false,
 	}
 	if err := ui.Run(cfg); err != nil {

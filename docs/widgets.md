@@ -28,12 +28,17 @@ increases. The review asks before new code can use that copy's data.
 A matching key proves continuity, not the sender's identity. You can
 install a separate copy instead.
 
-**Discover** and **Updates** use a configured signed catalog. The browser
-checks its signature, sequence, expiry and each package's size and hash.
-Catalogs require the configured RSA signature; an ML-DSA signature is
-also required when its public key is configured. App releases use their
-own signing keys. A catalog may come from HTTPS or a trusted local bundle. Without a
-configured catalog these views cannot fetch apps; importing still works.
+**Discover** and **Updates** use the official catalog at
+`https://apps.ombrine.org/catalog/`, signed with Ombrine's release key
+(the key that signs the update notice and the APK), unless you start the
+browser with another one (`-app-catalog`, see
+[the command line](command-line.md#app-catalogs)). The browser fetches it
+only when you open or refresh these views, and checks its signature,
+sequence, expiry and each package's size and hash. Catalogs require the
+configured RSA signature; an ML-DSA signature is also required when its
+public key is configured. App releases use their own signing keys. A
+catalog may come from HTTPS or a trusted local bundle. With
+`-app-catalog off` these views cannot fetch apps; importing still works.
 There is no automatic app update. A bundled offline entry can open on
 first use. Online entries need review of their servers first.
 

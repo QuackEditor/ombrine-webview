@@ -83,7 +83,7 @@ func main() {
 	textMode := flag.Bool("text", false, "text-mode browser in the terminal (like links/w3m); prints the page like -dump when not on a terminal")
 	textCols := flag.Int("cols", 80, "-dump width in cells (default: the terminal width, else 80)")
 	bundledApps := flag.Bool("bundled-apps", false, "load the trusted local app catalogue at startup and open its offline apps on first use")
-	catalogPath := flag.String("app-catalog", "", "trusted app catalogue configuration file")
+	catalogPath := flag.String("app-catalog", "", "trusted app catalogue configuration file (default: the official catalogue; \"off\" for none)")
 	profileDir := flag.String("profile", "", "profile directory (cookies, history, bookmarks, cache, localStorage); default "+defaultProfileHelp())
 	private := flag.Bool("private", false, "private browsing: in-memory profile, nothing is written to disk; starts with the profile's settings, or in the Strict privacy posture when no profile was set up yet")
 	lang := flag.String("lang", "", "preferred languages as navigator.languages / Accept-Language, comma-separated (e.g. fr-FR,fr); \"os\" = the OS locale; default: the OS locale in the GUI, en-US headless")
@@ -226,14 +226,19 @@ func main() {
 	}
 	prof := openProfile(*profileDir, *private)
 	var catalog *appcatalog.Source
-	if *catalogPath != "" && !prof.Private() {
+	if *catalogPath != "off" && !prof.Private() {
 		var err error
-		openCatalog := appcatalog.Open
-		if *bundledApps {
-			openCatalog = appcatalog.OpenBundle
+		if *catalogPath == "" {
+			catalog, err = appcatalog.OpenOfficial(prof.Dir())
+		} else {
+			openCatalog := appcatalog.Open
+			if *bundledApps {
+				openCatalog = appcatalog.OpenBundle
+			}
+			catalog, err = openCatalog(*catalogPath, prof.Dir())
 		}
-		catalog, err = openCatalog(*catalogPath, prof.Dir())
 		if err != nil {
+			catalog = nil
 			warn("-app-catalog:", err)
 		}
 	}

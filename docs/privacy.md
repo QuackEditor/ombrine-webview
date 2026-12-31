@@ -31,6 +31,7 @@ a difference, please report it as a bug.
 | Optional filter lists | `pgl.yoyo.org`, `ublockorigin.github.io`, `secure.fanboy.co.nz` | Only if you turn the list on (the two cookie-banner lists follow **Hide cookie banners**) | A plain download request |
 | Spelling dictionaries | `raw.githubusercontent.com` (the LibreOffice dictionaries project) | Once, the first time a text field gets the focus (usually when you click into one), if spell checking is on (the default) and no dictionary for your language is installed on your system or in your profile. A note names the server | A plain download request |
 | Secure DNS | Your provider: `cloudflare-dns.com` (default provider), `dns.quad9.net`, `dns.mullvad.net`, `dns.nextdns.io` or your own server | Only while secure DNS is on, when a site's name is looked up. A new profile starts in Strict, which uses Cloudflare | The names of the sites you open |
+| App catalogue | `apps.ombrine.org` | Only when you open **Discover** or **Updates** in the App Library, refresh them, or install or update an app from them | A plain download request for the catalogue and its signature, and one for each package you choose |
 | AI assistant | The provider you add | Only after you set up a provider | Your chats and what you share with them |
 | Search | `html.duckduckgo.com` (default), or the engine you choose | When you search from the address bar | Your search terms |
 
@@ -298,8 +299,9 @@ is not told.
 AI chat tabs can also build offline app previews. Editing a saved app
 sends its source to the selected provider when you send a message; the
 editor excludes saved app data. Exported `.ombrine` packages contain
-source, not saved progress or chat history. App Library contacts a
-configured catalog when you browse or refresh it and fetches packages
+source, not saved progress or chat history. App Library contacts its
+catalog (apps.ombrine.org unless you configured another) when you open
+Discover or Updates or refresh them, and fetches packages
 when requested. Your installed-app list stays on this device. Bundled
 catalogs use local files. See [Apps and games](widgets.md#desktop-implementation).
 
