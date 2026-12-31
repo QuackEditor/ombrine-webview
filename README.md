@@ -154,6 +154,11 @@ everyday sites work well. Please know its limits before you rely on it:
   checks off in Settings › About. You [verify and install releases
   yourself](docs/updates.md).
 
+## Used by
+
+- [Quack](https://quackeditor.com/), a small, fast code editor written
+  in Go, draws its extension panels with Ombrine's engine.
+
 ## Documentation
 
 - [User manual](docs/README.md): installing, browsing, privacy, passwords,
