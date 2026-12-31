@@ -2031,7 +2031,17 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 			lc.SetMipCache(ds.mipCache())
 			lc.SetTransform(base)
 			tree.PaintLayerTo(lc, dirty, l, false)
-			limg, lat := cropAlpha(img)
+			var prev *compLayer
+			if k := len(vls); k < len(p.vlLast.vls) {
+				prev = &p.vlLast.vls[k]
+			}
+			var limg *image.RGBA
+			var lat image.Point
+			if prev != nil {
+				limg, lat = cropAlphaReuse(img, prev.img, prev.at)
+			} else {
+				limg, lat = cropAlpha(img)
+			}
 			vls = append(vls, compLayer{img: limg, at: lat, bds: tree.LayerBackdrops(l, base)})
 		}
 		clear(img.Pix)
@@ -2053,7 +2063,13 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 			sc.SetMipCache(ds.mipCache())
 			sc.SetTransform(base)
 			tree.PaintViewportSegment(sc, dirty, vs)
-			simg, sat := cropAlpha(sc.Image())
+			var simg *image.RGBA
+			var sat image.Point
+			if k := len(segs); k < len(p.vlLast.segs) {
+				simg, sat = cropAlphaReuse(sc.Image(), p.vlLast.segs[k].img, p.vlLast.segs[k].at)
+			} else {
+				simg, sat = cropAlpha(sc.Image())
+			}
 			frames.put(buf)
 			segs = append(segs, compSeg{bd: vs.Backdrop, img: simg, at: sat})
 		}
@@ -2165,7 +2181,7 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 			}
 		}
 	}
-	vl, at = cropAlpha(img)
+	vl, at = cropAlphaReuse(img, p.vlLast.vl, p.vlLast.at)
 	return vl, at, segs, vls, bar, true
 }
 
@@ -2194,9 +2210,30 @@ const maxVLSegments = 8
 // cropAlpha copies the part of img with non-zero alpha into a new image
 // (origin at 0,0) and returns it with its position (nil if none).
 func cropAlpha(img *image.RGBA) (*image.RGBA, image.Point) {
+	return cropAlphaReuse(img, nil, image.Point{})
+}
+
+// cropAlphaReuse is cropAlpha returning prev (at prevAt) when the crop
+// would be identical to it: a viewport layer captured again because the
+// display list changed elsewhere (a timestamp or progress bar in the
+// scrolling content) mostly comes out the same, and a new copy of it
+// per frame (megabytes for a fixed header and player on a phone) kept
+// the collector busy while scrolling. Published captures are never
+// written, so sharing prev between commits is safe.
+func cropAlphaReuse(img, prev *image.RGBA, prevAt image.Point) (*image.RGBA, image.Point) {
 	r := alphaBounds(img)
 	if r.Empty() {
 		return nil, image.Point{}
+	}
+	if prev != nil && r.Min == prevAt && prev.Rect == image.Rect(0, 0, r.Dx(), r.Dy()) {
+		same := true
+		for y := r.Min.Y; y < r.Max.Y && same; y++ {
+			o := (y - r.Min.Y) * prev.Stride
+			same = bytes.Equal(prev.Pix[o:o+4*r.Dx()], img.Pix[img.PixOffset(r.Min.X, y):img.PixOffset(r.Max.X, y)])
+		}
+		if same {
+			return prev, prevAt
+		}
 	}
 	vl := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
 	for y := r.Min.Y; y < r.Max.Y; y++ {

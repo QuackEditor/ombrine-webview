@@ -298,6 +298,12 @@ func (tc *tileCache) recycle() {
 // newBand returns a new invalid band of the cache's width, reusing a
 // recycled image (cleared) when one fits.
 func (tc *tileCache) newBand() *tileBand {
+	return &tileBand{img: tc.bandImage()}
+}
+
+// bandImage returns a transparent band image of the cache's width: a
+// free or retired one if there is one (dropBand), else a new one.
+func (tc *tileCache) bandImage() *image.RGBA {
 	r := image.Rect(0, 0, tc.w, tileBandDev)
 	for len(tc.free) > 0 {
 		img := tc.free[len(tc.free)-1]
@@ -305,10 +311,47 @@ func (tc *tileCache) newBand() *tileBand {
 		tc.free = tc.free[:len(tc.free)-1]
 		if img.Rect == r && img.Stride == 4*tc.w {
 			clear(img.Pix)
-			return &tileBand{img: img}
+			return img
 		}
 	}
-	return &tileBand{img: image.NewRGBA(r)}
+	if img := tc.takeRetired(r, tc.comp()); img != nil {
+		clear(img.Pix)
+		return img
+	}
+	return image.NewRGBA(r)
+}
+
+// comp returns the page's compositor (nil without a page).
+func (tc *tileCache) comp() *compositor {
+	if tc.ds == nil || tc.ds.p == nil {
+		return nil
+	}
+	return &tc.ds.p.comp
+}
+
+// dropBand keeps the image of band b, being dropped from the cache, for
+// reuse by newBand and own: a published one once the compositor can no
+// longer read it (retired). Scrolling a long page evicts a band for each
+// band it paints, and each used to be a fresh megabyte-sized allocation.
+func (tc *tileCache) dropBand(b *tileBand) {
+	img := b.img
+	if img == nil || img.Rect.Empty() { // (emptyBand)
+		return
+	}
+	if !b.shared {
+		if len(tc.free) < maxFreeBands {
+			tc.free = append(tc.free, img)
+		}
+		return
+	}
+	cp := tc.comp()
+	if cp == nil || len(tc.retired) >= maxRetired {
+		return
+	}
+	cp.mu.Lock()
+	gen := cp.gen
+	cp.mu.Unlock()
+	tc.retired = append(tc.retired, retiredBand{img, gen})
 }
 
 // bandLayerShift places the scrolling layer of a band in its key (the
@@ -513,6 +556,7 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 			for key, b := range tc.bands {
 				if sl, _ := bandOf(key); sl >= nS {
 					tc.bytes -= len(b.img.Pix) + bandItemBytes(b.items)
+					tc.dropBand(b)
 					delete(tc.bands, key)
 				} else {
 					b.tree = nil
@@ -730,12 +774,13 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 				// an upper layer's band without items has no pixels
 				if len(items) == 0 {
 					tc.bytes -= len(b.img.Pix) + bandItemBytes(b.items)
+					tc.dropBand(b)
 					b.img, b.shared, b.valid, b.dirty = emptyBand, true, true, b.dirty[:0]
 					b.hash, b.tree, b.scrollGen, b.items = h, tree, ds.elemScrollGen, nil
 					continue
 				}
 				if b.img == emptyBand {
-					b.img, b.shared, b.valid = image.NewRGBA(image.Rect(0, 0, tc.w, tileBandDev)), false, false
+					b.img, b.shared, b.valid = tc.bandImage(), false, false
 					tc.bytes += len(b.img.Pix)
 				}
 			}
@@ -1283,6 +1328,7 @@ func (tc *tileCache) evict(first, last int) {
 			return
 		}
 		tc.bytes -= len(tc.bands[victim].img.Pix) + bandItemBytes(tc.bands[victim].items)
+		tc.dropBand(tc.bands[victim])
 		delete(tc.bands, victim)
 	}
 }
