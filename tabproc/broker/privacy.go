@@ -62,6 +62,14 @@ func (n *Net) navScriptRefused(r NetRequest, resp *netload.Response) bool {
 	return n.Tier(resp.URL) == profile.JSBlocked
 }
 
+// maxRulesDepth bounds the ancestors RulesFor matches for one document.
+const maxRulesDepth = 16
+
+func isLocalDocURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "data" || u.Scheme == "about" || u.Scheme == "blob")
+}
+
 // Rules never accepts an arbitrary host: it must name a live document in this
 // broker. Its ancestors, flags and top-level setting come from browser records.
 func (n *Net) Rules(raw string) (*contentblock.DocumentRules, error) { return n.RulesFor(raw, "") }
@@ -77,7 +85,11 @@ func (n *Net) RulesFor(raw, parentRaw string) (*contentblock.DocumentRules, erro
 		}
 		if parentRaw != "" {
 			d, ok = n.Docs.Find(func(v Doc) bool { return v.URL != nil && v.URL.String() == parentRaw })
-		} else {
+		}
+		// A parent that is itself local and unrecorded (about:blank or
+		// srcdoc frames share their creator's record): the tab's top
+		// document, whose rules the tab may ask for anyway.
+		if !ok && (parentRaw == "" || isLocalDocURL(parentRaw)) {
 			d, ok = n.Docs.Top()
 		}
 		if !ok {
@@ -99,7 +111,9 @@ func (n *Net) RulesFor(raw, parentRaw string) (*contentblock.DocumentRules, erro
 		if cur.Parent == 0 {
 			break
 		}
-		if len(chain) >= MaxDocs {
+		// Frames nest at most 6 deep in the engine; a longer chain of
+		// opaque records only makes the browser match again and again.
+		if len(chain) >= maxRulesDepth {
 			return nil, ErrDenied
 		}
 		var found bool

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -395,5 +396,56 @@ func TestAbortStreamBlockedCredit(t *testing.T) {
 	}
 	if _, err = io.ReadAll(body); err == nil {
 		t.Fatal("missing terminal error")
+	}
+}
+
+// A request canceled while it waits in the queue is answered once, when
+// the worker frees its slot, and its handler never runs.
+func TestQueuedCancelAnsweredWhenDropped(t *testing.T) {
+	a, b := net.Pipe()
+	release := make(chan struct{})
+	var ran atomic.Int32
+	y := NewMux(NewStreamConn(b), func(m Msg, r Responder) {
+		if m.Kind == 1 {
+			<-release
+		} else {
+			ran.Add(1)
+		}
+		r.Reply(m.Kind, nil)
+	}, MuxOptions{Workers: 1})
+	x := NewMux(NewStreamConn(a), nil, MuxOptions{})
+	defer x.Close()
+	defer y.Close()
+	go x.Call(context.Background(), 1, nil)
+	time.Sleep(50 * time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { _, err := x.Call(ctx, 2, nil); done <- err }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+	time.Sleep(50 * time.Millisecond)
+	x.mu.Lock()
+	n := len(x.calls)
+	x.mu.Unlock()
+	if n != 2 {
+		t.Fatalf("%d calls charged before the worker freed the slot, want 2", n)
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		x.mu.Lock()
+		n = len(x.calls)
+		x.mu.Unlock()
+		if n == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d calls still charged", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ran.Load() != 0 {
+		t.Fatal("a canceled queued request ran")
 	}
 }

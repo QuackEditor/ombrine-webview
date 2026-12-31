@@ -1,6 +1,7 @@
 package host
 
 import (
+	"browser/contentblock"
 	"context"
 	"encoding/binary"
 	"sync"
@@ -89,6 +90,11 @@ func (t *Tab) webSocket(m wire.Msg, r wire.Responder) {
 		}()
 		ctx, cancel := t.net.WatchDocument(context.Background(), broker.DocID(q.Client))
 		defer cancel()
+		// Judged and counted on this tab's page, as its fetches are (else
+		// the blocker takes the newest page of the same URL, any tab's).
+		if d, ok := t.net.Docs.Get(broker.DocID(q.Client)); ok && d.BlockPage != nil {
+			ctx = contentblock.WithPage(ctx, d.BlockPage)
+		}
 		stopStream := context.AfterFunc(ctx, func() { wire.AbortStream(s, ctx.Err()) })
 		defer stopStream()
 		go func() {

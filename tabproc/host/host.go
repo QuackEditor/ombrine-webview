@@ -243,11 +243,16 @@ type Tab struct {
 	pickRequests  chan pickRequest
 	privacyCancel func()
 	privacyBusy   atomic.Bool
-	privacyMu     sync.Mutex
-	privacyAt     time.Time
-	privacyValue  proto.PrivacyState
-	fetches       chan struct{} // fetches running: at most maxFetches
-	exitDone      chan struct{} // closed once the exit is known and OnExit returned
+	// mux worker only (privacy.go)
+	rulesTokens  float64
+	rulesAt      time.Time
+	reloadLast   engine.ReloadNotice
+	reloadAt     time.Time
+	privacyMu    sync.Mutex
+	privacyAt    time.Time
+	privacyValue proto.PrivacyState
+	fetches      chan struct{} // fetches running: at most maxFetches
+	exitDone     chan struct{} // closed once the exit is known and OnExit returned
 
 	act         activation // pageui.go
 	credentials credentialState
@@ -930,7 +935,7 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 	case proto.KReloadNotice:
 		var n engine.ReloadNotice
 		if proto.DecodePrivacy(m.Payload, &n) == nil && len(n.Site) <= 1024 && (n.Reason == "" || n.Reason == engine.ReloadReasonJS || n.Reason == engine.ReloadReasonGPU) && t.o.OnReloadNotice != nil {
-			t.o.OnReloadNotice(n)
+			t.reloadNotice(n) // privacy.go
 		}
 	case proto.KFetch:
 		if m.ID == 0 {

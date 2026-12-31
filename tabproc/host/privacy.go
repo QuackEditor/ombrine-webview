@@ -19,6 +19,16 @@ func (t *Tab) privacyRules(m wire.Msg, r wire.Responder) {
 		r.Error("invalid privacy query")
 		return
 	}
+	// A budget of matches (mux worker only): a page creates a document
+	// per frame, not hundreds a second.
+	now := time.Now()
+	t.rulesTokens = min(privacyBurst, t.rulesTokens+now.Sub(t.rulesAt).Seconds()*privacyRate)
+	t.rulesAt = now
+	if t.rulesTokens < 1 {
+		r.Error("privacy rate")
+		return
+	}
+	t.rulesTokens--
 	if !t.privacyBusy.CompareAndSwap(false, true) {
 		r.Error("privacy busy")
 		return
@@ -50,6 +60,23 @@ func (t *Tab) privacyRules(m wire.Msg, r wire.Responder) {
 		_, err = stream.Write(b)
 		stream.Close(err)
 	}()
+}
+
+const (
+	privacyRate  = 100 // matches a second, sustained
+	privacyBurst = 400
+)
+
+// reloadNotice passes on a tab's reload notice (mux worker): a repeat of
+// the last one only after a second, at most four a second in all, since
+// each costs a browser user-queue task.
+func (t *Tab) reloadNotice(n engine.ReloadNotice) {
+	now := time.Now()
+	if n == t.reloadLast && now.Sub(t.reloadAt) < time.Second || now.Sub(t.reloadAt) < 250*time.Millisecond {
+		return
+	}
+	t.reloadLast, t.reloadAt = n, now
+	t.o.OnReloadNotice(n)
 }
 
 func (t *Tab) ContentBlocking() (int, bool, bool, uint64) { return t.net.ContentBlocking() }

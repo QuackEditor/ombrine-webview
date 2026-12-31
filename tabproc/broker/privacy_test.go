@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -104,5 +105,30 @@ func TestPrivacyBrokerFrameScriptRefused(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("a frame navigation fetched a blocked script")
+	}
+}
+
+// Rules for a document under an unrecorded local frame come from the
+// tab's top document; a long chain of opaque records is refused.
+func TestPrivacyBrokerLocalParentsAndDepth(t *testing.T) {
+	d := NewDocs()
+	n := NewNet(d, netload.NewLoader())
+	n.SiteJSTier = func(*url.URL) profile.JSTier { return profile.JSAllowed }
+	u := func(s string) *url.URL { v, _ := url.Parse(s); return v }
+	svc := contentblock.New(contentblock.Options{Rules: "example.com##.ad"})
+	pg := svc.NewPage(u("https://www.example.com/"), nil)
+	id, _ := d.add(Doc{URL: u("https://www.example.com/"), Origin: "https://www.example.com", BlockPage: pg})
+	r, err := n.RulesFor("about:srcdoc", "about:blank")
+	if err != nil || r.Tier != profile.JSAllowed {
+		t.Fatal("nested local frame lost its rules:", err)
+	}
+	parent := id
+	last := ""
+	for i := 0; i < 2*maxRulesDepth; i++ {
+		last = "data:text/html," + strings.Repeat("x", i+1)
+		parent, _ = d.add(Doc{URL: u(last), Parent: parent})
+	}
+	if _, err := n.RulesFor(last, ""); err == nil {
+		t.Fatal("a chain past the depth bound was matched")
 	}
 }
