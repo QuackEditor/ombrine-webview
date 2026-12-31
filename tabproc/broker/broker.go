@@ -1285,6 +1285,19 @@ func (n *Net) DocumentAddressSpace(d Doc) netload.AddressSpace {
 		if d.AddressSpace != netload.AddressUnknown {
 			return d.AddressSpace
 		}
+		// Unknown network responses (notably proxy responses) carry no
+		// authority to inherit a more private creator's address space.
+		if d.URL == nil {
+			break
+		}
+		switch strings.ToLower(d.URL.Scheme) {
+		case "about", "blob", "data":
+			// Only local records inherit their creator's space.
+		case "file":
+			return netload.AddressLoopback
+		default:
+			return netload.AddressPublic
+		}
 		if d.Parent == 0 {
 			break
 		}

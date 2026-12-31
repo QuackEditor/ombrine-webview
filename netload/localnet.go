@@ -274,6 +274,14 @@ func (c netClass) hostAllowed(host string) error {
 	return nil
 }
 
+// ParseHostIP parses a URL host without DNS, normalizing brackets, case and
+// trailing dots. Numeric IPv4 forms (including shorthand, octal and hex) are
+// returned as IP addresses; malformed numeric hosts return an error.
+// A domain name returns isIP=false and err=nil.
+func ParseHostIP(host string) (ip netip.Addr, isIP bool, err error) {
+	return hostIP(normHost(host))
+}
+
 // hostIP parses a normalized URL host as an IP address: an IP literal or
 // a WHATWG IPv4 number (decimal, octal, hex, 1-4 parts). isIP is false
 // for domain names; err is set for hosts that end in a number but are no

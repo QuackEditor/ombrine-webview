@@ -3,7 +3,6 @@ package engine
 import (
 	htmltemplate "html/template"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -207,7 +206,8 @@ func proxied(u *url.URL) bool {
 // (design b' "Network policy"): port 0, Fetch bad ports for servers, cloud
 // metadata addresses, and private or loopback servers named by a public
 // document are refused; loopback candidates only for loopback documents.
-// Host names are checked again on the resolved address by rtc/ice.
+// Locally resolved host names are checked again by rtc/ice. Proxy-resolved
+// TURN hostnames retain the separate policy noted in tabproc/TODO.md.
 func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string, restricted, proxyOnly bool) bool {
 	if port == 0 {
 		return true
@@ -217,8 +217,11 @@ func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string,
 		return true
 	}
 	h := strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
-	ip, err := netip.ParseAddr(h)
+	ip, isIP, err := netload.ParseHostIP(h)
 	if err != nil {
+		return true
+	}
+	if !isIP {
 		name := strings.TrimSuffix(strings.ToLower(h), ".")
 		// Proxy-only TURN names are resolved beyond our address checks.
 		if restricted && (strings.HasSuffix(name, ".local") || (proxyOnly && kind == "turn")) {
@@ -227,7 +230,7 @@ func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string,
 		if name == "localhost" || strings.HasSuffix(name, ".localhost") {
 			return restricted || doc != netload.AddressLoopback
 		}
-		return false // names: checked on the resolved address
+		return false // checked on the resolved address when resolution is local
 	}
 	if netload.IsCloudMetadataIP(ip) {
 		return true
@@ -444,7 +447,7 @@ func BrowserRTCEnv(prof *profile.Profile, u *url.URL, origin, top string, space 
 		pol := r.BasePolicy(hasGrant, proxied(topURL))
 		restricted := false
 		if prof != nil {
-			store := prof.Prefs()
+			store := prof.PermissionPrefs()
 			restricted = BlockLocalDevices(store, origin) || BlockLocalDevices(store, top)
 			cap := MediaPermission(store, top, PermissionCamera) == profile.ToggleAllow || MediaPermission(store, top, PermissionMicrophone) == profile.ToggleAllow
 			pol = r.BasePolicy(hasGrant || cap, proxied(topURL))

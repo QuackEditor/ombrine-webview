@@ -271,3 +271,46 @@ func TestTURNDirectWithoutProxy(t *testing.T) {
 		t.Fatalf("dials %v", d)
 	}
 }
+
+func TestDialProxiedHostRejectsNumericHosts(t *testing.T) {
+	for _, host := range []string{"127.1", "2130706433", "0x7f000001", "0177.0.0.1", "127.0.0.1.", "127.1.", "192.168.1", "0xa9fea9fe", "4294967296", "203.0.113.1", "[::1]"} {
+		for _, useTLS := range []bool{false, true} {
+			n := systemNet{proxy: func(netip.AddrPort) (*url.URL, error) {
+				t.Errorf("proxy consulted for numeric host %q", host)
+				return nil, nil
+			}, dial: func(context.Context, string, string) (net.Conn, error) {
+				t.Errorf("dialed numeric host %q", host)
+				return nil, errors.New("unexpected dial")
+			}}
+			if c, err := n.DialProxiedHost(context.Background(), host, 3478, useTLS); err == nil {
+				if c != nil {
+					c.Close()
+				}
+				t.Errorf("accepted %q", host)
+			}
+		}
+	}
+}
+
+// A hostname still reaches CONNECT unresolved; the separate proxy DNS policy
+// remains an owner decision. This proxy refuses without resolving the target.
+func TestDialProxiedHostPreservesHostname(t *testing.T) {
+	p := newFakeProxy(t, 403)
+	d := &recDialer{}
+	n := systemNet{proxy: proxyAt(p, nil), dial: d.dial}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := n.DialProxiedHost(ctx, "turn.example.invalid", 3478, false)
+	if c != nil {
+		c.Close()
+	}
+	if err == nil {
+		t.Fatal("proxy refusal ignored")
+	}
+	if got := p.seen(); len(got) != 1 || got[0] != "turn.example.invalid:3478" {
+		t.Fatalf("unresolved CONNECT target = %v", got)
+	}
+	if got := d.dialed(); len(got) != 1 || got[0] != p.ln.Addr().String() {
+		t.Fatalf("proxy dials = %v", got)
+	}
+}

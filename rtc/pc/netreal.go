@@ -259,6 +259,11 @@ func (n systemNet) DialProxiedHost(ctx context.Context, host string, port uint16
 	if port == 0 || !validProxyHost(host) {
 		return nil, errors.New("rtc: invalid host")
 	}
+	// Numeric destinations must use the address path, where policy checks apply.
+	_, isIP, hostErr := netload.ParseHostIP(host)
+	if hostErr != nil || isIP {
+		return nil, errors.New("rtc: invalid host")
+	}
 	dial := n.dial
 	if dial == nil {
 		dial = netload.DialContext

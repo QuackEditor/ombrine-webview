@@ -127,8 +127,15 @@ func TestTabRTCRefusals(t *testing.T) {
 	defer engine.SetRTCNet(nil)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<title>ready</title>") }))
 	defer srv.Close()
+	// A browser-owned grant makes ordinary host candidates observable even
+	// though this loopback-only test network has no mDNS responder.
+	prof := profile.OpenInMemory()
+	defer prof.Close()
+	if err := engine.SetMediaPermission(prof.PermissionPrefs(), srv.URL, engine.PermissionCamera, profile.ToggleAllow); err != nil {
+		t.Fatal(err)
+	}
 	watcher := newWatcher()
-	tab, err := Start(Options{W: 160, H: 120, Scripting: true, Loader: netload.NewLoader(), OnFrame: watcher.onFrame, OnState: watcher.onState})
+	tab, err := Start(Options{Profile: prof, W: 160, H: 120, Scripting: true, Loader: netload.NewLoader(), OnFrame: watcher.onFrame, OnState: watcher.onState})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +167,36 @@ func TestTabRTCRefusals(t *testing.T) {
 		t.Fatal("open refused")
 	}
 	handle := binary.LittleEndian.Uint64(b)
+	// The opening relay policy remains a floor after RTCConfig and gathering.
+	relayOptions, _ := json.Marshal(proto.RTCOptions{Ufrag: "abcd", Pwd: "abcdefghijklmnopqrstuv", RelayOnly: true})
+	rb, refused := call(proto.RTCRequest{Doc: q.Doc, Op: proto.RTCOpen, Data: relayOptions})
+	if refused || len(rb) != 8 {
+		t.Fatal("relay open refused")
+	}
+	rh := binary.LittleEndian.Uint64(rb)
+	if _, failed := call(proto.RTCRequest{Doc: q.Doc, Handle: rh, Op: proto.RTCConfig, Data: options}); failed {
+		t.Fatal("relay configuration refused")
+	}
+	if _, failed := call(proto.RTCRequest{Doc: q.Doc, Handle: rh, Op: proto.RTCGather}); failed {
+		t.Fatal("relay gather refused")
+	}
+	sb, refused := call(proto.RTCRequest{Doc: q.Doc, Handle: rh, Op: proto.RTCStats, Data: []byte{0}})
+	var stats proto.RTCStatsResult
+	if refused || json.Unmarshal(sb, &stats) != nil || len(stats.Stats.Local) != 0 {
+		t.Fatal("RTCConfig cleared opening relay policy")
+	}
+	if _, failed := call(proto.RTCRequest{Doc: q.Doc, Handle: rh, Op: proto.RTCClose}); failed {
+		t.Fatal("relay close refused")
+	}
+	// Positive control: this environment can publish ordinary host candidates.
+	if _, failed := call(proto.RTCRequest{Doc: q.Doc, Handle: handle, Op: proto.RTCGather}); failed {
+		t.Fatal("ordinary gather refused")
+	}
+	sb, refused = call(proto.RTCRequest{Doc: q.Doc, Handle: handle, Op: proto.RTCStats, Data: []byte{0}})
+	if refused || json.Unmarshal(sb, &stats) != nil || len(stats.Stats.Local) == 0 {
+		t.Fatal("ordinary gather did not publish host candidates")
+	}
+
 	if _, failed = call(proto.RTCRequest{Doc: q.Doc, Handle: handle, Op: proto.RTCSend, Data: []byte("127.0.0.1:53 arbitrary packet")}); !failed {
 		t.Fatal("unselected UDP send")
 	}

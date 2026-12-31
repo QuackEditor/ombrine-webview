@@ -38,6 +38,7 @@ type rtcEndpoint struct {
 	remoteUfrag, remotePwd string
 	servers                []ice.Server
 	relayOnly              bool
+	relayRequired          bool // opening policy is a floor for later configuration
 }
 
 func (t *Tab) rtcEnvironment(id broker.DocID) *pc.Env {
@@ -211,7 +212,7 @@ func (t *Tab) runRTC() {
 					continue
 				}
 				next++
-				agents[next] = &rtcEndpoint{doc: broker.DocID(q.Doc), a: a, env: env, ctx: ctx, cancel: cancel, servers: opts.Servers, relayOnly: opts.RelayOnly}
+				agents[next] = &rtcEndpoint{doc: broker.DocID(q.Doc), a: a, env: env, ctx: ctx, cancel: cancel, servers: opts.Servers, relayOnly: opts.RelayOnly, relayRequired: opts.RelayOnly}
 				r.Reply(proto.KRTC, binary.LittleEndian.AppendUint64(nil, next))
 				continue
 			}
@@ -247,9 +248,9 @@ func (t *Tab) runRTC() {
 							e.a.Restart(o.Ufrag, o.Pwd)
 						case proto.RTCConfig:
 							pol := e.env.Policy()
-							pol.RelayOnly = pol.RelayOnly || o.RelayOnly
+							pol.RelayOnly = pol.RelayOnly || e.relayRequired || o.RelayOnly
 							e.servers = o.Servers
-							e.relayOnly = o.RelayOnly
+							e.relayOnly = e.relayRequired || o.RelayOnly
 							e.a.UpdateConfig(o.Servers, pol)
 						}
 					}

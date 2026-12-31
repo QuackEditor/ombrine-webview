@@ -187,3 +187,14 @@
 - Polling and synchronous packet IPC add latency and allocation cost; use a
   bounded shared packet ring if measurements require it. Very large stats
   pages can fail the conservative JSON reservation limit.
+
+## RTC review follow-ups
+
+- Owner decision pending: TURN hostnames remain unresolved when sent to a
+  configured proxy (rtc-sol review of 08192a3bc). The proxy's DNS answer is
+  not bound to the browser's document address-space or metadata policy.
+  Numeric hosts are checked separately; changing hostname handling requires
+  a decision about proxy DNS privacy and destination enforcement.
+- remoteICE.Close ignores a host refusal/timeout. Document revocation or tab
+  exit eventually frees the agent; consider bounded acknowledgement/retry
+  without opening an unbounded control path.
