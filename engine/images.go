@@ -482,6 +482,9 @@ func (ds *docState) imageArrived(e *imgEntry) {
 			return
 		}
 	}
+	if ds.inlineSVGImage(e) {
+		ds.svgLoads++ // (the tile cache keeps its bands: svgtiles.go)
+	}
 	ds.resGen++
 	ds.loadGen++
 }

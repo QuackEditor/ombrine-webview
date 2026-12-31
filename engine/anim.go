@@ -467,6 +467,12 @@ func (ds *docState) repaintBgUsers() {
 			}
 		}
 		if arrived {
+			if ds.inlineSVGImage(e) {
+				// Its <svg> is repainted in this frame (svgtiles.go):
+				// imageArrived moved resGen and loadGen, or the element
+				// was out then and came back, a change of the document.
+				continue
+			}
 			ds.loadGen++ // SVG rasters too
 		}
 		ds.animFull = true

@@ -185,6 +185,7 @@ type docState struct {
 	resGen       uint64
 	animGen      uint64 // the resGen bumps made by animated styles (render.go)
 	loadGen      uint64 // subresource arrivals read at paint time (tile cache)
+	svgLoads     uint64 // the loadGen bumps the tile cache answers by repainting inline SVG only (svgtiles.go)
 	imgGen       uint64 // the resGen bumps made by <img> display changes (images.go imgChanged)
 	imgDirty     []*dom.Node
 	imgDirtyAll  bool // too many imgDirty: lay out from scratch
