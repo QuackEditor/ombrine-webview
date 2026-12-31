@@ -109,7 +109,12 @@ const (
 	KCredentials           // bounded browser credential service
 	KAccessibility         // notify: browser subscription / tab incremental update
 	KAccessibilityAction   // notify: browser action for a subscription and document epoch
-
+	KScreen
+	KSpell
+	KDrag
+	KDropFiles
+	KSavePDF
+	KDragText
 )
 
 // Command ops (KCommand).
@@ -127,6 +132,11 @@ const (
 	CmdCaretBrowsing  // N: 1 on, 0 off
 	CmdReloadSetting  // Str: setting reason
 	CmdRefreshPassword
+	CmdDesktopSite
+	CmdReader
+	CmdPDFZoom
+	CmdRecheckSpelling
+	CmdSavePDF
 	cmdEnd
 )
 
@@ -268,6 +278,8 @@ const (
 // Init starts the page: viewport in device pixels, scale, scripting, and
 // the frame layout in the shared memory.
 type Init struct {
+	UserAgent string // browser-selected fixed identity, never child-selected
+
 	Widget, Servers string // app ID and newline-separated approved origins
 	Online          bool
 	W, H            int
@@ -309,6 +321,7 @@ func (m Init) Encode() []byte {
 	w.Str(m.Widget)
 	w.Bool(m.Online)
 	w.Str(m.Servers)
+	w.Str(clip(m.UserAgent, 4096))
 	m.Display.encode(&w)
 	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
@@ -320,6 +333,7 @@ func DecodeInit(b []byte, shm int64) (Init, error) {
 	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone), MaxTouchPoints: int(r.U8())}
 	m.MobileViewport, m.PhoneUI, m.Sheets = r.Bool(), r.Bool(), r.Bool()
 	m.Widget, m.Online, m.Servers = r.Str(33), r.Bool(), r.Str(8*270)
+	m.UserAgent = r.Str(4096)
 	d, dok := decodeDisplay(r)
 	m.Display = d
 	l, err := frames.DecodeLayout(r, shm)
@@ -410,9 +424,13 @@ func DecodeFrameAck(b []byte) (FrameAck, error) {
 // it is a claim: the browser's own record of the document (broker.Docs)
 // is the authority for the URL and the origin.
 type State struct {
-	Title   string
-	URL     string
-	Loading bool
+	ReaderAvailable, ReaderActive, PDF, LayoutPending, TouchPan bool
+	PDFZoom                                                     float64
+	PreviewW, PreviewH                                          int
+	PreviewTouch                                                bool
+	Title                                                       string
+	URL                                                         string
+	Loading                                                     bool
 	// CanBack, CanForward: the session history allows them.
 	CanBack, CanForward bool
 	Status              string // link URL under the pointer
@@ -443,6 +461,15 @@ func EncodeState(m State, seq uint64) []byte {
 	w.F64(m.Scale)
 	w.F64(m.MinScale)
 	w.F64(m.MaxScale)
+	w.Bool(m.ReaderAvailable)
+	w.Bool(m.ReaderActive)
+	w.Bool(m.PDF)
+	w.Bool(m.LayoutPending)
+	w.Bool(m.TouchPan)
+	w.F64(m.PDFZoom)
+	w.I64(int64(m.PreviewW))
+	w.I64(int64(m.PreviewH))
+	w.Bool(m.PreviewTouch)
 	return w.Out()
 }
 
@@ -452,6 +479,13 @@ func DecodeState(b []byte) (State, uint64, error) {
 	m := State{Title: r.Str(maxTitle), URL: r.Str(maxURL), Loading: r.Bool()}
 	m.CanBack, m.CanForward, m.Status, m.Cursor = r.Bool(), r.Bool(), r.Str(maxURL), r.U8()
 	m.Scale, m.MinScale, m.MaxScale = r.F64(), r.F64(), r.F64()
+	m.ReaderAvailable, m.ReaderActive, m.PDF, m.LayoutPending, m.TouchPan = r.Bool(), r.Bool(), r.Bool(), r.Bool(), r.Bool()
+	m.PDFZoom = r.F64()
+	pw, ph := r.I64(), r.I64()
+	m.PreviewW, m.PreviewH, m.PreviewTouch = int(pw), int(ph), r.Bool()
+	if !(m.PDFZoom >= 0 && m.PDFZoom <= 100) || pw < 0 || ph < 0 || pw > 16384 || ph > 16384 {
+		return State{}, 0, ErrBad
+	}
 	scaleOK := func(v float64) bool { return v >= 0 && v <= MaxPageScale } // false for NaN
 	if r.Done() != nil || m.Cursor >= maxCursor || !scaleOK(m.Scale) || !scaleOK(m.MinScale) || !scaleOK(m.MaxScale) || m.MinScale > m.MaxScale {
 		return State{}, 0, ErrBad

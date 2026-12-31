@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"browser/a11y"
@@ -106,7 +107,12 @@ type tab struct {
 	names        chan string    // KProcName, for the main goroutine
 	perm         perms          // perm.go
 	capture      *remoteCapture // capture.go
-	storageMu    sync.Mutex     // The host assembles one app storage request at a time across all documents.
+	spellGen     atomic.Uint64
+	featureMu    sync.Mutex
+	dragText     []byte
+	screen       platform.ScreenInfo
+	screenOK     bool
+	storageMu    sync.Mutex // The host assembles one app storage request at a time across all documents.
 
 	mu         sync.Mutex
 	page       *engine.Page
@@ -130,6 +136,21 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.accessibility(m)
 	case proto.KLifecycle, proto.KConfirmClose, proto.KStopScript, proto.KStopOOM, proto.KDiscard:
 		t.lifecycle(m, r)
+	case proto.KDragText:
+		t.featureMu.Lock()
+		if len(m.Payload) > 0 && len(m.Payload) <= 65537 {
+			if m.Payload[0] == 1 {
+				t.dragText = nil
+			}
+			if len(t.dragText)+len(m.Payload)-1 <= 1<<20 {
+				t.dragText = append(t.dragText, m.Payload[1:]...)
+			}
+		}
+		t.featureMu.Unlock()
+	case proto.KScreen:
+		t.screenMessage(m.Payload)
+	case proto.KDrag:
+		t.dragMessage(m.Payload)
 	case proto.KDownloadBody:
 		t.downloadBody(m, r)
 	case proto.KInit:
@@ -257,6 +278,7 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.mu.Unlock()
 		if err == nil && p != nil {
 			p.SetVisible(v)
+			t.reportFeatures(p)
 		}
 	case proto.KMediaAction:
 		if a, err := proto.DecodeMediaAction(m.Payload); err == nil {
@@ -278,6 +300,17 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			break
 		}
 		switch c.Op {
+		case proto.CmdSavePDF:
+			p.SavePDFViewer()
+		case proto.CmdDesktopSite:
+			p.SetDesktopSite(c.N != 0)
+		case proto.CmdReader:
+			p.ToggleReader()
+		case proto.CmdPDFZoom:
+			p.PDFZoomStep(int(c.N))
+		case proto.CmdRecheckSpelling:
+			t.spellGen.Add(1)
+			p.RecheckSpelling()
 		case proto.CmdBack:
 			p.Back()
 		case proto.CmdForward:
@@ -430,7 +463,8 @@ func (t *tab) start(in proto.Init) error {
 		area = func(client uint64) engine.StorageArea { return widgetStorage{t, client} }
 	}
 	t.page = engine.NewPage(engine.Config{LocalStorage: t.localStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
-		Width: in.W, Height: in.H, DPR: in.DPR,
+		Width: in.W, Height: in.H, DPR: in.DPR, UserAgent: in.UserAgent,
+		Spell: remoteSpell{t}, Screen: t.screenInfo, OnExternalDrop: t.dropFiles,
 		PrefersDark: in.Display.PrefersDark, ForcedDark: in.Display.ForcedDark, MediaPrefs: mediaPrefs(in.Display), // display.go
 		DisplayScale:   in.Display.DisplayScale,
 		DocumentRules:  t.documentRules,
@@ -472,6 +506,10 @@ func (t *tab) start(in proto.Init) error {
 			t.mux.Notify(proto.KMediaSession, proto.MediaSession{Title: s.Title, Artist: s.Artist, Album: s.Album, State: s.State,
 				Actions: s.Actions, Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition}.Fit().Encode())
 		},
+		OnReader: func(s engine.ReaderState) {
+			t.setState(func(st *proto.State) { st.ReaderAvailable, st.ReaderActive = s.Available, s.Active })
+		},
+		OnPDFZoom: func(z float64, on bool) { t.setState(func(st *proto.State) { st.PDFZoom, st.PDF = z, on }) },
 		OnTitle:   func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
 		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
 		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
@@ -556,6 +594,7 @@ func (t *tab) publish() {
 			return
 		}
 		t.reportScale(p) // touch.go
+		t.reportFeatures(p)
 	}
 }
 

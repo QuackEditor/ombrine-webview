@@ -5,38 +5,9 @@ package ui
 
 import (
 	"browser/engine"
-	"browser/platform"
 )
 
 func (p *remotePage) AgentGeneration() (r0 uint64) { return }
 
-func (p *remotePage) DesktopSite() (r0 bool) { return }
-
-func (p *remotePage) ExternalDrag(e platform.DragEvent) {}
-
-func (p *remotePage) LayoutPending() (r0 bool) { return }
-
-func (p *remotePage) PDFZoom() (r0 float64, r1 bool) { return }
-
-func (p *remotePage) PDFZoomStep(dir int) {}
-
-func (p *remotePage) ReaderState() (r0 engine.ReaderState) { return }
-
-func (p *remotePage) RecheckSpelling() {}
-
-func (p *remotePage) ResponsivePreview() (w, h int, touch bool) { return }
-
-func (p *remotePage) SavePDFViewer() (r0 bool) { return }
-
-func (p *remotePage) ScreenChanged() {}
-
 func (p *remotePage) SelectInspectedElement(id string, target *engine.Page, generation uint64, ref string) {
 }
-
-func (p *remotePage) SetDesktopSite(on bool) {}
-
-func (p *remotePage) ShowsPDFViewer() (r0 bool) { return }
-
-func (p *remotePage) ToggleReader() {}
-
-func (p *remotePage) TouchPanImmediate() (r0 bool) { return }

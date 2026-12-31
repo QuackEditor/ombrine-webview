@@ -40,6 +40,9 @@ import (
 
 // Options describe a tab.
 type Options struct {
+	UserAgent string
+
+	Spell engine.SpellChecker
 	// OnAccessibilityFocus moves browser focus to content after an AT action.
 	// Like engine.Config callbacks, it must queue UI work without blocking.
 	OnAccessibilityFocus func()
@@ -214,6 +217,8 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
+	features     featureState
+	desktop      atomic.Bool
 	ax           accessibilityState
 	unloadActive atomic.Bool
 	life         lifecycle
@@ -365,6 +370,12 @@ func Start(o Options) (*Tab, error) {
 	t.net.Auth = o.OnAuth
 	t.net.UpgradeHTTP = o.UpgradeHTTP
 	t.net.OnCommit = func() {
+		t.features.mu.Lock()
+		t.features.pdf = nil
+		t.features.localSaveAt = time.Time{}
+		t.features.paths = nil
+		t.features.dropUsed = true
+		t.features.mu.Unlock()
 		t.life.mu.Lock()
 		t.life.navAsked = time.Time{}
 		t.life.closeAsked = time.Time{}
@@ -454,7 +465,11 @@ func Start(o Options) (*Tab, error) {
 			}
 		}()
 	}
-	in := proto.Init{Widget: string(o.Widget), Online: info.Online, Servers: strings.Join(info.Servers, "\n"), W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
+	fixedUA := o.UserAgent
+	if fixedUA == "" && o.Loader != nil {
+		fixedUA = o.Loader.UserAgent
+	}
+	in := proto.Init{UserAgent: fixedUA, Widget: string(o.Widget), Online: info.Online, Servers: strings.Join(info.Servers, "\n"), W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
 		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI, Display: o.Display,
 		Sheets: o.OnSelectSheet != nil || o.OnPickerSheet != nil}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
@@ -723,6 +738,9 @@ func (t *Tab) viewSource(inner string) error {
 // Command sends a browser command (back, forward, reload, stop, find,
 // zoom) to the tab's page.
 func (t *Tab) Command(c proto.Command) error {
+	if c.Op == proto.CmdDesktopSite {
+		t.desktop.Store(t.o.MobileViewport && c.N != 0)
+	}
 	b := proto.EncodeCommand(c)
 	if _, err := proto.DecodeCommand(b); err != nil {
 		return err // what the tab would refuse
@@ -815,6 +833,9 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		}
 		t.frame(epoch, a)
 	case proto.KState:
+		if !t.allowFeatureState() {
+			return
+		}
 		st, seq, err := proto.DecodeState(m.Payload)
 		if err != nil {
 			t.fail(fmt.Errorf("host: bad state: %w", err))
@@ -920,6 +941,14 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			t.o.OnFind(f)
 		}
 		t.stateMu.Unlock()
+	case proto.KSavePDF:
+		if len(m.Payload) == 0 && t.consumeActivation() && t.features.saveBusy.CompareAndSwap(false, true) {
+			go func() { defer t.features.saveBusy.Store(false); t.SavePDFViewer() }()
+		}
+	case proto.KSpell:
+		t.spellCall(m, r)
+	case proto.KDropFiles:
+		t.dropCall(m, r)
 	case proto.KDialog:
 		t.dialog(m, r)
 	case proto.KOpenTab:
@@ -1152,6 +1181,9 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 	if !hasFrom && !(q.Client == 0 && q.NavToken != 0) {
 		from, hasFrom = t.net.Docs.Top()
 	}
+	if t.desktop.Load() {
+		ctx = netload.WithUserAgent(ctx, t.desktopUA())
+	}
 	resp, body, err := t.net.Do(ctx, q)
 	if err == nil {
 		t.credentialSubmission(q, from, hasFrom, resp)
@@ -1179,6 +1211,16 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 	if resp == nil {
 		s.Close(errors.New("host: no response"))
 		return
+	}
+	if q.Dest == netload.DestDocument && viewerPDFType(resp.ContentType) && !handed && t.features.pdfBusy.CompareAndSwap(false, true) {
+		// Keep the budget until this response stream ends: a child holding its
+		// credit cannot accumulate one retained PDF per outstanding fetch.
+		defer t.features.pdfBusy.Store(false)
+		resp, body, err = t.keepPDF(resp, body)
+		if err != nil {
+			s.Close(err)
+			return
+		}
 	}
 	// Cookies stay in the browser (its loader stored them): a tab
 	// never sees Set-Cookie, HttpOnly or not, on any response (EncodeHead

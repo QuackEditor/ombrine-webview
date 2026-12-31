@@ -330,6 +330,9 @@ type Config struct {
 	// OnPDFZoom reports when the top-level document enters or leaves the
 	// built-in PDF viewer, or when the viewer's zoom changes (pdfzoom.go).
 	OnPDFZoom func(zoom float64, active bool)
+	// OnExternalDrop resolves browser-issued drop handles, outside the page loop.
+	// A sandboxed embedder supplies it instead of reading paths locally.
+	OnExternalDrop func([]string) []ChosenFile
 	// OnFind receives find-in-page results (Page.Find, find.go).
 	OnFind   func(FindResult)
 	Location location.Provider

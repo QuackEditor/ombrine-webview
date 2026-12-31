@@ -414,6 +414,7 @@ func (t *Tab) download(m wire.Msg) {
 	dl.Frame = from.Parent != 0 || d.Frame
 	// The browser's download limiter decides with the activation.
 	if d.Transfer != 0 {
+		dl.UserInitiated = t.takeLocalPDFSave()
 		t.receiveDownload(dl)
 		return
 	}

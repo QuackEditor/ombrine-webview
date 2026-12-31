@@ -96,7 +96,8 @@ type remotePage struct {
 	shownSec engine.PageSecurity   // with shownURL: a reload's certificate error must drop the padlock
 	hist     []engine.SessionEntry // the tab's session history as last reported (remotepage_hist.go)
 	disp     proto.Display         // display preferences (remotepage_display.go)
-	caret    bool                  // caret browsing (remotepage_display.go)
+	desktop  bool
+	caret    bool // caret browsing (remotepage_display.go)
 	histCur  int
 	visible  bool
 	closed   bool
@@ -222,9 +223,9 @@ func (p *remotePage) start() error {
 		},
 		OnState: p.onState, OnFind: p.onFind, OnExit: func(e host.Exit) { p.onExit(gen, e) },
 		OnDialog: p.onDialog, OnOpenTab: p.onOpenTab, OnDownload: p.onDownload, // remotepage_ui.go
-		Credentials: p.cfg,
-		OnAuth:      p.onAuth, // remotepage_auth.go
-		OnCommit:    p.onCommit,
+		Credentials: p.cfg, UserAgent: p.cfg.UserAgent, Spell: p.cfg.Spell,
+		OnAuth:   p.onAuth, // remotepage_auth.go
+		OnCommit: p.onCommit,
 	})
 	if err != nil {
 		p.audibleReset() // what it played before it failed
@@ -245,6 +246,10 @@ func (p *remotePage) start() error {
 	if p.caret {
 		go t.Command(proto.Command{Op: proto.CmdCaretBrowsing, N: 1}) // a new process starts without it
 	}
+	if p.desktop {
+		t.Command(proto.Command{Op: proto.CmdDesktopSite, N: 1})
+	}
+	p.sendScreen(t)
 	visible := p.visible
 	early := p.early
 	if early != nil && early.gen == gen {
@@ -355,6 +360,12 @@ func (p *remotePage) onState(st proto.State) {
 	p.st = st
 	p.mu.Unlock()
 	c := p.cfg
+	if (st.ReaderAvailable != old.ReaderAvailable || st.ReaderActive != old.ReaderActive) && c.OnReader != nil {
+		c.OnReader(engine.ReaderState{Available: st.ReaderAvailable, Active: st.ReaderActive})
+	}
+	if (st.PDF != old.PDF || st.PDFZoom != old.PDFZoom) && c.OnPDFZoom != nil {
+		c.OnPDFZoom(st.PDFZoom, st.PDF)
+	}
 	if st.Title != old.Title && c.OnTitle != nil {
 		c.OnTitle(st.Title)
 	}
@@ -842,6 +853,12 @@ func (p *remotePage) resize(t *host.Tab) {
 
 func (p *remotePage) SetVisible(visible bool) {
 	p.mu.Lock()
+	if visible && !p.visible {
+		p.st.LayoutPending = true
+	}
+	if !visible {
+		p.st.LayoutPending = false
+	}
 	p.visible = visible
 	t := p.tab
 	p.mu.Unlock()

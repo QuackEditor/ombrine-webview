@@ -646,3 +646,32 @@ assistive technology they are page content. The document URL is the
 browser's record, not the tab's. Bounds are clipped to the host viewport and again
 to the browser's window clip, including after layout changes without a new
 child update. Remote text geometry queries remain unavailable.
+
+### Page feature services
+Desktop-site commands and screen snapshots flow only from the browser to the
+child. The browser independently applies the desktop UA to broker requests and
+remotePage replays desktop-site on restart. Reader extraction and PDF zoom stay
+in the child, with fixed-size booleans and bounded zoom/preview state returned in
+State; these reports authorize no browser settings or file access.
+
+Spelling requests contain bounded page text or a word, never a dictionary path.
+One browser checker job runs per tab, with a 128-request/second budget; the mux
+worker only validates and starts it. Results contain capped ranges/suggestions.
+Personal dictionary edits remain actions in the browser's context menu. A field
+focus notification may use only a browser-recorded activation to request the
+existing missing-dictionary notice.
+
+The browser buffers at most one current PDF response (64 MiB) for saving. The
+record's document ID and URL must still match the broker's top document; the
+child cannot supply bytes, a name or an alternate URL to this save operation.
+The viewer's save notification additionally consumes browser-recorded activation;
+its callback runs outside the host mux worker. Browser toolbar saves call the
+same checked path directly. Original server bytes are saved, including for POST
+responses; child-generated incremental PDF form updates are refused.
+
+OS drag events are recorded by the browser. The tab receives protected Files
+metadata and one opaque drop handle, never OS paths. An accepted drop can redeem
+that handle once, within 30 seconds; navigation, leaving and another drag revoke
+it. Only the recorded paths are read, using the existing chooser size/count and
+metadata rules. Reading and streaming run outside the single host mux worker.
+Text uses at most sixteen 64 KiB messages, and URI metadata has a 96 KiB cap.

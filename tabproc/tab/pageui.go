@@ -62,6 +62,15 @@ func (t *tab) download(req download.Request, resp *netload.Response, st *netload
 	if req.Initiator != nil {
 		d.Initiator = req.Initiator.String()
 	}
+	if resp != nil && resp.ContentType == "application/pdf" && (u.Scheme == "http" || u.Scheme == "https") && !req.Frame {
+		if st != nil {
+			st.Close()
+		}
+		if abort != nil {
+			abort()
+		}
+		return t.mux.Notify(proto.KSavePDF, nil)
+	}
 	if resp != nil {
 		// Body is already in this response, including POST uploads claimed by the broker.
 		d.Method, d.ContentType = "", ""

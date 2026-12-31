@@ -53,8 +53,8 @@
   from the sandbox, user fonts and expanded MobileAsset globs included.)
 - Touch input: taps, pans, flings, raw touch events with their answers,
   pinch and double-tap zoom, long press and the touch selection are
-  forwarded (host/touch.go, host/menu.go). Still a stub:
-  TouchPanImmediate (false: a pan always waits for the page's answer).
+  forwarded (host/touch.go, host/menu.go). Fast-pan eligibility is reported
+  with the page feature state after compositor frames.
 - Context menu: "Inspect" (ContextInspect) answers nothing for a page
   in a tab process (no inspector across processes yet).
 - Input methods: compositions and soft keyboard edits reach the tab;
@@ -86,8 +86,7 @@
   missing in tab processes: the agent and the assistant (refused with
   an explanation: agent needs bounded commands to the tab's document),
   IndexedDB, the Cache API and service workers through the browser,
-  cross-tab blob: URLs, reader mode, the PDF viewer's zoom and save,
-  desktop site, spellcheck, translation, inspector,
+  cross-tab blob: URLs, translation, inspector,
   WebRTC, WebTransport, GPU and hardware video. Credentials: save
   offers need a top-level POST the broker carried (GET forms, script
   and single-page logins offer nothing; no failed-login suppression);
@@ -113,3 +112,20 @@
   the browser inflate up to 4 MiB a frame, 1024 frames a second.
 - A view-source page records no visited URL: Back to it loads its
   source with the tab's own authority (no SameSite=Strict cookies).
+
+## Page features
+
+- Reader extraction, PDF zoom, responsive preview, layout-pending and fast-pan
+  state run in the tab; desktop-site is browser-owned and replayed on restart.
+  Screen geometry is a browser-to-tab snapshot. Reader typography choices remain
+  process-local (there is no profile in a tab).
+- PDF saves retain at most 64 MiB of the browser-fetched current document, one
+  buffer operation at a time. Saving uses that original immutable response;
+  child-generated PDF form updates are deliberately not accepted as site bytes.
+  Embedded PDF saving and local data/blob PDF saving retain their existing paths.
+- Spelling checks/suggestions query a browser-owned checker in bounded chunks;
+  dictionary files and personal dictionary mutation never cross the protocol.
+- External drops issue one expiring handle for the OS-provided paths, redeemable
+  once after an accepted drop. Text is sent in bounded pieces up to the engine's
+  1 MiB limit; URI metadata must fit the 96 KiB feature-message limit. Pre-drop
+  items carry only extension-derived MIME placeholders, never filesystem paths.

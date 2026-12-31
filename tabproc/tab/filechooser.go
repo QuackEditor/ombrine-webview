@@ -8,6 +8,7 @@ import (
 
 	"browser/engine"
 	"browser/tabproc/proto"
+	"browser/tabproc/wire"
 )
 
 // chooseFiles is the engine's OnChooseFiles: the browser shows its
@@ -19,9 +20,12 @@ func (t *tab) chooseFiles(r engine.FileChooserRequest) {
 }
 
 func (t *tab) readChosen(r engine.FileChooserRequest) []engine.ChosenFile {
+	return t.readFiles(proto.KChooseFiles, proto.ChooseFiles{Multiple: r.Multiple, Directory: r.Directory, Accept: r.Accept}.Encode())
+}
+func (t *tab) readFiles(kind wire.Kind, payload []byte) []engine.ChosenFile {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour) // the user may take a while
 	defer cancel()
-	_, s, err := t.mux.CallStream(ctx, proto.KChooseFiles, proto.ChooseFiles{Multiple: r.Multiple, Directory: r.Directory, Accept: r.Accept}.Encode())
+	_, s, err := t.mux.CallStream(ctx, kind, payload)
 	if err != nil || s == nil {
 		return nil
 	}
