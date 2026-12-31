@@ -528,7 +528,16 @@ func expandFontDirs(dirs []string) []string {
 		for _, c := range cands {
 			real, err := filepath.EvalSymlinks(c)
 			if err != nil {
-				continue
+				// A sandbox may let a process read a font directory but
+				// not the directories above it, which EvalSymlinks
+				// visits (Windows tab processes: C:\ and C:\WINDOWS
+				// refuse their AppContainer). Keep the directory as
+				// given if it can be read itself; WalkDir follows no
+				// symlinked directories inside it.
+				if _, lerr := os.Lstat(c); lerr != nil {
+					continue
+				}
+				real = c
 			}
 			if st, err := os.Stat(real); err != nil || !st.IsDir() {
 				continue
