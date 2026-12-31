@@ -263,9 +263,13 @@ func (storageIPCCodec) NewKeyExtractor(reserve func(int) bool) func([]byte, idb.
 	// decode for each of a thousand indexes is a gigabyte of churn).
 	var checked []byte
 	var checkErr error
+	done := false
 	return func(v []byte, k idb.KeyPath, m bool) ([]idb.Key, error) {
-		if checked == nil || !bytes.Equal(checked, v) {
-			checked, checkErr = v, ValidateStorageIPC(v)
+		if !done || !sameValue(checked, v) {
+			if !done || !bytes.Equal(checked, v) {
+				checkErr = ValidateStorageIPC(v)
+			}
+			checked, done = v, true // later calls with this slice skip the comparison
 		}
 		if checkErr != nil {
 			return nil, checkErr

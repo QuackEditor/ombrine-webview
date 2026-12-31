@@ -883,8 +883,10 @@ func (idbCodec) NewKeyExtractor(reserve func(int) bool) func([]byte, idb.KeyPath
 	budget := newKeyBudget()
 	budget.reserve = reserve
 	return func(value []byte, kp idb.KeyPath, multiEntry bool) ([]idb.Key, error) {
-		if s == nil || !bytes.Equal(cached, value) {
-			s, err = decodeSval(value)
+		if s == nil || !sameValue(cached, value) {
+			if s == nil || !bytes.Equal(cached, value) {
+				s, err = decodeSval(value)
+			}
 			cached = value
 		}
 		if err != nil {
@@ -1098,4 +1100,11 @@ func (w *Window) idbName(v js.Value) string {
 		v = js.String(w.toStr(v))
 	}
 	return idb.WTF8FromUTF16(v.UTF16())
+}
+
+// sameValue reports the same slice (backing array and length), so a
+// record's value passed to the extractor once per index is compared in
+// constant time.
+func sameValue(a, b []byte) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
