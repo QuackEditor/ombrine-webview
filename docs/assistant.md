@@ -98,7 +98,8 @@ start, pause and reset buttons. Open a preview so I can try it.”
    you send the first message, the selected provider receives the app’s
    source code. The editor does not include localStorage or IndexedDB
    records. Try the revised preview, then choose **Update app**. You can
-   undo a revision in **Apps and games**. Undo restores code only.
+   undo a revision in **Apps and games**. Undo restores files and tests
+   while keeping local progress.
 
 ### Test a draft before opening it
 
@@ -156,11 +157,26 @@ To revisit a checkpoint, open **Apps and games → Version history** and
 select **Restore** beside an older version. This creates a new version
 and keeps the app’s saved data. **Undo last change** reverses the restore.
 
-Use a separate AI tab for each app. The preview tool accepts one complete
-HTML file of up to 128 KiB with inline CSS and JavaScript. Previews have
-no profile or network access. Only the source transfers to the saved
-app. A private preview cannot be saved. Use the regular assistant panel
-for webpage actions and connected MCP tools.
+### Work with multiple files
+
+Use one AI tab per app. You can ask for separate files, for example
+“Keep the game logic in game.js and the controls in style.css. Change
+only the controls so I can play with one thumb.”
+
+An app can include index.html and up to 16 companion files totaling
+128 KiB including the HTML. Classic JavaScript, CSS, SVG, PNG, JPEG
+and WAV files are supported. Reference them directly from the HTML
+using relative paths in script, image or audio sources and stylesheet
+links. Nested references such as CSS imports and module imports are
+outside the preview’s scope. The expanded preview must fit in 256 KiB.
+
+The editor supplies text sources and binary filenames when you resume.
+It leaves the contents of separate binary assets on the device. Each
+edit can replace individual files, and omitted files stay in place.
+Saving groups all file changes and the associated checks into one
+version. Previews have no profile or network access. A private preview
+cannot be saved. Use the regular assistant panel for webpage actions
+and connected MCP tools.
 
 **AI history** reopens saved conversations when **Save chats** is
 enabled. Saved transcripts are local and unencrypted. They do not

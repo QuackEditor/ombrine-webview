@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"maps"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,20 +30,17 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 	var turn previewTurn
 	b.addPreviewTestTool(ts, rp, &turn)
 	ts.Add(&assistant.Tool{
-		Spec: assistant.ToolSpec{Name: "open_html_preview", Description: "Open a complete self-contained HTML/CSS/JavaScript demo or game in an isolated offline tab. Use this when the user asks to build and run a preview, instead of asking them to copy code. No network or local files.", Schema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Short app name"},"html":{"type":"string","description":"Complete HTML source, without Markdown fences, at most 128 KiB. Omit to open the last successful test_html_preview candidate from this turn unchanged."}},"additionalProperties":false}`)},
+		Spec: assistant.ToolSpec{Name: "open_html_preview", Description: "Open a complete self-contained HTML/CSS/JavaScript demo or game in an isolated offline tab. Use this when the user asks to build and run a preview, instead of asking them to copy code. No network or local files.", Schema: json.RawMessage(`{"type":"object","properties":{` + projectFilesSchema + `,"name":{"type":"string","description":"Short app name"},"html":{"type":"string","description":"Complete HTML source, without Markdown fences, at most 128 KiB. Omit to open the last successful test_html_preview candidate from this turn unchanged."}},"additionalProperties":false}`)},
 		Describe: func(context.Context, json.RawMessage) assistant.Action {
 			return assistant.Action{Title: i18n.T("assistant_preview.open", "Open isolated HTML preview"), Risk: assistant.RiskAct}
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (assistant.ToolOutput, error) {
-			var in struct{ HTML, Name string }
+			var in struct {
+				HTML, Name string
+				Files      map[string]string
+			}
 			if len(args) > previewArgLimit() || json.Unmarshal(args, &in) != nil {
 				return assistant.ToolOutput{}, errors.New("invalid preview arguments")
-			}
-			if in.HTML == "" {
-				in.HTML = turn.passed
-			}
-			if !validPreviewHTML(in.HTML) {
-				return assistant.ToolOutput{}, errors.New("provide complete HTML under 128 KiB, without Markdown fences")
 			}
 			if turn.opened {
 				return assistant.ToolOutput{}, errors.New("only one HTML preview can be opened per message")
@@ -58,17 +56,40 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 					result <- errors.New("switch back to the AI tab before opening a preview")
 					return
 				}
-				draft := &appDraft{html: in.HTML, name: in.Name, container: t.ctr.id, chatID: t.ai.savedID()}
 				prev := t.ai.draft
+				candidate := turn.passed
+				if in.HTML != "" || len(in.Files) > 0 {
+					base := prev.project()
+					if turn.last.entry != "" {
+						base = turn.last
+					}
+					var err error
+					candidate, err = base.patch(in.HTML, in.Files)
+					if err != nil {
+						result <- err
+						return
+					}
+				}
+				if candidate.entry == "" {
+					result <- errors.New("provide HTML or a passing test from this turn")
+					return
+				}
+				rendered, err := candidate.preview()
+				if err != nil {
+					result <- err
+					return
+				}
+				draft := &appDraft{html: candidate.entry, files: candidate.files, name: in.Name, container: t.ctr.id, chatID: t.ai.savedID()}
 				if prev != nil {
 					draft.id, draft.base, draft.container = prev.id, prev.base, prev.container
 					draft.tests = prev.tests
+					draft.original = prev.original
 				}
-				if in.HTML == turn.passed {
+				if candidate.entry == turn.passed.entry && maps.Equal(candidate.files, turn.passed.files) {
 					draft.tests = turn.tests
 					draft.checked = true
 				}
-				err := b.openAssistantPreview(in.HTML)
+				err = b.openAssistantPreview(rendered)
 				if err == nil {
 					t.ai.draft = draft
 					b.cur().draft = draft
@@ -103,7 +124,10 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 func previewArgLimit() int { return previewLimit*6 + 1024 }
 
 func validPreviewHTML(html string) bool {
-	if len(html) == 0 || len(html) > previewLimit || !utf8.ValidString(html) || strings.ContainsRune(html, 0) {
+	return len(html) <= previewLimit && validRenderedHTML(html)
+}
+func validRenderedHTML(html string) bool {
+	if len(html) == 0 || len(html) > previewLimit*2 || !utf8.ValidString(html) || strings.ContainsRune(html, 0) {
 		return false
 	}
 	s := strings.ToLower(strings.TrimSpace(html))
@@ -111,7 +135,7 @@ func validPreviewHTML(html string) bool {
 }
 
 func (b *Browser) openAssistantPreview(html string) error {
-	if !validPreviewHTML(html) {
+	if !validRenderedHTML(html) {
 		return errors.New("invalid HTML preview")
 	}
 	if len(b.tabs) >= maxTabs {

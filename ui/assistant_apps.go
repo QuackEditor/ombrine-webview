@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"encoding/base64"
 	"errors"
+	"maps"
+	"slices"
 
 	"browser/assistant"
 	"browser/internal/i18n"
@@ -10,8 +13,10 @@ import (
 )
 
 // A draft belongs to one preview. Only browser chrome can choose an
-// existing installation or save a revision. The model supplies HTML only.
+// existing installation or save a revision. The model supplies project files only.
 type appDraft struct {
+	files                 map[string]string
+	original              []string
 	tests                 []widgets.PreviewTest
 	checked               bool
 	html, name, container string
@@ -92,18 +97,37 @@ func (b *Browser) appEditor(id widgetid.ID, container string) (*appDraft, error)
 	}
 	w, ok := s.Get(id)
 	files, err := s.Files(id)
-	if !ok || w.Kind != widgets.Offline || w.Source != widgets.Made || err != nil || len(files) != 1 || files[0].Path != "index.html" || files[0].Size > previewLimit {
-		return nil, errors.New(i18n.T("assistant_preview.unsupported", "Choose a single-file offline app made here."))
+	if !ok || w.Kind != widgets.Offline || w.Source != widgets.Made || err != nil || len(files) > 17 {
+		return nil, errors.New(i18n.T("assistant_preview.unsupported", "Choose a supported offline app made here."))
 	}
-	src, err := s.ReadFile(id, "index.html")
-	if err != nil || !validPreviewHTML(string(src)) {
+	project := appProject{files: make(map[string]string)}
+	var total int64
+	for _, file := range files {
+		total += file.Size
+		if total > previewLimit {
+			return nil, errors.New(i18n.T("assistant_preview.unsupported", "Choose a supported offline app made here."))
+		}
+		data, err := s.ReadFile(id, file.Path)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case file.Path == "index.html":
+			project.entry = string(data)
+		case projectBinary(file.Path):
+			project.files[file.Path] = base64.StdEncoding.EncodeToString(data)
+		default:
+			project.files[file.Path] = string(data)
+		}
+	}
+	if _, err := project.patch("", nil); err != nil {
 		return nil, errors.New(i18n.T("assistant_preview.unreadable", "Could not read the app source."))
 	}
 	tests, err := s.PreviewTests(id)
 	if err != nil {
 		return nil, err
 	}
-	return &appDraft{tests: tests, html: string(src), name: w.Name, id: id, base: w.Invalidated(), container: container}, nil
+	return &appDraft{tests: tests, html: project.entry, files: project.files, original: slices.Collect(maps.Keys(project.files)), name: w.Name, id: id, base: w.Invalidated(), container: container}, nil
 }
 
 func (as *assistWin) attachEditor(d *appDraft) bool {
@@ -163,6 +187,16 @@ func (d *appDraft) save(s *widgets.Store) error {
 	if d.saved || !validPreviewHTML(d.html) {
 		return errors.New("invalid or already saved app preview")
 	}
+	write, err := d.project().contents()
+	if err != nil {
+		return err
+	}
+	var remove []string
+	for _, file := range d.original {
+		if _, ok := write[file]; !ok {
+			remove = append(remove, file)
+		}
+	}
 	id := d.id
 	if id == "" {
 		w, err := s.Create(d.name, widgets.Offline, nil, widgets.Made)
@@ -173,7 +207,7 @@ func (d *appDraft) save(s *widgets.Store) error {
 	} else if w, ok := s.Get(id); !ok || d.base == nil || w.Source != widgets.Made || w.Kind != widgets.Offline || w.Invalidated() != d.base {
 		return errors.New("app changed or was removed; reopen it to edit the latest version")
 	}
-	_, err := s.Apply(id, widgets.Change{PreviewTests: d.tests, IfCurrent: d.base, Write: map[string][]byte{"index.html": []byte(d.html)}, Author: "assistant"})
+	_, err = s.Apply(id, widgets.Change{PreviewTests: d.tests, IfCurrent: d.base, Write: write, Delete: remove, Author: "assistant"})
 	if err != nil {
 		if d.id == "" {
 			_ = s.Delete(id)
@@ -181,6 +215,7 @@ func (d *appDraft) save(s *widgets.Store) error {
 		return err
 	}
 	d.id, d.saved = id, true
+	d.original = slices.Collect(maps.Keys(d.files))
 	if w, ok := s.Get(id); ok {
 		d.base = w.Invalidated()
 	}

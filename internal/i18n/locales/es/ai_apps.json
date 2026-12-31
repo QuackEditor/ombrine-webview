@@ -18,7 +18,7 @@
   "assistant_preview.saved": {"en": "Saved in Apps and games.", "es": "Guardada en Aplicaciones y juegos."},
   "assistant_preview.title": {"en": "Offline HTML preview", "es": "Vista previa HTML sin conexión"},
   "assistant_preview.unreadable": {"en": "Could not read the app source.", "es": "No se pudo leer el código de la aplicación."},
-  "assistant_preview.unsupported": {"en": "Choose a single-file offline app made here.", "es": "Elige una aplicación sin conexión de un solo archivo creada aquí."},
+  "assistant_preview.unsupported": {"en": "Choose a supported offline app made here.", "es": "Elige una aplicación sin conexión compatible creada aquí."},
   "assistant_preview.untitled": {"en": "Untitled app", "es": "Aplicación sin título"},
   "assistant_preview.update": {"en": "Update app", "es": "Actualizar aplicación"},
   "assistant_tab.history": {"en": "AI history", "es": "Historial de IA"},

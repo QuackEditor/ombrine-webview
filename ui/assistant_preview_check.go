@@ -21,13 +21,14 @@ import (
 
 type previewTurn struct {
 	tests    []widgets.PreviewTest
-	passed   string // only successful checks can be opened by name
-	html     string
+	passed   appProject // only successful checks can be opened by name
+	last     appProject
 	attempts int
 	opened   bool
 }
 
 type previewCheck struct {
+	Files      map[string]string
 	HTML       string
 	Steps      []previewStep
 	Expect     string
@@ -44,6 +45,7 @@ type previewStep struct {
 const previewCheckSchema = `{
  "type":"object","additionalProperties":false,
  "properties":{
+  ` + projectFilesSchema + `,
   "html":{"type":"string","description":"Complete offline HTML up to 128 KiB. Omit to retest the last candidate this turn."},
   "steps":{"type":"array","maxItems":6,"items":{"type":"object","additionalProperties":false,"properties":{
     "click":{"type":"string","description":"Unique CSS selector of a visible control"},
@@ -70,15 +72,10 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 			if len(args) > previewArgLimit() || json.Unmarshal(args, &in) != nil || len(in.Steps) > 6 || len(in.Expect) > 256 {
 				return assistant.ToolOutput{}, errors.New("invalid preview test arguments")
 			}
-			if in.HTML == "" {
-				in.HTML = turn.html
-			}
-			if !validPreviewHTML(in.HTML) {
-				return assistant.ToolOutput{}, errors.New("provide a complete HTML document under 128 KiB")
-			}
-
 			ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 			defer cancel()
+			var candidate appProject
+			var buildErr error
 			var saved []widgets.PreviewTest
 			ready := make(chan engine.Config, 1)
 			b.postUser(func() {
@@ -90,7 +87,22 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 				if b.mobileViewport() {
 					w, h = 360, 640
 				}
-				cfg := b.offlinePreviewConfig(in.HTML, w, h, 1)
+				base := turn.last
+				if base.entry == "" {
+					base = rp.as.draft.project()
+				}
+				candidate, buildErr = base.patch(in.HTML, in.Files)
+				if buildErr != nil {
+					close(ready)
+					return
+				}
+				rendered, err := candidate.preview()
+				if err != nil {
+					buildErr = err
+					close(ready)
+					return
+				}
+				cfg := b.offlinePreviewConfig(rendered, w, h, 1)
 				cfg.DisplayScale = 1
 				if d := rp.as.draft; d != nil {
 					saved = d.tests
@@ -101,6 +113,9 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 			case <-ctx.Done():
 				return assistant.ToolOutput{}, ctx.Err()
 			case cfg, ok := <-ready:
+				if buildErr != nil {
+					return assistant.ToolOutput{}, buildErr
+				}
 				if !ok {
 					return assistant.ToolOutput{}, errors.New("return to the requesting AI tab before testing")
 				}
@@ -111,7 +126,7 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 				}
 				turn.attempts++
 				in.Screenshot = in.Screenshot && !rp.pc.NoVision
-				turn.html = in.HTML
+				turn.last = candidate
 				if turn.tests != nil {
 					saved = turn.tests
 				}
@@ -123,7 +138,7 @@ func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *
 					return assistant.ToolOutput{}, err
 				}
 				if !out.IsError {
-					turn.passed = in.HTML
+					turn.passed = candidate
 					turn.tests = rememberPreviewTest(saved, in)
 				}
 				return out, nil
