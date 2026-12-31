@@ -27,6 +27,7 @@ import (
 	"browser/internal/ddgsearch"
 	"browser/internal/i18n"
 	"browser/internal/origin"
+	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/sandbox"
@@ -76,6 +77,7 @@ type remotePage struct {
 	audibleOn bool
 	// mute is the tab mute, shared with each tab process (host.Options.Mute).
 	mute     atomic.Bool
+	widget   widgetid.ID         // fixed for the lifetime of this page
 	permStop func()              // ends engine.WatchPermissions
 	capture  engine.CaptureState // the tab's open devices (remotepage_capture.go), under mu
 	cfg      engine.Config
@@ -133,7 +135,11 @@ type earlyExit struct {
 // process cannot start, the page says so (the user asked for sandboxed
 // tabs: it does not quietly run in this process); Reload tries again.
 func newRemotePage(cfg engine.Config, names, muted bool) (*remotePage, error) {
-	p := &remotePage{cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
+	return newBoundRemotePage(cfg, names, muted, "")
+}
+
+func newBoundRemotePage(cfg engine.Config, names, muted bool, id widgetid.ID) (*remotePage, error) {
+	p := &remotePage{widget: id, cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
 	if p.zoom == 0 {
 		p.zoom = 1
 	}
@@ -175,7 +181,7 @@ func (p *remotePage) start() error {
 	gen := p.startGen
 	p.mu.Unlock()
 	p.audibleReset() // whatever an earlier process reported
-	t, err := host.Start(host.Options{SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
+	t, err := host.Start(host.Options{Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
@@ -591,8 +597,17 @@ func (p *remotePage) NavigateNewTab(r engine.NewTabRequest) {
 	p.navigate(r.URL, &o, "")
 }
 
+func pageWidget(raw string) widgetid.ID {
+	u, err := netload.ParseURL(raw)
+	if err != nil || u.Scheme != widgetid.Scheme {
+		return ""
+	}
+	id, _ := widgetid.Parse(u.Host)
+	return id
+}
+
 func (p *remotePage) navigate(u string, from *openerRef, _ string) {
-	if from == nil && p.internalNavigate != nil && internalURL(u) {
+	if from == nil && p.internalNavigate != nil && (internalURL(u) || p.widget != pageWidget(u)) {
 		p.internalNavigate(u)
 		return
 	}

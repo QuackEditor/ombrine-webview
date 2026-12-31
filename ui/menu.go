@@ -299,6 +299,7 @@ func (b *Browser) menuItems() []popItem {
 		}})
 	}
 	items = append(items, []popItem{
+		{kind: itemAction, id: "apps", label: i18n.T("internalpages_widgets.title", "Apps and games"), act: func() { b.closePopup(); b.openInternal("about:apps") }},
 		{kind: itemAction, id: "bookmarks", label: i18n.T("menu.bookmarks", "Bookmarks"), hint: accelLabel(true, "O"), act: func() {
 			b.closePopup()
 			b.openInternal("about:bookmarks")

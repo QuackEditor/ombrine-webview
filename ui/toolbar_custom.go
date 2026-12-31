@@ -37,6 +37,7 @@ const toolbarPrefsKey = "toolbar"
 
 // toolbarOptional lists the buttons the user may hide, in menu order.
 var toolbarOptional = [...]toolbarOption{
+	{tbApps, i18n.M("internalpages_widgets.title", "Apps and games"), i18n.M("internalpages_widgets.yours", "Your apps and games"), nil},
 	{tbStar, i18n.M("toolbar_custom.star", "Bookmark star"), i18n.M("toolbar_custom.star_desc", "Bookmark this tab ({key})"), func() string { return accelLabel(false, "D") }},
 	{tbTheme, i18n.M("toolbar_custom.theme", "Theme"), i18n.M("toolbar_custom.theme_desc", "Light, dark, Force dark on pages"), nil},
 	{tbAssist, i18n.M("toolbar_custom.assistant", "AI assistant"), i18n.M("toolbar_custom.assistant_desc", "Side panel ({key})"), assistShortcut},

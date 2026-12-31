@@ -64,6 +64,7 @@ func addrInput(t *tab, typed string) string {
 func (b *Browser) applyURL(t *tab, s string) {
 	prev := t.url
 	t.url = s
+	t.widgetBadge = b.widgetBadge(t, s)
 	b.dlTabNavigated(t, s) // downloads.go: drop prompts after cross-origin navigation
 	if t.print != nil {
 		// re-render the preview: it closes if the page navigated to

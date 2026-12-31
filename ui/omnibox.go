@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/internal/widgetid"
 	"browser/netload"
 )
 
@@ -62,6 +63,7 @@ const ambiguousLookupTimeout = 400 * time.Millisecond
 var knownSchemes = map[string]bool{
 	"http": true, "https": true, "file": true, "data": true, "about": true,
 	"javascript": true, "view-source": true, "blob": true,
+	widgetid.Scheme: true, // widgets and games (docs/widgets.md)
 }
 
 // common generic TLDs; two-letter country codes are in ccTLDs.

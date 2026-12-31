@@ -26,6 +26,7 @@ import (
 	"browser/internal/geom"
 	"browser/internal/i18n"
 	"browser/internal/iosenv"
+	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
 	"browser/profile"
@@ -128,43 +129,44 @@ const (
 )
 
 type tab struct {
-	visit     siteVisit   // guarded by app.visits.mu
-	preview   image.Point // active responsive preview dimensions (device pixels)
-	dock      *inspectDock
-	page      Page
-	mu        sync.Mutex
-	snap      *image.RGBA // small snapshot of the page made when hidden (tab switcher; framemem.go)
-	shownAt   time.Time   // when switchTab showed the tab (framemem.go holdPage)
-	title     string
-	url       string
-	loading   bool
-	back      bool
-	fwd       bool
-	status    string
-	cursor    platform.Cursor
-	zoom      float64
-	typed     string // address-bar text being edited for this tab
-	editing   bool
-	loadStart time.Time
-	icon      image.Image // favicon (nil: none)
-	hung      bool        // page unresponsive notice shown (hang.go)
-	engURL    string      // last URL the engine asked to show (guarded by mu)
-	engSeq    uint64      // number of OnURL calls (guarded by mu)
-	engBack   bool        // last OnHistory state (guarded by mu; syncURL repairs a dropped post)
-	engFwd    bool
-	optSeq    uint64        // engSeq when the UI last showed a URL ahead of the engine (setAddrOptimistic)
-	dialog    *dialogState  // JavaScript dialog waiting for an answer (dialog.go)
-	unload    *tabUnload    // close waiting for the page's beforeunload (beforeunload.go)
-	print     *printPreview // print preview (print.go)
-	zoomSite  string        // site whose zoom the tab uses (settings.go)
-	zoomSet   bool
-	x         tabExt              // pinned, group, audio, memory saver, owning window (tabs_state.go)
-	js        tabJS               // temporary per-site JavaScript choices (jsbutton.go)
-	ctr       tabCtr              // container (containers.go)
-	priv      bool                // in-window private tab (privatetabs.go)
-	xl        *xlTab              // in-page translation (translate.go)
-	sec       tabSec              // the engine's security state of the shown URL (siteinfo.go)
-	vlayers   []engine.VideoLayer // guarded by mu (videolayer.go)
+	widgetBadge string      // browser-owned label for an installed app
+	visit       siteVisit   // guarded by app.visits.mu
+	preview     image.Point // active responsive preview dimensions (device pixels)
+	dock        *inspectDock
+	page        Page
+	mu          sync.Mutex
+	snap        *image.RGBA // small snapshot of the page made when hidden (tab switcher; framemem.go)
+	shownAt     time.Time   // when switchTab showed the tab (framemem.go holdPage)
+	title       string
+	url         string
+	loading     bool
+	back        bool
+	fwd         bool
+	status      string
+	cursor      platform.Cursor
+	zoom        float64
+	typed       string // address-bar text being edited for this tab
+	editing     bool
+	loadStart   time.Time
+	icon        image.Image // favicon (nil: none)
+	hung        bool        // page unresponsive notice shown (hang.go)
+	engURL      string      // last URL the engine asked to show (guarded by mu)
+	engSeq      uint64      // number of OnURL calls (guarded by mu)
+	engBack     bool        // last OnHistory state (guarded by mu; syncURL repairs a dropped post)
+	engFwd      bool
+	optSeq      uint64        // engSeq when the UI last showed a URL ahead of the engine (setAddrOptimistic)
+	dialog      *dialogState  // JavaScript dialog waiting for an answer (dialog.go)
+	unload      *tabUnload    // close waiting for the page's beforeunload (beforeunload.go)
+	print       *printPreview // print preview (print.go)
+	zoomSite    string        // site whose zoom the tab uses (settings.go)
+	zoomSet     bool
+	x           tabExt              // pinned, group, audio, memory saver, owning window (tabs_state.go)
+	js          tabJS               // temporary per-site JavaScript choices (jsbutton.go)
+	ctr         tabCtr              // container (containers.go)
+	priv        bool                // in-window private tab (privatetabs.go)
+	xl          *xlTab              // in-page translation (translate.go)
+	sec         tabSec              // the engine's security state of the shown URL (siteinfo.go)
+	vlayers     []engine.VideoLayer // guarded by mu (videolayer.go)
 
 	indPending bool                   // latest OnScrollIndicator waiting for next render (guarded by mu)
 	ind        engine.ScrollIndicator // guarded by mu
@@ -613,13 +615,15 @@ func (b *Browser) newTabWith(u string, sb engine.Sandbox) *tab {
 // newTabPage makes t's page: in a sandboxed tab process when they are
 // enabled (remotepage.go; if one cannot start, a page that says so,
 // never quietly one in this process), else in this process.
-func (b *Browser) newTabPage(t *tab) Page {
+func (b *Browser) newTabPage(t *tab) Page { return b.newBoundTabPage(t, "") }
+
+func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 	// Not yet for private tabs and sandboxed popups (their settings are
 	// not passed to a tab process yet).
 	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
 		cfg, _ := b.tabPageConfig(t)
 		// muted from the start: syncMute only reaches it once started
-		p, err := newRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames), b.tabMuted(t)) // on an error, a page that says so
+		p, err := newBoundRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames), b.tabMuted(t), id) // on an error, a page that says so
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
 		}
@@ -631,11 +635,35 @@ func (b *Browser) newTabPage(t *tab) Page {
 				return
 			}
 			p.Close()
-			t.page = w.newInternalPage(t)
+			if internalURL(u) {
+				t.page = w.newInternalPage(t)
+			} else {
+				t.page = w.newBoundTabPage(t, pageWidget(u))
+			}
 			w.mediaTabGone(t) // the tab process's session goes
 			t.x.muteSent = 0  // tabaudio.go: the new page is told
 			w.syncMute(t)
 			t.page.Navigate(u)
+		}
+		if tab := p.current(); id != "" && tab != nil {
+			go func() {
+				<-tab.Done()
+				select {
+				case <-tab.WidgetInvalidated():
+				default:
+					return
+				}
+				t.postUser(func(w *Browser) {
+					if t.page != p || p.current() != tab {
+						return
+					}
+					u := "about:apps"
+					if _, ok := cfg.Loader.Widgets(id.Origin()); ok {
+						u = id.Origin() + "/"
+					}
+					p.internalNavigate(u)
+				})
+			}()
 		}
 		return p
 	}
@@ -656,7 +684,11 @@ func (b *Browser) newInternalPage(t *tab) *engine.Page {
 				if self == nil || t.page != Page(self) {
 					return
 				}
-				t.page = w.newTabPage(t)
+				var id widgetid.ID
+				if initiator == nil {
+					id = pageWidget(u)
+				}
+				t.page = w.newBoundTabPage(t, id)
 				self.Close()
 				t.x.muteSent = 0 // tabaudio.go: the new page is told
 				w.syncMute(t)
@@ -842,6 +874,9 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 	cfg.WebProfile = b.cfg.WebProfile
 	// videolayer.go: hardware video layers (Android)
 	b.videoLayerConfigure(t, &cfg)
+	if tabProcessBuild && !cfg.PhoneUI && cfg.Profile != nil && cfg.ScriptingEnabled && !t.priv && !t.x.sandbox.On {
+		cfg.RunWidgetTile = widgetTileRunner(cfg.Profile, cfg.Loader)
+	}
 	return cfg, sw
 }
 
@@ -1542,6 +1577,8 @@ func (b *Browser) handleMouse(e platform.MouseEvent) {
 			b.togglePopup(popupMenu)
 		case btn == "downloads":
 			b.toggleDownloadsBubble() // downloads.go
+		case btn == "apps":
+			b.openInternal("about:apps")
 		case btn == "assistant":
 			b.toggleAssistant() // assistant_panel.go
 		case btn == "siteinfo":

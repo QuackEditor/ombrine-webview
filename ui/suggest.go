@@ -43,6 +43,7 @@ const (
 	sHistory               // history entry
 	sBookmark              // bookmark (not in the history)
 	sTab                   // open tab
+	sApp                   // installed app, never recorded in browsing history
 )
 
 type suggestItem struct {
@@ -174,6 +175,16 @@ func (b *Browser) buildSuggestions(typed string) []suggestItem {
 	}
 	var bm *profile.Bookmarks
 	if p := b.tabProfile(b.cur()); p != nil {
+		if query := strings.ToLower(strings.TrimSpace(typed)); query != "" {
+			if store, err := p.Widgets(); err == nil {
+				for _, w := range store.List() {
+					if strings.Contains(strings.ToLower(w.Name), query) {
+						addr := w.ID.Origin() + "/"
+						add(suggestItem{kind: sApp, url: addr, title: w.Name, fill: addr, score: 2})
+					}
+				}
+			}
+		}
 		bm = p.Bookmarks()
 		for _, h := range p.History().Suggest(typed, maxSuggRows) {
 			it := suggestItem{kind: sHistory, url: h.URL, title: h.Title, fill: displaySuggestURL(h.URL), score: h.Score}
@@ -528,7 +539,7 @@ func (b *Browser) acceptSuggestion(it suggestItem, newTab bool) {
 	}
 	b.addrFocus = false
 	t.editing = false
-	if it.kind != sSearch {
+	if it.kind != sSearch && it.kind != sApp {
 		if p := b.tabProfile(t); p != nil && (!b.isTabPrivate(t) || p.Private()) {
 			p.History().MarkTyped(it.url)
 		}

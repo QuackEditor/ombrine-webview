@@ -115,7 +115,7 @@ func TestToolbarOverflowOrder(t *testing.T) {
 	if wide.over != 0 {
 		t.Fatalf("1400 px: %b collapsed", wide.over)
 	}
-	// shrinking the window collapses theme, assistant, star,
+	// shrinking the window collapses theme, apps, assistant, star,
 	// downloads in that order
 	var seen []tbItem
 	for w := 1400.0; w >= 240; w -= 4 {
@@ -125,7 +125,7 @@ func TestToolbarOverflowOrder(t *testing.T) {
 				seen = append(seen, it)
 			}
 		}
-		if L.over&^(1<<tbTheme|1<<tbAssist|1<<tbShield|1<<tbStar|1<<tbDownloads) != 0 {
+		if L.over&^(1<<tbApps|1<<tbTheme|1<<tbAssist|1<<tbShield|1<<tbStar|1<<tbDownloads) != 0 {
 			t.Fatalf("%v px: non-collapsible items collapsed: %b", w, L.over)
 		}
 	}
@@ -310,7 +310,7 @@ func TestToolbarCustomise(t *testing.T) {
 		!strings.Contains(html, `value="theme" aria-label="Show Theme" checked`) {
 		t.Errorf("settings section: %s", html)
 	}
-	msg := toolbarSettingsAction(c, url.Values{"op": {"buttons"}, "show": {"star", "shield", "jspin", "theme", "assistant"}})
+	msg := toolbarSettingsAction(c, url.Values{"op": {"buttons"}, "show": {"star", "shield", "jspin", "apps", "theme", "assistant"}})
 	if msg != "Settings saved." || parseToolbarPrefs(prof.Prefs().Extra(toolbarPrefsKey)) != 1<<tbDownloads {
 		t.Errorf("settings action %q -> %s", msg, prof.Prefs().Extra(toolbarPrefsKey))
 	}

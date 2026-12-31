@@ -740,6 +740,9 @@ func tabTitle(t *tab) string {
 	if title == "" || title == "New Tab" { // "New Tab": the placeholder title of a fresh tab (browser.go)
 		title = newTabTitle()
 	}
+	if t.widgetBadge != "" {
+		return t.widgetBadge + " · " + title
+	}
 	return title
 }
 
