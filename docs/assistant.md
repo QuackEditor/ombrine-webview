@@ -100,6 +100,26 @@ start, pause and reset buttons. Open a preview so I can try it.”
    records. Try the revised preview, then choose **Update app**. You can
    undo a revision in **Apps and games**. Undo restores code only.
 
+### Test a draft before opening it
+
+In a new AI tab, try asking “Build a counter, click Add twice, check it
+shows 2, fix any errors and show me the working version.” In Ask mode,
+Ombrine asks before each test and again before opening a preview.
+
+Each test uses a disposable, offline copy. The model receives the title,
+an accessibility outline before and after each step, and any console
+errors captured during the check. It can request a final screenshot if
+the provider supports images. Test input goes only to that copy. The
+preview you open starts fresh.
+
+The assistant can try up to three tests per message. Each test can use
+six steps, including clicks, arrow keys, Enter, Space and short waits.
+It can check for text in the title or accessibility outline. For games
+drawn on a canvas, ask it to inspect a screenshot as well. A passing
+check only covers the behavior exercised. You still choose when to save.
+
+### Continue editing
+
 After a restart, open the saved app in **Apps and games**. The app can
 read progress it saved on this device. For example, a game can restore
 a high score if its code saves the score and reads it on startup.

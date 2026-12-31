@@ -1,4 +1,8 @@
 {
+  "assistant_preview.failed": {"en": "Preview test found a problem", "fr": "Le test de l’aperçu a détecté un problème"},
+  "assistant_preview.checked": {"en": "Preview test completed", "fr": "Test de l’aperçu terminé"},
+  "assistant_preview.test_detail": {"en": "Run a temporary copy and share test results with the model. Saved app data stays on this device.", "fr": "Exécuter une copie temporaire et partager les résultats du test avec le modèle. Les données enregistrées restent sur cet appareil."},
+  "assistant_preview.test": {"en": "Test an offline app preview", "fr": "Tester l’aperçu d’une appli hors ligne"},
   "assistant_preview.back": {"en": "Back to AI chat", "fr": "Retour au chat IA"},
   "assistant_preview.edit": {"en": "Edit app with AI", "fr": "Modifier l’appli avec l’IA"},
   "assistant_preview.edit_notice": {"en": "Describe a change to {name}. Sending your message shares the app source with your model provider. Saved app data stays on this device.", "fr": "Décrivez une modification de {name}. L’envoi du message partage le code source avec votre fournisseur de modèle. Les données enregistrées restent sur cet appareil."},

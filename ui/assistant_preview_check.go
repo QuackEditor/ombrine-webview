@@ -1,0 +1,299 @@
+package ui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image/jpeg"
+	"strings"
+	"sync"
+	"time"
+
+	"browser/assistant"
+	"browser/engine"
+	"browser/internal/i18n"
+	"browser/platform"
+)
+
+type previewTurn struct {
+	passed   string // only successful checks can be opened by name
+	html     string
+	attempts int
+	opened   bool
+}
+
+type previewCheck struct {
+	HTML       string
+	Steps      []previewStep
+	Expect     string
+	Screenshot bool
+}
+
+type previewStep struct {
+	Click string
+	X, Y  *int
+	Key   string
+	Wait  int `json:"wait_ms"`
+}
+
+const previewCheckSchema = `{
+ "type":"object","additionalProperties":false,
+ "properties":{
+  "html":{"type":"string","description":"Complete offline HTML up to 128 KiB. Omit to retest the last candidate this turn."},
+  "steps":{"type":"array","maxItems":6,"items":{"type":"object","additionalProperties":false,"properties":{
+    "click":{"type":"string","description":"Unique CSS selector of a visible control"},
+    "x":{"type":"integer"},"y":{"type":"integer"},
+    "key":{"type":"string","description":"ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Enter or Space"},
+    "wait_ms":{"type":"integer","minimum":0,"maximum":1000}
+  }}},
+  "expect":{"type":"string","description":"Literal text expected in the final title or accessible outline"},
+  "screenshot":{"type":"boolean","description":"Include a final viewport image if the model accepts images"}
+ }
+}`
+
+func (b *Browser) addPreviewTestTool(ts *assistant.ToolSet, rp runParams, turn *previewTurn) {
+	ts.Add(&assistant.Tool{
+		Spec: assistant.ToolSpec{Name: "test_html_preview", Description: "Before opening an app, run a fresh isolated copy. Inspect title, accessible content and console errors. Each step clicks a CSS selector or viewport x,y, presses a key, or waits. Optional wait_ms after input. Up to three tests per turn. Test state is discarded.", Schema: json.RawMessage(previewCheckSchema)},
+		Describe: func(context.Context, json.RawMessage) assistant.Action {
+			return assistant.Action{Risk: assistant.RiskAct, Title: i18n.T("assistant_preview.test", "Test an offline app preview"), Detail: i18n.T("assistant_preview.test_detail", "Run a temporary copy and share test results with the model. Saved app data stays on this device.")}
+		},
+		Run: func(ctx context.Context, args json.RawMessage) (assistant.ToolOutput, error) {
+			var in previewCheck
+			if turn.opened || turn.attempts >= 3 {
+				return assistant.ToolOutput{}, errors.New("test before opening a preview, at most three times per turn")
+			}
+			if len(args) > previewArgLimit() || json.Unmarshal(args, &in) != nil || len(in.Steps) > 6 || len(in.Expect) > 256 {
+				return assistant.ToolOutput{}, errors.New("invalid preview test arguments")
+			}
+			if in.HTML == "" {
+				in.HTML = turn.html
+			}
+			if !validPreviewHTML(in.HTML) {
+				return assistant.ToolOutput{}, errors.New("provide a complete HTML document under 128 KiB")
+			}
+
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			ready := make(chan engine.Config, 1)
+			b.postUser(func() {
+				if ctx.Err() != nil || b.cur() == nil || b.cur().ai != rp.as || b.as != rp.as {
+					close(ready)
+					return
+				}
+				w, h := 800, 530
+				if b.mobileViewport() {
+					w, h = 360, 640
+				}
+				cfg := b.offlinePreviewConfig(in.HTML, w, h, 1)
+				cfg.DisplayScale = 1
+				ready <- cfg
+			})
+			select {
+			case <-ctx.Done():
+				return assistant.ToolOutput{}, ctx.Err()
+			case cfg, ok := <-ready:
+				if !ok {
+					return assistant.ToolOutput{}, errors.New("return to the requesting AI tab before testing")
+				}
+				for _, step := range in.Steps {
+					if err := step.validate(cfg); err != nil {
+						return assistant.ToolOutput{}, err
+					}
+				}
+				turn.attempts++
+				in.Screenshot = in.Screenshot && !rp.pc.NoVision
+				out, err := runPreviewCheck(ctx, cfg, in)
+				if err == nil {
+					turn.html = in.HTML
+					if !out.IsError {
+						turn.passed = in.HTML
+					}
+				}
+				return out, err
+			}
+		},
+	})
+}
+
+// No live tab, input queue, storage or console is shared with the user.
+func runPreviewCheck(ctx context.Context, cfg engine.Config, in previewCheck) (assistant.ToolOutput, error) {
+	var mu sync.Mutex
+	var messages []string
+	cfg.OnConsole = func(level, msg string) {
+		if level != "error" {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(messages) < 6 {
+			msg = strings.ReplaceAll(msg, cfg.InlinePreviewURL, "preview.html")
+			messages = append(messages, oneLine(msg, 320))
+		}
+	}
+	p := engine.NewPage(cfg)
+	defer p.Close()
+	generation := p.AgentGeneration()
+	p.Navigate(cfg.InlinePreviewURL)
+	// Animation loops may never become idle. Wait for the document instead.
+	for {
+		var loaded bool
+		if !p.Do(ctx, func(d *engine.Doc) {
+			info := d.AgentInfo()
+			loaded = p.AgentGeneration() > generation && !info.Loading && !info.ErrorPage
+		}) {
+			if ctx.Err() != nil {
+				return assistant.ToolOutput{}, ctx.Err()
+			}
+			return assistant.ToolOutput{}, errors.New("preview did not load")
+		}
+		if loaded {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return assistant.ToolOutput{}, ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	var report strings.Builder
+	fmt.Fprintf(&report, "Viewport %dx%d\n", cfg.Width, cfg.Height)
+	var last string
+	failed := false
+	for i := 0; i <= len(in.Steps); i++ {
+		if i > 0 {
+			step := in.Steps[i-1]
+			if err := step.send(ctx, p, cfg); err != nil {
+				fmt.Fprintf(&report, "Step %d failed: %v\n", i, err)
+				failed = true
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return assistant.ToolOutput{}, ctx.Err()
+			case <-time.After(time.Duration(max(60, step.Wait)) * time.Millisecond):
+			}
+		}
+		var state string
+		if !p.Do(ctx, func(d *engine.Doc) {
+			info := d.AgentInfo()
+			snap := d.AgentSnapshot(engine.AgentSnapshotOptions{ViewportOnly: true, MaxNodes: 100, MaxChars: 2000})
+			state = oneLine(info.Title, 120) + "\n" + snap.Text
+		}) {
+			return assistant.ToolOutput{}, errors.New("preview inspection timed out")
+		}
+		if i > 0 && state == last {
+			fmt.Fprintf(&report, "Step %d: title and outline unchanged\n", i)
+		} else {
+			fmt.Fprintf(&report, "Step %d: %s\n", i, state)
+		}
+		last = state
+	}
+	if in.Expect != "" && !failed {
+		if strings.Contains(last, in.Expect) {
+			report.WriteString("Expected text found\n")
+		} else {
+			failed = true
+			report.WriteString("Expected text absent from final title and outline\n")
+		}
+	}
+	var pic *assistant.Image
+	if in.Screenshot {
+		img, err := p.Snapshot(false)
+		if err != nil {
+			return assistant.ToolOutput{}, err
+		}
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, img, nil); err != nil {
+			return assistant.ToolOutput{}, err
+		}
+		pic = &assistant.Image{MIME: "image/jpeg", Data: buf.Bytes()}
+	}
+	if ctx.Err() != nil {
+		return assistant.ToolOutput{}, ctx.Err()
+	}
+	mu.Lock()
+	for _, msg := range messages {
+		fmt.Fprintf(&report, "Console error: %s\n", msg)
+		failed = true
+	}
+	mu.Unlock()
+	summary := i18n.T("assistant_preview.checked", "Preview test completed")
+	if failed {
+		summary = i18n.T("assistant_preview.failed", "Preview test found a problem")
+	}
+	parts := []assistant.Part{{Kind: assistant.PartText, Text: assistant.WrapUntrusted("offline-preview", report.String())}}
+	if pic != nil {
+		parts = append(parts, assistant.Part{Kind: assistant.PartImage, Image: pic})
+	}
+	return assistant.ToolOutput{Summary: summary, Parts: parts, IsError: failed}, nil
+}
+
+func (s previewStep) validate(cfg engine.Config) error {
+	actions := 0
+	for _, yes := range []bool{s.Click != "", s.Key != "", s.X != nil || s.Y != nil} {
+		if yes {
+			actions++
+		}
+	}
+	if actions > 1 || actions == 0 && s.Wait == 0 || s.Wait < 0 || s.Wait > 1000 || len(s.Click) > 256 {
+		return errors.New("use one input per step and wait at most 1000 ms")
+	}
+	if (s.X == nil) != (s.Y == nil) {
+		return errors.New("provide both x and y")
+	}
+	if s.X != nil && (*s.X < 0 || *s.Y < 0 || *s.X >= cfg.Width || *s.Y >= cfg.Height) {
+		return errors.New("point outside viewport")
+	}
+	switch s.Key {
+	case "", "Space", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown":
+		return nil
+	default:
+		return errors.New("unsupported key")
+	}
+}
+
+func (s previewStep) send(ctx context.Context, p *engine.Page, cfg engine.Config) error {
+	if s.Key != "" {
+		key := s.Key
+		if key == "Space" {
+			key = " "
+		}
+		for _, down := range []bool{true, false} {
+			p.SendInput(platform.KeyEvent{Key: key, Code: s.Key, Down: down})
+		}
+		return nil
+	}
+	var x, y int
+	if s.Click != "" {
+		var hit bool
+		if !p.Do(ctx, func(d *engine.Doc) {
+			nodes, err := d.AgentQuery(s.Click, 2)
+			if err != nil || len(nodes) != 1 {
+				return
+			}
+			e := d.AgentElement(nodes[0])
+			if !e.Visible || !e.Enabled || !e.InViewport {
+				return
+			}
+			r := e.Rect
+			x, y = int(r.X()+r.W()/2), int(r.Y()+r.H()/2)
+			target := d.AgentHitTest(float64(x), float64(y))
+			hit = target != nil && nodes[0].Contains(target)
+		}) || !hit {
+			return errors.New("selector must match one visible, enabled control with an unobstructed center")
+		}
+	} else if s.X != nil {
+		x, y = *s.X, *s.Y
+	} else {
+		return nil // wait only
+	}
+	if x < 0 || y < 0 || x >= cfg.Width || y >= cfg.Height {
+		return errors.New("point outside viewport")
+	}
+	for _, kind := range []platform.MouseKind{platform.MouseDown, platform.MouseUp} {
+		p.SendInput(platform.MouseEvent{Kind: kind, X: x, Y: y, Button: platform.ButtonLeft})
+	}
+	return nil
+}

@@ -24,18 +24,27 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 	if !rp.as.dedicated {
 		return
 	}
-	used := false
+	// The assistant loop invokes tools serially. Keep candidates local to
+	// this turn so a later chat cannot publish an earlier test.
+	var turn previewTurn
+	b.addPreviewTestTool(ts, rp, &turn)
 	ts.Add(&assistant.Tool{
-		Spec: assistant.ToolSpec{Name: "open_html_preview", Description: "Open a complete self-contained HTML/CSS/JavaScript demo or game in an isolated offline tab. Use this when the user asks to build and run a preview, instead of asking them to copy code. No network or local files.", Schema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Short app name"},"html":{"type":"string","description":"Complete HTML source, without Markdown fences, at most 128 KiB"}},"required":["html"],"additionalProperties":false}`)},
+		Spec: assistant.ToolSpec{Name: "open_html_preview", Description: "Open a complete self-contained HTML/CSS/JavaScript demo or game in an isolated offline tab. Use this when the user asks to build and run a preview, instead of asking them to copy code. No network or local files.", Schema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Short app name"},"html":{"type":"string","description":"Complete HTML source, without Markdown fences, at most 128 KiB. Omit to open the last successful test_html_preview candidate from this turn unchanged."}},"additionalProperties":false}`)},
 		Describe: func(context.Context, json.RawMessage) assistant.Action {
 			return assistant.Action{Title: i18n.T("assistant_preview.open", "Open isolated HTML preview"), Risk: assistant.RiskAct}
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (assistant.ToolOutput, error) {
 			var in struct{ HTML, Name string }
-			if len(args) > previewArgLimit() || json.Unmarshal(args, &in) != nil || !validPreviewHTML(in.HTML) {
+			if len(args) > previewArgLimit() || json.Unmarshal(args, &in) != nil {
+				return assistant.ToolOutput{}, errors.New("invalid preview arguments")
+			}
+			if in.HTML == "" {
+				in.HTML = turn.passed
+			}
+			if !validPreviewHTML(in.HTML) {
 				return assistant.ToolOutput{}, errors.New("provide complete HTML under 128 KiB, without Markdown fences")
 			}
-			if used {
+			if turn.opened {
 				return assistant.ToolOutput{}, errors.New("only one HTML preview can be opened per message")
 			}
 			result := make(chan error, 1)
@@ -77,8 +86,8 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 				if err != nil {
 					return assistant.ToolOutput{}, err
 				}
-				used = true
-				return assistant.ToolOutput{Summary: "Opened isolated preview", Parts: []assistant.Part{{Kind: assistant.PartText, Text: "Opened the HTML in an isolated preview tab. The user can try it now. Runtime functionality has not been verified."}}}, nil
+				turn.opened = true
+				return assistant.ToolOutput{Summary: "Opened isolated preview", Parts: []assistant.Part{{Kind: assistant.PartText, Text: "Opened the HTML in an isolated preview tab. The visible copy starts fresh. Report only observations from tests of this exact version."}}}, nil
 			case <-ctx.Done():
 				return assistant.ToolOutput{}, ctx.Err()
 			}
@@ -112,7 +121,6 @@ func (b *Browser) openAssistantPreview(html string) error {
 	if n >= 4 {
 		return errors.New("close an existing HTML preview first (limit: four)")
 	}
-	src := "data:text/html;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte(html))
 	t := &tab{zoom: b.defaultZoom(), title: i18n.T("assistant_preview.title", "Offline HTML preview"), url: "about:blank", htmlPreview: true}
 	t.x.host.Store(b)
 	if b.curPrivate() && b.canOpenPrivateTabs() {
@@ -124,22 +132,29 @@ func (b *Browser) openAssistantPreview(html string) error {
 	// Deliberately do not use tabPageConfig: it wires profile services,
 	// permissions, clipboard, downloads and other browser privileges.
 	w, h := b.pageSize()
-	t.page = engine.NewPage(engine.Config{
-		Width: w, Height: h, DPR: t.zoom, DisplayScale: b.cfg.DPR, Fonts: b.fonts,
+	cfg := b.offlinePreviewConfig(html, w, h, t.zoom)
+	cfg.OnFrame = func(_ *image.RGBA, dirty image.Rectangle) {
+		t.post(func(b *Browser) {
+			if b.cur() == t {
+				b.pgRect = b.pgRect.Union(dirty)
+			}
+		})
+	}
+	t.page = engine.NewPage(cfg)
+	b.tabs = append(b.tabs, t)
+	b.switchTab(len(b.tabs) - 1)
+	t.page.Navigate(cfg.InlinePreviewURL)
+	return nil
+}
+
+// Both the visible preview and disposable test page run with the same isolation.
+func (b *Browser) offlinePreviewConfig(html string, w, h int, zoom float64) engine.Config {
+	src := "data:text/html;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte(html))
+	return engine.Config{
+		Width: w, Height: h, DPR: zoom, DisplayScale: b.cfg.DPR, Fonts: b.fonts,
 		Loader:           &netload.Loader{InlineOnly: true, MaxBodySize: 2 << 20},
 		ScriptingEnabled: true, ScriptTimeLimit: 2 * time.Second, InlinePreviewURL: src,
 		Sandbox:        engine.Sandbox{On: true, Allow: "allow-scripts"},
 		MobileViewport: b.mobileViewport(), MaxTouchPoints: b.touchPoints(), MediaPrefs: b.a11yp.media,
-		OnFrame: func(_ *image.RGBA, dirty image.Rectangle) {
-			t.post(func(b *Browser) {
-				if b.cur() == t {
-					b.pgRect = b.pgRect.Union(dirty)
-				}
-			})
-		},
-	})
-	b.tabs = append(b.tabs, t)
-	b.switchTab(len(b.tabs) - 1)
-	t.page.Navigate(src)
-	return nil
+	}
 }
