@@ -40,6 +40,10 @@ func (s *Store) updateLibrary(id widgetid.ID, apply func(*Widget)) error {
 func (s *Store) OfflineSource(id widgetid.ID) (Change, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.offlineSourceLocked(id)
+}
+
+func (s *Store) offlineSourceLocked(id widgetid.ID) (Change, error) {
 	k, err := s.open(id)
 	if err != nil {
 		return Change{}, err

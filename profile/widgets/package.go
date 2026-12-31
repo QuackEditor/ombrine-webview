@@ -12,7 +12,7 @@ import (
 	"browser/internal/ziplimit"
 )
 
-// Package version 1 carries offline source and the user-selected icon.
+// Packages carry offline source and the user-selected icon. Version 2 signs releases.
 // Installation identity, storage, tests and preview images stay local.
 const MaxPackageBytes = 24 << 20
 
@@ -21,6 +21,8 @@ type packageHeader struct {
 	Kind    Kind   `json:"kind"`
 	Name    string `json:"name"`
 	Icon    []byte `json:"icon,omitempty"`
+	packageInfo
+	Signature []byte `json:"signature,omitempty"`
 }
 
 type Package struct {
@@ -33,15 +35,11 @@ func (p *Package) Name() string { return p.header.Name }
 func (p *Package) Size() int    { return p.size }
 
 func (s *Store) WritePackage(id widgetid.ID, dst io.Writer) error {
-	w, ok := s.Get(id)
-	if !ok {
-		return ErrNotFound
-	}
-	source, err := s.OfflineSource(id)
+	header, source, err := s.signedSource(id)
 	if err != nil {
 		return err
 	}
-	meta, err := json.Marshal(packageHeader{Version: 1, Kind: Offline, Name: w.Name, Icon: w.Icon})
+	meta, err := json.Marshal(header)
 	if err != nil {
 		return err
 	}
@@ -81,7 +79,7 @@ func ReadPackage(raw []byte) (*Package, error) {
 				return nil, zip.ErrFormat
 			}
 			data, err := ziplimit.Read(entry)
-			if err != nil || json.Unmarshal(data, &p.header) != nil || p.header.Version != 1 || p.header.Kind != Offline || p.header.Name == "" || CleanName(p.header.Name) != p.header.Name || len(p.header.Icon) != 0 && len(p.header.Icon) != IconBytes {
+			if err != nil || json.Unmarshal(data, &p.header) != nil || (p.header.Version != 1 && p.header.Version != 2) || p.header.Kind != Offline || p.header.Name == "" || CleanName(p.header.Name) != p.header.Name || len(p.header.Icon) != 0 && len(p.header.Icon) != IconBytes {
 				return nil, zip.ErrFormat
 			}
 			continue
@@ -103,7 +101,7 @@ func ReadPackage(raw []byte) (*Package, error) {
 		p.files[path] = data
 		p.size += len(data)
 	}
-	if p.header.Version != 1 || len(p.files["index.html"]) == 0 {
+	if len(p.files["index.html"]) == 0 || !p.validSignature() {
 		return nil, zip.ErrFormat
 	}
 	if data, ok := p.files["widget.json"]; ok {
@@ -123,8 +121,8 @@ func ReadPackage(raw []byte) (*Package, error) {
 }
 
 func (s *Store) InstallPackage(p *Package) (Widget, error) {
-	if p == nil || p.header.Version != 1 {
+	if p == nil || (p.header.Version != 1 && p.header.Version != 2) {
 		return Widget{}, zip.ErrFormat
 	}
-	return s.add(widgetid.NewLocal(), p.Name(), Offline, nil, Imported, "", &Change{Write: p.files}, p.header.Icon)
+	return s.add(widgetid.NewLocal(), p.Name(), Offline, nil, Imported, "", &Change{Write: p.files, Author: "import", packageInfo: p.header.packageInfo}, p.header.Icon)
 }

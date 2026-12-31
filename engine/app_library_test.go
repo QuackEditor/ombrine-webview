@@ -233,3 +233,76 @@ func TestLibraryPicker(t *testing.T) {
 	pick("pick-icon")(icon)
 	tp.waitFor("icon", func(d *Doc) bool { w, _ := s.Get(id); return len(w.Icon) == widgets.IconBytes })
 }
+
+func TestLibraryUpdateAndRollback(t *testing.T) {
+	prof := profile.OpenInMemory()
+	t.Cleanup(func() { prof.Close() })
+	s, _ := prof.Widgets()
+	installTestWidget(t, s)
+	id := s.List()[0].ID
+	path := filepath.Join(t.TempDir(), "app.ombrine")
+	export := func() {
+		t.Helper()
+		var b bytes.Buffer
+		if err := s.WritePackage(id, &b); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tp := newTestPage(t, false, func(c *Config) { c.Profile = prof })
+	tp.load("about:apps")
+	act := func(action string) {
+		t.Helper()
+		ipAct(tp, formWith("do", action), map[string]string{"path": path}, "do="+action)
+	}
+	export()
+	act("review")
+	act("install")
+	if len(s.List()) != 2 {
+		t.Fatal(docText(tp))
+	}
+	installed := s.List()[1]
+	origin := installed.ID.Origin()
+	if err := prof.LocalStorage(origin).Set("save", "level 12"); err != nil {
+		t.Fatal(err)
+	}
+	publish := func(body string) {
+		t.Helper()
+		if _, err := s.Apply(id, widgets.Change{Write: map[string][]byte{"index.html": []byte(body)}}); err != nil {
+			t.Fatal(err)
+		}
+		export()
+	}
+	publish("release two")
+	act("review")
+	if !strings.Contains(docText(tp), "Install separate copy") {
+		t.Fatal(docText(tp))
+	}
+	publish("release three")
+	act("update-package")
+	if !strings.Contains(docText(tp), "package changed") {
+		t.Fatal(docText(tp))
+	}
+	act("review")
+	act("update-package")
+	check := func(release int, want string) {
+		t.Helper()
+		info, ok := s.InstalledRelease(installed.ID)
+		code, err := s.ReadFile(installed.ID, "index.html")
+		score, _ := prof.LocalStorage(origin).Get("save")
+		if !ok || len(s.List()) != 2 || info.Release != release || err != nil || string(code) != want || score != "level 12" {
+			t.Fatal(info, err, string(code), score, docText(tp))
+		}
+	}
+	check(3, "release three")
+	ipAct(tp, allOf(formWith("do", "versions"), formWith("id", string(installed.ID))), nil, "do=versions")
+	if !strings.Contains(docText(tp), "Release 1") {
+		t.Fatal(docText(tp))
+	}
+	act("restore")
+	check(1, "<title>Example</title>")
+	ipAct(tp, allOf(formWith("do", "undo"), formWith("id", string(installed.ID))), nil, "do=undo")
+	check(3, "release three")
+}

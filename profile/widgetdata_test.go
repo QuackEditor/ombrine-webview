@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -318,5 +319,62 @@ func TestDeleteWidgetUnopenedContainer(t *testing.T) {
 	}
 	if v := idbGet(t, c.StorageBucket(StorageKey{o, o}).IndexedDB(), "db"); v != nil {
 		t.Error("IndexedDB came back")
+	}
+}
+
+func TestWidgetPackageStorageSurvivesRollback(t *testing.T) {
+	p := OpenInMemory()
+	defer p.Close()
+	s, _ := p.Widgets()
+	w, err := s.Create("Puzzle", widgets.Offline, nil, widgets.Made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publish := func(body string) *widgets.Package {
+		t.Helper()
+		if _, err := s.Apply(w.ID, widgets.Change{Write: map[string][]byte{"index.html": []byte(body)}}); err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		if err := s.WritePackage(w.ID, &b); err != nil {
+			t.Fatal(err)
+		}
+		pkg, err := widgets.ReadPackage(b.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkg
+	}
+	installed, err := s.InstallPackage(publish("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := installed.ID.Origin()
+	bucket := StorageKey{origin, origin}
+	if _, _, err = idbPut(t, p.StorageBucket(bucket).IndexedDB(), "game", []byte("level 7"), false); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		if got := idbGet(t, p.StorageBucket(bucket).IndexedDB(), "game"); string(got) != "level 7" {
+			t.Fatal(string(got))
+		}
+	}
+	next := publish("second")
+	if err = s.UpdatePackage(installed.ID, 1, next); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if _, err = s.Restore(installed.ID, 2, 1); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	copy, err := s.InstallPackage(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := copy.ID.Origin()
+	if got := idbGet(t, p.StorageBucket(StorageKey{other, other}).IndexedDB(), "game"); got != nil {
+		t.Fatal("copy inherited save")
 	}
 }

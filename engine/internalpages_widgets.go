@@ -29,6 +29,7 @@ func init() {
 }
 
 type wgRow struct {
+	Release                          int
 	Icon, Thumbnail                  htmltemplate.URL
 	Favorite, Local                  bool
 	Letter                           string
@@ -43,9 +44,10 @@ type wgRow struct {
 }
 
 type wgVersion struct {
-	Rev   int
-	When  string
-	Bytes int64
+	Release int
+	Rev     int
+	When    string
+	Bytes   int64
 }
 type wgPage struct {
 	CanPick                      bool
@@ -132,10 +134,20 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 {{if .Writable}}
 {{with .Review}}
 <section class="ask" role="alertdialog"><h2>{{T "library.review" "Review app"}}</h2>
-<p><strong>{{.Name}}</strong> · {{T "internalpages_widgets.badge_offline" "Offline"}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}</p>
-<p>{{T "library.trust" "This app is unverified. Install it only if you trust the sender. It will have its own empty storage."}}</p>
+<p><strong>{{.Name}}</strong> · {{T "internalpages_widgets.badge_offline" "Offline"}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}{{if .Release}} · {{T "library.release" "Release {n}" "n" .Release}}{{end}}</p>
+{{if .Updates}}
+<p>{{T "library.update_trust" "The signing key matches. Update only if you trust the sender. The new code can read and change this copy’s saved data."}}</p>
+{{range .Updates}}
+<form action="about:apps" method="post">
+<input type="hidden" name="path" value="{{$.Review.Path}}"><input type="hidden" name="digest" value="{{$.Review.Digest}}">
+<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="current" value="{{.Revision}}">
+<strong>{{.Name}}</strong> · #{{printf "%.8s" .ID}} · {{T "library.release" "Release {n}" "n" .Release}} → {{$.Review.Release}}
+<button type="submit" name="do" value="update-package" data-guard>{{T "library.update" "Update app"}}</button></form>
+{{end}}
+<p>{{T "library.copy_hint" "A separate copy starts with empty storage."}}</p>
+{{else}}<p>{{T "library.trust" "This app is unverified. Install it only if you trust the sender. It will have its own empty storage."}}</p>{{end}}
 <form action="about:apps" method="post"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="digest" value="{{.Digest}}">
-<a href="about:apps" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a> <button type="submit" name="do" value="install" data-guard>{{T "library.install" "Install app"}}</button></form></section>
+<a href="about:apps" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a> <button type="submit" name="do" value="install" data-guard>{{if .Updates}}{{T "library.install_copy" "Install separate copy"}}{{else}}{{T "library.install" "Install app"}}{{end}}</button></form></section>
 {{else}}
 {{if .CanPick}}<form class="import" action="about:apps" method="post"><button type="submit" name="do" value="pick-package">{{T "library.import" "Import an app"}}</button></form>
 {{else}}<details class="import"><summary>{{T "library.import" "Import an app"}}</summary>
@@ -153,7 +165,7 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <input type="hidden" name="id" value="{{$.History.ID}}">
 <input type="hidden" name="current" value="{{$.Current}}">
 <input type="hidden" name="version" value="{{.Rev}}">
-<strong>{{T "internalpages_widgets.version" "Version {n}" "n" .Rev}}</strong> · {{.When}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Bytes}}
+<strong>{{T "internalpages_widgets.version" "Version {n}" "n" .Rev}}</strong>{{if .Release}} · {{T "library.release" "Release {n}" "n" .Release}}{{end}} · {{.When}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Bytes}}
 {{if eq .Rev $.Current}}<span class="badge">{{T "internalpages_widgets.current" "Current"}}</span>{{else}}
 <button type="submit" name="do" value="restore" data-guard>{{T "internalpages_widgets.restore" "Restore"}}</button>{{end}}
 </form>
@@ -169,7 +181,7 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 {{if $.Writable}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}">
 {{if .Favorite}}<button class="star active" type="submit" name="do" value="unfavorite" aria-label="{{T "library.remove" "Remove from favorites"}}">★</button>{{else}}<button class="star" type="submit" name="do" value="favorite" aria-label="{{T "library.add" "Add to favorites"}}">☆</button>{{end}}</form>{{end}}</div>
 <a class="launch" href="{{.URL}}"><div class="nm">{{.Name}}</div></a>
-<div class="dt">{{.Source}}<span class="badge{{if .Online}} on{{end}}">{{.Badge}}</span>{{if .Online}} · {{range $i, $s := .Servers}}{{if $i}}, {{end}}{{$s}}{{end}}{{end}}</div>
+<div class="dt">{{.Source}}{{if .Release}} · {{T "library.release" "Release {n}" "n" .Release}}{{end}}{{if .Release}} · #{{printf "%.8s" .ID}}{{end}}<span class="badge{{if .Online}} on{{end}}">{{.Badge}}</span>{{if .Online}} · {{range $i, $s := .Servers}}{{if $i}}, {{end}}{{$s}}{{end}}{{end}}</div>
 <div class="actions"><a href="{{.URL}}">{{T "library.open" "Open"}}</a>
 {{if and $.CanCreate .Local}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="link" name="do" value="edit">{{T "assistant_preview.edit" "Edit app with AI"}}</button></form>{{end}}</div>
 {{if $.Writable}}<details><summary>{{T "library.manage" "Manage"}}</summary><div class="dt">{{T "internalpages_widgets.changed" "changed {date}" "date" .Changed}}</div>
@@ -216,7 +228,7 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 	d.CanPick = d.Writable && p.cfg.PickAppFile != nil
 	if d.Writable && !ic.Action && p.cfg.TakeAppPackage != nil {
 		if path := p.cfg.TakeAppPackage(); path != "" {
-			reviewAppPackage(s, &d, path, "", false)
+			reviewAppPackage(s, &d, path, nil)
 		}
 	}
 	d.CanCreate = d.Writable && p.cfg.OpenAppEditor != nil
@@ -258,6 +270,9 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 		}
 		switch w.Source {
 		case widgets.Imported:
+			if installed, ok := s.InstalledRelease(w.ID); ok {
+				r.Release = installed.Release
+			}
 			r.Source = i18n.T("internalpages_widgets.src_imported", "Imported")
 		case widgets.Library:
 			r.Source = i18n.T("internalpages_widgets.src_library", "From the Library")
@@ -280,8 +295,8 @@ func (p *Page) widgetsAction(s *widgets.Store, q url.Values, d *wgPage) widgetid
 		p.chooseLibraryFile("")
 		return ""
 	}
-	if do == "review" || do == "install" {
-		return reviewAppPackage(s, d, q.Get("path"), q.Get("digest"), do == "install")
+	if do == "review" || do == "install" || do == "update-package" {
+		return reviewAppPackage(s, d, q.Get("path"), q)
 	}
 	if do == "create" && d.CanCreate {
 		p.cfg.OpenAppEditor("")
@@ -385,7 +400,7 @@ func (p *Page) widgetsAction(s *widgets.Store, q url.Values, d *wgPage) widgetid
 		d.History = &wgRow{ID: string(id), Name: w.Name}
 		d.Current = history[0].Rev
 		for _, v := range history {
-			d.Versions = append(d.Versions, wgVersion{Rev: v.Rev, When: i18n.Format(i18n.DateTime(v.Time.Local())), Bytes: v.Bytes})
+			d.Versions = append(d.Versions, wgVersion{Release: v.Release, Rev: v.Rev, When: i18n.Format(i18n.DateTime(v.Time.Local())), Bytes: v.Bytes})
 		}
 		return id
 	case "restore":
@@ -432,6 +447,8 @@ func widgetSizes(s *widgets.Store, id widgetid.ID) []string {
 // widgetErr is a store error in the UI language.
 func widgetErr(err error) string {
 	switch {
+	case errors.Is(err, widgets.ErrPackageMismatch):
+		return i18n.T("library.stale", "This update no longer matches the installed app. Review the package again.")
 	case errors.Is(err, widgets.ErrNothingUndo):
 		return i18n.T("internalpages_widgets.nothing_undo", "There is no earlier version to go back to.")
 	case errors.Is(err, widgets.ErrBadName):

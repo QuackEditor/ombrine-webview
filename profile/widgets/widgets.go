@@ -113,16 +113,18 @@ type FileInfo struct {
 
 // Revision describes one kept revision, newest first in History.
 type Revision struct {
-	Rev    int
-	Time   time.Time
-	Author string // "user", "assistant", "mcp", "import", "library"
-	Note   string
-	Files  int
-	Bytes  int64
+	Release int
+	Rev     int
+	Time    time.Time
+	Author  string // "user", "assistant", "mcp", "import", "library"
+	Note    string
+	Files   int
+	Bytes   int64
 }
 
 // Change is one change to a widget's files, applied as one revision.
 type Change struct {
+	packageInfo  packageInfo
 	Thumbnail    []byte        // local preview JPEG, never an app resource
 	PreviewTests []PreviewTest // nil inherits the previous tests, empty clears them
 	// IfCurrent binds an edit to the revision the editor opened.
@@ -589,6 +591,7 @@ type PreviewInput struct {
 const MaxPreviewTests = 3
 
 type revision struct {
+	Package   *packageInfo       `json:"package,omitempty"`
 	Thumbnail []byte             `json:"thumb,omitempty"`
 	Tests     []PreviewTest      `json:"tests,omitempty"`
 	Time      time.Time          `json:"t"`
@@ -799,7 +802,11 @@ func (s *Store) History(id widgetid.ID) ([]Revision, error) {
 		for _, f := range r.Files {
 			bytes += f.Size
 		}
-		out = append(out, Revision{Rev: n, Time: r.Time, Author: r.Author, Note: r.Note, Files: len(r.Files), Bytes: bytes})
+		release := 0
+		if r.Package != nil {
+			release = r.Package.Release
+		}
+		out = append(out, Revision{Release: release, Rev: n, Time: r.Time, Author: r.Author, Note: r.Note, Files: len(r.Files), Bytes: bytes})
 	}
 	return out, nil
 }
@@ -875,6 +882,9 @@ func (s *Store) applyLocked(id widgetid.ID, c Change) (int, error) {
 		c.PreviewTests = base.Tests
 	}
 	next := &revision{Thumbnail: c.Thumbnail, Time: s.now().UTC(), Author: c.Author, Note: note, Tests: c.PreviewTests, Files: make(map[string]fileRef, len(base.Files)+len(c.Write))}
+	if c.packageInfo.Release > 0 {
+		next.Package = &c.packageInfo
+	}
 	for p, f := range base.Files {
 		next.Files[p] = f
 	}

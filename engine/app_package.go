@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"golang.org/x/image/draw"
@@ -25,6 +26,8 @@ import (
 )
 
 type packageReview struct {
+	Updates            []widgets.InstalledRelease
+	Release            int
 	Name, Path, Digest string
 	Size               int
 }
@@ -53,7 +56,7 @@ func readLibraryFile(path string, limit int) ([]byte, error) {
 	return data, err
 }
 
-func reviewAppPackage(s *widgets.Store, d *wgPage, path, digest string, install bool) widgetid.ID {
+func reviewAppPackage(s *widgets.Store, d *wgPage, path string, action url.Values) widgetid.ID {
 	data, err := readLibraryFile(path, widgets.MaxPackageBytes)
 	if err != nil {
 		d.Err = i18n.T("library.read_error", "Could not read the app package. Check the file and try again.")
@@ -66,13 +69,27 @@ func reviewAppPackage(s *widgets.Store, d *wgPage, path, digest string, install 
 	}
 	sum := sha256.Sum256(data)
 	current := hex.EncodeToString(sum[:])
-	if !install {
-		d.Review = &packageReview{Name: pkg.Name(), Path: path, Digest: current, Size: pkg.Size()}
+	if action.Get("do") == "review" || action == nil {
+		d.Review = &packageReview{Updates: s.PackageUpdates(pkg), Release: pkg.Release(), Name: pkg.Name(), Path: path, Digest: current, Size: pkg.Size()}
 		return ""
 	}
-	if current != digest {
+	if current != action.Get("digest") {
 		d.Err = i18n.T("library.changed", "The package changed. Review it again before installing.")
 		return ""
+	}
+	if action.Get("do") == "update-package" {
+		id, ok := widgetid.Parse(action.Get("id"))
+		rev, err := strconv.Atoi(action.Get("current"))
+		if !ok || err != nil {
+			d.Err = widgetErr(widgets.ErrPackageMismatch)
+			return ""
+		}
+		if err = s.UpdatePackage(id, rev, pkg); err != nil {
+			d.Err = widgetErr(err)
+			return ""
+		}
+		d.Msg = i18n.T("library.updated", "Updated to release {n}. Reopen the app to use it.", "n", pkg.Release())
+		return id
 	}
 	w, err := s.InstallPackage(pkg)
 	if err != nil {
