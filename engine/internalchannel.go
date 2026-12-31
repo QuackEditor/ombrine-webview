@@ -97,7 +97,7 @@ var channelPages = map[string]func(p *Page, q url.Values, ic *ipCtx) string{
 
 // viewKeys are the URL query parameters of each page's view.
 var viewKeys = map[string]map[string]bool{
-	"apps":      {"q": true, "view": true},
+	"apps":      {"q": true, "view": true, "category": true},
 	"history":   {"q": true, "host": true, "before": true},
 	"bookmarks": {"q": true, "folder": true, "start": true},
 	"settings":  {"site": true, "search": true},

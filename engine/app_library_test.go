@@ -332,3 +332,40 @@ func TestLibraryDiscoverViews(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryCategoryLinks(t *testing.T) {
+	d := wgPage{Category: "games", View: "discover", Query: "a & b", categoryCounts: map[string]int{}, Writable: true, Catalog: true, Configured: true, Ready: true, Bundled: true}
+	if d.includeCategory("creative") || !d.includeCategory("games") || d.includeCategory("") {
+		t.Fatal("wrong category match")
+	}
+	if d.categoryCounts[""] != 3 || d.categoryCounts["other"] != 1 {
+		t.Fatal(d.categoryCounts)
+	}
+	u, err := url.Parse(string(d.ViewURL("creative")))
+	if err != nil || u.Query().Get("q") != d.Query || u.Query().Get("view") != "discover" || u.Query().Get("category") != "creative" {
+		t.Fatal(u, err)
+	}
+	d.Cards = []catalogCard{{Letter: "A"}}
+	page := renderWidgets(d)
+	if !strings.Contains(page, `value="catalog-launch"`) || !strings.Contains(page, `name="category" value="games"`) {
+		t.Fatal("missing launch or search filter")
+	}
+	d.Bundled = false
+	page = renderWidgets(d)
+	if strings.Contains(page, `value="catalog-launch"`) || !strings.Contains(page, `value="catalog-review"`) {
+		t.Fatal("ordinary catalogue must still review")
+	}
+}
+
+func TestAppLibraryMyAppsLink(t *testing.T) {
+	// In a bundled browser the bare URL opens Discover, including after
+	// launching a card. My apps and clearing a category must opt out.
+	d := wgPage{Writable: true, Catalog: true, Bundled: true, View: "discover"}
+	if !strings.Contains(renderWidgets(d), `href="about:apps?view=mine"`) {
+		t.Fatal("missing explicit My apps link")
+	}
+	d = wgPage{Writable: true, Category: "games"}
+	if got := d.ViewURL(""); got != "about:apps?view=mine" {
+		t.Fatalf("clearing a local category switched views: %q", got)
+	}
+}

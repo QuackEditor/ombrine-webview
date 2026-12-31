@@ -22,6 +22,7 @@
 #   SIM_ARCH            simulator arch: x86_64 or arm64 (default: host uname -m)
 #   CONFIGURATION       Xcode build configuration: Release (default) or Debug
 #   OUT                 output directory (default: ios/out in the repo; git-ignored)
+#   IOS_APP_CATALOG     optional signed offline catalogue output directory
 #   IOS_FONT_CACHE      verified downloads (default: ios/out/fonts)
 #   IOS_REQUIRE_FONTS   1 to fail if fonts are unavailable offline
 #   VERSION_NAME        CFBundleShortVersionString (default: 0.0.0)
@@ -128,6 +129,17 @@ build_app() {
     DEVELOPMENT_TEAM="" \
     "$@" build
   python3 "$repo/ios/fonts.py" "$builddir/Ombrine.app/Fonts"
+  catalog="$builddir/Ombrine.app/Catalog"
+  rm -rf "$catalog"
+  if [ -n "${IOS_APP_CATALOG:-}" ]; then
+    mkdir "$catalog"
+    for file in trust.json catalog.json catalog.json.sig; do
+      cp "$IOS_APP_CATALOG/$file" "$catalog/"
+    done
+    for package in "$IOS_APP_CATALOG"/*.ombrine; do
+      [ -f "$package" ] && cp "$package" "$catalog/"
+    done
+  fi
 }
 
 sign_device_app() {

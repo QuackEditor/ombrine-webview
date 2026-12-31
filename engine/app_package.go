@@ -127,6 +127,10 @@ func readAppIcon(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeAppIcon(data)
+}
+
+func decodeAppIcon(data []byte) ([]byte, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 2048 || cfg.Height > 2048 {
 		return nil, os.ErrInvalid

@@ -37,7 +37,7 @@ func TestCatalogRoundTrip(t *testing.T) {
 	check(err)
 	check(s.WritePackage(w.ID, f))
 	check(f.Close())
-	check(os.WriteFile(filepath.Join(dir, "listings.json"), []byte(`[{"slug":"puzzle","publisher":"Studio","description":"An offline puzzle."}]`), 0600))
+	check(os.WriteFile(filepath.Join(dir, "listings.json"), []byte(`[{"slug":"puzzle","category":"games","publisher":"Studio","description":"An offline puzzle."}]`), 0600))
 	ctx := context.Background()
 	open := func(folder string) *appcatalog.Source {
 		t.Helper()
@@ -51,12 +51,20 @@ func TestCatalogRoundTrip(t *testing.T) {
 		check(run(key, false, dir, filepath.Join(dir, folder), ".", n))
 	}
 	build("new", 2)
+	bundle, err := appcatalog.OpenBundle(filepath.Join(dir, "new", "trust.json"), "")
+	check(err)
+	if !bundle.Bundled() || bundle.Current() == nil || len(bundle.Current().Apps) != 1 {
+		t.Fatal("bundled catalogue was not ready at launch")
+	}
 	source := open("new")
-	if source.Current() != nil {
+	if source.Bundled() || source.Current() != nil {
 		t.Fatal("unrequested refresh")
 	}
 	check(source.Refresh(ctx, nil))
 	a := source.Current().Apps[0]
+	if a.Category != "games" {
+		t.Fatal(a)
+	}
 	pkg, err := source.Package(ctx, nil, a.Digest)
 	check(err)
 	if pkg.Name() != w.Name || pkg.Release() != 1 {
@@ -73,6 +81,9 @@ func TestCatalogRoundTrip(t *testing.T) {
 	raw, err = json.Marshal(trust)
 	check(err)
 	check(os.WriteFile(filepath.Join(dir, "https.json"), raw, 0600))
+	if _, err := appcatalog.OpenBundle(filepath.Join(dir, "https.json"), ""); err == nil {
+		t.Fatal("remote catalogue accepted as bundled")
+	}
 	remote, err := appcatalog.Open(filepath.Join(dir, "https.json"), "")
 	check(err)
 	loader := netload.NewLoader()

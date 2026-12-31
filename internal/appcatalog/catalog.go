@@ -2,12 +2,15 @@
 package appcatalog
 
 import (
+	"bytes"
 	"context"
 	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image/jpeg"
 	"io"
 	"net/url"
 	"os"
@@ -30,6 +33,8 @@ type Trust struct {
 }
 type Entry struct {
 	Slug        string `json:"slug"`
+	Category    string `json:"category,omitempty"`
+	Icon        string `json:"icon,omitempty"`
 	Publisher   string `json:"publisher"`
 	Description string `json:"description"`
 	Name        string `json:"name"`
@@ -59,6 +64,19 @@ func (c Catalog) Valid() bool {
 	}
 	names, keys := map[string]bool{}, map[string]bool{}
 	for _, a := range c.Apps {
+		if a.Icon != "" {
+			b, err := base64.StdEncoding.DecodeString(a.Icon)
+			if err != nil || len(b) > 4096 {
+				return false
+			}
+			cfg, err := jpeg.DecodeConfig(bytes.NewReader(b))
+			if err != nil || cfg.Width != cfg.Height || cfg.Width > 128 || cfg.Width < 32 {
+				return false
+			}
+		}
+		if a.Category != "" && a.Category != "creative" && a.Category != "productivity" && a.Category != "games" {
+			return false
+		}
 		if !widgetid.ValidShortName(a.Slug) || names[a.Slug] || keys[a.SigningID] || !clean(a.Name, 256) || !clean(a.Publisher, 160) || !clean(a.Description, 640) || !updates.ValidDigest(a.SigningID) || !updates.ValidDigest(a.Digest) || a.Release <= 0 || a.Size <= 0 || a.Size > widgets.MaxPackageBytes {
 			return false
 		}
@@ -71,6 +89,7 @@ type envelope struct{ Data, Signature []byte }
 type Source struct {
 	base, cache string
 	local       bool
+	bundled     bool
 	rsa         *rsa.PublicKey
 	ml          *mldsa.PublicKey
 	mu          sync.RWMutex
@@ -255,3 +274,23 @@ func (s *Source) Package(ctx context.Context, l *netload.Loader, digest string) 
 	}
 	return pkg, nil
 }
+
+// OpenBundle is for offline apps shipped with the browser. The host opts
+// in explicitly. Neither a regular local catalogue nor a remote publisher
+// can enable first-use installation through catalogue metadata.
+func OpenBundle(path, profileDir string) (*Source, error) {
+	s, err := Open(path, profileDir)
+	if err != nil {
+		return nil, err
+	}
+	if !s.local {
+		return nil, ErrInvalid
+	}
+	if err = s.Refresh(context.Background(), nil); err != nil {
+		return nil, err
+	}
+	s.bundled = true
+	return s, nil
+}
+
+func (s *Source) Bundled() bool { return s.bundled }

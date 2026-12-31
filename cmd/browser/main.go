@@ -82,6 +82,7 @@ func main() {
 	dark := flag.Bool("dark", false, "force dark on pages (toggle in the GUI with Ctrl+Shift+D)")
 	textMode := flag.Bool("text", false, "text-mode browser in the terminal (like links/w3m); prints the page like -dump when not on a terminal")
 	textCols := flag.Int("cols", 80, "-dump width in cells (default: the terminal width, else 80)")
+	bundledApps := flag.Bool("bundled-apps", false, "load the trusted local app catalogue at startup and open its offline apps on first use")
 	catalogPath := flag.String("app-catalog", "", "trusted app catalogue configuration file")
 	profileDir := flag.String("profile", "", "profile directory (cookies, history, bookmarks, cache, localStorage); default "+defaultProfileHelp())
 	private := flag.Bool("private", false, "private browsing: in-memory profile, nothing is written to disk; starts with the profile's settings, or in the Strict privacy posture when no profile was set up yet")
@@ -227,7 +228,11 @@ func main() {
 	var catalog *appcatalog.Source
 	if *catalogPath != "" && !prof.Private() {
 		var err error
-		catalog, err = appcatalog.Open(*catalogPath, prof.Dir())
+		openCatalog := appcatalog.Open
+		if *bundledApps {
+			openCatalog = appcatalog.OpenBundle
+		}
+		catalog, err = openCatalog(*catalogPath, prof.Dir())
 		if err != nil {
 			warn("-app-catalog:", err)
 		}

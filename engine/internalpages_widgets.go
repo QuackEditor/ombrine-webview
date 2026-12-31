@@ -50,18 +50,20 @@ type wgVersion struct {
 	Bytes   int64
 }
 type wgPage struct {
-	Catalog, Configured, Busy, Ready bool
-	Cards                            []catalogCard
-	CanPick                          bool
-	Review                           *packageReview
-	Query, View                      string
-	HasApps, CanCreate, Writable     bool
-	History                          *wgRow
-	Versions                         []wgVersion
-	Current                          int
-	Msg, Err                         string
-	Rows                             []wgRow
-	Ask                              *wgRow // delete confirmation
+	Catalog, Configured, Busy, Ready, Bundled bool
+	Cards                                     []catalogCard
+	CanPick                                   bool
+	Review                                    *packageReview
+	Query, View, Category                     string
+	Categories                                []appCategory
+	categoryCounts                            map[string]int
+	HasApps, CanCreate, Writable              bool
+	History                                   *wgRow
+	Versions                                  []wgVersion
+	Current                                   int
+	Msg, Err                                  string
+	Rows                                      []wgRow
+	Ask                                       *wgRow // delete confirmation
 }
 
 var widgetsTemplate = lazyTemplate(func() *htmltemplate.Template {
@@ -69,35 +71,35 @@ var widgetsTemplate = lazyTemplate(func() *htmltemplate.Template {
 <html lang="{{Lang}}"><head><meta charset="utf-8">` + internalViewportMeta + `<title>{{T "internalpages_widgets.title" "App Library"}}</title><style>` + internalCSS + `
 
 body{background:#f5f7fb;color:#192745}
-main{max-width:1080px;margin:0 auto;padding:28px 24px}
+main{max-width:1136px;margin:0 auto;padding:18px 20px}
 .hero,.filters,.cardtop,.actions,.search{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .hero,.filters,.cardtop{justify-content:space-between}
-h1{font-size:30px;letter-spacing:-1px;margin:0}
-.filters{margin:24px 0 20px}
+h1{font-size:25px;letter-spacing:-1px;margin:0}
+.filters{margin:0}
 .filters nav{display:flex;gap:4px;flex-wrap:wrap}
 .filters a,.create,.search button{padding:9px 14px;border-radius:10px;font-size:14px;text-decoration:none}
 .filters a{color:inherit}
 .filters a[aria-current]{background:#e2e8ff;color:#3443b2;font-weight:bold}
 button.create,.search button{background:#384ac6;border:1px solid #384ac6;color:white;font-weight:bold}
 .search input{padding:9px 10px;border:1px solid #bac5d8;border-radius:10px;width:180px}
-.gallery{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
-.wg,.empty{box-sizing:border-box;background:white;border:1px solid #dfe4ef;border-radius:18px;padding:18px}
-.wg{width:calc(33.333% - 11px);min-width:0}
+.gallery{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.wg,.empty{box-sizing:border-box;background:white;border:1px solid #dfe4ef;border-radius:14px;padding:13px}
+.wg{width:calc(25% - 9px);min-width:0}
 .wg.just{border-color:#6473ee}
 .empty{padding:38px 20px;text-align:center}
 .wg .launch{display:block;color:inherit;text-decoration:none;word-break:break-word}
-.wg .nm{font-size:19px;font-weight:bold;margin:16px 0 8px}
+.wg .nm{font-size:17px;font-weight:bold;margin:0;word-break:break-word}
 .wg .launch:hover .nm{text-decoration:underline}
-.icon{display:block;border-radius:14px;background:#4254cc;color:white;width:54px;height:54px;line-height:54px;text-align:center;font-size:26px;font-weight:bold}
+.icon{display:block;border-radius:14px;background:#4254cc;color:white;width:48px;height:48px;line-height:48px;flex-shrink:0;text-align:center;font-size:26px;font-weight:bold}
 .c1{background:#13736e}.c2{background:#ac4734}.c3{background:#8145a7}.c4{background:#24648f}.c5{background:#a33465}
 .wg .dt{color:#586581;font-size:13px;word-break:break-word;margin-top:8px}
 .actions a,.actions button.link{color:#3348bd;font-size:14px;text-decoration:none;font-weight:bold}
 .actions a:hover,.actions button.link:hover{text-decoration:underline}
 .note{font-size:13px;line-height:1.55;margin-top:24px}
-.wg .actions{margin-top:14px;justify-content:space-between;gap:8px}
+.wg .actions{margin-top:9px;justify-content:space-between;gap:8px}
 .wg form,.hero form,.filters form{margin:0}
 .wg summary{cursor:pointer;font-size:14px;font-weight:bold}
-.wg details{margin-top:14px;border-top:1px solid #dfe4ef;padding-top:12px}
+.wg details{margin-top:9px;border-top:1px solid #dfe4ef;padding-top:12px}
 .wg .acts form{margin-top:10px}
 .wg .acts input{max-width:100%;width:9em}
 .wg .acts input.path{width:95%;margin:5px 0}
@@ -110,8 +112,25 @@ button.create,.search button{background:#384ac6;border:1px solid #384ac6;color:w
 .import button,.ask button{padding:7px 12px}
 button.star{font-size:21px;background:transparent;color:#63708c;border:0;padding:4px 8px}
 button.star.active{color:#ba7000}
-@media(max-width:940px){.wg{width:calc(50% - 8px)}}
-@media(max-width:620px){main{padding:18px 14px}.wg{width:100%}.search{gap:6px}.search input{width:155px}}
+.toolbar,.identity,.wg .identity{display:flex;align-items:center;gap:11px}
+.toolbar{margin:13px 0;justify-content:space-between;flex-wrap:wrap}
+.toolbar form{margin:0}
+.categories{margin:0 0 12px}.toolbar .categories{margin:0}
+.categories a{border:1px solid #8794b34d;border-radius:22px;padding:9px 13px}
+.categories a span{font-size:12px;margin-left:4px;opacity:.8}
+.categories a[aria-current]{background:#384ac6;color:white}
+.wg .caption,.wg .identity{min-width:0}
+.entry{position:relative}
+.entry .state{display:block;color:#31745e;font-size:12px;margin-top:3px}
+.entry .blurb{margin:10px 0 0;font-size:14px;line-height:1.35;color:#51607b;word-break:break-word}
+.entry .hit{display:block;position:absolute;top:0;left:0;box-sizing:border-box;width:100%;height:100%;background:transparent;border:0;border-radius:14px;cursor:pointer;padding:0;margin:0}
+.entry .hit:hover,.entry .hit:focus{background:#6575ee0d;outline:2px solid #7181ec}
+.entry .review{margin-top:10px;color:#4254cc}
+.entry .review:hover{text-decoration:underline}
+.filters a:hover{background:#7181ec25}
+@media(max-width:1000px){.wg{width:calc(33.333% - 8px)}.search input{width:135px}.hero,.search{gap:6px}.filters a,.search button{padding:10px}}
+@media(max-width:740px){.wg{width:calc(50% - 6px)}main{padding:14px}.hero{gap:10px}.search input{width:155px}}
+@media(max-width:480px){.wg{width:100%}.hero .filters{order:2}.search input{width:120px}.filters a{padding:10px 8px}}
 .badge{display:inline-block;font-size:11px;border-radius:3px;padding:0 5px;margin-left:8px;border:1px solid #7a9;color:#275}
 .badge.on{border-color:#d9a040;color:#8a5a00}
 .ask{border:1px solid #e0b060;background:#fff8ec;padding:12px 14px;border-radius:6px;margin:12px 0}
@@ -119,31 +138,32 @@ button.star.active{color:#ba7000}
 @media (prefers-color-scheme: dark){
 body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color:#37415b}.actions a,.actions button.link{color:#aab5ff}.wg.just{border-color:#aab5ff}.filters a[aria-current]{color:#e1e6ff;background:#394375}button.star{color:#abb5ca}button.star.active{color:#ffcb6e}
 .ask{background:#332c21}
-.wg .dt{color:#bdc1c6}
+.wg .dt,.entry .blurb{color:#bdc1c6}.entry .state{color:#99d9c2}.entry .review{color:#aab5ff}
 .badge{color:#8edbb4}
 .badge.on{color:#ffd27a}
 }
 </style></head><body>
 <main>
 <div class="hero"><h1>{{T "internalpages_widgets.title" "App Library"}}</h1>
-{{if .CanCreate}}<form action="about:apps" method="post"><button type="submit" class="create" name="do" value="create">+ {{T "library.create" "Create an app"}}</button></form>{{end}}</div>
-<div class="filters"><nav>
-{{if .Writable}}
-<a href="about:apps"{{if not .Catalog}} aria-current="page"{{end}}>{{T "library.mine" "My apps"}}</a>
+{{if .Writable}}<div class="filters"><nav>
+<a href="about:apps?view=mine"{{if not .Catalog}} aria-current="page"{{end}}>{{T "library.mine" "My apps"}}</a>
 <a href="about:apps?view=discover"{{if eq .View "discover"}} aria-current="page"{{end}}>{{T "library.discover" "Discover"}}</a>
 <a href="about:apps?view=updates"{{if eq .View "updates"}} aria-current="page"{{end}}>{{T "library.updates" "Updates"}}</a>
-</nav></div><div class="filters"><nav>
-{{end}}
-{{if .Catalog}}
-{{if .Busy}}<span role="status">{{T "library.fetching" "Loading and verifying…"}}</span>{{else if .Configured}}
+</nav></div>{{end}}
+<form class="search" method="get" action="about:apps"><input type="hidden" name="view" value="{{.View}}">{{if .Category}}<input type="hidden" name="category" value="{{.Category}}">{{end}}<input type="text" name="q" value="{{.Query}}" maxlength="128" aria-label="{{T "library.search" "Search apps"}}" placeholder="{{T "library.search" "Search apps"}}"><button type="submit">{{T "common.search" "Search"}}</button></form></div>
+<div class="toolbar">
+{{if .Catalog}}{{if .Categories}}<div class="filters categories"><nav aria-label="{{T "library.categories" "Categories"}}">{{range .Categories}}<a href="{{.URL}}"{{if .Selected}} aria-current="page"{{end}}>{{.Label}} <span>{{.Count}}</span></a>{{end}}</nav></div>{{end}}
+{{if .Busy}}<span role="status">{{T "library.fetching" "Loading and verifying…"}}</span>{{else if and .Configured (not .Bundled)}}
 <form action="about:apps" method="post"><button type="submit" class="create" name="do" value="catalog-refresh">{{T "library.refresh" "Refresh catalogue"}}</button></form>
 {{end}}
 {{else}}
-<a href="about:apps"{{if eq .View ""}} aria-current="page"{{end}}>{{T "library.all" "All apps"}}</a>
+<div class="filters"><nav><a href="about:apps?view=mine"{{if eq .View ""}} aria-current="page"{{end}}>{{T "library.all" "All apps"}}</a>
 <a href="about:apps?view=favorites"{{if eq .View "favorites"}} aria-current="page"{{end}}>{{T "library.favorites" "Favorites"}}</a>
 <a href="about:apps?view=recent"{{if eq .View "recent"}} aria-current="page"{{end}}>{{T "library.recent" "Recent"}}</a>
-{{end}}</nav>
-<form class="search" method="get" action="about:apps"><input type="hidden" name="view" value="{{.View}}"><input type="text" name="q" value="{{.Query}}" maxlength="128" aria-label="{{T "library.search" "Search apps"}}" placeholder="{{T "library.search" "Search apps"}}"><button type="submit">{{T "common.search" "Search"}}</button></form></div>
+</nav></div>{{if .CanCreate}}<form action="about:apps" method="post"><button type="submit" class="create" name="do" value="create">+ {{T "library.create" "Create an app"}}</button></form>{{end}}
+{{end}}
+</div>{{if not .Catalog}}{{if .Categories}}<div class="filters categories"><nav aria-label="{{T "library.categories" "Categories"}}">{{range .Categories}}<a href="{{.URL}}"{{if .Selected}} aria-current="page"{{end}}>{{.Label}} <span>{{.Count}}</span></a>{{end}}</nav></div>{{end}}
+{{end}}
 {{if .Writable}}
 {{if .Review}}{{with .Review}}
 <section class="ask" role="alertdialog"><h2>{{T "library.review" "Review app"}}</h2>
@@ -160,7 +180,7 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <p>{{T "library.copy_hint" "A separate copy starts with empty storage."}}</p>
 {{else}}<p>{{T "library.trust" "This app is unverified. Install it only if you trust the sender. It will have its own empty storage."}}</p>{{end}}
 <form action="about:apps" method="post"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="digest" value="{{.Digest}}">
-<a href="{{if $.Catalog}}about:apps?view={{$.View}}{{else}}about:apps{{end}}" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a> <button type="submit" name="do" value="install" data-guard>{{if .Updates}}{{T "library.install_copy" "Install separate copy"}}{{else}}{{T "library.install" "Install app"}}{{end}}</button></form></section>
+<a href="{{$.ViewURL $.Category}}" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a> <button type="submit" name="do" value="install" data-guard>{{if .Updates}}{{T "library.install_copy" "Install separate copy"}}{{else}}{{T "library.install" "Install app"}}{{end}}</button></form></section>
 {{end}}{{else if not .Catalog}}
 {{if .CanPick}}<form class="import" action="about:apps" method="post"><button type="submit" name="do" value="pick-package">{{T "library.import" "Import an app"}}</button></form>
 {{else}}<details class="import"><summary>{{T "library.import" "Import an app"}}</summary>
@@ -168,7 +188,7 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <button type="submit" name="do" value="review">{{T "library.review" "Review app"}}</button></form></details>
 {{end}}{{end}}{{end}}
 {{with .Ask}}<div class="ask" role="alertdialog" aria-labelledby="askt"><p id="askt">{{T "internalpages_widgets.delete_ask" "Delete {name}? Its files and its data (saved games, settings) are deleted. This cannot be undone." "name" .Name}}</p>
-<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="danger" name="do" value="delete" data-guard>{{T "internalpages_widgets.delete" "Delete"}}</button> <a href="about:apps" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a></form></div>{{end}}
+<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="danger" name="do" value="delete" data-guard>{{T "internalpages_widgets.delete" "Delete"}}</button> <a href="about:apps?view=mine" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a></form></div>{{end}}
 {{with .History}}
 <section class="ask">
 <h2>{{T "internalpages_widgets.versions_name" "Version history for {name}" "name" .Name}}</h2>
@@ -183,29 +203,33 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <button type="submit" name="do" value="restore" data-guard>{{T "internalpages_widgets.restore" "Restore"}}</button>{{end}}
 </form>
 {{end}}
-<a href="about:apps">{{T "common.cancel" "Cancel"}}</a>
+<a href="about:apps?view=mine">{{T "common.cancel" "Cancel"}}</a>
 </section>
 {{end}}
 {{if .Catalog}}
 {{if not .Configured}}<div class="empty">{{T "library.no_catalog" "No catalogue is configured. You can still import a package in My apps."}}</div>
 {{else if and (not .Busy) (not .Ready)}}<div class="empty">{{T "library.fetch_hint" "Refresh to browse the signed catalogue. Your list of installed apps stays on this device."}}</div>
-{{else if and .Ready (not .Cards)}}<div class="empty">{{if .Query}}{{T "library.empty" "No apps match this view."}}{{else if eq .View "updates"}}{{T "library.up_to_date" "No updates are available in this catalogue."}}{{else}}{{T "library.none_published" "No apps have been published yet."}}{{end}}</div>{{end}}
+{{else if and .Ready (not .Cards)}}<div class="empty">{{if or .Query .Category}}{{T "library.empty" "No apps match this view."}}{{else if eq .View "updates"}}{{T "library.up_to_date" "No updates are available in this catalogue."}}{{else}}{{T "library.none_published" "No apps have been published yet."}}{{end}}</div>{{end}}
 <div class="gallery">
-{{range .Cards}}<article class="wg">
-<div class="cardtop"><span class="icon c{{.Tint}}">{{.Letter}}</span><span class="badge">{{if .Update}}{{T "library.new_release" "Update available"}}{{else if .Installed}}{{T "library.present" "Installed"}}{{else}}{{T "internalpages_widgets.badge_offline" "Offline"}}{{end}}</span></div>
-<div class="nm">{{.Name}}</div><div class="dt">{{.Publisher}} · {{T "library.release" "Release {n}" "n" .Release}}</div>
-<p>{{.Description}}</p><div class="dt">{{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}</div>
-{{if not $.Busy}}<form class="actions" action="about:apps" method="post"><input type="hidden" name="digest" value="{{.Digest}}"><button type="submit" class="link" name="do" value="catalog-review">{{if .Update}}{{T "library.review_update" "Review update"}}{{else}}{{T "library.review" "Review app"}}{{end}}</button></form>{{end}}</article>{{end}}
+{{range .Cards}}<article class="wg entry">
+<div class="identity">{{if .Image}}<img class="icon" src="{{.Image}}" alt="">{{else}}<span class="icon c{{.Tint}}">{{.Letter}}</span>{{end}}
+<div class="caption"><div class="nm">{{.Name}}</div>
+<span class="state">{{if .Update}}{{T "library.new_release" "Update available"}}{{else if .Installed}}{{T "library.present" "Installed"}}{{else}}{{T "internalpages_widgets.badge_offline" "Offline"}}{{end}}</span></div></div>
+<p class="blurb">{{.Description}}</p>
+{{if .URL}}<a class="hit" aria-label="{{T "library.open" "Open"}} {{.Name}}" href="{{.URL}}"></a>
+{{else if not $.Busy}}<form action="about:apps" method="post"><input type="hidden" name="digest" value="{{.Digest}}">
+{{if and $.Bundled (eq $.View "discover")}}<button type="submit" class="hit" aria-label="{{T "library.open" "Open"}} {{.Name}}" name="do" value="catalog-launch"></button>
+{{else}}<button type="submit" class="link review" name="do" value="catalog-review">{{if .Update}}{{T "library.review_update" "Review update"}}{{else}}{{T "library.review" "Review app"}}{{end}}</button>{{end}}</form>{{end}}</article>{{end}}
 </div>
 {{else}}
-{{if not .Rows}}<div class="empty">{{if .HasApps}}{{T "library.empty" "No apps match this view."}} <a href="about:apps">{{T "library.all" "All apps"}}</a>{{else}}<h2>{{T "internalpages_widgets.none" "You have no apps or games yet."}}</h2>{{if .CanCreate}}<p>{{T "library.start" "Describe an app in the AI tab, try the preview, then save it here."}}</p>{{end}}{{end}}</div>{{end}}
+{{if not .Rows}}<div class="empty">{{if .HasApps}}{{T "library.empty" "No apps match this view."}} <a href="about:apps?view=mine">{{T "library.all" "All apps"}}</a>{{else}}<h2>{{T "internalpages_widgets.none" "You have no apps or games yet."}}</h2>{{if .CanCreate}}<p>{{T "library.start" "Describe an app in the AI tab, try the preview, then save it here."}}</p>{{end}}{{end}}</div>{{end}}
 <div class="gallery">
 {{range $row := .Rows}}<article class="wg{{if .Just}} just{{end}}">
 {{if .Thumbnail}}<a href="{{.URL}}" aria-label="{{.Name}}"><img class="cover" src="{{.Thumbnail}}" alt=""></a>{{end}}
-<div class="cardtop"><a class="launch" href="{{.URL}}" aria-label="{{.Name}}">{{if .Icon}}<img class="icon" src="{{.Icon}}" alt="">{{else}}<span class="icon c{{.Tint}}">{{.Letter}}</span>{{end}}</a>
+<div class="cardtop"><a class="launch identity" href="{{.URL}}" aria-label="{{.Name}}">{{if .Icon}}<img class="icon" src="{{.Icon}}" alt="">{{else}}<span class="icon c{{.Tint}}">{{.Letter}}</span>{{end}}<span class="nm">{{.Name}}</span></a>
 {{if $.Writable}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}">
 {{if .Favorite}}<button class="star active" type="submit" name="do" value="unfavorite" aria-label="{{T "library.remove" "Remove from favorites"}}">★</button>{{else}}<button class="star" type="submit" name="do" value="favorite" aria-label="{{T "library.add" "Add to favorites"}}">☆</button>{{end}}</form>{{end}}</div>
-<a class="launch" href="{{.URL}}"><div class="nm">{{.Name}}</div></a>
+
 <div class="dt">{{.Source}}{{if .Release}} · {{T "library.release" "Release {n}" "n" .Release}}{{end}}{{if .Release}} · #{{printf "%.8s" .ID}}{{end}}<span class="badge{{if .Online}} on{{end}}">{{.Badge}}</span>{{if .Online}} · {{range $i, $s := .Servers}}{{if $i}}, {{end}}{{$s}}{{end}}{{end}}</div>
 <div class="actions"><a href="{{.URL}}">{{T "library.open" "Open"}}</a>
 {{if and $.CanCreate .Local}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="link" name="do" value="edit">{{T "assistant_preview.edit" "Edit app with AI"}}</button></form>{{end}}</div>
@@ -247,26 +271,42 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 	}
 	d.Query = strings.TrimSpace(clipUTF8(q.Get("q"), 512))
 	d.View = q.Get("view")
-	if !prof.Private() && (d.View == "discover" || d.View == "updates") {
+	d.Category = q.Get("category")
+	d.categoryCounts = make(map[string]int)
+	d.Writable = !prof.Private()
+	// A bare library URL opens the bundled catalogue. Keep file imports
+	// and their follow-up actions in My apps, even on the bare URL.
+	if d.Writable && !ic.Action && d.View != "discover" && d.View != "updates" && p.cfg.TakeAppPackage != nil {
+		if path := p.cfg.TakeAppPackage(); path != "" {
+			reviewAppPackage(s, &d, path, nil)
+		}
+	}
+	if d.Writable && len(ic.View) == 0 && d.View == "" && d.Review == nil && d.Err == "" &&
+		(!ic.Action || strings.HasPrefix(q.Get("do"), "catalog-")) &&
+		p.cfg.AppCatalog != nil && p.cfg.AppCatalog.Bundled() {
+		d.View = "discover"
+	}
+	if d.Writable && (d.View == "discover" || d.View == "updates") {
 		d.Catalog = true
-		d.Writable = true
 		p.catalogPage(s, &d, q, ic.Action)
 		return renderWidgets(d)
 	}
 	if d.View != "recent" && d.View != "favorites" {
 		d.View = ""
 	}
-	d.Writable = !prof.Private()
 	d.CanPick = d.Writable && p.cfg.PickAppFile != nil
-	if d.Writable && !ic.Action && p.cfg.TakeAppPackage != nil {
-		if path := p.cfg.TakeAppPackage(); path != "" {
-			reviewAppPackage(s, &d, path, nil)
-		}
-	}
 	d.CanCreate = d.Writable && p.cfg.OpenAppEditor != nil
 	var just widgetid.ID
 	if ic.Action && d.Writable {
 		just = p.widgetsAction(s, q, &d)
+	}
+	categories := map[string]string{}
+	if d.Writable && p.cfg.AppCatalog != nil {
+		if catalog := p.cfg.AppCatalog.Current(); catalog != nil {
+			for _, entry := range catalog.Apps {
+				categories[entry.SigningID] = entry.Category
+			}
+		}
 	}
 	list := s.List()
 	d.HasApps = len(list) > 0
@@ -277,7 +317,14 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	for _, w := range list {
-		if (d.View == "favorites" && !w.Favorite) || (d.View == "recent" && w.LastOpened == 0) || !strings.Contains(strings.ToLower(w.Name), strings.ToLower(d.Query)) {
+		if (d.View == "favorites" && !w.Favorite) || (d.View == "recent" && w.LastOpened == 0) {
+			continue
+		}
+		var installed widgets.InstalledRelease
+		if w.Source == widgets.Imported {
+			installed, _ = s.InstalledRelease(w.ID)
+		}
+		if !d.includeCategory(categories[installed.SigningID]) || !strings.Contains(strings.ToLower(w.Name), strings.ToLower(d.Query)) {
 			continue
 		}
 		letter, _ := utf8.DecodeRuneInString(w.Name)
@@ -302,9 +349,7 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 		}
 		switch w.Source {
 		case widgets.Imported:
-			if installed, ok := s.InstalledRelease(w.ID); ok {
-				r.Release = installed.Release
-			}
+			r.Release = installed.Release
 			r.Source = i18n.T("internalpages_widgets.src_imported", "Imported")
 		case widgets.Library:
 			r.Source = i18n.T("internalpages_widgets.src_library", "From the Library")
@@ -491,7 +536,53 @@ func widgetErr(err error) string {
 	return i18n.T("internalpages_widgets.failed", "That did not work: {err}", "err", clipUTF8(strings.TrimPrefix(err.Error(), "widgets: "), 200))
 }
 
+type appCategory struct {
+	Label    string
+	Count    int
+	Selected bool
+	URL      htmltemplate.URL
+}
+
+func (d *wgPage) includeCategory(category string) bool {
+	if category == "" {
+		category = "other"
+	}
+	d.categoryCounts[""]++
+	d.categoryCounts[category]++
+	return d.Category == "" || d.Category == category
+}
+
+func (d wgPage) ViewURL(category string) htmltemplate.URL {
+	v := url.Values{}
+	if d.View != "" {
+		v.Set("view", d.View)
+	}
+	if d.Query != "" {
+		v.Set("q", d.Query)
+	}
+	if category != "" {
+		v.Set("category", category)
+	}
+	if len(v) == 0 {
+		return "about:apps?view=mine"
+	}
+	return htmltemplate.URL("about:apps?" + v.Encode())
+}
+
 func renderWidgets(d wgPage) string {
+	if d.Category != "" || len(d.categoryCounts) > 2 {
+		for _, item := range []struct{ key, label string }{
+			{"", i18n.T("library.cat_all", "All")},
+			{"creative", i18n.T("library.creative", "Creative")},
+			{"productivity", i18n.T("library.productivity", "Productivity")},
+			{"games", i18n.T("library.games", "Games")},
+			{"other", i18n.T("library.other", "Other")},
+		} {
+			if n := d.categoryCounts[item.key]; n > 0 || item.key == "" {
+				d.Categories = append(d.Categories, appCategory{item.label, n, item.key == d.Category, d.ViewURL(item.key)})
+			}
+		}
+	}
 	var buf bytes.Buffer
 	if err := widgetsTemplate.Execute(&buf, d); err != nil {
 		return errorPageHTML("about:apps", err)

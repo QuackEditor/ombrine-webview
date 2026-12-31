@@ -1,4 +1,10 @@
 {
+  "library.cat_all": {"en": "All", "es": "Todo"},
+  "library.creative": {"en": "Creative", "es": "Creatividad"},
+  "library.productivity": {"en": "Productivity", "es": "Productividad"},
+  "library.games": {"en": "Games", "es": "Juegos"},
+  "library.other": {"en": "Other", "es": "Otros"},
+  "library.categories": {"en": "Categories", "es": "Categorías"},
   "library.icon_path": {"en": "Icon image path (PNG or JPEG)", "es": "Ruta del icono (PNG o JPEG)"},
   "library.icon": {"en": "Set icon", "es": "Establecer icono"},
   "library.icon_error": {"en": "Choose a PNG or JPEG up to 4 MiB and 2048 pixels per side.", "es": "Elige una imagen PNG o JPEG de hasta 4 MiB y 2048 píxeles por lado."},

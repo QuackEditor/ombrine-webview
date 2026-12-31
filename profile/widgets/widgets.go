@@ -149,11 +149,12 @@ var (
 
 // Store keeps the widgets of one profile.
 type Store struct {
-	dir string // "" for a memory store
-	mu  sync.Mutex
-	ws  map[widgetid.ID]*Widget
-	kvs map[widgetid.ID]*kv.Store
-	now func() time.Time
+	firstUse sync.Mutex // serialize first launches from different tabs
+	dir      string     // "" for a memory store
+	mu       sync.Mutex
+	ws       map[widgetid.ID]*Widget
+	kvs      map[widgetid.ID]*kv.Store
+	now      func() time.Time
 	// closed is set by Close.
 	closed bool
 }

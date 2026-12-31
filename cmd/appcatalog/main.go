@@ -25,7 +25,7 @@ import (
 )
 
 type privateKeys struct{ RSA, ML []byte }
-type listing struct{ Slug, Publisher, Description string }
+type listing struct{ Slug, Publisher, Description, Category, Icon string }
 
 func main() {
 	key := flag.String("key", "", "private signing file outside the public directory")
@@ -121,7 +121,7 @@ func run(key string, initKeys bool, in, out, base string, seq uint64) error {
 			return fmt.Errorf("%s requires a valid signed package", a.Slug)
 		}
 		digest := updates.Digest(b)
-		c.Apps = append(c.Apps, appcatalog.Entry{Slug: a.Slug, Publisher: a.Publisher, Description: a.Description, Name: pkg.Name(), SigningID: pkg.SigningID(), Release: pkg.Release(), Digest: digest, Size: len(b)})
+		c.Apps = append(c.Apps, appcatalog.Entry{Slug: a.Slug, Category: a.Category, Icon: a.Icon, Publisher: a.Publisher, Description: a.Description, Name: pkg.Name(), SigningID: pkg.SigningID(), Release: pkg.Release(), Digest: digest, Size: len(b)})
 		if err = write(digest+".ombrine", b); err != nil {
 			return err
 		}

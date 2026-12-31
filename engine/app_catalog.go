@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"encoding/base64"
+	htmltemplate "html/template"
 	"net/url"
 	"strings"
 	"time"
@@ -16,11 +18,12 @@ type catalogCard struct {
 	Letter            string
 	Tint              int
 	Installed, Update bool
+	URL, Image        htmltemplate.URL
 }
 type catalogRequest struct {
-	entry        appcatalog.Entry
-	pkg          *widgets.Package
-	busy, failed bool
+	entry                appcatalog.Entry
+	pkg                  *widgets.Package
+	busy, failed, launch bool
 }
 
 func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action bool) {
@@ -29,15 +32,19 @@ func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action boo
 		return
 	}
 	d.Configured = true
+	d.Bundled = source.Bundled()
 	if action && p.cur != nil && p.cur.channelOK() && p.cur.ipage.name == "apps" {
 		ds := p.cur
 		req := ds.ipage.catalog
 		do := q.Get("do")
 		switch do {
-		case "catalog-refresh", "catalog-review":
+		case "catalog-refresh", "catalog-review", "catalog-launch":
+			if do == "catalog-launch" && (!source.Bundled() || d.View != "discover") {
+				return
+			}
 			if req == nil || !req.busy {
-				req = &catalogRequest{busy: true}
-				if do == "catalog-review" {
+				req = &catalogRequest{busy: true, launch: do == "catalog-launch"}
+				if do != "catalog-refresh" {
 					entry, ok := source.Lookup(q.Get("digest"))
 					if !ok {
 						d.Err = catalogError()
@@ -60,6 +67,22 @@ func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action boo
 					d.Err = catalogError()
 					break
 				}
+				if req.launch {
+					ds.ipage.catalog = nil
+					raw, _ := base64.StdEncoding.DecodeString(a.Icon)
+					icon, _ := decodeAppIcon(raw)
+					id, err := s.OpenBundled(req.pkg, icon)
+					if err != nil {
+						d.Err = widgetErr(err)
+						break
+					}
+					p.post("navigation", func() {
+						if p.cur == ds && ds.channelOK() {
+							p.navigate(navRequest{url: id.Origin() + "/", userTyped: true})
+						}
+					})
+					break
+				}
 				d.Review = &packageReview{Name: a.Name, Publisher: a.Publisher, Release: a.Release, Size: req.pkg.Size(), Digest: a.Digest, Updates: s.PackageUpdates(req.pkg)}
 			}
 		case "install", "update-package":
@@ -80,16 +103,22 @@ func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action boo
 		return
 	}
 	d.Ready = true
-	installed := s.InstalledReleases()
+	installed := s.InstalledCopies()
 	for i, a := range c.Apps {
 		versions := installed[a.SigningID]
 		card := catalogCard{Entry: a, Installed: len(versions) > 0, Letter: strings.ToUpper(string([]rune(a.Name)[0])), Tint: i % 6}
+		if a.Icon != "" {
+			card.Image = htmltemplate.URL("data:image/jpeg;base64," + a.Icon)
+		}
+		if len(versions) > 0 && d.View == "discover" {
+			card.URL = htmltemplate.URL(versions[0].ID.Origin() + "/")
+		}
 		for _, n := range versions {
-			if n < a.Release {
+			if n.Release < a.Release {
 				card.Update = true
 			}
 		}
-		if d.View == "updates" && !card.Update || !strings.Contains(strings.ToLower(a.Name+" "+a.Description+" "+a.Publisher), strings.ToLower(d.Query)) {
+		if d.View == "updates" && !card.Update || !d.includeCategory(a.Category) || !strings.Contains(strings.ToLower(a.Name+" "+a.Description+" "+a.Publisher), strings.ToLower(d.Query)) {
 			continue
 		}
 		d.Cards = append(d.Cards, card)

@@ -257,3 +257,58 @@ func TestPackageFormats(t *testing.T) {
 		t.Fatal("unsigned install offered update")
 	}
 }
+
+func TestOpenBundled(t *testing.T) {
+	source := OpenMemory()
+	defer source.Close()
+	app, err := source.Create("Example", Offline, nil, Made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageFor := func(body string) *Package {
+		t.Helper()
+		if _, err := source.Apply(app.ID, Change{Write: map[string][]byte{"index.html": []byte(body)}}); err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		if err := source.WritePackage(app.ID, &buf); err != nil {
+			t.Fatal(err)
+		}
+		pkg, err := ReadPackage(buf.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkg
+	}
+	s := OpenMemory()
+	defer s.Close()
+	first := packageFor("one")
+	icon := bytes.Repeat([]byte{255}, IconBytes)
+	id, err := s.OpenBundled(first, icon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Rename(id, "My copy"); err != nil {
+		t.Fatal(err)
+	}
+	next := packageFor("two")
+	got, err := s.OpenBundled(next, nil)
+	if err != nil || got != id || len(s.List()) != 1 {
+		t.Fatal("created another copy", got, err)
+	}
+	w, _ := s.Get(got)
+	data, err := s.ReadFile(got, "index.html")
+	if err != nil || string(data) != "one" || w.Name != "My copy" || !bytes.Equal(w.Icon, icon) {
+		t.Fatal("existing copy changed", err)
+	}
+	another, err := s.InstallPackage(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.MarkOpened(another.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.OpenBundled(first, nil); err != nil || got != another.ID {
+		t.Fatal("wrong copy", got, err)
+	}
+}

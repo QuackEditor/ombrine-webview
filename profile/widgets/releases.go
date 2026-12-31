@@ -2,12 +2,14 @@ package widgets
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"browser/internal/widgetid"
 )
@@ -114,6 +116,7 @@ type InstalledRelease struct {
 	ID                widgetid.ID
 	Name              string
 	Revision, Release int
+	SigningID         string
 }
 
 func (s *Store) InstalledRelease(id widgetid.ID) (InstalledRelease, bool) {
@@ -123,7 +126,7 @@ func (s *Store) InstalledRelease(id widgetid.ID) (InstalledRelease, bool) {
 	if err != nil {
 		return InstalledRelease{}, false
 	}
-	return InstalledRelease{id, s.ws[id].Name, n, r.Package.Release}, true
+	return InstalledRelease{id, s.ws[id].Name, n, r.Package.Release, fmt.Sprintf("%x", sha256.Sum256(r.Package.PublicKey))}, true
 }
 
 var ErrPackageMismatch = errors.New("widgets: incompatible or stale update")
@@ -167,7 +170,7 @@ func (s *Store) PackageUpdates(p *Package) []InstalledRelease {
 		s.mu.Lock()
 		n, r, err := s.importedLocked(w.ID)
 		if err == nil && p.updates(r) {
-			out = append(out, InstalledRelease{w.ID, s.ws[w.ID].Name, n, r.Package.Release})
+			out = append(out, InstalledRelease{w.ID, s.ws[w.ID].Name, n, r.Package.Release, fmt.Sprintf("%x", sha256.Sum256(r.Package.PublicKey))})
 		}
 		s.mu.Unlock()
 	}
@@ -207,20 +210,37 @@ func (p *Package) SigningID() string {
 	return fmt.Sprintf("%x", sha256.Sum256(p.header.PublicKey))
 }
 
-// InstalledReleases lists signed copies by signing key for catalogue comparisons.
-func (s *Store) InstalledReleases() map[string][]int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make(map[string][]int)
-	for id, w := range s.ws {
+// InstalledCopies indexes signed apps by release line, most recently
+// opened first. A renamed copy keeps its identity.
+func (s *Store) InstalledCopies() map[string][]InstalledRelease {
+	list := s.List()
+	slices.SortStableFunc(list, func(a, b Widget) int { return cmp.Compare(b.LastOpened, a.LastOpened) })
+	out := make(map[string][]InstalledRelease)
+	for _, w := range list {
 		if w.Source != Imported {
 			continue
 		}
-		_, r, err := s.importedLocked(id)
-		if err == nil {
-			key := fmt.Sprintf("%x", sha256.Sum256(r.Package.PublicKey))
-			out[key] = append(out[key], r.Package.Release)
+		if info, ok := s.InstalledRelease(w.ID); ok {
+			out[info.SigningID] = append(out[info.SigningID], info)
 		}
 	}
 	return out
+}
+
+// OpenBundled reuses the saved copy even if a newer release is available.
+// Updates always go through explicit review.
+func (s *Store) OpenBundled(pkg *Package, icon []byte) (widgetid.ID, error) {
+	if pkg == nil || pkg.Release() == 0 {
+		return "", ErrPackageMismatch
+	}
+	s.firstUse.Lock()
+	defer s.firstUse.Unlock()
+	if copies := s.InstalledCopies()[pkg.SigningID()]; len(copies) > 0 {
+		return copies[0].ID, nil
+	}
+	w, err := s.InstallPackage(pkg)
+	if err == nil && len(icon) == IconBytes {
+		_ = s.SetIcon(w.ID, icon)
+	}
+	return w.ID, err
 }

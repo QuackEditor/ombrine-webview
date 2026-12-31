@@ -237,6 +237,18 @@ func (b *Browser) openStartupTabs() {
 		b.newTab(p.HomePage)
 		return
 	}
+	// Bundled builds point at Discover on every launch. Reuse its
+	// restored tab instead of adding a new copy each time.
+	if opened > 0 && b.cfg.Home == "about:apps?view=discover" && b.cfg.AppCatalog != nil && b.cfg.AppCatalog.Bundled() {
+		for i := len(b.tabs) - 1; i >= 0; i-- {
+			if b.tabs[i].url == b.cfg.Home {
+				if i != b.active {
+					b.switchTab(i)
+				}
+				return
+			}
+		}
+	}
 	if b.cfg.Home != "" || opened == 0 {
 		if path := packageLaunchPath(b.cfg.Home); path != "" {
 			b.openPackageTab(path)

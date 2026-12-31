@@ -3,10 +3,14 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"syscall"
 
 	"browser/engine"
+	"browser/internal/appcatalog"
 	"browser/internal/gctune"
 	"browser/internal/iosenv"
 	"browser/netload"
@@ -115,13 +119,30 @@ func runIOSBrowser() {
 	applyPersonPosture(prof, profDir, prof.Private(), false)
 	initUILanguage(prof, true)
 
+	var catalog *appcatalog.Source
+	home := ""
+	if bundle := iosenv.BundleDir(); bundle != "" && !prof.Private() {
+		path := filepath.Join(bundle, "Catalog", "trust.json")
+		if _, err := os.Stat(path); err == nil {
+			catalog, err = appcatalog.OpenBundle(path, prof.Dir())
+			if err != nil {
+				warn("ios: bundled catalogue:", err)
+			} else {
+				home = "about:apps?view=discover"
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			warn("ios: catalogue path:", err)
+		}
+	}
 	cfg := ui.Config{
+		AppCatalog:      catalog,
+		Home:            home,
 		Width:           390,
 		Height:          844,
 		Scripting:       true,
 		Profile:         prof,
 		Private:         prof.Private(),
-		FirstRun:        !prof.Private(),
+		FirstRun:        !prof.Private() && catalog == nil,
 		RestoreGeometry: false,
 	}
 	if err := ui.Run(cfg); err != nil {
