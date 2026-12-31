@@ -298,15 +298,18 @@ cannot reach other tabs, other profiles or documents it does not host.
   shows the same error pages as one process: certificate, HTTPS-Only,
   secure DNS, blocked by a filter list or a threat list (category and
   list filled in by the browser). The address bar shows the failed URL
-  of the newest top-level navigation, from the browser's own record,
-  without a padlock.
+  of the newest top-level navigation the browser itself started (the
+  address bar, a bookmark, a restore, a history step), from its own
+  record, without a padlock; a page's failed navigation keeps the
+  committed URL.
 - Going past an interstitial ("Continue to HTTP site", "Continue
   anyway" on a blocked page) is a call (`KProceed`) the browser checks:
-  user activation in the tab, and its own record of that navigation's
-  failure (kind, URL, newest navigation, used once). The browser then
-  records the choice (the profile's HTTPS-Only exception, the blocker's
-  allowance) and navigates again with the authority the failed
-  navigation had.
+  its own record of that navigation's failure (kind, URL, newest
+  navigation, used once) and user input in the tab after it. Since the
+  tab draws the warning itself, the browser then asks in its own prompt
+  naming the site; only if the user confirms does it record the choice
+  (the profile's HTTPS-Only exception, the blocker's allowance) and
+  navigate again with the authority the failed navigation had.
 - A restored session history (session restore, reopened closed tab)
   goes to the tab (`KRestore`): web entries only, the current one loads
   with a navigation token, back and forward offer the others. An
