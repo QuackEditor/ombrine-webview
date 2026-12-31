@@ -20,7 +20,8 @@ type VideoLayerCandidate struct {
 	Clip       image.Rectangle // intersection of content box, ancestor clips and viewport in device px
 	Visible    bool            // !Clip.Empty() && Dst non-empty
 	InViewport bool            // moves with viewport (fixed/sticky) rather than scrolling layer 0
-	ClipFixed  bool            // an ancestor clip is viewport-dependent
+	ScrollClip image.Rectangle // content and scrolling clips before viewport clipping
+	FixedClip  image.Rectangle // viewport and viewport-dependent ancestor clips
 	Eligible   bool            // passes all CSS/geometry eligibility checks
 	Reason     string          // non-empty diagnostic reason when !Eligible
 }
@@ -66,7 +67,6 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			item:       i,
 			Node:       b.Node,
 			InViewport: spViewportDependent(it.sp),
-			ClipFixed:  clipViewportDependent(it.clip),
 		}
 		if !visible(b) {
 			cand.Reason = "visibility-hidden"
@@ -107,7 +107,9 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			out = append(out, cand)
 			continue
 		}
-		clipDev := contentDev.Intersect(vpRect)
+		// Intersect only clips that move together. The compositor must
+		// be able to reveal content outside the current viewport.
+		scrollClip, fixedClip := contentDev, vpRect
 		clipReason := ""
 		for c, n := it.clip, 0; c != nil; c, n = c.parent, n+1 {
 			if n > 256 {
@@ -129,7 +131,11 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 				clipReason = "clip-non-finite"
 				break
 			}
-			clipDev = clipDev.Intersect(r)
+			if spViewportDependent(c.sp) {
+				fixedClip = fixedClip.Intersect(r)
+			} else {
+				scrollClip = scrollClip.Intersect(r)
+			}
 		}
 		if clipReason != "" {
 			cand.Reason = clipReason
@@ -137,7 +143,9 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			continue
 		}
 		cand.Dst = snapDeviceRect(dstDev)
-		cand.Clip = snapDeviceRect(clipDev).Intersect(image.Rect(0, 0, devW, devH))
+		cand.ScrollClip = snapDeviceRect(scrollClip)
+		cand.FixedClip = snapDeviceRect(fixedClip)
+		cand.Clip = cand.ScrollClip.Intersect(cand.FixedClip)
 		cand.Visible = !cand.Clip.Empty() && !cand.Dst.Empty()
 		cand.Eligible = true
 		out = append(out, cand)

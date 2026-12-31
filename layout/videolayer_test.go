@@ -253,3 +253,20 @@ func TestVideoLayerBackdropControls(t *testing.T) {
 		})
 	}
 }
+
+func TestVideoLayerScrollClipMatchesFreshLayout(t *testing.T) {
+	res := &hwVideoRes{w: 200, h: 100}
+	_, tr := layoutVideoTest(t, `<body style="margin:0;height:900px">
+        <div style="margin-top:310px;overflow:hidden;width:180px;height:80px;border-radius:12px">
+        <video style="display:block;width:200px;height:100px"></video></div></body>`, res)
+	before := tr.VideoLayerCandidates(1, 0, 0, 400, 300)[0]
+	if before.Visible || before.ScrollClip != image.Rect(0, 310, 180, 390) || before.FixedClip != image.Rect(0, 0, 400, 300) {
+		t.Fatalf("unexpected offscreen geometry %+v", before)
+	}
+	for _, sy := range []int{60, 120, 350} {
+		after := tr.VideoLayerCandidates(1, 0, float64(sy), 400, 300)[0]
+		if got := before.ScrollClip.Sub(image.Pt(0, sy)).Intersect(before.FixedClip); got != after.Clip {
+			t.Errorf("scroll %d: shifted clip %v, fresh clip %v", sy, got, after.Clip)
+		}
+	}
+}

@@ -26,9 +26,10 @@ type VideoLayer = platform.VideoLayer
 // the viewport layer.
 type compVideoLayer struct {
 	layer      VideoLayer
-	inViewport bool // fixed/sticky: stays put during root scroll
-	clipFixed  bool // ancestor clip stays put during root scroll
-	active     bool // hardware frame active: punch hole in dst before viewport layer
+	inViewport bool            // fixed/sticky: stays put during root scroll
+	scrollClip image.Rectangle // moves with the video before viewport clipping
+	fixedClip  image.Rectangle // includes the viewport
+	active     bool            // hardware frame active: punch hole in dst before viewport layer
 	hole       image.Rectangle
 }
 
@@ -199,7 +200,8 @@ func (p *Page) updateVideoLayers(ds *docState, tree *layout.Tree) {
 		comm = append(comm, compVideoLayer{
 			layer:      layer,
 			inViewport: pk.c.InViewport,
-			clipFixed:  pk.c.ClipFixed,
+			scrollClip: pk.c.ScrollClip,
+			fixedClip:  pk.c.FixedClip,
 			active:     active,
 			hole:       pk.c.Dst.Intersect(pk.c.Clip),
 		})
@@ -249,16 +251,12 @@ func (c *compCommit) shiftedVideoLayers(y float64) []VideoLayer {
 		return nil
 	}
 	dy := -int(math.Round((y - c.paintY) * c.dpr))
-	vp := image.Rect(0, 0, c.w, c.h)
 	out := make([]VideoLayer, len(c.vlayers))
 	for i, cv := range c.vlayers {
 		l := cv.layer
 		if !cv.inViewport {
 			l.Dst = l.Dst.Add(image.Pt(0, dy))
-			if !cv.clipFixed {
-				l.Clip = l.Clip.Add(image.Pt(0, dy))
-			}
-			l.Clip = l.Clip.Intersect(vp)
+			l.Clip = cv.scrollClip.Add(image.Pt(0, dy)).Intersect(cv.fixedClip)
 			l.Visible = !l.Clip.Empty() && !l.Dst.Empty()
 		}
 		out[i] = l

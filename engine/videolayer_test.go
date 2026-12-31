@@ -299,3 +299,31 @@ func TestHardwareVideoLayerLifecycleAndFallbacks(t *testing.T) {
 		t.Errorf("after navigation away, got %d layers, want 0", len(ls))
 	}
 }
+
+func TestShiftedVideoLayersRevealClippedContent(t *testing.T) {
+	vp := image.Rect(0, 0, 400, 300)
+	for _, tc := range []struct {
+		name        string
+		top, scroll int
+		fixed, want image.Rectangle
+	}{
+		{"partially visible", 250, 60, vp, image.Rect(0, 190, 200, 290)},
+		{"enters from below", 310, 60, vp, image.Rect(0, 250, 200, 300)},
+		{"enters from above", -110, -60, vp, image.Rect(0, 0, 200, 50)},
+		{"fixed ancestor", 250, 60, image.Rect(0, 200, 400, 270), image.Rect(0, 200, 200, 270)},
+		{"leaves viewport", 50, 160, vp, image.Rectangle{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dst := image.Rect(0, tc.top, 200, tc.top+100)
+			clip := dst.Intersect(tc.fixed)
+			c := compCommit{w: 400, h: 300, dpr: 1, paintY: 100, vlayers: []compVideoLayer{{
+				layer:      VideoLayer{ID: 1, Dst: dst, Clip: clip, Visible: !clip.Empty()},
+				scrollClip: dst, fixedClip: tc.fixed,
+			}}}
+			got := c.shiftedVideoLayers(100 + float64(tc.scroll))[0]
+			if got.Clip != tc.want || got.Visible != (!tc.want.Empty()) || got.Dst != dst.Sub(image.Pt(0, tc.scroll)) {
+				t.Fatalf("shifted layer %+v, want clip %v", got, tc.want)
+			}
+		})
+	}
+}
