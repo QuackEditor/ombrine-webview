@@ -103,6 +103,9 @@ type Tree struct {
 	// between frames) are skipped, so their next tree keeps the cache.
 	oldStyleHashes [2]map[*css.ComputedStyle]uint64
 	nonce          uint64
+	// svgStyleHashes: svgStyleHash's memo, carried to the next tree of
+	// the lineage as oldSVGStyleHashes (read only) like styleHashes
+	svgStyleHashes, oldSVGStyleHashes map[*css.ComputedStyle]uint64
 
 	textMaps map[*Box]*textMap // text offset maps (selection queries)
 	order    map[*dom.Node]int // DOM preorder index (selection queries)
@@ -272,6 +275,11 @@ func layoutWith(doc *dom.Document, r *style.Resolver, res resource.Provider, vp 
 			t.oldStyleHashes = prev.oldStyleHashes
 		} else {
 			t.oldStyleHashes = [2]map[*css.ComputedStyle]uint64{prev.styleHashes, prev.oldStyleHashes[0]}
+		}
+		if len(prev.svgStyleHashes) == 0 {
+			t.oldSVGStyleHashes = prev.oldSVGStyleHashes
+		} else {
+			t.oldSVGStyleHashes = prev.svgStyleHashes
 		}
 		if prev.reusable(doc, r, res, vp) {
 			t.old, t.oldIdx, t.oldEpoch, t.oldUnrec = prev.Root, prev.boxOf, prev.epoch, prev.unrec

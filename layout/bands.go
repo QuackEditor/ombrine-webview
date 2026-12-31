@@ -1524,7 +1524,7 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 							}
 						}
 					}
-					h.wu(identity(cs))
+					h.wu(t.svgStyleHash(cs))
 				}
 			case dom.TextNode, dom.CDATASectionNode:
 				h.ws(n.Data)
@@ -2013,7 +2013,44 @@ var geometryOnly = map[string]bool{
 var (
 	stylePlanOnce sync.Once
 	stylePlanIdx  [][]int
+	geoPlanIdx    [][]int // the geometryOnly fields (svgStyleHash)
 )
+
+// svgStyleHash is a hash of all of computed style cs that painting an SVG
+// element may read: styleHash with the fields it leaves to box geometry
+// (SVG content has no boxes: display, width and height, font sizes, ...).
+// svgSig hashes the styles of an inline SVG's elements by value, not by
+// pointer: styles computed again with the same values (below a running
+// animation, whose overlay clones the animated element's style every
+// frame and its descendants inherit from the clone) used to repaint
+// every icon after every layout.
+func (t *Tree) svgStyleHash(cs *css.ComputedStyle) uint64 {
+	if cs == nil {
+		return 0
+	}
+	if v, ok := t.svgStyleHashes[cs]; ok {
+		return v
+	}
+	if t.svgStyleHashes == nil {
+		t.svgStyleHashes = map[*css.ComputedStyle]uint64{}
+	}
+	if v, ok := t.oldSVGStyleHashes[cs]; ok {
+		t.svgStyleHashes[cs] = v // (styles are immutable)
+		return v
+	}
+	var h hasher
+	h.reset()
+	h.wu(t.styleHash(cs))
+	stylePlan()
+	v0 := reflect.ValueOf(cs).Elem()
+	for _, path := range geoPlanIdx {
+		hashReflect(&h, planField(v0, path), 2)
+	}
+	h.unhashable()
+	v := h.Sum64()
+	t.svgStyleHashes[cs] = v
+	return v
+}
 
 // stylePlan returns the index paths (group, field; or group, sub-group,
 // field for the groups ResetStyle holds by pointer) of the ComputedStyle
@@ -2033,12 +2070,16 @@ func stylePlan() [][]int {
 					for k := 0; k < st.NumField(); k++ {
 						if !geometryOnly[st.Field(k).Name] {
 							stylePlanIdx = append(stylePlanIdx, []int{g, f, k})
+						} else {
+							geoPlanIdx = append(geoPlanIdx, []int{g, f, k})
 						}
 					}
 					continue
 				}
 				if !geometryOnly[gt.Field(f).Name] {
 					stylePlanIdx = append(stylePlanIdx, []int{g, f})
+				} else {
+					geoPlanIdx = append(geoPlanIdx, []int{g, f})
 				}
 			}
 		}

@@ -119,3 +119,40 @@ func TestSVGDocRef(t *testing.T) {
 		}
 	}
 }
+
+// TestSVGSigStylesByValue checks that inline SVG signatures hash the
+// styles of the SVG's elements by value: a page that renders an icon
+// again with identical new nodes (YouTube does, every few frames) gives
+// them new style objects with the same values; the icon must keep its
+// pixels.
+func TestSVGSigStylesByValue(t *testing.T) {
+	vp := Viewport{W: 400, H: 300, DPR: 1}
+	doc := html.ParseString(svgSpritePage, html.ParseOptions{})
+	r := style.NewResolver(doc)
+	r.SetMedia(css.MediaEnv{Width: vp.W, Height: vp.H, DPR: 1})
+	doc.AddObserver(r.NoteMutation)
+	tr := Layout(doc, r, resource.Null{}, vp)
+	cur := tr
+	doc.AddObserver(func(rec dom.MutationRecord) { cur.NoteMutation(rec) })
+	sigs := func(tr *Tree) []uint64 {
+		var out []uint64
+		for _, v := range tr.VolatileItems() {
+			out = append(out, v.Sig)
+		}
+		return out
+	}
+	c := doc.GetElementByID("c")
+	pl := c.FirstChild
+	before, s0 := r.Style(pl), sigs(tr)
+	npl := pl.Clone(true)
+	if err := c.ReplaceChild(npl, pl); err != nil {
+		t.Fatal(err)
+	}
+	ntr := Relayout(tr, doc, r, resource.Null{}, vp)
+	if r.Style(npl) == before {
+		t.Fatal("the new polyline shares the old style object: the test does not exercise new styles")
+	}
+	if s1 := sigs(ntr); !reflect.DeepEqual(s0, s1) {
+		t.Errorf("signatures changed with equal content: %v -> %v", s0, s1)
+	}
+}
