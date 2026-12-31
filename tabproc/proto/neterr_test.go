@@ -68,3 +68,16 @@ func TestNetErrorRoundTrip(t *testing.T) {
 		t.Error("HTTPS-Only failure of a non-http URL")
 	}
 }
+
+func TestDisplayRoundTrip(t *testing.T) {
+	d := Display{PrefersDark: true, SmoothScroll: true, DisplayScale: 2, FontScale: 1.25, ForcedColors: true, Contrast: "more", Palette: make([]uint32, PaletteLen)}
+	got, err := DecodeDisplay(d.Encode())
+	if err != nil || !got.PrefersDark || got.DisplayScale != 2 || got.Contrast != "more" || len(got.Palette) != PaletteLen {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, bad := range []Display{{Contrast: "loud"}, {FontScale: 100}, {DisplayScale: -1}} {
+		if _, err := DecodeDisplay(bad.Encode()); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}

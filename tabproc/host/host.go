@@ -82,6 +82,9 @@ type Options struct {
 	// u over http, from HTTPS-Only's interstitial (interstitial.go checks
 	// the request first).
 	AllowInsecureHTTP func(u *url.URL)
+	// Display: the display and accessibility preferences the tab starts
+	// with (SetDisplay changes them).
+	Display proto.Display
 	// ConfirmProceed asks the user, in the browser's own prompt, to go
 	// past an interstitial (HTTPS-Only, a block page, a threat warning);
 	// it may block until answered. nil: never (interstitial.go).
@@ -365,7 +368,7 @@ func Start(o Options) (*Tab, error) {
 		}()
 	}
 	in := proto.Init{Widget: string(o.Widget), Online: info.Online, Servers: strings.Join(info.Servers, "\n"), W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
-		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI}
+		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI, Display: o.Display}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)

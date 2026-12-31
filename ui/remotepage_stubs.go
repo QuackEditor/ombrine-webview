@@ -78,16 +78,6 @@ func (p *remotePage) SetCaretBrowsing(on bool) {}
 
 func (p *remotePage) SetDesktopSite(on bool) {}
 
-func (p *remotePage) SetDisplayScale(scale float64) {}
-
-func (p *remotePage) SetForcedDark(on bool) {}
-
-func (p *remotePage) SetMediaPrefs(m engine.MediaPrefs) {}
-
-func (p *remotePage) SetPrefersDark(dark bool) {}
-
-func (p *remotePage) SetSmoothScroll(on bool) {}
-
 func (p *remotePage) ShowsPDFViewer() (r0 bool) { return }
 
 func (p *remotePage) StopOutOfMemory() {}

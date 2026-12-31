@@ -21,8 +21,9 @@ func TestRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := Init{W: 640, H: 480, DPR: 2, Scripting: true, Layout: l, MaxTouchPoints: 10, MobileViewport: true, PhoneUI: true}
-	if got, err := DecodeInit(in.Encode(), shm); err != nil || got != in {
+	in := Init{W: 640, H: 480, DPR: 2, Scripting: true, Layout: l, MaxTouchPoints: 10, MobileViewport: true, PhoneUI: true,
+		Display: Display{PrefersDark: true, Contrast: "more"}}
+	if got, err := DecodeInit(in.Encode(), shm); err != nil || !reflect.DeepEqual(got, in) {
 		t.Fatalf("init: %+v %v", got, err)
 	}
 	if _, err := DecodeInit(in.Encode(), 1<<20); err == nil {

@@ -92,6 +92,7 @@ type remotePage struct {
 	shownURL string
 	shownSec engine.PageSecurity   // with shownURL: a reload's certificate error must drop the padlock
 	hist     []engine.SessionEntry // the tab's session history as last reported (remotepage_hist.go)
+	disp     proto.Display         // display preferences (remotepage_display.go)
 	histCur  int
 	visible  bool
 	closed   bool
@@ -143,6 +144,7 @@ func newRemotePage(cfg engine.Config, names, muted bool) (*remotePage, error) {
 
 func newBoundRemotePage(cfg engine.Config, names, muted bool, id widgetid.ID) (*remotePage, error) {
 	p := &remotePage{widget: id, cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
+	p.disp = displayOf(cfg) // remotepage_display.go
 	if p.zoom == 0 {
 		p.zoom = 1
 	}
@@ -189,6 +191,7 @@ func (p *remotePage) start() error {
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
 		ConfirmProceed: p.confirmProceed, // proceed.go
+		Display:        p.display(),      // remotepage_display.go
 		Clipboard:      p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,

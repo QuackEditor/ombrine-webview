@@ -83,6 +83,7 @@ const (
 	KProceed               // call (tab to parent): Proceed; empty reply if the browser let the navigation through (neterr.go)
 	KRestore               // notify (parent to tab): Restore, a restored session history (restore.go)
 	KSessionHistory        // call (parent to tab): empty; reply Restore (Token 0), the tab's session history (restore.go)
+	KDisplay               // notify (parent to tab): Display, changed display preferences (display.go)
 )
 
 // Command ops (KCommand).
@@ -249,6 +250,8 @@ type Init struct {
 	// MobileViewport, PhoneUI: engine.Config's (touch screens: the
 	// mobile layout viewport and pinch zoom; the phone chrome).
 	MobileViewport, PhoneUI bool
+	// Display: the display and accessibility preferences (display.go).
+	Display Display
 }
 
 // MaxZone bounds a time zone name.
@@ -271,6 +274,7 @@ func (m Init) Encode() []byte {
 	w.Str(m.Widget)
 	w.Bool(m.Online)
 	w.Str(m.Servers)
+	m.Display.encode(&w)
 	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
 }
@@ -281,8 +285,10 @@ func DecodeInit(b []byte, shm int64) (Init, error) {
 	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone), MaxTouchPoints: int(r.U8())}
 	m.MobileViewport, m.PhoneUI = r.Bool(), r.Bool()
 	m.Widget, m.Online, m.Servers = r.Str(33), r.Bool(), r.Str(8*270)
+	d, dok := decodeDisplay(r)
+	m.Display = d
 	l, err := frames.DecodeLayout(r, shm)
-	if err != nil || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H || m.MaxTouchPoints > platform.MaxTouchPoints {
+	if err != nil || !dok || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H || m.MaxTouchPoints > platform.MaxTouchPoints {
 		return Init{}, ErrBad
 	}
 	m.Layout = l

@@ -181,6 +181,14 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			}
 			p.RestoreHistoryAt(es, rs.Current, rs.ScrollX, rs.ScrollY)
 		}
+	case proto.KDisplay:
+		d, err := proto.DecodeDisplay(m.Payload)
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if err == nil && p != nil {
+			applyDisplay(p, d)
+		}
 	case proto.KSessionHistory:
 		t.mu.Lock()
 		p := t.page
@@ -388,7 +396,9 @@ func (t *tab) start(in proto.Init) error {
 	}
 	t.page = engine.NewPage(engine.Config{WidgetStorage: area, WidgetDatabase: db,
 		Width: in.W, Height: in.H, DPR: in.DPR,
-		Loader: loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
+		PrefersDark: in.Display.PrefersDark, ForcedDark: in.Display.ForcedDark, MediaPrefs: mediaPrefs(in.Display), // display.go
+		DisplayScale: in.Display.DisplayScale,
+		Loader:       loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
 		MobileViewport: in.MobileViewport, PhoneUI: in.PhoneUI,
 		Fonts: fonts, // files.go: nil but in the Android sandbox
 		OnPointerLock: func(on bool, origin string) {
@@ -444,6 +454,9 @@ func (t *tab) start(in proto.Init) error {
 		OnNewTab:            t.openTab,
 		Downloads:           download.NewManager(download.Config{Forward: t.download}),
 	})
+	if !in.Display.SmoothScroll {
+		t.page.SetSmoothScroll(false) // the profile's preference (no profile here)
+	}
 	return nil
 }
 
