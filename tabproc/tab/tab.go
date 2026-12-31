@@ -197,25 +197,18 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			r.Error("no page")
 			return
 		}
-		got := make(chan []byte, 1)
+		// answered from the page's loop: the one mux worker goes on
 		p.SessionHistory(func(es []engine.SessionEntry, cur int) {
 			rs := proto.Restore{Current: cur}
 			for _, e := range es {
 				rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title})
 			}
-			got <- rs.Encode()
-		})
-		select {
-		case b := <-got:
-			if b == nil {
+			if b := rs.Encode(); b != nil {
+				r.Reply(proto.KSessionHistory, b)
+			} else {
 				r.Error("no history")
-				return
 			}
-			r.Reply(proto.KSessionHistory, b)
-		case <-time.After(5 * time.Second):
-			r.Error("busy")
-		case <-r.Canceled():
-		}
+		})
 	case proto.KInput:
 		t.mu.Lock()
 		p := t.page

@@ -185,14 +185,15 @@ func (p *remotePage) start() error {
 	p.startGen++
 	gen := p.startGen
 	p.mu.Unlock()
-	p.audibleReset() // whatever an earlier process reported
+	p.audibleReset()    // whatever an earlier process reported
+	disp := p.display() // remotepage_display.go
 	t, err := host.Start(host.Options{Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
 		ConfirmProceed: p.confirmProceed, // proceed.go
 		OnChooseFiles:  p.chooseFiles,    // remotepage_files.go
-		Display:        p.display(),      // remotepage_display.go
+		Display:        disp,
 		Clipboard:      p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,
@@ -225,6 +226,9 @@ func (p *remotePage) start() error {
 		return nil
 	}
 	p.tab, p.crashed, p.st, p.tabGen = t, nil, proto.State{}, gen
+	if d := p.disp; !equalDisplay(d, disp) {
+		go t.SetDisplay(d) // changed while the process started
+	}
 	visible := p.visible
 	early := p.early
 	if early != nil && early.gen == gen {

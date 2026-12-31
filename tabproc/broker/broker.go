@@ -254,8 +254,13 @@ type Net struct {
 	// The top-level URLs this tab committed (without fragments, newest
 	// last), and until when the user's last back, forward or reload
 	// lets one of them be fetched as the browser's navigation.
-	visited   []string
-	histUntil time.Time
+	visited []string
+	// histOrigins: origins of the top-level documents the tab committed
+	// with their own (not opaque) origin, newest last, at most
+	// maxVisited: a session history entry the tab reports may name any
+	// URL of these (VisitedOrigin).
+	histOrigins []string
+	histUntil   time.Time
 	// sourceView: the URLs (requested, final) of the top-level source
 	// view on screen, whose reload stays a source view.
 	sourceView []string
@@ -487,24 +492,40 @@ func (n *Net) visit(u *url.URL) {
 	}
 }
 
-// VisitedOrigin reports whether u has the origin of a top-level URL the
-// tab committed (or the browser restored in it): a session history entry
-// the tab reports is kept only then, since restoring it later loads it as
-// the browser's navigation. A page's pushState stays on its own origin,
-// whose authority the tab had anyway.
+// VisitedOrigin reports whether the tab may name u in the session
+// history it reports: a URL it committed or the browser restored in it
+// (exactly), or any URL of an origin it committed a top-level document of
+// with that origin (a page's pushState stays on its own origin, whose
+// authority the tab had). Restoring the list later loads its entries as
+// the browser's navigations, so an opaque document (CSP sandbox,
+// view-source, a book) or a restored entry vouches for its own URL only.
 func (n *Net) VisitedOrigin(u *url.URL) bool {
 	if u == nil || u.Host == "" {
 		return false
 	}
-	o := strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+	o := origin.FromURL(u)
+	if o.IsOpaque() {
+		return false
+	}
+	s, os := withoutFragment(u), o.String()
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for _, v := range n.visited {
-		if vu, err := url.Parse(v); err == nil && strings.ToLower(vu.Scheme)+"://"+strings.ToLower(vu.Host) == o {
-			return true
-		}
+	return slices.Contains(n.visited, s) || slices.Contains(n.histOrigins, os)
+}
+
+// visitOrigin records the origin of a top-level document committed with
+// its own origin; n.mu is held.
+func (n *Net) visitOrigin(u *url.URL) {
+	o := origin.FromURL(u)
+	if o.IsOpaque() {
+		return
 	}
-	return false
+	s := o.String()
+	n.histOrigins = slices.DeleteFunc(n.histOrigins, func(v string) bool { return v == s })
+	n.histOrigins = append(n.histOrigins, s)
+	if len(n.histOrigins) > maxVisited {
+		n.histOrigins = slices.Delete(n.histOrigins, 0, len(n.histOrigins)-maxVisited)
+	}
 }
 
 // Restored records the URLs of a session history the browser restores in
@@ -953,6 +974,9 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 				id, e = n.Docs.replaceAll(v)
 				clear(n.tokens) // a new page: no earlier navigation is pending
 				n.visit(resp.URL)
+				if v.Origin != "" && !v.Sandbox && !viewSource {
+					n.visitOrigin(resp.URL)
+				}
 				n.sourceView = nil
 				if viewSource {
 					n.sourceView = []string{withoutFragment(q.URL), withoutFragment(resp.URL)}

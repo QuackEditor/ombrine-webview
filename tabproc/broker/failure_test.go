@@ -1,7 +1,10 @@
 package broker
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 
@@ -65,16 +68,62 @@ func TestVisitedOrigin(t *testing.T) {
 	n := &Net{navChanged: make(chan struct{})}
 	a, _ := url.Parse("https://Bank.example/home")
 	n.visit(a)
+	n.visitOrigin(a)
+	// an opaque document's or a restored entry's URL vouches for itself
+	op, _ := url.Parse("https://sandboxed.example/page")
+	n.Restored([]*url.URL{op})
 	for s, want := range map[string]bool{
-		"https://bank.example/pushed?x": true,
-		"http://bank.example/":          false,
-		"https://bank.example:8443/":    false,
-		"https://evil.example/":         false,
-		"https://sub.bank.example/":     false,
+		"https://bank.example/pushed?x":    true,
+		"https://sandboxed.example/page#f": true,
+		"https://sandboxed.example/other":  false,
+		"http://bank.example/":             false,
+		"https://bank.example:8443/":       false,
+		"https://evil.example/":            false,
+		"https://sub.bank.example/":        false,
 	} {
 		u, _ := url.Parse(s)
 		if got := n.VisitedOrigin(u); got != want {
 			t.Errorf("%s: %v, want %v", s, got, want)
 		}
+	}
+}
+
+// An opaque top-level document (CSP sandbox) vouches for its own URL in
+// the session history the tab reports, never for other paths of its host
+// (restored later, they would load as the browser's navigations).
+func TestOpaqueDocumentHistoryOrigin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/public" {
+			w.Header().Set("Content-Security-Policy", "sandbox")
+		}
+		w.Write([]byte("page"))
+	}))
+	defer srv.Close()
+	n := NewNet(NewDocs(), &netload.Loader{})
+	nav := func(path string) Doc {
+		t.Helper()
+		u, _ := url.Parse(srv.URL + path)
+		resp, stream, err := n.Do(context.Background(), NetRequest{URL: u.String(), Dest: netload.DestDocument, Mode: "navigate", Credentials: "include", NavToken: n.IssueNavToken(u)})
+		if stream != nil {
+			stream.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, _ := n.Docs.Get(DocID(resp.Client))
+		return d
+	}
+	if d := nav("/public"); d.Origin != "" || !d.Sandbox {
+		t.Fatalf("not opaque: %+v", d)
+	}
+	own, _ := url.Parse(srv.URL + "/public")
+	forged, _ := url.Parse(srv.URL + "/account/delete?confirm=yes")
+	if !n.VisitedOrigin(own) || n.VisitedOrigin(forged) {
+		t.Fatal("an opaque document vouched for its origin")
+	}
+	nav("/home") // with its own origin: the origin's other URLs too
+	if !n.VisitedOrigin(forged) {
+		t.Fatal("a committed origin's URL refused")
 	}
 }

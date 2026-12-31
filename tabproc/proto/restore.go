@@ -42,11 +42,7 @@ func (r Restore) Encode() []byte {
 		w.U32(uint32(len(es)))
 		for _, e := range es {
 			w.Str(e.URL)
-			t := e.Title
-			if len(t) > maxRestoreTitle {
-				t = t[:maxRestoreTitle]
-			}
-			w.Str(t)
+			w.Str(clip(e.Title, maxRestoreTitle))
 		}
 		w.U32(uint32(cur))
 		w.U64(r.Token)
@@ -81,7 +77,7 @@ func DecodeRestore(b []byte) (Restore, error) {
 	r.Current = int(rd.U32())
 	r.Token = rd.U64()
 	r.ScrollX, r.ScrollY = rd.F64(), rd.F64()
-	if rd.Done() != nil || r.Current >= n {
+	if rd.Done() != nil || r.Current < 0 || r.Current >= n {
 		return Restore{}, ErrBad
 	}
 	return r, nil
