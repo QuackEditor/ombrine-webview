@@ -36,6 +36,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Touch scrolling no longer jumps at the start of a drag: the page
+  follows the finger from where it leaves the 8 dp tap area, as in
+  Chromium, instead of catching up on the whole tap area at once.
+  Contributed by [@drewwells](https://github.com/drewwells) in
+  [#39](https://github.com/ombrine/ombrine/pull/39).
 - The warning for risky downloads says they can harm your "device", not
   your "computer".
 
