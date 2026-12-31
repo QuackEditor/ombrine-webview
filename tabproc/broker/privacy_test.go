@@ -74,3 +74,35 @@ func TestPrivacyBrokerPerTabCounts(t *testing.T) {
 		t.Fatalf("counts %d/%d ids %d/%d", na, nb, ia, ib)
 	}
 }
+
+// A page cannot fetch a script its tier refuses by claiming a frame.
+func TestPrivacyBrokerFrameScriptRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/script" {
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write([]byte("globalThis.x=1"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<title>top</title>"))
+	}))
+	defer srv.Close()
+	n := NewNet(nil, netload.NewLoader())
+	n.SiteJSTier = func(*url.URL) profile.JSTier { return profile.JSBlocked }
+	u, _ := url.Parse(srv.URL)
+	_, s, err := n.Do(context.Background(), NetRequest{URL: srv.URL, NavToken: n.IssueNavToken(u), Dest: netload.DestDocument, Mode: "navigate", Credentials: "omit"})
+	if s != nil {
+		s.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := n.Docs.Top()
+	_, s, err = n.Do(context.Background(), NetRequest{Client: d.ID, FrameParent: d.ID, URL: srv.URL + "/script", Dest: netload.DestIframe, Mode: "navigate", Credentials: "omit"})
+	if s != nil {
+		s.Close()
+	}
+	if err == nil {
+		t.Fatal("a frame navigation fetched a blocked script")
+	}
+}

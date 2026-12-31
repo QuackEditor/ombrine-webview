@@ -47,6 +47,21 @@ func (n *Net) ScriptAllowed(d Doc, target *url.URL, dest netload.Destination) bo
 	return true
 }
 
+// navScriptRefused reports a JavaScript response to a page's frame or
+// document navigation that the tier of the document it would join (its
+// parent's page, or its own site at top level) refuses.
+func (n *Net) navScriptRefused(r NetRequest, resp *netload.Response) bool {
+	mime, _ := netload.ParseMIMEType(resp.ContentType)
+	if !mime.IsJavaScript() && !resp.MIMEType.IsJavaScript() {
+		return false
+	}
+	if r.Dest == netload.DestIframe {
+		parent, ok := n.Docs.Get(r.FrameParent)
+		return !ok || !n.ScriptAllowed(parent, resp.URL, netload.DestScript)
+	}
+	return n.Tier(resp.URL) == profile.JSBlocked
+}
+
 // Rules never accepts an arbitrary host: it must name a live document in this
 // broker. Its ancestors, flags and top-level setting come from browser records.
 func (n *Net) Rules(raw string) (*contentblock.DocumentRules, error) { return n.RulesFor(raw, "") }

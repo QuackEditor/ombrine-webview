@@ -590,10 +590,12 @@ func siteKey(o origin.Origin) string {
 		return "opaque:" + o.Key()
 	}
 	h := strings.ToLower(o.Host())
-	if net.ParseIP(strings.Trim(h, "[]")) == nil {
+	if ip := strings.Trim(h, "[]"); net.ParseIP(ip) == nil {
 		if d, err := publicsuffix.EffectiveTLDPlusOne(h); err == nil {
 			h = d
 		}
+	} else if strings.Contains(ip, ":") {
+		h = "[" + ip + "]" // as profile.SiteOf, which the broker uses
 	}
 	return o.Scheme() + "://" + h
 }

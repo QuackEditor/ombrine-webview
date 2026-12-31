@@ -1141,7 +1141,7 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 	}
 	resp, body, err := t.net.Do(ctx, q)
 	if err == nil {
-		t.credentialSubmission(q, from, hasFrom)
+		t.credentialSubmission(q, from, hasFrom, resp)
 	}
 	if err == nil && (q.Dest == netload.DestDocument || q.Dest == netload.DestIframe) && broker.DownloadResponse(resp, q.Dest == netload.DestDocument) {
 		handed = true

@@ -120,6 +120,16 @@ func (t *Tab) credentialsMessage(m wire.Msg, r wire.Responder) {
 	}
 	gone := t.perm.cancel
 	t.perm.mu.Unlock()
+	// The broker records a new document before its commit closes the old
+	// one's channel: checked again now, a request either sees the new
+	// document and stops, or holds the channel that commit will close.
+	if _, ok := t.credentialDoc(q.Doc); !ok {
+		t.credentials.mu.Lock()
+		t.credentials.busy = false
+		t.credentials.mu.Unlock()
+		r.Error("credential document refused")
+		return
+	}
 	go func() {
 		defer func() { t.credentials.mu.Lock(); t.credentials.busy = false; t.credentials.mu.Unlock() }()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -233,8 +243,17 @@ func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Confi
 
 // Only a browser-observed top-level form POST can turn a candidate into a
 // save prompt. The source origin comes from Docs, never from the candidate.
-func (t *Tab) credentialSubmission(q broker.NetRequest, d broker.Doc, ok bool) {
+// credentialSubmission offers to save a tab's candidate after the top-level
+// POST it went with, if the server accepted it (a rejected login offers
+// nothing; the candidate is spent either way).
+func (t *Tab) credentialSubmission(q broker.NetRequest, d broker.Doc, ok bool, resp *netload.Response) {
 	if q.Dest != netload.DestDocument || q.Method != "POST" {
+		return
+	}
+	if resp == nil || resp.Status < 200 || resp.Status >= 400 {
+		t.credentials.mu.Lock()
+		t.credentials.offer = nil
+		t.credentials.mu.Unlock()
 		return
 	}
 	t.credentials.mu.Lock()

@@ -969,6 +969,15 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			}
 			return nil, nil, ErrDenied
 		}
+		// A page's navigation cannot fetch a script its JavaScript tier
+		// refuses by claiming a frame or document (doSubresource's gate);
+		// the user's own navigations still show one as text.
+		if !(r.NavToken != 0 && grant.from == nil) && n.navScriptRefused(r, resp) {
+			if s != nil {
+				s.Close()
+			}
+			return nil, nil, netload.ErrBlockedByClient
+		}
 		// A source view: the browser's view-source: navigation, or the
 		// reload of the source view on screen (the engine keeps showing
 		// source). Recorded opaque, and never a download.
