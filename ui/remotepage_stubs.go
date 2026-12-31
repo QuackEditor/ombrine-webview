@@ -8,21 +8,15 @@ import (
 	"browser/engine"
 	"browser/platform"
 	"browser/profile"
-	"context"
-	"time"
 )
 
 func (p *remotePage) AgentGeneration() (r0 uint64) { return }
-
-func (p *remotePage) Busy() (r0 time.Duration) { return }
 
 func (p *remotePage) ContentBlockLogID() (r0 uint64) { return }
 
 func (p *remotePage) ContentBlocking() (blocked int, enabled, active bool) { return }
 
 func (p *remotePage) DesktopSite() (r0 bool) { return }
-
-func (p *remotePage) Do(ctx context.Context, fn func(d *engine.Doc)) (r0 bool) { return }
 
 func (p *remotePage) ExternalDrag(e platform.DragEvent) {}
 
@@ -31,10 +25,6 @@ func (p *remotePage) JavaScriptNeeded() (r0 bool) { return }
 func (p *remotePage) JavaScriptTier() (tier profile.JSTier, scripts int, known bool) { return }
 
 func (p *remotePage) LayoutPending() (r0 bool) { return }
-
-func (p *remotePage) MayPromptOnClose() (r0 bool) { return }
-
-func (p *remotePage) MemoryWeight() (r0 int64) { return }
 
 func (p *remotePage) PDFZoom() (r0 float64, r1 bool) { return }
 
@@ -54,9 +44,6 @@ func (p *remotePage) RefreshPasswordState() {}
 
 func (p *remotePage) ResponsivePreview() (w, h int, touch bool) { return }
 
-func (p *remotePage) RestoreDiscard(entries []engine.SessionEntry, current int, s engine.DiscardState, apply func(*engine.Doc)) {
-}
-
 func (p *remotePage) SavePDFViewer() (r0 bool) { return }
 
 func (p *remotePage) ScreenChanged() {}
@@ -69,10 +56,6 @@ func (p *remotePage) SetAccessibility(m *a11y.Mirror) {}
 func (p *remotePage) SetDesktopSite(on bool) {}
 
 func (p *remotePage) ShowsPDFViewer() (r0 bool) { return }
-
-func (p *remotePage) StopOutOfMemory() {}
-
-func (p *remotePage) StopScript() {}
 
 func (p *remotePage) ToggleReader() {}
 

@@ -67,3 +67,7 @@ func NewRemoteStream(body io.ReadCloser, limit int64, cancel func()) *Stream {
 	s.cancel = cancel
 	return s
 }
+
+// RecomputeType applies the loader's header and body MIME rules to a response
+// received over a process boundary. Callers must supply a bounded body prefix.
+func (r *Response) RecomputeType() { r.finishType() }

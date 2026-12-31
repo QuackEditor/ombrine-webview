@@ -395,3 +395,20 @@ func TestHistoryStep(t *testing.T) {
 		t.Fatal("one grant, two history steps")
 	}
 }
+
+func TestCSPSandboxDownloadAndModalFlags(t *testing.T) {
+	for _, tc := range []struct {
+		policy          string
+		download, modal bool
+	}{
+		{"", false, false}, {"sandbox allow-same-origin allow-scripts", true, true}, {"sandbox allow-downloads", false, true}, {"sandbox allow-modals", true, false}, {"sandbox allow-downloads allow-modals", false, false}, {"sandbox allow-downloads; sandbox", false, true}, {"sandbox allow-downloads, sandbox", true, true},
+	} {
+		h := http.Header{"Content-Security-Policy": {tc.policy}}
+		if got := cspBlocksDownloads(h); got != tc.download {
+			t.Errorf("%q downloads %v", tc.policy, got)
+		}
+		if got := cspSandboxBlocks(h, "allow-modals"); got != tc.modal {
+			t.Errorf("%q modals %v", tc.policy, got)
+		}
+	}
+}

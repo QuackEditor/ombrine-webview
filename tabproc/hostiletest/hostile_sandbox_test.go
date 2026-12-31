@@ -97,6 +97,21 @@ func hostileMain(c *sandbox.Child) {
 func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 	<-h.ready
 	switch m.Kind {
+	case proto.KLifecycle:
+		h.mu.Lock()
+		u := h.url
+		h.mu.Unlock()
+		v := proto.Lifecycle{}
+		if strings.HasSuffix(u, "/memory-forge") {
+			v.Weight = 1 << 44
+			v.Pressure = true
+			v.HardLimit = true
+		}
+		r.Reply(m.Kind, v.Encode())
+	case proto.KDiscard, proto.KDownloadBody:
+		r.Reply(m.Kind, nil) // malformed non-stream answer
+	case proto.KConfirmClose:
+		r.Reply(m.Kind, []byte{0}) // malicious veto without a browser dialog
 	case proto.KInit, proto.KResize:
 		r.Reply(m.Kind, nil)
 	case proto.KPointerUnlock, proto.KFullscreenState:
@@ -127,6 +142,16 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 		h.mu.Lock()
 		u := h.url
 		h.mu.Unlock()
+		if strings.HasSuffix(u, "/empty-download") {
+			h.mux.Notify(proto.KDownload, proto.EncodeDownload(proto.Download{URL: "blob:" + u, Initiator: u, Transfer: 1}))
+		}
+		if strings.HasSuffix(u, "/unload") {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				h.mux.Call(ctx, proto.KDialog, proto.EncodeDialog(proto.Dialog{Kind: "beforeunload", Origin: originOf(u)}))
+			}()
+		}
 		// On every input, asks for the lock (/inlock) or fullscreen
 		// (/infs), ignoring the engine's rules.
 		if strings.HasSuffix(u, "/inlock") {
@@ -1662,5 +1687,111 @@ func TestSearchStaleHistoryStep(t *testing.T) {
 	}
 	if tab.OnSearchPage() {
 		t.Error("the stale step committed a search page")
+	}
+}
+
+func TestHostileIgnoresStopIsKilled(t *testing.T) {
+	skipUnavailable(t)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.StopScript()
+	select {
+	case <-tab.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("hostile tab survived ignored stop")
+	}
+	tab.Close()
+	if tab.Exit().Reason != host.ExitKilled {
+		t.Fatal(tab.Exit())
+	}
+}
+
+func TestHostileCannotPromptOrVetoClose(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	var prompts atomic.Int32
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), OnDialog: func(proto.Dialog, <-chan struct{}) proto.DialogResult { prompts.Add(1); return proto.DialogResult{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/unload")
+	end := time.Now().Add(5 * time.Second)
+	for tab.URL() == "" && time.Now().Before(end) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	tab.SendInput(platform.KeyEvent{Key: "a", Down: true})
+	time.Sleep(200 * time.Millisecond)
+	if prompts.Load() != 0 {
+		t.Fatal("unsolicited beforeunload prompt")
+	}
+	result := make(chan bool, 1)
+	tab.ConfirmClose(func(ok bool) { result <- ok })
+	select {
+	case ok := <-result:
+		if !ok {
+			t.Fatal("forged veto accepted")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("close blocked")
+	}
+}
+
+func TestHostileNonStreamReplies(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), OnDownload: func(Download host.Download) { t.Error("invalid download delivered") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL + "/empty-download")
+	end := time.Now().Add(5 * time.Second)
+	for tab.URL() == "" && time.Now().Before(end) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, release, err := tab.DiscardSnapshot(ctx)
+	release()
+	if err == nil {
+		t.Fatal("ordinary discard reply accepted")
+	}
+	tab.SendInput(platform.KeyEvent{Key: "a", Down: true})
+	time.Sleep(200 * time.Millisecond)
+	if tab.Err() != nil {
+		t.Fatal(tab.Err())
+	}
+}
+
+func TestHostileMemoryClaimStopsOnlyItself(t *testing.T) {
+	skipUnavailable(t)
+	srv := server(t)
+	quiet, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer quiet.Close()
+	liar, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer liar.Close()
+	quiet.Navigate(srv.URL + "/quiet")
+	liar.Navigate(srv.URL + "/memory-forge")
+	select {
+	case <-liar.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("lying tab did not stop itself")
+	}
+	if quiet.Err() != nil {
+		t.Fatal("memory report affected other tab", quiet.Err())
+	}
+	liar.Close()
+	if liar.Exit().Reason != host.ExitKilled {
+		t.Fatal(liar.Exit())
 	}
 }

@@ -103,7 +103,7 @@ func (h *DevHandle) Snapshot(ctx context.Context) DevSnapshot {
 			for i, t := range w.tabs {
 				tabs = append(tabs, DevTab{ID: h.tabID(t), Window: wi, Index: i, Active: i == w.active,
 					Discarded: t.x.disc != nil, Loading: t.loading, URL: t.url, Title: t.title,
-					LastActive: t.x.lastActive, Page: enginePage(t.page), PageOrigin: o})
+					LastActive: t.x.lastActive, Page: enginePage(t.page), Weight: t.page.MemoryWeight(), PageOrigin: o})
 			}
 		}) != nil {
 			s.Wins = append(s.Wins, nil)
@@ -111,9 +111,6 @@ func (h *DevHandle) Snapshot(ctx context.Context) DevSnapshot {
 		}
 		s.Wins = append(s.Wins, pw)
 		s.Windows++
-		for i := range tabs {
-			tabs[i].Weight = tabs[i].Page.MemoryWeight()
-		}
 		s.Tabs = append(s.Tabs, tabs...)
 	}
 	gov.mu.Lock()

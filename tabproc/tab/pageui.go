@@ -46,16 +46,10 @@ func (t *tab) openTab(r engine.NewTabRequest) {
 		Sandboxed: r.Sandbox.On, SandboxAllow: r.Sandbox.Allow}))
 }
 
-var errBlobDownload = errors.New("downloads of blob: URLs are not supported in a tab process yet")
-
-// download hands a download to the browser, which fetches it again
-// itself; what the tab already has of the response is dropped.
+// download transfers an existing response, or asks the browser to fetch a link.
 func (t *tab) download(req download.Request, resp *netload.Response, st *netload.Stream, abort func()) error {
-	if st != nil {
-		st.Close()
-	}
-	if abort != nil {
-		abort()
+	if resp != nil && resp.Header.Get(proto.DownloadHandledHeader) == "1" {
+		return nil
 	}
 	u := req.URL
 	if u == nil && resp != nil {
@@ -64,19 +58,29 @@ func (t *tab) download(req download.Request, resp *netload.Response, st *netload
 	if u == nil {
 		return errors.New("download: no URL")
 	}
-	if u.Scheme == "blob" {
-		return errBlobDownload
-	}
-	if len(u.String()) > 16<<10 {
-		return errors.New("download: URL too long for a tab process") // a large data: URL
-	}
-	if len(req.Body) > proto.MaxDownloadBody {
-		return errors.New("download: request body too large")
-	}
-	d := proto.Download{URL: u.String(), Method: req.Method, Body: req.Body, ContentType: req.ContentType, Suggested: req.Suggested,
-		ReferrerPolicy: req.ReferrerPolicy, NoReferrer: req.NoReferrer, Frame: req.Frame}
+	d := proto.Download{URL: u.String(), Method: req.Method, ContentType: req.ContentType, Suggested: req.Suggested, ReferrerPolicy: req.ReferrerPolicy, NoReferrer: req.NoReferrer, Frame: req.Frame}
 	if req.Initiator != nil {
 		d.Initiator = req.Initiator.String()
+	}
+	if resp != nil {
+		// Body is already in this response, including POST uploads claimed by the broker.
+		d.Method, d.ContentType = "", ""
+		if u.Scheme == "data" {
+			d.URL = "data:application/octet-stream,"
+		}
+		copyResp := *resp
+		copyResp.URL, _ = netload.ParseURL(d.URL)
+		copyResp.URLList = nil
+		id, err := t.keepDownload(&copyResp, st, abort)
+		if err != nil {
+			return err
+		}
+		d.Transfer = id
+	} else {
+		if len(req.Body) > proto.MaxDownloadBody {
+			return errors.New("download: request body too large")
+		}
+		d.Body = req.Body
 	}
 	return t.mux.Notify(proto.KDownload, proto.EncodeDownload(d))
 }

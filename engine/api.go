@@ -7,10 +7,16 @@ import (
 
 // Doc gives Page.Do callbacks access to the current document. It is only
 // valid inside the callback (on the loop goroutine).
-type Doc struct{ ds *docState }
+type Doc struct {
+	ds              *docState
+	discardSnapshot *DiscardState
+}
 
 // Document returns the DOM (nil if none).
 func (d *Doc) Document() *dom.Document {
+	if d.discardSnapshot != nil {
+		return dom.NewDocument()
+	}
 	if d.ds == nil {
 		return nil
 	}
@@ -19,6 +25,9 @@ func (d *Doc) Document() *dom.Document {
 
 // URL returns the document URL.
 func (d *Doc) URL() string {
+	if d.discardSnapshot != nil {
+		return d.discardSnapshot.url
+	}
 	if d.ds == nil {
 		return ""
 	}
@@ -38,6 +47,9 @@ func (d *Doc) Loaded() bool { return d.ds != nil && d.ds.loadFired }
 
 // Scroll returns the viewport scroll offset.
 func (d *Doc) Scroll() (x, y float64) {
+	if d.discardSnapshot != nil {
+		return d.discardSnapshot.x, d.discardSnapshot.y
+	}
 	if d.ds == nil {
 		return 0, 0
 	}

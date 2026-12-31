@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"browser/internal/audible"
 	"browser/internal/ddgsearch"
@@ -201,6 +202,9 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
+	unloadActive atomic.Bool
+	life         lifecycle
+
 	webStorage webStorageState
 	ws         webSockets
 	storage    widgetStorageState
@@ -305,6 +309,7 @@ func Start(o Options) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
+	network.RetainDownloads = true
 	t := &Tab{o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
 	if o.Mute != nil {
 		t.audible.ShareMute(o.Mute)
@@ -320,6 +325,12 @@ func Start(o Options) (*Tab, error) {
 	t.net.Auth = o.OnAuth
 	t.net.UpgradeHTTP = o.UpgradeHTTP
 	t.net.OnCommit = func() {
+		t.life.mu.Lock()
+		t.life.navAsked = time.Time{}
+		t.life.closeAsked = time.Time{}
+		t.life.closePrompt = false
+		t.life.mu.Unlock()
+		t.unloadActive.Store(false)
 		t.stateMu.Lock()
 		defer t.stateMu.Unlock()
 		if t.closed {
@@ -342,6 +353,18 @@ func Start(o Options) (*Tab, error) {
 	// One worker keeps the tab's messages in order; no handler blocks
 	// (fetches run on their own goroutines, bounded by MaxStreams).
 	t.mux = wire.NewMux(wire.NewMsgConn(proc.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				t.Lifecycle()
+			case <-t.mux.Done():
+				return
+			}
+		}
+	}()
 	go func() {
 		select {
 		case <-t.mux.Done():
@@ -501,10 +524,14 @@ func (t *Tab) Pid() int { return t.proc.Pid }
 // called from OnFrame or OnState.
 func (t *Tab) Close() {
 	t.closeOnce.Do(func() {
+		t.life.mu.Lock()
+		t.life.downloadClosing = true
+		t.life.mu.Unlock()
 		t.failAs(ExitClosed, errors.New("host: closed"))
 		t.mux.Close()
 		<-t.proc.Done()
 		<-t.exitDone
+		t.life.callbacks.Wait()
 		// Callbacks may still be running on the mux worker: the locks
 		// wait for them, and the flag stops later ones (and any reading
 		// of the mapping once it is gone).
@@ -527,6 +554,7 @@ func (t *Tab) Close() {
 var testRequire sandbox.Level
 
 func (t *Tab) Navigate(u string) error {
+	t.authorizeUnload()
 	var search bool
 	pu, err := url.Parse(u)
 	if err != nil {
@@ -641,6 +669,7 @@ func (t *Tab) Command(c proto.Command) error {
 	}
 	switch c.Op {
 	case proto.CmdBack, proto.CmdForward, proto.CmdGoTo, proto.CmdReload:
+		t.authorizeUnload()
 		t.net.GrantHistory()
 		t.searchHistory() // search.go
 	}
@@ -660,6 +689,9 @@ func (t *Tab) ReadFrame(fn func(img *image.RGBA, changed image.Rectangle)) {
 // SetVisible tells the tab whether it is shown (a hidden page stops
 // animating and painting).
 func (t *Tab) SetVisible(v bool) error {
+	t.life.mu.Lock()
+	t.life.visible = v
+	t.life.mu.Unlock()
 	t.hidden.Store(!v)
 	if !v {
 		t.clipReset() // a hidden tab gets no paste (clipboard.go)
@@ -999,13 +1031,31 @@ const maxFetches = 64
 
 func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	handed := false
+	handedCh := make(chan struct{})
+	defer func() {
+		if !handed {
+			cancel()
+		}
+	}()
 	go func() {
 		select {
+		case <-handedCh:
+			return
 		case <-canceled:
-			cancel()
+			select {
+			case <-handedCh:
+				return
+			default:
+				cancel()
+			}
 		case <-t.proc.Done():
-			cancel()
+			select {
+			case <-handedCh:
+				return
+			default:
+				cancel()
+			}
 		case <-ctx.Done():
 		}
 	}()
@@ -1018,7 +1068,22 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		s.Close(ctx.Err())
 		return
 	}
+	from, hasFrom := t.net.Docs.Get(q.Client)
+	if !hasFrom {
+		from, hasFrom = t.net.Docs.Top()
+	}
 	resp, body, err := t.net.Do(ctx, q)
+	if err == nil && (q.Dest == netload.DestDocument || q.Dest == netload.DestIframe) && broker.DownloadResponse(resp, q.Dest == netload.DestDocument) {
+		handed = true
+		close(handedCh)
+		t.networkDownload(q, from, hasFrom, resp, body, cancel)
+		// Only metadata reaches the child: it acknowledges the browser handoff.
+		v := *resp
+		v.Body = nil
+		v.Header = resp.Header.Clone()
+		v.Header.Set(proto.DownloadHandledHeader, "1")
+		resp, body = &v, nil
+	}
 	if body != nil {
 		defer body.Close()
 	}

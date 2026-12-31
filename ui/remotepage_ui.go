@@ -34,7 +34,7 @@ func (p *remotePage) onDialog(d proto.Dialog, closed <-chan struct{}) proto.Dial
 	d.OfferSuppress = p.dialogCount > 1 // the document's second dialog on
 	p.mu.Unlock()
 	if blocked || p.cfg.OnJSDialog == nil {
-		return proto.DialogResult{}
+		return proto.DialogResult{OK: d.Kind == "beforeunload"}
 	}
 	// Also dismissed when this page closes or its tab process ends;
 	// the waiter ends with the dialog.
@@ -98,10 +98,27 @@ func (p *remotePage) onOpenTab(r host.OpenTab) {
 func (p *remotePage) onDownload(d host.Download) {
 	dm := p.cfg.Downloads
 	if dm == nil {
+		if d.Stream != nil {
+			d.Stream.Close()
+		}
+		if d.Abort != nil {
+			d.Abort()
+		}
 		return
 	}
 	if req, ok := p.downloadRequest(d); ok {
-		dm.Start(req)
+		if d.Response != nil {
+			dm.StartResponse(req, d.Response, d.Stream, d.Abort)
+		} else {
+			dm.Start(req)
+		}
+	} else {
+		if d.Stream != nil {
+			d.Stream.Close()
+		}
+		if d.Abort != nil {
+			d.Abort()
+		}
 	}
 }
 
@@ -113,7 +130,7 @@ func (p *remotePage) downloadRequest(d host.Download) (download.Request, bool) {
 	req := download.Request{URL: u, Method: d.Method, Body: d.Body, ContentType: d.ContentType,
 		Initiator: d.Initiator, TopLevel: d.TopLevel, InitiatorOrigin: d.Origin, Frame: d.Frame,
 		ReferrerPolicy: d.ReferrerPolicy, NoReferrer: d.NoReferrer, Suggested: d.Suggested,
-		Tab: p, Activation: d.Activation, Loader: p.cfg.Loader, CrossSiteAncestor: d.CrossSiteAncestor}
+		Tab: p, UserInitiated: d.UserInitiated, Activation: d.Activation, Loader: p.cfg.Loader, CrossSiteAncestor: d.CrossSiteAncestor}
 	if p.cfg.Profile != nil {
 		req.Permissions = p.cfg.Profile.PermissionPrefs()
 	}

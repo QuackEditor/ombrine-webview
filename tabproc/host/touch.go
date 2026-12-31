@@ -126,6 +126,7 @@ func (t *Tab) HoldTouchScroll() func() {
 
 // activated records a user activation (as a mouse press does).
 func (t *Tab) activated() {
+	t.unloadActive.Store(true)
 	t.act.mu.Lock()
 	t.act.last, t.act.consumed = time.Now(), false
 	t.act.mu.Unlock()

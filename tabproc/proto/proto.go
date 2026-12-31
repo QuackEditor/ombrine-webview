@@ -95,6 +95,12 @@ const (
 	KWebSocketSend         // call (tab to parent): WebSocketSend, a bounded message chunk, answered once taken (websocket.go)
 	KWebStorage            // bounded operations on browser-owned storage and coordination
 	KStorageWatch          // document event stream
+	KLifecycle             // call: bounded busy/memory/activation snapshot
+	KConfirmClose          // call: beforeunload, browser requested
+	KStopScript            // call: interrupt outside page loop, reply after loop responds
+	KStopOOM               // notify: stop this page for memory
+	KDiscard               // call: discard safety snapshot
+	KDownloadBody          // stream call: browser pulls a transferred response
 )
 
 // Command ops (KCommand).

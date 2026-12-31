@@ -115,11 +115,13 @@ of the input it sent, one tab per press), never as a sandboxed popup
 request goes with the opener document's authority as the browser
 recorded it (initiator, referrer), not the browser's own. A
 `window.open` opener does not cross processes: the new tab has none,
-as with `noopener`. Downloads are fetched again by the browser, only as a link or form
-would send them (GET, or a form's POST with its Origin), with
-the initiating document from its records and its last record of the
-user's activation for the download limiter; downloads of `blob:` URLs,
-and form posts with a body over 64 KiB, are not supported yet. HTTP
+as with `noopener`. Download links are fetched by the browser as a link or
+form would send them. Navigation responses that become downloads stay in the
+browser and go directly to its download manager, including POST bodies sent
+ahead. Blob and data bodies are pulled from the child through a credit-paced,
+size-bounded stream (four transfers per tab). The browser recomputes MIME type
+and sanitizes filenames through the same loader and download manager as local
+pages. Initiator and activation come from browser records. HTTP
 authentication (Basic, Digest) is answered in the browser: its loader
 meets the challenge and asks the user, with the engine's limits (one
 prompt at a time, at most eight a minute, none for 20 seconds from a
@@ -597,3 +599,22 @@ bands; the tab then copies frames into the shared slots).
   row (tab, not site; frames share), Spectre section, the frame limit.
 - ARCHITECTURE.md: the engine contract gains the remote implementation
   and the broker.
+
+### Page lifecycle implementation
+
+The host polls bounded busy/memory/pressure reports once per second, independently
+of the page loop. Script and OOM interrupts run on the child's IPC handler, then
+acknowledge a loop barrier; a child ignoring the request is killed after 1.5 s.
+Child memory pressure only trims or stops that child and does not enter the
+browser process's governor victim ranking.
+
+Close confirmation runs beforeunload in order after input. The browser authorizes
+one dialog for an outstanding close/navigation and requires its own document
+activation. Only a browser dialog result can veto closing; a child's bare false
+reply cannot. The UI retains its existing tab/window wait budgets.
+
+Memory Saver holds a bounded discard-safety snapshot stable while the UI takes
+it, terminates the discarded process, and restores history and scroll in a new
+process. For now, edited controls, selects, media and custom history state keep a
+remote tab live; their full state transport remains to be implemented. Remote
+`Do` supplies this detached discard snapshot, not an arbitrary live DOM proxy.

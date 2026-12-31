@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"browser/netload"
 	"browser/platform"
@@ -51,9 +52,15 @@ func TestDownloadRecordedAncestorContext(t *testing.T) {
 	cross := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
 	frame := load(broker.NetRequest{URL: cross, Client: top, FrameParent: top, Dest: netload.DestIframe, Mode: "navigate", Credentials: "include"})
 	leaf := load(broker.NetRequest{URL: srv.URL + "/leaf", Client: frame, FrameParent: frame, Dest: netload.DestIframe, Mode: "navigate", Credentials: "include"})
-	var got Download
-	tab := &Tab{net: n, o: Options{OnDownload: func(d Download) { got = d }}}
+	result := make(chan Download, 1)
+	tab := &Tab{net: n, o: Options{OnDownload: func(d Download) { result <- d }}}
 	tab.download(wire.Msg{Payload: proto.EncodeDownload(proto.Download{URL: srv.URL + "/download", Initiator: srv.URL + "/leaf"})})
+	var got Download
+	select {
+	case got = <-result:
+	case <-time.After(time.Second):
+		t.Fatal("no download")
+	}
 	if !got.CrossSiteAncestor || !got.Frame {
 		t.Fatal("cross-site ancestor context lost")
 	}

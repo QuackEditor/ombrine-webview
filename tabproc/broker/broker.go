@@ -30,12 +30,14 @@ var ErrSuperseded = errors.New("broker: navigation superseded")
 
 type DocID uint64
 type Doc struct {
-	ID      DocID
-	URL     *url.URL
-	Origin  string
-	Top     DocID
-	Parent  DocID
-	Sandbox bool
+	ID               DocID
+	URL              *url.URL
+	Origin           string
+	Top              DocID
+	Parent           DocID
+	Sandbox          bool
+	DownloadsBlocked bool
+	ModalsBlocked    bool
 	// Embedder is the document's Cross-Origin-Embedder-Policy (secure
 	// contexts only), for the CORP check of its no-cors requests.
 	Embedder coi.EmbedderPolicyValue
@@ -147,6 +149,8 @@ func (d *Docs) makeOpaque(id DocID, sandbox bool) error {
 	d.signalRemoved()
 	v.Origin = ""
 	v.Sandbox = v.Sandbox || sandbox
+	v.DownloadsBlocked = v.DownloadsBlocked || sandbox
+	v.ModalsBlocked = v.ModalsBlocked || sandbox
 	d.docs[id] = v
 	if !v.Sandbox {
 		return nil
@@ -157,6 +161,8 @@ func (d *Docs) makeOpaque(id DocID, sandbox bool) error {
 		for k, c := range d.docs {
 			if !done[k] && done[c.Parent] {
 				c.Origin, c.Sandbox = "", true
+				c.DownloadsBlocked = true
+				c.ModalsBlocked = true
 				d.docs[k] = c
 				done[k] = true
 				changed = true
@@ -199,6 +205,8 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 		}
 		v.Top = p.Top
 		v.Sandbox = v.Sandbox || p.Sandbox
+		v.DownloadsBlocked = v.DownloadsBlocked || p.DownloadsBlocked
+		v.ModalsBlocked = v.ModalsBlocked || p.ModalsBlocked
 	}
 	v.ID = DocID(ids.Add(1))
 	if v.ID == 0 {
@@ -248,6 +256,10 @@ type NetRequest struct {
 	Upload uint64
 }
 type Net struct {
+	// RetainDownloads hands attachment bodies to the trusted browser caller.
+	// They must never be serialized to a tab. Default false for other callers.
+	RetainDownloads bool
+
 	wsOpen int // browser-owned WebSockets, including handshakes
 	// An app process is dedicated to one installation for its lifetime.
 	// nil is an ordinary web process and cannot receive app files.
@@ -947,6 +959,9 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			n.mu.Unlock()
 		}
 		if !viewSource && !committing(resp, r.Dest == netload.DestDocument) || viewSource && !committingStatus(resp) {
+			if n.RetainDownloads && isDownload(resp, r.Dest == netload.DestDocument) {
+				return resp, s, nil
+			}
 			// No document, so no record (a record would give the tab
 			// that origin's authority); an attachment's bytes stay here.
 			if s != nil {
@@ -974,6 +989,8 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		}
 		// Opaque: a CSP sandbox, a view-source page, or a top-level book
 		// (the engine's archive sandbox).
+		v.DownloadsBlocked = cspBlocksDownloads(resp.Header)
+		v.ModalsBlocked = cspSandboxBlocks(resp.Header, "allow-modals")
 		v.Sandbox = cspSandboxed(resp.Header) || viewSource ||
 			r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
 		var id DocID
@@ -1097,4 +1114,27 @@ func (n *Net) RevokeFrame(id DocID) {
 	if d, ok := n.Docs.Get(id); ok && d.Parent != 0 {
 		n.Docs.Remove(id)
 	}
+}
+
+func cspBlocksDownloads(h http.Header) bool { return cspSandboxBlocks(h, "allow-downloads") }
+func cspSandboxBlocks(h http.Header, token string) bool {
+	for _, value := range h.Values("Content-Security-Policy") {
+		for _, policy := range strings.Split(value, ",") {
+			for _, directive := range strings.Split(policy, ";") {
+				fields := strings.Fields(strings.ToLower(directive))
+				if len(fields) == 0 || fields[0] != "sandbox" {
+					continue
+				}
+				allowed := false
+				for _, f := range fields[1:] {
+					allowed = allowed || f == token
+				}
+				if !allowed {
+					return true
+				}
+				break
+			}
+		}
+	}
+	return false
 }

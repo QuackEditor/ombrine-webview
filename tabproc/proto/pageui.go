@@ -6,6 +6,8 @@ package proto
 
 import "browser/tabproc/wire"
 
+const DownloadHandledHeader = "X-Ombrine-Download-Handled"
+
 const (
 	maxDialogText = 16 << 10 // as engine's maxDialogText
 	maxShort      = 256
@@ -108,9 +110,10 @@ func DecodeOpenTab(b []byte) (OpenTab, error) {
 }
 
 // Download is a download a page started (a download link, a navigation
-// whose response is to be saved): the browser fetches it again itself,
-// with the authority of the tab's documents.
+// whose response is to be saved). Transfer names a retained local response;
+// otherwise the browser fetches the link with its document records' authority.
 type Download struct {
+	Transfer       uint64 // response retained by child, pulled with KDownloadBody
 	URL            string
 	Method         string // "" or GET, POST
 	Body           []byte
@@ -124,6 +127,7 @@ type Download struct {
 
 func EncodeDownload(d Download) []byte {
 	var w wire.Writer
+	w.U64(d.Transfer)
 	w.Str(clip(d.URL, maxURL))
 	w.Str(clip(d.Method, maxShort))
 	if len(d.Body) > MaxDownloadBody {
@@ -141,7 +145,7 @@ func EncodeDownload(d Download) []byte {
 
 func DecodeDownload(b []byte) (Download, error) {
 	r := wire.NewReader(b)
-	d := Download{URL: r.Str(maxURL), Method: r.Str(maxShort), Body: r.Bytes(MaxDownloadBody), ContentType: r.Str(maxShort),
+	d := Download{Transfer: r.U64(), URL: r.Str(maxURL), Method: r.Str(maxShort), Body: r.Bytes(MaxDownloadBody), ContentType: r.Str(maxShort),
 		Initiator: r.Str(maxURL), Suggested: r.Str(maxShort), ReferrerPolicy: r.Str(maxShort), NoReferrer: r.Bool(), Frame: r.Bool()}
 	switch d.Method {
 	case "", "GET", "POST":

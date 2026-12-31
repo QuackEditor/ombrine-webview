@@ -200,6 +200,10 @@ type OpenTab struct {
 // Download is a download the page started, with the browser's record
 // of its initiator and of the user's last activation of the tab.
 type Download struct {
+	UserInitiated bool
+	Response      *netload.Response
+	Stream        *netload.Stream
+	Abort         func()
 	proto.Download
 	Initiator         *url.URL // a document of the tab (nil before the first commit)
 	TopLevel          *url.URL
@@ -214,11 +218,38 @@ func (t *Tab) dialog(m wire.Msg, r wire.Responder) {
 		t.fail(err)
 		return
 	}
+	if d.Kind == "beforeunload" {
+		t.life.mu.Lock()
+		allowed := ((!t.life.closeAsked.IsZero() && time.Since(t.life.closeAsked) < 1500*time.Millisecond) || (!t.life.navAsked.IsZero() && time.Since(t.life.navAsked) < 1500*time.Millisecond)) && !t.life.closePrompt && t.unloadActive.Load()
+		if top, ok := t.net.Docs.Top(); !ok || top.ModalsBlocked {
+			allowed = false
+		}
+		if allowed {
+			t.life.closePrompt = true
+		}
+		t.life.mu.Unlock()
+		if !allowed {
+			r.Reply(proto.KDialog, proto.EncodeDialogResult(proto.DialogResult{OK: true}))
+			return
+		}
+	}
 	t.act.mu.Lock()
 	busy := t.act.dialog
 	t.act.dialog = true
 	t.act.mu.Unlock()
 	if busy || t.o.OnDialog == nil {
+		if d.Kind == "beforeunload" {
+			t.life.mu.Lock()
+			t.life.closePrompt = false
+			ch := t.life.closeResult
+			t.life.mu.Unlock()
+			if ch != nil {
+				select {
+				case ch <- true:
+				default:
+				}
+			}
+		}
 		if !busy {
 			t.endDialog()
 		}
@@ -237,6 +268,23 @@ func (t *Tab) dialog(m wire.Msg, r wire.Responder) {
 	go func() {
 		defer t.endDialog()
 		res := t.o.OnDialog(d, r.Canceled())
+		if d.Kind == "beforeunload" {
+			t.life.mu.Lock()
+			ch := t.life.closeResult
+			t.life.mu.Unlock()
+			if ch != nil {
+				ok := res.OK && !res.Abort
+				select {
+				case <-r.Canceled():
+					ok = true
+				default:
+				}
+				select {
+				case ch <- ok:
+				default:
+				}
+			}
+		}
 		r.Reply(proto.KDialog, proto.EncodeDialogResult(res))
 	}()
 }
@@ -297,7 +345,10 @@ func (t *Tab) download(m wire.Msg) {
 		if u.User != nil || u.Opaque != "" || u.Hostname() == "" {
 			return
 		}
-	case "data":
+	case "data", "blob":
+		if d.Transfer == 0 {
+			return
+		}
 	default:
 		return
 	}
@@ -318,7 +369,7 @@ func (t *Tab) download(m wire.Msg) {
 		return
 	}
 	from, ok := t.doc(d.Initiator)
-	if !ok {
+	if !ok || from.DownloadsBlocked {
 		return
 	}
 	// An opaque document (sandboxed, CSP sandbox) has no URL authority:
@@ -339,11 +390,21 @@ func (t *Tab) download(m wire.Msg) {
 	dl.CrossSiteAncestor = t.downloadCrossSite(from)
 	dl.Frame = from.Parent != 0 || d.Frame
 	// The browser's download limiter decides with the activation.
-	t.stateMu.Lock()
-	defer t.stateMu.Unlock()
-	if !t.closed {
-		t.o.OnDownload(dl)
+	if d.Transfer != 0 {
+		t.receiveDownload(dl)
+		return
 	}
+	t.life.mu.Lock()
+	if t.life.downloads >= 4 {
+		t.life.mu.Unlock()
+		return
+	}
+	t.life.downloads++
+	t.life.mu.Unlock()
+	go func() {
+		defer func() { t.life.mu.Lock(); t.life.downloads--; t.life.mu.Unlock() }()
+		t.deliverDownload(dl)
+	}()
 }
 
 func (t *Tab) downloadCrossSite(d broker.Doc) bool {

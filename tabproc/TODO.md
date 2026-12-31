@@ -1,5 +1,9 @@
 # tabproc TODO
 
+- Lifecycle: transport bounded control/media/custom history state for discard.
+  Currently such documents stay live; remote Do exposes only the read-only
+  discard snapshot. Browser-known iframe sandbox claims remain conservative.
+
 - document.cookie goes to the browser (broker/cookie.go): one round
   trip per read, uncached, cut at 96 KiB of cookies (one process
   returns them all). A cache in the tab would need the browser to

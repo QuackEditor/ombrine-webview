@@ -163,6 +163,10 @@ func (b *Browser) tickMemGovernor() {
 	var best *tab
 	var bestW int64
 	for _, t := range b.tabs {
+		// Child reports feed only their own process governor (host/lifecycle.go).
+		if _, remote := t.page.(*remotePage); remote {
+			continue
+		}
 		if !b.governable(t, now) {
 			continue
 		}
@@ -215,6 +219,11 @@ func (b *Browser) govLastResort(wb weak.Pointer[Browser], now time.Time) {
 		}
 	}
 	t := b.cur()
+	if t != nil {
+		if _, remote := t.page.(*remotePage); remote {
+			return
+		}
+	}
 	if t == nil || t.page == nil || t.x.disc != nil || t.page.MemoryWeight() < govMinWeight {
 		return
 	}

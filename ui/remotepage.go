@@ -886,7 +886,13 @@ func (p *remotePage) TrimMemory(images bool) {
 // Callbacks the UI waits for get an empty answer (from another
 // goroutine, as the engine answers from its loop).
 
-func (p *remotePage) ConfirmClose(done func(ok bool)) { go done(true) }
+func (p *remotePage) ConfirmClose(done func(ok bool)) {
+	if t := p.current(); t != nil {
+		t.ConfirmClose(done)
+	} else {
+		done(true)
+	}
+}
 func (p *remotePage) SendZoomWheel(_ platform.WheelEvent, done func(canceled bool)) {
 	go done(false)
 }

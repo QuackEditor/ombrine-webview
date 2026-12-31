@@ -313,3 +313,46 @@ func TestRemoteTabSessionHistory(t *testing.T) {
 		}
 	})
 }
+
+func TestRemoteDiscardRestoresHistory(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<title>` + r.URL.Path + `</title><p>safe to discard</p>`))
+	}))
+	defer srv.Close()
+	h := newKbdHarness(t, srv.URL+"/prior")
+	var first *tab
+	var rp *remotePage
+	h.waitFor("first remote load", func(b *Browser) bool {
+		first = b.cur()
+		rp, _ = first.page.(*remotePage)
+		return rp != nil && !first.loading && first.title == "/prior"
+	})
+	h.onUI(func(b *Browser) { first.page.Navigate(srv.URL + "/first") })
+	h.waitFor("second history entry", func(b *Browser) bool { return first.title == "/first" && !first.loading && len(first.x.sess) >= 2 })
+	old := rp.current()
+	h.onUI(func(b *Browser) { b.newTab(srv.URL + "/second") })
+	h.waitFor("background", func(b *Browser) bool { return b.cur() != first && !b.cur().loading })
+	h.onUI(func(b *Browser) {
+		if !b.discardTab(first) {
+			t.Error("discard did not start")
+		}
+	})
+	h.waitFor("discarded", func(b *Browser) bool { return first.x.disc != nil && !first.x.checking })
+	select {
+	case <-old.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("discard left process alive")
+	}
+	h.onUI(func(b *Browser) { b.switchTab(b.tabIndex(first)) })
+	h.waitFor("restored", func(b *Browser) bool {
+		next, ok := first.page.(*remotePage)
+		return ok && next != rp && !first.loading && first.title == "/first"
+	})
+	h.onUI(func(b *Browser) { first.page.Back() })
+	h.waitFor("restored back history", func(b *Browser) bool { return first.title == "/prior" && !first.loading })
+}
