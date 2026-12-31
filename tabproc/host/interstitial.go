@@ -130,7 +130,11 @@ func (t *Tab) proceed(m wire.Msg, r wire.Responder) {
 		case broker.FailHTTPSOnly:
 			t.o.AllowInsecureHTTP(u)
 		case broker.FailBlocked:
-			if _, threat := svc.ThreatWarning(u); threat {
+			// what the user was asked about: a threat entry, or a filter
+			// list (a threat list updated meanwhile allows nothing)
+			if _, threat := svc.ThreatWarning(u); threat != (pr.Threat != "") {
+				return
+			} else if threat {
 				svc.AllowThreat(u) // that entry only
 			} else {
 				svc.AllowDocument(u.Hostname())

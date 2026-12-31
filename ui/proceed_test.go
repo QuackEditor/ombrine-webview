@@ -67,3 +67,33 @@ func TestRemoteConfirmProceed(t *testing.T) {
 		t.Fatal("answered before the delay")
 	}
 }
+
+// A page's dialog waits behind the browser's confirmation; it never
+// replaces or aborts it.
+func TestProceedDialogNotDisplaced(t *testing.T) {
+	h := startUI(t, "about:blank")
+	h.call(func() {
+		tb := h.b.cur()
+		var got []engine.DialogResult
+		pd := &dialogState{req: engine.DialogRequest{Kind: proceedHTTP, Message: "plain.example"}, reply: make(chan engine.DialogResult, 1)}
+		pd.onAnswer = func(r engine.DialogResult) { got = append(got, r) }
+		proceedDialog(pd)
+		js := &dialogState{req: engine.DialogRequest{Kind: "confirm"}, reply: make(chan engine.DialogResult, 1)}
+		h.b.showDialog(tb, pd)
+		h.b.showDialog(tb, js)
+		if tb.dialog != pd || pd.next != js || len(got) != 0 {
+			t.Fatalf("page dialog displaced the confirmation: %p, %v", tb.dialog, got)
+		}
+		if pd.curFocus() != "cancel" {
+			t.Fatalf("focus %q", pd.curFocus())
+		}
+		h.b.acceptDialog(tb) // too early: ignored
+		if tb.dialog != pd {
+			t.Fatal("answered within the arming delay")
+		}
+		h.b.cancelDialog(tb)
+		if len(got) != 1 || got[0].OK || tb.dialog != js {
+			t.Fatalf("after cancel: %v %p", got, tb.dialog)
+		}
+	})
+}

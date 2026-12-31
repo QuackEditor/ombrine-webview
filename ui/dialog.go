@@ -130,11 +130,12 @@ func (b *Browser) showDialog(t *tab, d *dialogState) {
 	}
 	if cur := t.dialog; cur != nil {
 		switch {
-		case d.auth != nil, d.pk != nil, cur.pk != nil:
+		case d.auth != nil, d.pk != nil, cur.pk != nil, isProceedKind(cur.req.Kind):
 			// a sign-in or passkey prompt waits its turn (authdialog.go,
 			// passkey.go); so does a page's alert/confirm/prompt behind
-			// a passkey prompt: the page must never replace (or abort)
-			// the browser's prompt with its own dialog
+			// a passkey prompt or an interstitial confirmation
+			// (proceed.go): the page must never replace (or abort) the
+			// browser's prompt with its own dialog
 			q, n := cur, 1
 			for q.next != nil {
 				q, n = q.next, n+1
@@ -169,7 +170,7 @@ func (b *Browser) showDialog(t *tab, d *dialogState) {
 	}
 	b.showUnloadTab(t, d) // beforeunload.go: a background tab comes to the front
 	if b.cur() == t {
-		if (d.pk != nil || d.auth != nil) && b.fullscreen {
+		if (d.pk != nil || d.auth != nil || isProceedKind(d.req.Kind)) && b.fullscreen {
 			b.escapeFullscreen()
 		}
 		b.acc.kfocus = ""

@@ -452,6 +452,7 @@ func (p *remotePage) showAddress(committed, claimed string, force bool) {
 func (p *remotePage) showAddressLocked(committed, claimed, search string, force bool) {
 	u := shownTabURL(committed, claimed)
 	var sec engine.PageSecurity
+	failed := false
 	if t := p.current(); t != nil && claimed != "" {
 		// The error page of a top-level navigation the browser itself
 		// saw fail (its broker's record, not the tab's word): that URL,
@@ -460,6 +461,7 @@ func (p *remotePage) showAddressLocked(committed, claimed, search string, force 
 		if fu, tls, ok := t.Failed(); ok && claimed == fu {
 			u = stripURLUserinfo(fu)
 			sec = engine.PageSecurity{ErrorPage: true, CertError: tls}
+			failed = true
 		}
 	}
 	p.mu.Lock()
@@ -468,7 +470,9 @@ func (p *remotePage) showAddressLocked(committed, claimed, search string, force 
 	} else if local := remoteLocalURL(claimed); local != "" {
 		p.localURL = local
 	}
-	if p.localURL != "" {
+	if failed {
+		p.localURL = "" // the error page replaced the local document
+	} else if p.localURL != "" {
 		u = p.localURL
 	}
 	changed := u != p.shownURL || sec != p.shownSec || force
