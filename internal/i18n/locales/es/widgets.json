@@ -1,4 +1,13 @@
 {
+  "internalpages_widgets.restored": {"en": "Restored version {n} of {name}.", "es": "Se restauró la versión {n} de {name}."},
+  "internalpages_widgets.restore_failed": {"en": "Could not restore this version. Reopen version history and try again.", "es": "No se pudo restaurar esta versión. Vuelve a abrir el historial de versiones e inténtalo de nuevo."},
+  "internalpages_widgets.versions": {"en": "Version history", "es": "Historial de versiones"},
+  "internalpages_widgets.restore": {"en": "Restore", "es": "Restaurar"},
+  "internalpages_widgets.current": {"en": "Current", "es": "Actual"},
+  "internalpages_widgets.bytes": {"en": "{n} bytes", "es": "{n} bytes"},
+  "internalpages_widgets.version": {"en": "Version {n}", "es": "Versión {n}"},
+  "internalpages_widgets.restore_info": {"en": "Restoring creates a new version. Your saved data stays in place.", "es": "La restauración crea una versión nueva. Se conservan tus datos guardados."},
+  "internalpages_widgets.versions_name": {"en": "Version history for {name}", "es": "Historial de versiones de {name}"},
   "internalpages_widgets.shortcut": {"en": "Shortcut", "es": "Acceso directo"},
   "internalpages_widgets.tile": {"en": "New tab tile", "es": "Mosaico de nueva pestaña"},
   "internalpages_widgets.badge_offline": {"en": "Offline", "es": "Sin conexión"},

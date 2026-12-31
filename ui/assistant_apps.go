@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 
+	"browser/assistant"
 	"browser/internal/i18n"
 	"browser/internal/widgetid"
 	"browser/profile/widgets"
@@ -12,6 +13,8 @@ import (
 // existing installation or save a revision. The model supplies HTML only.
 type appDraft struct {
 	html, name, container string
+	chatID                string
+	sourceAt              int // transcript length before first edit request
 	id                    widgetid.ID
 	base                  <-chan struct{}
 	saved                 bool
@@ -63,29 +66,77 @@ func (b *Browser) appDraftMenu(act func(func()) func()) []popItem {
 	return items
 }
 
-func (b *Browser) editAppDraft(t *tab, id widgetid.ID) {
+// appEditor reads a fresh copy, never the source of a historical preview.
+func (b *Browser) appEditor(id widgetid.ID, container string) (*appDraft, error) {
 	if b.curPrivate() || b.prof == nil || b.prof.Private() {
-		return
+		return nil, widgets.ErrNotFound
 	}
 	s, err := b.prof.Widgets()
 	if err != nil {
-		b.showToast(err.Error())
-		return
+		return nil, err
 	}
 	w, ok := s.Get(id)
 	files, err := s.Files(id)
 	if !ok || w.Kind != widgets.Offline || w.Source != widgets.Made || err != nil || len(files) != 1 || files[0].Path != "index.html" || files[0].Size > previewLimit {
-		b.showToast(i18n.T("assistant_preview.unsupported", "Choose a single-file offline app made here."))
-		return
+		return nil, errors.New(i18n.T("assistant_preview.unsupported", "Choose a single-file offline app made here."))
 	}
 	src, err := s.ReadFile(id, "index.html")
 	if err != nil || !validPreviewHTML(string(src)) {
-		b.showToast(i18n.T("assistant_preview.unreadable", "Could not read the app source."))
+		return nil, errors.New(i18n.T("assistant_preview.unreadable", "Could not read the app source."))
+	}
+	return &appDraft{html: string(src), name: w.Name, id: id, base: w.Invalidated(), container: container}, nil
+}
+
+func (as *assistWin) attachEditor(d *appDraft) bool {
+	as.mu.Lock()
+	defer as.mu.Unlock()
+	if as.running {
+		return false
+	}
+	if as.conv != nil {
+		d.sourceAt = len(as.conv.Messages)
+	}
+	as.draft = d
+	as.addLocked(&chatItem{kind: chatNotice, historyHint: true, text: i18n.T("assistant_preview.edit_notice", "Describe a change to {name}. Sending your message shares the app source with your model provider. Saved app data stays on this device.", "name", d.name)})
+	return true
+}
+
+func (b *Browser) editAppDraft(t *tab, id widgetid.ID) {
+	if b.curPrivate() || b.prof == nil || b.prof.Private() {
 		return
 	}
-	if chat := b.openAITab(nil); chat != nil {
-		chat.ai.draft = &appDraft{html: string(src), name: w.Name, id: id, base: w.Invalidated(), container: t.ctr.id}
-		chat.ai.addItem(&chatItem{kind: chatNotice, text: i18n.T("assistant_preview.edit_notice", "Describe a change to {name}. Sending your message shares the app source with your model provider. Saved app data stays on this device.", "name", w.Name)})
+	draft, err := b.appEditor(id, t.ctr.id)
+	if err != nil {
+		b.showToast(err.Error())
+		return
+	}
+	var saved *assistant.SavedChat
+	if x := b.assistApp(); x != nil && x.settings().SaveChats {
+		if c, ok := x.chatStore().AppChat(id, t.ctr.id); ok {
+			saved = &c
+		}
+	}
+	chat := b.openAITab(saved)
+	if chat == nil {
+		return
+	}
+	// Reusing a tab must not discard an unsaved preview.
+	if old := chat.ai.draft; old != nil {
+		if old.id == id && old.base == draft.base && old.container == draft.container {
+			return
+		}
+		for _, tab := range b.tabs {
+			if tab.htmlPreview && tab.draft == old && !old.saved {
+				chat = b.openAITab(nil)
+				if chat == nil {
+					return
+				}
+				break
+			}
+		}
+	}
+	if !chat.ai.attachEditor(draft) {
+		b.showToast(i18n.T("assistant_preview.busy", "Wait for the current reply to finish, then reopen the app editor."))
 	}
 }
 
@@ -131,6 +182,11 @@ func (b *Browser) saveAppDraft(t *tab, d *appDraft) {
 	if err != nil {
 		b.showToast(err.Error())
 		return
+	}
+	if x := b.assistApp(); d.chatID != "" && x != nil && x.settings().SaveChats {
+		if err := x.chatStore().LinkApp(d.chatID, d.id, d.container); err != nil {
+			b.showToast(i18n.T("assistant_preview.link_failed", "App saved. Could not link the conversation."))
+		}
 	}
 	for i, existing := range b.tabs {
 		if !b.isTabPrivate(existing) && existing.ctr.id == d.container && pageWidget(existing.url) == d.id {

@@ -1,4 +1,13 @@
 {
+  "internalpages_widgets.restored": {"en": "Restored version {n} of {name}.", "fr": "Version {n} de {name} restaurée."},
+  "internalpages_widgets.restore_failed": {"en": "Could not restore this version. Reopen version history and try again.", "fr": "Impossible de restaurer cette version. Rouvrez l’historique des versions et réessayez."},
+  "internalpages_widgets.versions": {"en": "Version history", "fr": "Historique des versions"},
+  "internalpages_widgets.restore": {"en": "Restore", "fr": "Restaurer"},
+  "internalpages_widgets.current": {"en": "Current", "fr": "Actuelle"},
+  "internalpages_widgets.bytes": {"en": "{n} bytes", "fr": "{n} octets"},
+  "internalpages_widgets.version": {"en": "Version {n}", "fr": "Version {n}"},
+  "internalpages_widgets.restore_info": {"en": "Restoring creates a new version. Your saved data stays in place.", "fr": "La restauration crée une nouvelle version. Vos données enregistrées sont conservées."},
+  "internalpages_widgets.versions_name": {"en": "Version history for {name}", "fr": "Historique des versions de {name}"},
   "internalpages_widgets.shortcut": {"en": "Shortcut", "fr": "Raccourci"},
   "internalpages_widgets.tile": {"en": "New tab tile", "fr": "Tuile du nouvel onglet"},
   "internalpages_widgets.badge_offline": {"en": "Offline", "fr": "Hors ligne"},

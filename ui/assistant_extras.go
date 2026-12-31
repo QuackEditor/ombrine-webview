@@ -359,7 +359,7 @@ func (b *Browser) assistHistoryClick(hit string) {
 	case strings.HasPrefix(hit, "hist:"):
 		if r, ok := row("hist:"); ok {
 			if c, ok := cs.Get(r.id); ok {
-				if b.as.dedicated || b.as.histOpenInTab {
+				if b.as.dedicated || b.as.histOpenInTab || c.AppID != "" {
 					b.as.histOpenInTab, b.as.history = false, false
 					b.openAITab(&c)
 				} else {
@@ -399,14 +399,18 @@ func (b *Browser) assistOpenSaved(c assistant.SavedChat) {
 		}
 		items = append(items, it)
 	}
+	var editor *appDraft
+	if x := b.assistApp(); b.as.dedicated && c.AppID != "" && x != nil && x.settings().SaveChats && b.cur() != nil && b.cur().ctr.id == c.AppContainer {
+		editor, _ = b.appEditor(c.AppID, c.AppContainer)
+	}
 	as := b.as
 	as.mu.Lock()
 	as.chat = nil
 	for _, it := range items {
 		as.addLocked(it)
 	}
-	if as.dedicated && hadPreview {
-		as.addLocked(&chatItem{kind: chatNotice, historyHint: true, text: i18n.T("assistant_preview.history_hint", "Reopening a chat does not restore its app link. To update an app, open it in Apps and games and choose Edit app with AI.")})
+	if as.dedicated && hadPreview && editor == nil {
+		as.addLocked(&chatItem{kind: chatNotice, historyHint: true, text: i18n.T("assistant_preview.history_hint", "This conversation is not linked to an available app. To update an app, open it in Apps and games and choose Edit app with AI.")})
 	}
 	as.conv = assistant.ConversationFromTranscript(tr)
 	as.session = ""
@@ -417,6 +421,9 @@ func (b *Browser) assistOpenSaved(c assistant.SavedChat) {
 	as.touchedPrivate = false
 	as.ver++
 	as.mu.Unlock()
+	if editor != nil {
+		as.attachEditor(editor)
+	}
 	as.choice = modelChoice{}
 	if x := b.assistApp(); x != nil {
 		for _, ch := range x.modelChoices(x.settings()) {

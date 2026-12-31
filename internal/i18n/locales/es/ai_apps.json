@@ -1,4 +1,6 @@
 {
+  "assistant_preview.busy": {"en": "Wait for the current reply to finish, then reopen the app editor.", "es": "Espera a que termine la respuesta y vuelve a abrir el editor de la aplicación."},
+  "assistant_preview.link_failed": {"en": "App saved. Could not link the conversation.", "es": "Aplicación guardada. No se pudo vincular el chat."},
   "assistant_preview.failed": {"en": "Preview test found a problem", "es": "La prueba de vista previa detectó un problema"},
   "assistant_preview.checked": {"en": "Preview test completed", "es": "Prueba de vista previa terminada"},
   "assistant_preview.test_detail": {"en": "Run a temporary copy and share test results with the model. Saved app data stays on this device.", "es": "Ejecutar una copia temporal y compartir los resultados de la prueba con el modelo. Los datos guardados se quedan en este dispositivo."},
@@ -6,7 +8,7 @@
   "assistant_preview.back": {"en": "Back to AI chat", "es": "Volver al chat de IA"},
   "assistant_preview.edit": {"en": "Edit app with AI", "es": "Editar la aplicación con IA"},
   "assistant_preview.edit_notice": {"en": "Describe a change to {name}. Sending your message shares the app source with your model provider. Saved app data stays on this device.", "es": "Describe un cambio en {name}. Al enviar el mensaje, compartirás el código con tu proveedor de modelos. Los datos guardados se quedan en este dispositivo."},
-  "assistant_preview.history_hint": {"en": "Reopening a chat does not restore its app link. To update an app, open it in Apps and games and choose Edit app with AI.", "es": "Al volver a abrir un chat no se recupera el vínculo con la aplicación. Para actualizar una aplicación, ábrela en Aplicaciones y juegos y elige Editar la aplicación con IA."},
+  "assistant_preview.history_hint": {"en": "This conversation is not linked to an available app. To update an app, open it in Apps and games and choose Edit app with AI.", "es": "Este chat no está vinculado a ninguna aplicación disponible. Para actualizar una aplicación, ábrela en Aplicaciones y juegos y elige Editar la aplicación con IA."},
   "assistant_preview.open": {"en": "Open isolated HTML preview", "es": "Abrir una vista previa HTML aislada"},
   "assistant_preview.save": {"en": "Save as new app", "es": "Guardar como nueva aplicación"},
   "assistant_preview.saved": {"en": "Saved in Apps and games.", "es": "Guardada en Aplicaciones y juegos."},

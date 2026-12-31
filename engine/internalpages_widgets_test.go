@@ -132,3 +132,47 @@ func installTestWidget(t *testing.T, s *widgets.Store) {
 		t.Fatal(err)
 	}
 }
+
+func TestWidgetVersionHistory(t *testing.T) {
+	t.Parallel()
+	prof := profile.OpenInMemory()
+	tp := newTestPage(t, false, func(c *Config) { c.Profile = prof })
+	page := func(q url.Values, action bool) string { return tp.Page.widgetsPage(q, &ipCtx{Action: action}) }
+	s, _ := prof.Widgets()
+	installTestWidget(t, s)
+	id := s.List()[0].ID
+	read := func() string {
+		b, err := s.ReadFile(id, "index.html")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	first := read()
+	if _, err := s.Apply(id, widgets.Change{Write: map[string][]byte{"index.html": []byte("second")}}); err != nil {
+		t.Fatal(err)
+	}
+	html := page(url.Values{"do": {"versions"}, "id": {string(id)}}, true)
+	for _, want := range []string{"Version history for Example", "Version 1", "Version 2", `name="current" value="2"`, `value="restore"`} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+	q := url.Values{"do": {"restore"}, "id": {string(id)}, "current": {"2"}, "version": {"1"}}
+	page(q, false)
+	if read() != "second" {
+		t.Fatal("unverified restore")
+	}
+	if !strings.Contains(page(q, true), "Restored version 1") || read() != first {
+		t.Fatal("restore failed")
+	}
+	if !strings.Contains(page(q, true), "Could not restore") {
+		t.Fatal("accepted stale form")
+	}
+	if h, err := s.History(id); err != nil || len(h) != 3 || h[0].Rev != 3 {
+		t.Fatal(h, err)
+	}
+	if _, err := s.Undo(id); err != nil || read() != "second" {
+		t.Fatal("undo restore", err)
+	}
+}

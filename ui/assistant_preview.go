@@ -58,7 +58,7 @@ func (b *Browser) addHTMLPreviewTool(ts *assistant.ToolSet, rp runParams) {
 					result <- errors.New("switch back to the AI tab before opening a preview")
 					return
 				}
-				draft := &appDraft{html: in.HTML, name: in.Name, container: t.ctr.id}
+				draft := &appDraft{html: in.HTML, name: in.Name, container: t.ctr.id, chatID: t.ai.savedID()}
 				prev := t.ai.draft
 				if prev != nil {
 					draft.id, draft.base, draft.container = prev.id, prev.base, prev.container

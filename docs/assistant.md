@@ -123,8 +123,20 @@ check only covers the behavior exercised. You still choose when to save.
 After a restart, open the saved app in **Apps and games**. The app can
 read progress it saved on this device. For example, a game can restore
 a high score if its code saves the score and reads it on startup.
-To continue editing, choose **Edit app with AI** again. This starts a
-new conversation with the current version of the code.
+Choose **Edit app with AI** to continue. With **Save chats** enabled,
+saving an app or update links it to that conversation in the current
+container. Reopening the linked chat also opens the editor. It reads
+the installed code, including any version you restored. Sending your
+next message shares that code with your provider. Saved app data stays
+on the device.
+
+With **Save chats** off (the default), or if you deleted the chat,
+**Edit app with AI** starts a fresh conversation with the current code.
+Deleting the chat leaves the app and its version history intact.
+
+To revisit a checkpoint, open **Apps and games → Version history** and
+select **Restore** beside an older version. This creates a new version
+and keeps the app’s saved data. **Undo last change** reverses the restore.
 
 Use a separate AI tab for each app. The preview tool accepts one complete
 HTML file of up to 128 KiB with inline CSS and JavaScript. Previews have
@@ -134,7 +146,7 @@ for webpage actions and connected MCP tools.
 
 **AI history** reopens saved conversations when **Save chats** is
 enabled. Saved transcripts are local and unencrypted. They do not
-restore running tools, approvals, preview tabs or the link to an app.
+restore running tools, approvals or unsaved previews.
 Private chats stay in memory and never enter history.
 
 ## Use the panel
@@ -445,8 +457,9 @@ each chat in the profile folder after every answer. Then:
   its messages as context.
 - Its **×** deletes one chat. **Delete all saved chats** is at the end of
   the list, and **Delete saved chats** is in settings.
-- Only what the panel showed is saved, not the page contents sent to the
-  model. At most 100 chats are kept, **unencrypted**.
+- History stores the visible conversation and any linked app and container
+  identifiers. It omits hidden page and source context sent to the model.
+  At most 100 chats are kept, **unencrypted**.
 - Private windows never save chats or show the list.
 
 ## MCP servers

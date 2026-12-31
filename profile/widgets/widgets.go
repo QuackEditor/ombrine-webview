@@ -808,6 +808,42 @@ func (s *Store) Apply(id widgetid.ID, c Change) (int, error) {
 			newBodies[h] = b
 		}
 	}
+	return s.commitRevision(id, k, cur, next, newBodies)
+}
+
+// Restore copies a retained checkpoint into a new revision. The current
+// version stays available for Undo. Reject stale version pickers.
+func (s *Store) Restore(id widgetid.ID, expected, target int) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k, err := s.open(id)
+	if err != nil {
+		return 0, err
+	}
+	cur, err := current(k)
+	if err != nil {
+		return 0, err
+	}
+	if cur != expected || target <= 0 || target >= cur || !k.Has(revKey(target)) {
+		return 0, ErrNothingUndo
+	}
+	next, err := loadRev(k, target)
+	if err != nil {
+		return 0, err
+	}
+	for path, f := range next.Files {
+		if !ValidPath(path) || f.Size < 0 || f.Size > MaxFileBytes || !k.Has(bodyKey(f.Hash)) {
+			return 0, errors.New("widgets: damaged revision")
+		}
+	}
+	next.Time = s.now().UTC()
+	next.Author = "user"
+	next.Note = ""
+	return s.commitRevision(id, k, cur, next, nil)
+}
+
+// commitRevision writes a validated set of file references (s.mu held).
+func (s *Store) commitRevision(id widgetid.ID, k *kv.Store, cur int, next *revision, newBodies map[string][]byte) (int, error) {
 	if len(next.Files) > MaxFiles {
 		return 0, fmt.Errorf("%w: more than %d files", ErrLimit, MaxFiles)
 	}

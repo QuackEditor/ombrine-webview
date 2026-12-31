@@ -331,3 +331,146 @@ db.onsuccess = () => {
 		})
 	}
 }
+
+// A session is resumed from the transcript and the current installation,
+// even when version history has since changed the code.
+func TestAppDevelopmentSession(t *testing.T) {
+	dir := t.TempDir()
+	const first = `<html><title>First build</title><body>original-source</body></html>`
+	const second = `<html><title>Second build</title><body>revised-source</body></html>`
+	reply := func(src string) func(string) string {
+		return func(body string) string {
+			if src == second && (!strings.Contains(body, "Make a sample") || !strings.Contains(body, "original-source") || strings.Contains(body, "private-state")) {
+				t.Error("wrong transcript, source or app data in resumed request")
+			}
+			args, _ := json.Marshal(map[string]string{"html": src, "name": "Example"})
+			return fakeToolCall("preview", "open_html_preview", string(args))
+		}
+	}
+	done := func(string) string { return fakeText("Sample ready") }
+	model := httptest.NewServer(&fakeModel{steps: []func(string) string{reply(first), done, reply(second), done}})
+	defer model.Close()
+	var addr, chatID string
+	for phase := 0; phase < 3; phase++ {
+		func() {
+			p, err := profile.Open(profile.Options{Dir: dir, CacheBytes: -1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := p.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			if phase == 0 {
+				settings := assistant.Settings{Providers: []assistant.ProviderConfig{{ID: "custom", Preset: "custom", Name: "Test", API: assistant.APIOpenAI, BaseURL: model.URL + "/v1", Models: []string{"test"}}}, DefaultProvider: "custom", SaveChats: true}
+				if err := writeAssistSettings(p.Prefs(), settings); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h := startTabs(t, Config{Profile: p, Home: addr}, false)
+			defer h.stop()
+			b := h.b
+			action := func(id string) {
+				t.Helper()
+				h.on(func() {
+					for _, it := range b.menuItems() {
+						if it.id == id {
+							it.act()
+							return
+						}
+					}
+					t.Errorf("no action %s", id)
+				})
+			}
+			s, err := p.Widgets()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cs *assistant.ChatStore
+			h.on(func() { cs = b.assistApp().chatStore() })
+			q, want := "Make a sample", "First build"
+			switch phase {
+			case 0:
+				action("new-ai-tab")
+			case 1:
+				h.waitFor("first installation", func() bool { return b.cur().title == "First build" })
+				action("edit-app")
+				h.on(func() {
+					if b.as.savedID() != chatID || b.as.draft == nil || b.as.draft.html != first || b.as.draft.sourceAt == 0 {
+						t.Error("could not resume the saved editor")
+					}
+				})
+				q, want = "Change the title", "Second build"
+			case 2:
+				h.waitFor("second installation", func() bool { return b.cur().title == "Second build" })
+				id := pageWidget(addr)
+				history, err := s.History(id)
+				if err != nil || len(history) != 2 {
+					t.Fatal("missing checkpoint", history, err)
+				}
+				if _, err := s.Restore(id, history[0].Rev, history[1].Rev); err != nil {
+					t.Fatal(err)
+				}
+				h.waitFor("restored app", func() bool { return b.cur().title == "First build" })
+				c, ok := cs.Get(chatID)
+				if !ok {
+					t.Fatal("missing saved chat")
+				}
+				h.on(func() {
+					b.openAITab(&c)
+					if b.as.draft == nil || b.as.draft.html != first || b.as.draft.id != id || b.assistYolo() {
+						t.Error("history resumed old source or approvals")
+					}
+					b.closeTab(b.tabIndex(b.cur()))
+				})
+				if _, err := s.Undo(id); err != nil {
+					t.Fatal(err)
+				}
+				h.waitFor("undo restore", func() bool { return b.cur().title == "Second build" })
+				if v, _ := p.LocalStorage(id.Origin()).Get("value"); v != "private-state" {
+					t.Fatal("restore lost data")
+				}
+				settings := readAssistSettings(p.Prefs())
+				settings.SaveChats = false
+				if err := writeAssistSettings(p.Prefs(), settings); err != nil {
+					t.Fatal(err)
+				}
+				action("edit-app")
+				h.on(func() {
+					if b.as.savedID() != "" || b.as.draft == nil || b.as.draft.html != second {
+						t.Error("saving disabled should start a fresh chat")
+					}
+				})
+				if err := cs.Delete(chatID); err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := cs.AppChat(id, ""); ok {
+					t.Fatal("deleted chat remained linked")
+				}
+				return
+			}
+			var as *assistWin
+			h.on(func() { as = b.as; b.assistSend(assistReq{kind: reqPlain, q: q, shown: q}) })
+			h.waitFor("preview approval", func() bool { return as.confirm != nil })
+			h.on(func() { b.answerConfirmNow(true) })
+			h.waitFor("draft ready", func() bool { as.mu.Lock(); defer as.mu.Unlock(); return !as.running && b.cur().htmlPreview })
+			action("save-app")
+			h.waitFor("saved version", func() bool { return b.cur().title == want && pageWidget(b.cur().url) != "" })
+			if phase == 0 {
+				h.on(func() { addr = b.cur().url })
+				chatID = as.savedID()
+				if err := p.LocalStorage(pageWidget(addr).Origin()).Set("value", "private-state"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c, ok := cs.AppChat(pageWidget(addr), "")
+			if !ok || c.ID != chatID || cs.Count() != 1 || len(s.List()) != 1 {
+				t.Fatal("app and chat did not stay linked")
+			}
+			if _, ok := cs.AppChat(pageWidget(addr), "different"); ok {
+				t.Fatal("wrong container")
+			}
+		}()
+	}
+}

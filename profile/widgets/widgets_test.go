@@ -397,3 +397,28 @@ func TestReinstallAndDefaultPort(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreFileSet(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.Create("Demo", Offline, nil, Made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := mustApply(t, s, w.ID, Change{Write: map[string][]byte{"index.html": []byte("one"), "first.js": []byte("a")}})
+	v2 := mustApply(t, s, w.ID, Change{Write: map[string][]byte{"index.html": []byte("two"), "second.js": []byte("b")}, Delete: []string{"first.js"}})
+	if _, err := s.Restore(w.ID, v2, v1); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, s, w.ID, "index.html") != "one" || read(t, s, w.ID, "first.js") != "a" {
+		t.Fatal("incomplete restore")
+	}
+	if _, err := s.ReadFile(w.ID, "second.js"); !errors.Is(err, ErrNoFile) {
+		t.Fatal("later file survived", err)
+	}
+	if _, err := s.Undo(w.ID); err != nil || read(t, s, w.ID, "second.js") != "b" {
+		t.Fatal("undo restore", err)
+	}
+}

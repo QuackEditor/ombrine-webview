@@ -214,7 +214,7 @@ func (b *Browser) startAssistRun(x *assistApp, s assistant.Settings, pc assistan
 		}
 		// A replacement for a failed first turn needs the source again.
 		// Resume already has the original request in the conversation.
-		if as.dedicated && as.draft != nil && as.draft.id != "" && !privTurn && len(conv.Messages) == 0 {
+		if as.dedicated && as.draft != nil && as.draft.id != "" && !privTurn && len(conv.Messages) <= as.draft.sourceAt {
 			req.source = assistant.WrapUntrusted(as.draft.id.Origin(), as.draft.html)
 		}
 		as.addLocked(&chatItem{kind: chatUser, text: req.shown})

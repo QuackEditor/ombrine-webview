@@ -1,4 +1,6 @@
 {
+  "assistant_preview.busy": {"en": "Wait for the current reply to finish, then reopen the app editor.", "fr": "Attendez la fin de la réponse, puis rouvrez l’éditeur de l’appli."},
+  "assistant_preview.link_failed": {"en": "App saved. Could not link the conversation.", "fr": "Appli enregistrée. Impossible de lier la discussion."},
   "assistant_preview.failed": {"en": "Preview test found a problem", "fr": "Le test de l’aperçu a détecté un problème"},
   "assistant_preview.checked": {"en": "Preview test completed", "fr": "Test de l’aperçu terminé"},
   "assistant_preview.test_detail": {"en": "Run a temporary copy and share test results with the model. Saved app data stays on this device.", "fr": "Exécuter une copie temporaire et partager les résultats du test avec le modèle. Les données enregistrées restent sur cet appareil."},
@@ -6,7 +8,7 @@
   "assistant_preview.back": {"en": "Back to AI chat", "fr": "Retour au chat IA"},
   "assistant_preview.edit": {"en": "Edit app with AI", "fr": "Modifier l’appli avec l’IA"},
   "assistant_preview.edit_notice": {"en": "Describe a change to {name}. Sending your message shares the app source with your model provider. Saved app data stays on this device.", "fr": "Décrivez une modification de {name}. L’envoi du message partage le code source avec votre fournisseur de modèle. Les données enregistrées restent sur cet appareil."},
-  "assistant_preview.history_hint": {"en": "Reopening a chat does not restore its app link. To update an app, open it in Apps and games and choose Edit app with AI.", "fr": "Rouvrir une discussion ne rétablit pas le lien avec l’appli. Pour mettre à jour une appli, ouvrez-la dans Applications et jeux et choisissez Modifier l’appli avec l’IA."},
+  "assistant_preview.history_hint": {"en": "This conversation is not linked to an available app. To update an app, open it in Apps and games and choose Edit app with AI.", "fr": "Cette discussion n’est liée à aucune appli disponible. Pour mettre à jour une appli, ouvrez-la dans Applications et jeux et choisissez Modifier l’appli avec l’IA."},
   "assistant_preview.open": {"en": "Open isolated HTML preview", "fr": "Ouvrir un aperçu HTML isolé"},
   "assistant_preview.save": {"en": "Save as new app", "fr": "Enregistrer comme nouvelle appli"},
   "assistant_preview.saved": {"en": "Saved in Apps and games.", "fr": "Enregistrée dans Applications et jeux."},
