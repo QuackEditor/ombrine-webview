@@ -24,7 +24,13 @@ type accessibilityState struct {
 	root           a11y.NodeID
 	queue          chan []byte
 	last           time.Time
+	stale          int // updates in a row for another session or while detached
 }
+
+// maxStaleAX bounds the ignored updates a tab may send: each is decoded
+// in full first, and a well-behaved tab has at most a few in flight
+// when its subscription changes.
+const maxStaleAX = 8
 
 // SetAccessibility binds only this tab's browser-owned mirror. A fresh
 // subscription forces a full engine reset, including after process restart.
@@ -41,6 +47,7 @@ func (t *Tab) SetAccessibility(m *a11y.Mirror) {
 	}
 	s.targets.Store(nil)
 	s.session++
+	s.stale = 0
 	s.epoch = 0
 	s.nodes = nil
 	s.root = 0
@@ -110,9 +117,16 @@ func (t *Tab) accessibilityLoop(q <-chan []byte) {
 			}
 			s.mu.Lock()
 			if a.Session != s.session || s.mirror == nil {
+				s.stale++
+				over := s.stale > maxStaleAX
 				s.mu.Unlock()
+				if over {
+					t.fail(errors.New("host: accessibility updates for no subscription"))
+					return
+				}
 				continue
 			}
+			s.stale = 0
 			if a.Update == nil || a.Action != nil {
 				s.mu.Unlock()
 				t.fail(errors.New("host: invalid accessibility update rate"))
