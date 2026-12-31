@@ -107,6 +107,7 @@ func testAssistantDraftPreviewAndSave(t *testing.T, remote bool) {
 			t.Errorf("got %d previews", n)
 		}
 	})
+	h.waitFor("rendered preview", func() bool { return len(previewThumbnail(b.cur())) > 0 })
 	action("save-app")
 	h.waitFor("saved app", func() bool { return b.cur().title == "Second" && pageWidget(b.cur().url) != "" })
 	var original *tab
@@ -118,6 +119,13 @@ func testAssistantDraftPreviewAndSave(t *testing.T, remote bool) {
 			t.Errorf("unexpected app process for %s", addr)
 		}
 	})
+	store, err := b.prof.Widgets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data := store.Thumbnail(pageWidget(addr)); len(data) == 0 || len(data) > widgets.MaxThumbnail {
+		t.Fatal("missing or oversized thumbnail")
+	}
 	area := b.prof.LocalStorage(pageWidget(addr).Origin())
 	if err := area.Set("count", "1"); err != nil {
 		t.Fatal(err)
@@ -132,7 +140,7 @@ func testAssistantDraftPreviewAndSave(t *testing.T, remote bool) {
 	run("Third")
 	action("save-app")
 	h.waitFor("updated app", func() bool { return b.cur() == original && b.cur().title == "Third" && b.cur().url == addr })
-	store, err := b.prof.Widgets()
+	store, err = b.prof.Widgets()
 	if err != nil {
 		t.Fatal(err)
 	}

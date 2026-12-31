@@ -26,6 +26,7 @@
 package widgets
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -89,6 +90,7 @@ const (
 type Widget struct {
 	// Each revision has a distinct lifetime, even across undo or reinstall.
 	invalidated chan struct{}
+	Icon        []byte      `json:"icon,omitempty"` // 32×32 RGBA pixels
 	Favorite    bool        `json:"favorite,omitempty"`
 	LastOpened  int64       `json:"lastOpened,omitempty"`
 	Tile        string      `json:"tile,omitempty"` // optional new-tab size
@@ -121,6 +123,7 @@ type Revision struct {
 
 // Change is one change to a widget's files, applied as one revision.
 type Change struct {
+	Thumbnail    []byte        // local preview JPEG, never an app resource
 	PreviewTests []PreviewTest // nil inherits the previous tests, empty clears them
 	// IfCurrent binds an edit to the revision the editor opened.
 	IfCurrent <-chan struct{}
@@ -322,7 +325,7 @@ func (s *Store) Create(name string, kind Kind, servers []string, source Source) 
 	if source == Library {
 		return Widget{}, errors.New("widgets: library widgets are installed with InstallLibrary")
 	}
-	return s.add(widgetid.NewLocal(), name, kind, servers, source, "")
+	return s.add(widgetid.NewLocal(), name, kind, servers, source, "", nil, nil)
 }
 
 // InstallLibrary adds a library widget with the ID of its short name.
@@ -332,10 +335,10 @@ func (s *Store) InstallLibrary(shortName, name string, kind Kind, servers []stri
 	if !ok {
 		return Widget{}, ErrBadName
 	}
-	return s.add(id, name, kind, servers, Library, shortName)
+	return s.add(id, name, kind, servers, Library, shortName, nil, nil)
 }
 
-func (s *Store) add(id widgetid.ID, name string, kind Kind, servers []string, source Source, short string) (Widget, error) {
+func (s *Store) add(id widgetid.ID, name string, kind Kind, servers []string, source Source, short string, initial *Change, icon []byte) (Widget, error) {
 	name = CleanName(name)
 	if name == "" {
 		return Widget{}, ErrBadName
@@ -373,9 +376,25 @@ func (s *Store) add(id widgetid.ID, name string, kind Kind, servers []string, so
 	}
 	now := s.now()
 	w := &Widget{invalidated: make(chan struct{}), ID: id, Name: name, Kind: kind, Servers: append([]string(nil), servers...), Source: source, ShortName: short, Created: now, Changed: now}
+	w.Icon = bytes.Clone(icon)
 	s.ws[id] = w
-	if err := s.saveIndexLocked(); err != nil {
+	// Publish a new installation only after the complete first revision is durable.
+	var err error
+	if initial != nil {
+		_, err = s.applyLocked(id, *initial)
+	}
+	if err == nil {
+		err = s.saveIndexLocked()
+	}
+	if err != nil {
 		delete(s.ws, id)
+		if k := s.kvs[id]; k != nil {
+			k.Close()
+			delete(s.kvs, id)
+			if s.dir != "" {
+				_ = os.Remove(s.kvPath(id))
+			}
+		}
 		return Widget{}, err
 	}
 	return w.clone(), nil
@@ -391,6 +410,7 @@ func (w Widget) Invalidated() <-chan struct{} { return w.invalidated }
 
 func (w *Widget) clone() Widget {
 	c := *w
+	c.Icon = bytes.Clone(w.Icon)
 	c.Servers = append([]string(nil), w.Servers...)
 	return c
 }
@@ -569,11 +589,12 @@ type PreviewInput struct {
 const MaxPreviewTests = 3
 
 type revision struct {
-	Tests  []PreviewTest      `json:"tests,omitempty"`
-	Time   time.Time          `json:"t"`
-	Author string             `json:"a,omitempty"`
-	Note   string             `json:"n,omitempty"`
-	Files  map[string]fileRef `json:"f"`
+	Thumbnail []byte             `json:"thumb,omitempty"`
+	Tests     []PreviewTest      `json:"tests,omitempty"`
+	Time      time.Time          `json:"t"`
+	Author    string             `json:"a,omitempty"`
+	Note      string             `json:"n,omitempty"`
+	Files     map[string]fileRef `json:"f"`
 }
 
 type fileRef struct {
@@ -786,6 +807,19 @@ func (s *Store) History(id widgetid.ID) ([]Revision, error) {
 // Apply makes c the widget's next revision and returns its number. All
 // limits are checked first; on any error nothing changes.
 func (s *Store) Apply(id widgetid.ID, c Change) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, err := s.applyLocked(id, c)
+	if err == nil {
+		s.touchLocked(id)
+	}
+	return n, err
+}
+
+func (s *Store) applyLocked(id widgetid.ID, c Change) (int, error) {
+	if len(c.Thumbnail) > MaxThumbnail {
+		return 0, ErrLimit
+	}
 	if len(c.Write)+len(c.Delete) == 0 {
 		return 0, errors.New("widgets: empty change")
 	}
@@ -820,8 +854,6 @@ func (s *Store) Apply(id widgetid.ID, c Change) (int, error) {
 	}
 	note := cleanText(c.Note, MaxNoteRunes)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if c.IfCurrent != nil {
 		if w := s.ws[id]; w == nil || w.Invalidated() != c.IfCurrent {
 			return 0, errors.New("widgets: app changed since editing started")
@@ -842,7 +874,7 @@ func (s *Store) Apply(id widgetid.ID, c Change) (int, error) {
 	if c.PreviewTests == nil {
 		c.PreviewTests = base.Tests
 	}
-	next := &revision{Time: s.now().UTC(), Author: c.Author, Note: note, Tests: c.PreviewTests, Files: make(map[string]fileRef, len(base.Files)+len(c.Write))}
+	next := &revision{Thumbnail: c.Thumbnail, Time: s.now().UTC(), Author: c.Author, Note: note, Tests: c.PreviewTests, Files: make(map[string]fileRef, len(base.Files)+len(c.Write))}
 	for p, f := range base.Files {
 		next.Files[p] = f
 	}
@@ -861,7 +893,7 @@ func (s *Store) Apply(id widgetid.ID, c Change) (int, error) {
 			newBodies[h] = b
 		}
 	}
-	return s.commitRevision(id, k, cur, next, newBodies)
+	return s.commitRevision(k, cur, next, newBodies)
 }
 
 // Restore copies a retained checkpoint into a new revision. The current
@@ -892,11 +924,15 @@ func (s *Store) Restore(id widgetid.ID, expected, target int) (int, error) {
 	next.Time = s.now().UTC()
 	next.Author = "user"
 	next.Note = ""
-	return s.commitRevision(id, k, cur, next, nil)
+	n, err := s.commitRevision(k, cur, next, nil)
+	if err == nil {
+		s.touchLocked(id)
+	}
+	return n, err
 }
 
 // commitRevision writes a validated set of file references (s.mu held).
-func (s *Store) commitRevision(id widgetid.ID, k *kv.Store, cur int, next *revision, newBodies map[string][]byte) (int, error) {
+func (s *Store) commitRevision(k *kv.Store, cur int, next *revision, newBodies map[string][]byte) (int, error) {
 	if len(next.Files) > MaxFiles {
 		return 0, fmt.Errorf("%w: more than %d files", ErrLimit, MaxFiles)
 	}
@@ -984,13 +1020,12 @@ func (s *Store) commitRevision(id widgetid.ID, k *kv.Store, cur int, next *revis
 	if err := tx.Commit(true); err != nil {
 		return 0, err
 	}
-	s.touchLocked(id)
 	return nextN, nil
 }
 
 // fileDirClash refuses a set of paths where one file's path is a
 // directory of another ("a" and "a/b"), which no file system can serve.
-func fileDirClash(files map[string]fileRef) error {
+func fileDirClash[T any](files map[string]T) error {
 	for p := range files {
 		for i := 0; i < len(p); i++ {
 			if p[i] == '/' {
@@ -1075,6 +1110,9 @@ func (s *Store) saveIndexLocked() error {
 	b, err := json.MarshalIndent(list, "", " ")
 	if err != nil {
 		return err
+	}
+	if len(b) > maxIndexBytes {
+		return ErrLimit
 	}
 	return writeAtomic(filepath.Join(s.dir, "index.json"), b)
 }

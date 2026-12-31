@@ -147,7 +147,7 @@ func ntpWidgets(prof *profile.Profile) []ntpTile {
 		if size != "" && !slices.Contains(widgetSizes(s, w.ID), size) {
 			size = ""
 		}
-		out = append(out, ntpTile{ID: string(w.ID), Size: size, Link: htmltemplate.URL(w.ID.Origin() + "/"), Title: ntpClip(w.Name, ntpTitleLen),
+		out = append(out, ntpTile{Icon: ntpIconURL(w.Icon), ID: string(w.ID), Size: size, Link: htmltemplate.URL(w.ID.Origin() + "/"), Title: ntpClip(w.Name, ntpTitleLen),
 			Letter: strings.ToUpper(string(r)), Badge: badge})
 	}
 	return out
@@ -299,7 +299,7 @@ var ntpTemplate = lazyTemplate(func() *htmltemplate.Template {
 <div class="cols"><div><h2>{{T "newtabpage.wont_save" "The browser won't save"}}</h2><ul><li>{{T "newtabpage.wont_save_history" "Your browsing history"}}</li><li>{{T "newtabpage.wont_save_cookies" "Cookies and site data"}}</li><li>{{T "newtabpage.wont_save_forms" "Information entered in forms"}}</li></ul></div>
 <div><h2>{{T "newtabpage.visible_to" "Your activity might still be visible to"}}</h2><ul><li>{{T "newtabpage.visible_sites" "Websites you visit"}}</li><li>{{T "newtabpage.visible_employer" "Your employer or school"}}</li><li>{{T "newtabpage.visible_isp" "Your internet service provider"}}</li></ul></div></div>
 {{else}}<form class="search" action="{{.Action}}" method="get" role="search">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<input type="search" name="{{.Field}}" maxlength="` + "2048" + `" placeholder="{{T "newtabpage.search_ph" "Search {engine}" "engine" .EngineName}}" aria-label="{{T "newtabpage.search_ph" "Search {engine}" "engine" .EngineName}}"></form>
-{{if .Widgets}}<nav class="tiles widgets" aria-label="{{T "newtabpage.your_widgets" "Your apps and games"}}">{{range .Widgets}}{{if .Size}}<div class="live {{.Size}}"><canvas tabindex="-1" data-widget="{{.ID}}" aria-label="{{.Title}}" width="{{if eq .Size "small"}}280{{else}}576{{end}}" height="{{if eq .Size "large"}}480{{else}}240{{end}}"></canvas><a href="{{.Link}}"><span>{{.Title}} ↗</span><span class="bd">{{.Badge}}</span></a></div>{{else}}<a class="tile" href="{{.Link}}" title="{{.Title}} ({{.Badge}})"><span class="ic"><span class="lt">{{.Letter}}</span></span><span class="t">{{.Title}}</span><span class="bd">{{.Badge}}</span></a>{{end}}{{end}}</nav>{{end}}
+{{if .Widgets}}<nav class="tiles widgets" aria-label="{{T "newtabpage.your_widgets" "Your apps and games"}}">{{range .Widgets}}{{if .Size}}<div class="live {{.Size}}"><canvas tabindex="-1" data-widget="{{.ID}}" aria-label="{{.Title}}" width="{{if eq .Size "small"}}280{{else}}576{{end}}" height="{{if eq .Size "large"}}480{{else}}240{{end}}"></canvas><a href="{{.Link}}"><span>{{.Title}} ↗</span><span class="bd">{{.Badge}}</span></a></div>{{else}}<a class="tile" href="{{.Link}}" title="{{.Title}} ({{.Badge}})"><span class="ic">{{if .Icon}}<img src="{{.Icon}}" alt="">{{else}}<span class="lt">{{.Letter}}</span>{{end}}</span><span class="t">{{.Title}}</span><span class="bd">{{.Badge}}</span></a>{{end}}{{end}}</nav>{{end}}
 {{if .Tiles}}<nav class="tiles" aria-label="{{T "newtabpage.shortcuts" "Shortcuts"}}">{{range .Tiles}}<a class="tile" href="{{.Link}}" title="{{.Title}}"><span class="ic">{{if .Icon}}<img src="{{.Icon}}" alt="">{{else}}<span class="lt">{{.Letter}}</span>{{end}}</span><span class="t">{{.Title}}</span></a>{{end}}</nav>
 {{else if .HistoryEmpty}}<p class="hint">{{T "newtabpage.hint" "Sites you visit often will appear here."}}</p>{{end}}
 <p class="more"><a href="about:apps">{{T "newtabpage.widgets" "App Library"}}</a></p>

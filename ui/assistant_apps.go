@@ -1,10 +1,15 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
+	"image"
+	"image/jpeg"
 	"maps"
 	"slices"
+
+	"golang.org/x/image/draw"
 
 	"browser/assistant"
 	"browser/internal/i18n"
@@ -183,7 +188,9 @@ func (b *Browser) editAppDraft(t *tab, id widgetid.ID) {
 	}
 }
 
-func (d *appDraft) save(s *widgets.Store) error {
+func (d *appDraft) save(s *widgets.Store) error { return d.saveWithThumbnail(s, nil) }
+
+func (d *appDraft) saveWithThumbnail(s *widgets.Store, thumbnail []byte) error {
 	if d.saved || !validPreviewHTML(d.html) {
 		return errors.New("invalid or already saved app preview")
 	}
@@ -207,7 +214,7 @@ func (d *appDraft) save(s *widgets.Store) error {
 	} else if w, ok := s.Get(id); !ok || d.base == nil || w.Source != widgets.Made || w.Kind != widgets.Offline || w.Invalidated() != d.base {
 		return errors.New("app changed or was removed; reopen it to edit the latest version")
 	}
-	_, err = s.Apply(id, widgets.Change{PreviewTests: d.tests, IfCurrent: d.base, Write: write, Delete: remove, Author: "assistant"})
+	_, err = s.Apply(id, widgets.Change{Thumbnail: thumbnail, PreviewTests: d.tests, IfCurrent: d.base, Write: write, Delete: remove, Author: "assistant"})
 	if err != nil {
 		if d.id == "" {
 			_ = s.Delete(id)
@@ -231,7 +238,7 @@ func (b *Browser) saveAppDraft(t *tab, d *appDraft) {
 	}
 	s, err := b.prof.Widgets()
 	if err == nil {
-		err = d.save(s)
+		err = d.saveWithThumbnail(s, previewThumbnail(t))
 	}
 	if err != nil {
 		b.showToast(err.Error())
@@ -254,4 +261,39 @@ func (b *Browser) saveAppDraft(t *tab, d *appDraft) {
 	} else {
 		b.showToast(i18n.T("assistant_preview.saved", "Saved in the App Library."))
 	}
+}
+
+// Only sample the isolated preview while the user is saving it. Never
+// open an installed app to generate an image or read a browser window.
+func previewThumbnail(t *tab) []byte {
+	if t == nil || !t.htmlPreview || t.page == nil {
+		return nil
+	}
+	var thumb *image.RGBA
+	t.page.ReadFrame(func(src *image.RGBA, _ image.Rectangle) {
+		if src == nil || src.Bounds().Empty() {
+			return
+		}
+		thumb = image.NewRGBA(image.Rect(0, 0, 320, 180))
+		r := src.Bounds()
+		if r.Dx()*9 > r.Dy()*16 {
+			x := (r.Dx() - r.Dy()*16/9) / 2
+			r.Min.X += x
+			r.Max.X -= x
+		} else {
+			r.Max.Y = r.Min.Y + max(1, r.Dx()*9/16)
+		}
+		draw.ApproxBiLinear.Scale(thumb, thumb.Bounds(), src, r, draw.Src, nil)
+	})
+	if thumb == nil {
+		return nil
+	}
+	var buf bytes.Buffer
+	for _, quality := range []int{82, 52, 30} {
+		buf.Reset()
+		if jpeg.Encode(&buf, thumb, &jpeg.Options{Quality: quality}) == nil && buf.Len() <= widgets.MaxThumbnail {
+			return buf.Bytes()
+		}
+	}
+	return nil
 }

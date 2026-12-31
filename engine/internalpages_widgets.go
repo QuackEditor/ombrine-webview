@@ -29,6 +29,7 @@ func init() {
 }
 
 type wgRow struct {
+	Icon, Thumbnail                  htmltemplate.URL
 	Favorite, Local                  bool
 	Letter                           string
 	Tint                             int
@@ -47,6 +48,7 @@ type wgVersion struct {
 	Bytes int64
 }
 type wgPage struct {
+	Review                       *packageReview
 	Query, View                  string
 	HasApps, CanCreate, Writable bool
 	History                      *wgRow
@@ -93,6 +95,14 @@ button.create,.search button{background:#384ac6;border:1px solid #384ac6;color:w
 .wg details{margin-top:14px;border-top:1px solid #dfe4ef;padding-top:12px}
 .wg .acts form{margin-top:10px}
 .wg .acts input{max-width:100%;width:9em}
+.wg .acts input.path{width:95%;margin:5px 0}
+.wg .cover{display:block;width:100%;height:auto;border-radius:10px;margin-bottom:12px}
+.wg .acts label,.wg .acts p,.import p{font-size:13px;line-height:1.45}
+.import{margin:12px 0 18px;font-size:14px}
+.import summary{cursor:pointer;font-weight:bold}
+.import input{width:55%;padding:7px}
+.import form{margin-top:10px}
+.import button,.ask button{padding:7px 12px}
 button.star{font-size:21px;background:transparent;color:#63708c;border:0;padding:4px 8px}
 button.star.active{color:#ba7000}
 @media(max-width:940px){.wg{width:calc(50% - 8px)}}
@@ -118,6 +128,18 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <a href="about:apps?view=recent"{{if eq .View "recent"}} aria-current="page"{{end}}>{{T "library.recent" "Recent"}}</a>
 </nav>
 <form class="search" method="get" action="about:apps"><input type="hidden" name="view" value="{{.View}}"><input type="text" name="q" value="{{.Query}}" maxlength="128" aria-label="{{T "library.search" "Search apps"}}" placeholder="{{T "library.search" "Search apps"}}"><button type="submit">{{T "common.search" "Search"}}</button></form></div>
+{{if .Writable}}
+{{with .Review}}
+<section class="ask" role="alertdialog"><h2>{{T "library.review" "Review app"}}</h2>
+<p><strong>{{.Name}}</strong> · {{T "internalpages_widgets.badge_offline" "Offline"}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}</p>
+<p>{{T "library.trust" "This app is unverified. Install it only if you trust the sender. It will have its own empty storage."}}</p>
+<form action="about:apps" method="post"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="digest" value="{{.Digest}}">
+<a href="about:apps" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a> <button type="submit" name="do" value="install" data-guard>{{T "library.install" "Install app"}}</button></form></section>
+{{else}}
+<details class="import"><summary>{{T "library.import" "Import an app"}}</summary>
+<form action="about:apps" method="post"><label>{{T "library.path" "Full path to a .ombrine file"}}<br><input type="text" name="path" maxlength="4096" required></label>
+<button type="submit" name="do" value="review">{{T "library.review" "Review app"}}</button></form></details>
+{{end}}{{end}}
 {{with .Ask}}<div class="ask" role="alertdialog" aria-labelledby="askt"><p id="askt">{{T "internalpages_widgets.delete_ask" "Delete {name}? Its files and its data (saved games, settings) are deleted. This cannot be undone." "name" .Name}}</p>
 <form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="danger" name="do" value="delete" data-guard>{{T "internalpages_widgets.delete" "Delete"}}</button> <a href="about:apps" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a></form></div>{{end}}
 {{with .History}}
@@ -140,7 +162,8 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 {{if not .Rows}}<div class="empty">{{if .HasApps}}{{T "library.empty" "No apps match this view."}} <a href="about:apps">{{T "library.all" "All apps"}}</a>{{else}}<h2>{{T "internalpages_widgets.none" "You have no apps or games yet."}}</h2>{{if .CanCreate}}<p>{{T "library.start" "Describe an app in the AI tab, try the preview, then save it here."}}</p>{{end}}{{end}}</div>{{end}}
 <div class="gallery">
 {{range $row := .Rows}}<article class="wg{{if .Just}} just{{end}}">
-<div class="cardtop"><a class="launch" href="{{.URL}}" aria-label="{{.Name}}"><span class="icon c{{.Tint}}">{{.Letter}}</span></a>
+{{if .Thumbnail}}<a href="{{.URL}}" aria-label="{{.Name}}"><img class="cover" src="{{.Thumbnail}}" alt=""></a>{{end}}
+<div class="cardtop"><a class="launch" href="{{.URL}}" aria-label="{{.Name}}">{{if .Icon}}<img class="icon" src="{{.Icon}}" alt="">{{else}}<span class="icon c{{.Tint}}">{{.Letter}}</span>{{end}}</a>
 {{if $.Writable}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}">
 {{if .Favorite}}<button class="star active" type="submit" name="do" value="unfavorite" aria-label="{{T "library.remove" "Remove from favorites"}}">★</button>{{else}}<button class="star" type="submit" name="do" value="favorite" aria-label="{{T "library.add" "Add to favorites"}}">☆</button>{{end}}</form>{{end}}</div>
 <a class="launch" href="{{.URL}}"><div class="nm">{{.Name}}</div></a>
@@ -149,6 +172,12 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 {{if and $.CanCreate .Local}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="link" name="do" value="edit">{{T "assistant_preview.edit" "Edit app with AI"}}</button></form>{{end}}</div>
 {{if $.Writable}}<details><summary>{{T "library.manage" "Manage"}}</summary><div class="dt">{{T "internalpages_widgets.changed" "changed {date}" "date" .Changed}}</div>
 <div class="acts">
+<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}">
+<label>{{T "library.icon_path" "Icon image path (PNG or JPEG)"}}<br><input class="path" type="text" name="path" maxlength="4096"></label>
+<button type="submit" name="do" value="icon" class="link">{{T "library.icon" "Set icon"}}</button>
+{{if .Icon}} <button type="submit" name="do" value="reset-icon" class="link">{{T "library.reset" "Reset icon"}}</button>{{end}}</form>
+{{if .Local}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><p>{{T "library.sharing" "Packages include source files and the custom icon. Check your code for private information before sharing."}}</p>
+<button type="submit" class="link" name="do" value="package" data-guard>{{T "library.package" "Export app package"}}</button></form>{{end}}
 {{if .Local}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="link" name="do" value="duplicate">{{T "library.duplicate" "Duplicate"}}</button> <button type="submit" class="link" name="do" value="export" data-guard>{{T "library.export" "Export source"}}</button></form>{{end}}
 <form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><input type="text" name="name" value="{{.Name}}" maxlength="64" aria-label="{{T "internalpages_widgets.name" "Name"}}"> <button type="submit" class="link" name="do" value="rename">{{T "internalpages_widgets.rename" "Rename"}}</button></form>
 {{if .Sizes}}<form action="about:apps" method="post"><input type="hidden" name="id" value="{{.ID}}"><select name="size" aria-label="{{T "internalpages_widgets.tile" "New tab tile"}}"><option value="">{{T "internalpages_widgets.shortcut" "Shortcut"}}</option>{{range .Sizes}}<option value="{{.}}"{{if eq . $row.Tile}} selected{{end}}>{{if eq . "small"}}280 × 240{{else if eq . "wide"}}576 × 240{{else}}576 × 480{{end}}</option>{{end}}</select> <button type="submit" class="link" name="do" value="tile">{{T "settings.site_styles.apply" "Apply"}}</button></form>{{end}}
@@ -204,6 +233,10 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 			Letter: strings.ToUpper(string(letter)), Tint: int(w.ID[0]) % 6,
 			ID: string(w.ID), Name: w.Name, URL: htmltemplate.URL(w.ID.Origin() + "/"), Online: w.Kind == widgets.Online,
 			Servers: w.Servers, Changed: i18n.Format(i18n.DateTime(w.Changed.Local())), Just: w.ID == just}
+		r.Icon = ntpIconURL(w.Icon)
+		if d.Writable {
+			r.Thumbnail = libraryThumbnail(s.Thumbnail(w.ID))
+		}
 		if p.cfg.RunWidgetTile != nil {
 			r.Tile = w.Tile
 			r.Sizes = widgetSizes(s, w.ID)
@@ -234,6 +267,9 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 // highlight.
 func (p *Page) widgetsAction(s *widgets.Store, q url.Values, d *wgPage) widgetid.ID {
 	do := q.Get("do")
+	if do == "review" || do == "install" {
+		return reviewAppPackage(s, d, q.Get("path"), q.Get("digest"), do == "install")
+	}
 	if do == "create" && d.CanCreate {
 		p.cfg.OpenAppEditor("")
 		return ""
@@ -249,6 +285,29 @@ func (p *Page) widgetsAction(s *widgets.Store, q url.Values, d *wgPage) widgetid
 		return ""
 	}
 	switch do {
+	case "icon", "reset-icon":
+		var pix []byte
+		var err error
+		if do == "icon" {
+			pix, err = readAppIcon(q.Get("path"))
+		}
+		if err != nil {
+			d.Err = i18n.T("library.icon_error", "Choose a PNG or JPEG up to 4 MiB and 2048 pixels per side.")
+			return ""
+		}
+		if err = s.SetIcon(id, pix); err != nil {
+			d.Err = widgetErr(err)
+			return ""
+		}
+		return id
+	case "package":
+		file, err := exportPackage(p.cfg.Profile, s, id)
+		if err != nil {
+			d.Err = widgetErr(err)
+			return ""
+		}
+		d.Msg = i18n.T("library.packaged", "App package saved to {path}.", "path", file)
+		return id
 	case "edit":
 		if d.CanCreate && w.Kind == widgets.Offline && w.Source == widgets.Made {
 			p.cfg.OpenAppEditor(id)

@@ -2,13 +2,18 @@ package engine
 
 import (
 	"archive/zip"
+	"bytes"
+	"image"
+	"image/png"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"browser/internal/widgetid"
 	"browser/profile"
+	"browser/profile/widgets"
 )
 
 func TestAppLibrary(t *testing.T) {
@@ -94,6 +99,69 @@ func TestAppLibraryPrivate(t *testing.T) {
 		}
 	}
 	if list := s.List(); len(list) != 1 || list[0].Favorite {
+		t.Fatal(list)
+	}
+}
+
+func TestLibraryPackageActions(t *testing.T) {
+	dir := t.TempDir()
+	prof := profile.OpenInMemoryWithPrefs(profile.Prefs{DownloadDir: dir}, nil)
+	t.Cleanup(func() { prof.Close() })
+	s, _ := prof.Widgets()
+	installTestWidget(t, s)
+	id := s.List()[0].ID
+	tp := newTestPage(t, false, func(c *Config) { c.Profile = prof })
+	tp.load("about:apps")
+	icon := filepath.Join(dir, "icon.png")
+	f, err := os.Create(icon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pic := image.NewRGBA(image.Rect(0, 0, 60, 40))
+	for i := range pic.Pix {
+		pic.Pix[i] = 255
+	}
+	if err = png.Encode(f, pic); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	act := func(action, path string) {
+		t.Helper()
+		ipAct(tp, formWith("do", action), map[string]string{"path": path}, "do="+action)
+	}
+	act("icon", icon)
+	if w, _ := s.Get(id); len(w.Icon) != widgets.IconBytes || w.Icon[0] != 255 {
+		t.Fatal("missing icon")
+	}
+	act("package", "")
+	files, _ := filepath.Glob(filepath.Join(dir, "*.ombrine"))
+	if len(files) != 1 {
+		t.Fatal(files, docText(tp))
+	}
+	path := files[0]
+	act("reset-icon", "")
+	if w, _ := s.Get(id); w.Icon != nil {
+		t.Fatal("reset failed")
+	}
+	act("review", path)
+	if len(s.List()) != 1 || !strings.Contains(docText(tp), "unverified") {
+		t.Fatal("expected confirmation", docText(tp))
+	}
+	var changed bytes.Buffer
+	if err = s.WritePackage(id, &changed); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, changed.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ipAct(tp, formWith("do", "install"), nil, "do=install")
+	if len(s.List()) != 1 || !strings.Contains(docText(tp), "package changed") {
+		t.Fatal("changed package", docText(tp))
+	}
+	act("review", path)
+	ipAct(tp, formWith("do", "install"), nil, "do=install")
+	list := s.List()
+	if len(list) != 2 || list[1].Source != widgets.Imported || list[1].ID == id || list[1].Kind != widgets.Offline {
 		t.Fatal(list)
 	}
 }

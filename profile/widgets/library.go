@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"bytes"
 	"time"
 
 	"browser/internal/widgetid"
@@ -76,14 +77,37 @@ func (s *Store) Duplicate(id widgetid.ID, name string) (Widget, error) {
 	if err != nil {
 		return Widget{}, err
 	}
-	w, err := s.Create(name, Offline, nil, Made)
+	w, ok := s.Get(id)
+	if !ok {
+		return Widget{}, ErrNotFound
+	}
+	return s.add(widgetid.NewLocal(), name, Offline, nil, Made, "", &source, w.Icon)
+}
+
+const MaxThumbnail = 24 << 10
+const IconBytes = 32 * 32 * 4
+
+func (s *Store) SetIcon(id widgetid.ID, rgba []byte) error {
+	if len(rgba) != 0 && len(rgba) != IconBytes {
+		return ErrLimit
+	}
+	return s.updateLibrary(id, func(w *Widget) { w.Icon = bytes.Clone(rgba) })
+}
+
+func (s *Store) Thumbnail(id widgetid.ID) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k, err := s.open(id)
 	if err != nil {
-		return Widget{}, err
+		return nil
 	}
-	if _, err = s.Apply(w.ID, source); err != nil {
-		_ = s.Delete(w.ID)
-		return Widget{}, err
+	n, err := current(k)
+	if err != nil {
+		return nil
 	}
-	w, _ = s.Get(w.ID)
-	return w, nil
+	r, err := loadRev(k, n)
+	if err != nil || len(r.Thumbnail) > MaxThumbnail {
+		return nil
+	}
+	return r.Thumbnail
 }
