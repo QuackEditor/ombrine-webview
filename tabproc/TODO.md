@@ -46,8 +46,12 @@
   TouchPanImmediate (false: a pan always waits for the page's answer).
 - Context menu: "Inspect" (ContextInspect) answers nothing for a page
   in a tab process (no inspector across processes yet).
-- DisplayScale (engine.Config) does not reach tab processes: a PDF in a
-  zoomed tab draws its viewer's chrome at the page zoom, not at 100%.
+- Input methods: compositions and soft keyboard edits reach the tab;
+  its caret and field reports are clipped to its viewport and paced
+  (host/textinput.go). Touch sheets for <select>, date, time and color
+  are shown at most once per user input (host/sheet.go); a sheet still
+  shown when its process crashed is closed only by the user (its answer
+  is dropped).
 - Audio output plays in the browser (host/audio.go, issue #33), which
   also shows the speaker icon and applies the tab mute (internal/audible).
   The browser's own autoplay gate is coarser than the engine's block
@@ -59,11 +63,18 @@
   concurrent writer can continue without reopening the app. Cache
   API, online WebSockets and private app processes remain open.
 - Parity with one process (2026-12-31 audit; done: HTTPS-Only, typed
-  network errors and interstitials, session restore, Android tests at
-  the reduced level). Still missing in tab processes: the agent and the
-  assistant (refused with an explanation: agent needs bounded commands
-  to the tab's document), storage through the browser (see above),
-  WebSockets, uploads, IME, pickers, display preferences, password
-  fill, accessibility, WebRTC, GPU and hardware video. The old error
-  page record (broker/failure.go) holds only the newest top-level
-  navigation.
+  network errors and interstitials, session restore and saved
+  back/forward history, display and accessibility preferences, request
+  bodies over 64 KiB, file inputs, IME and soft keyboards, touch form
+  sheets, WebSockets, Android tests at the reduced level). Still
+  missing in tab processes: the agent and the assistant (refused with
+  an explanation: agent needs bounded commands to the tab's document),
+  storage through the browser (see above), cross-tab BroadcastChannel,
+  Web Locks and blob: URLs, beforeunload, hung-script and OOM stop,
+  Memory Saver discard, blob: and large data: downloads, password
+  fill, the content blocker's counts, cosmetic filters and scriptlets,
+  accessibility, WebRTC, WebTransport, GPU and hardware video. The
+  error page record (broker/failure.go) holds only the newest
+  top-level navigation.
+- A view-source page records no visited URL: Back to it loads its
+  source with the tab's own authority (no SameSite=Strict cookies).

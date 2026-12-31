@@ -314,8 +314,22 @@ cannot reach other tabs, other profiles or documents it does not host.
   goes to the tab (`KRestore`): web entries only, the current one loads
   with a navigation token, back and forward offer the others. An
   internal page or other URL is restored as a plain navigation.
-- WebSocket, WebTransport, DNS prefetch, preconnect and WebRTC network
-  traffic go through the broker the same way.
+- The back and forward history a tab reports (`KSessionHistory`, for
+  the session file, the back menu and reopening a closed tab) is
+  filtered by the browser: a URL it committed or restored there, or any
+  URL of an origin it committed a top-level document of with that
+  origin (a page's `pushState`). An opaque document (CSP sandbox,
+  view-source, a book) vouches for nothing else, since a restored entry
+  loads as the browser's own navigation.
+- Request bodies over 64 KiB come ahead in pieces (`KUpload`), at most
+  8 MiB a body and 16 MiB a tab, counted until their fetch ends.
+- WebSockets: the browser dials, does the handshake and all framing
+  (masking, deflate, ping/pong, close); the tab exchanges whole messages
+  (`KWebSocket`, `KWebSocketSend`). The broker builds the handshake
+  (Origin, cookies' site, address space) from its document record; at
+  most 64 sockets a tab, closed when their document goes.
+- WebTransport, DNS prefetch, preconnect and WebRTC network traffic
+  are not carried yet.
 
 ### Sensitive services stay in the browser
 
@@ -324,7 +338,7 @@ cannot reach other tabs, other profiles or documents it does not host.
 | Passwords, passkeys | The vault is never in a tab. The browser shows the choices; on a user action it sends one password to one document, once. Once filled, the page can read it: the protection is against reading other credentials. |
 | Internal pages (`about:`, settings, passwords, downloads) | Never in a web tab process. They run in the browser process or a separate trusted tab role, whatever URL a tab reports. Settings and password import/export run only there. |
 | Downloads | Destination, overwrite and opening the file are browser decisions. |
-| Uploads | The browser shows the file chooser and sends the selected bytes or a bounded read handle, never a path. |
+| Uploads | The browser shows the file chooser (only after user input in the tab, one at a time) and streams the selected files' bytes, never a path. |
 | Clipboard, location, camera, microphone, screen, notifications | Permission and user activation checked in the browser for the document. |
 | Agent, MCP, WebDriver | Authentication, scope and approvals stay in the browser; it sends bounded commands to one document. A tab can never invoke tools or reach other tabs. Not done yet: the agent and the assistant refuse tabs in tab processes with an explanation. |
 | Storage (localStorage, IndexedDB, Cache API, cookies via `document.cookie`) | Served by the browser for the document's storage key only. |
