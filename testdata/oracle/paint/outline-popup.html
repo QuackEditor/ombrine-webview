@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Outline behind positioned descendants</title>
+<style>
+body { margin: 0 }
+.field { margin: 20px; width: 140px; height: 40px; outline: 6px solid red; outline-offset: -6px }
+.anchor { position: relative }
+.popup { position: absolute; top: -12px; left: 20px; width: 100px; height: 28px; background: green; z-index: 2 }
+</style>
+<div class="field"><div class="anchor"><div class="popup"></div></div></div>
+<div class="field anchor"><div class="popup" style="z-index:auto"></div></div>
+<div class="field anchor" style="z-index:0"><div class="popup"></div></div>
