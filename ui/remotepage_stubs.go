@@ -46,8 +46,6 @@ func (p *remotePage) PickerCommit(filter string) {}
 
 func (p *remotePage) PickerEnd() {}
 
-func (p *remotePage) PickerSheetDone(id uint64, value string) {}
-
 func (p *remotePage) PickerUnlockScroll() {}
 
 func (p *remotePage) ReaderState() (r0 engine.ReaderState) { return }
@@ -67,8 +65,6 @@ func (p *remotePage) ScreenChanged() {}
 
 func (p *remotePage) SelectInspectedElement(id string, target *engine.Page, generation uint64, ref string) {
 }
-
-func (p *remotePage) SelectSheetDone(id uint64, picked []int) {}
 
 func (p *remotePage) SetAccessibility(m *a11y.Mirror) {}
 

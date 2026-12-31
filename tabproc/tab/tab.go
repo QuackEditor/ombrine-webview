@@ -274,6 +274,11 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.audioState(m.Payload) // audio.go
 	case proto.KContextImage:
 		t.contextImage(m.Payload, r) // menu.go
+	case proto.KSheetDone:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		t.sheetDone(p, m.Payload) // sheet.go
 	case proto.KTrim:
 		images, err := proto.DecodeFlag(m.Payload)
 		t.mu.Lock()
@@ -399,10 +404,12 @@ func (t *tab) start(in proto.Init) error {
 		OnPointerLock: func(on bool, origin string) {
 			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
-		OnContextMenu:    t.contextMenu,    // menu.go
-		OnChooseFiles:    t.chooseFiles,    // filechooser.go
-		OnTextInputState: t.textInput,      // textinput.go
-		OnCaretRect:      t.caretRect,      // textinput.go
+		OnContextMenu:    t.contextMenu,              // menu.go
+		OnChooseFiles:    t.chooseFiles,              // filechooser.go
+		OnTextInputState: t.textInput,                // textinput.go
+		OnCaretRect:      t.caretRect,                // textinput.go
+		OnSelectSheet:    t.selectSheetFn(in.Sheets), // sheet.go
+		OnPickerSheet:    t.pickerSheetFn(in.Sheets),
 		OnTouchSelection: t.touchSelection, // menu.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())

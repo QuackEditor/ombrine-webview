@@ -89,6 +89,11 @@ type Options struct {
 	// browser's input method (textinput.go).
 	OnTextInputState func(TextInputReport)
 	OnCaretRect      func(r image.Rectangle, ok bool)
+	// OnSelectSheet and OnPickerSheet show a touch form sheet, at most
+	// one per user input in the tab (sheet.go); answer with
+	// SelectSheetDone or PickerSheetDone.
+	OnSelectSheet func(proto.SelectSheet)
+	OnPickerSheet func(proto.PickerSheet)
 	// OnChooseFiles shows the browser's file chooser and returns the
 	// files the user chose (none: cancelled); it may block. nil: file
 	// inputs cannot be filled (filechooser.go).
@@ -222,11 +227,12 @@ type Tab struct {
 	fetches   chan struct{} // fetches running: at most maxFetches
 	exitDone  chan struct{} // closed once the exit is known and OnExit returned
 
-	act  activation  // pageui.go
-	clip clipState   // clipboard.go
-	perm permState   // perm.go
-	capt captState   // capture.go
-	pl   pointerLock // pointerlock.go
+	act   activation  // pageui.go
+	sheet sheetState  // sheet.go
+	clip  clipState   // clipboard.go
+	perm  permState   // perm.go
+	capt  captState   // capture.go
+	pl    pointerLock // pointerlock.go
 	// proceeding: a ProceedPrompt is open (interstitial.go)
 	proceeding atomic.Bool
 	// choosing: a file chooser is open (filechooser.go)
@@ -381,7 +387,8 @@ func Start(o Options) (*Tab, error) {
 		}()
 	}
 	in := proto.Init{Widget: string(o.Widget), Online: info.Online, Servers: strings.Join(info.Servers, "\n"), W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
-		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI, Display: o.Display}
+		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI, Display: o.Display,
+		Sheets: o.OnSelectSheet != nil || o.OnPickerSheet != nil}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)
@@ -860,6 +867,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.textInput(m) // textinput.go
 	case proto.KCaretRect:
 		t.caretRect(m)
+	case proto.KSelectSheet:
+		t.selectSheet(m) // sheet.go
+	case proto.KPickerSheet:
+		t.pickerSheet(m)
 	case proto.KChooseFiles:
 		t.chooseFiles(m, r) // filechooser.go
 	case proto.KUpload:

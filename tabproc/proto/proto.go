@@ -88,6 +88,9 @@ const (
 	KChooseFiles           // stream call (tab to parent): ChooseFiles; the stream carries the chosen files (filechooser.go)
 	KTextInput             // notify (tab to parent): TextInput, the focused editable for the input method (textinput.go)
 	KCaretRect             // notify (tab to parent): CaretRect, where the input method's windows go (textinput.go)
+	KSelectSheet           // notify (tab to parent): SelectSheet, a touch <select> list (sheet.go)
+	KPickerSheet           // notify (tab to parent): PickerSheet, a touch date/time/color picker (sheet.go)
+	KSheetDone             // notify (parent to tab): SheetDone, the user's choice in a sheet (sheet.go)
 )
 
 // Command ops (KCommand).
@@ -255,6 +258,9 @@ type Init struct {
 	// MobileViewport, PhoneUI: engine.Config's (touch screens: the
 	// mobile layout viewport and pinch zoom; the phone chrome).
 	MobileViewport, PhoneUI bool
+	// Sheets: the browser shows touch form sheets (sheet.go) instead of
+	// the page's own <select> popup.
+	Sheets bool
 	// Display: the display and accessibility preferences (display.go).
 	Display Display
 }
@@ -276,6 +282,7 @@ func (m Init) Encode() []byte {
 	w.U8(uint8(min(max(m.MaxTouchPoints, 0), platform.MaxTouchPoints)))
 	w.Bool(m.MobileViewport)
 	w.Bool(m.PhoneUI)
+	w.Bool(m.Sheets)
 	w.Str(m.Widget)
 	w.Bool(m.Online)
 	w.Str(m.Servers)
@@ -288,7 +295,7 @@ func (m Init) Encode() []byte {
 func DecodeInit(b []byte, shm int64) (Init, error) {
 	r := wire.NewReader(b)
 	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone), MaxTouchPoints: int(r.U8())}
-	m.MobileViewport, m.PhoneUI = r.Bool(), r.Bool()
+	m.MobileViewport, m.PhoneUI, m.Sheets = r.Bool(), r.Bool(), r.Bool()
 	m.Widget, m.Online, m.Servers = r.Str(33), r.Bool(), r.Str(8*270)
 	d, dok := decodeDisplay(r)
 	m.Display = d

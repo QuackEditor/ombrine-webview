@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -123,5 +124,33 @@ func TestTextInputCodecs(t *testing.T) {
 	ti.State.Text = "\xff"
 	if _, err := DecodeTextInput(ti.Encode()); err == nil {
 		t.Error("invalid UTF-8 accepted")
+	}
+}
+
+func TestSheetCodecs(t *testing.T) {
+	s := SelectSheet{ID: 7, Multiple: true, Rows: []SheetRow{{Label: "a", Option: 0, Selected: true}, {Label: "g", Option: -1}}}
+	got, err := DecodeSelectSheet(s.Encode())
+	if err != nil || !reflect.DeepEqual(got, s) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	big := SelectSheet{ID: 1}
+	for range MaxSheetRows {
+		big.Rows = append(big.Rows, SheetRow{Label: strings.Repeat("x", 300)})
+	}
+	b := big.Encode()
+	if len(b) > 120<<10 {
+		t.Fatalf("sheet message %d bytes", len(b))
+	}
+	if _, err := DecodeSelectSheet(b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodePickerSheet(PickerSheet{ID: 1, Kind: "file"}.Encode()); err == nil {
+		t.Error("unknown picker kind accepted")
+	}
+	for _, d := range []SheetDone{{ID: 1, Select: true}, {ID: 1, Select: true, Picked: []int{}}, {ID: 2, Value: "2026-12-31"}} {
+		got, err := DecodeSheetDone(d.Encode())
+		if err != nil || (got.Picked == nil) != (d.Picked == nil) || got.Value != d.Value {
+			t.Errorf("%+v came back as %+v %v", d, got, err)
+		}
 	}
 }
