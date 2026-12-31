@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"browser/netload"
+	"browser/tabproc/proto"
 )
 
 // A PDF too large to keep for saving still reaches the tab whole.
@@ -19,6 +20,9 @@ func TestKeepPDFTooLargeStillStreams(t *testing.T) {
 	got, s, err := tab.keepPDF(resp, body)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if proto.EncodeHead(got, s == nil) == nil {
+		t.Fatal("the response head does not fit")
 	}
 	total := len(got.Body)
 	if s != nil {

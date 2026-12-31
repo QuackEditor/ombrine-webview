@@ -166,7 +166,7 @@ func (t *Tab) spellCall(m wire.Msg, r wire.Responder) {
 		r.Error("busy")
 		return
 	}
-	focus := (q.Op == 3 || q.Op == 1) && t.consumeActivation()
+	focus := q.Op == 3 && t.consumeActivation() // a field's focus, not each check
 	go func() {
 		defer f.spellBusy.Store(false)
 		var out proto.SpellResult
@@ -211,9 +211,11 @@ func (t *Tab) keepPDF(resp *netload.Response, body *netload.Stream) (*netload.Re
 			if len(data)+len(b) > maxSavedPDF {
 				// Too large to keep: the tab still gets all of it (as in
 				// one process), without a browser copy to save.
+				// The response head carries no body (it is bounded):
+				// what was read goes first in the stream.
 				v := *resp
-				v.Body = data
-				rest := &pdfRest{head: b, err: e, s: body}
+				v.Body = nil
+				rest := &pdfRest{head: append(data, b...), err: e, s: body}
 				return &v, netload.NewRemoteStream(rest, 1<<30, body.Close), nil
 			}
 			data = append(data, b...)
@@ -227,7 +229,7 @@ func (t *Tab) keepPDF(resp *netload.Response, body *netload.Stream) (*netload.Re
 	}
 	v := *resp
 	v.Body = data
-	v.Header = resp.Header.Clone()
+	v.Header = withoutSecretHeaders(resp).Header.Clone() // cookies stay in the jar
 	f := &t.features
 	f.mu.Lock()
 	f.pdf = &v
@@ -255,12 +257,19 @@ func (r *pdfRest) Read(p []byte) (int, error) {
 }
 func (r *pdfRest) Close() error { r.s.Close(); return nil }
 
-func (t *Tab) SavePDFViewer() bool {
+// SavePDFViewer is the browser's own save command (toolbar, Save page).
+func (t *Tab) SavePDFViewer() bool { return t.savePDF(true) }
+
+// savePDF saves the viewer's PDF: the browser's copy of a fetched one.
+// Only the browser's own command (browser) may also let a local
+// document's transfer count as the user's download: the tab's viewer
+// button cannot, as the tab says what it shows.
+func (t *Tab) savePDF(browser bool) bool {
 	f := &t.features
 	f.mu.Lock()
 	v := f.pdf
 	top, ok := t.net.Docs.Top()
-	if ok && v == nil && top.URL != nil && (top.URL.Scheme == "about" || top.URL.Scheme == "data" || top.URL.Scheme == "blob") && !top.DownloadsBlocked && t.o.OnDownload != nil && time.Since(f.pdfAt) >= time.Second {
+	if browser && ok && v == nil && top.URL != nil && (top.URL.Scheme == "about" || top.URL.Scheme == "data" || top.URL.Scheme == "blob") && !top.DownloadsBlocked && t.o.OnDownload != nil && time.Since(f.pdfAt) >= time.Second {
 		f.pdfAt = time.Now()
 		f.localSaveAt = time.Now()
 		f.localSaveDoc = uint64(top.ID)

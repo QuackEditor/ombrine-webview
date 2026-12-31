@@ -957,7 +957,7 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.stateMu.Unlock()
 	case proto.KSavePDF:
 		if len(m.Payload) == 0 && t.consumeActivation() && t.features.saveBusy.CompareAndSwap(false, true) {
-			go func() { defer t.features.saveBusy.Store(false); t.SavePDFViewer() }()
+			go func() { defer t.features.saveBusy.Store(false); t.savePDF(false) }()
 		}
 	case proto.KSpell:
 		t.spellCall(m, r)
