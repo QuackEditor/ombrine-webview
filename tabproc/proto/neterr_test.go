@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"browser/netload"
+	"browser/platform"
 )
 
 // Every kind the engine picks an error page by survives the trip, with
@@ -97,5 +98,30 @@ func TestFileChooserCodecs(t *testing.T) {
 		if _, err := DecodeFileHead(bad.Encode()); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}
+	}
+}
+
+func TestTextInputCodecs(t *testing.T) {
+	for _, ev := range []platform.Event{
+		platform.CompositionEvent{Kind: platform.CompositionUpdate, Text: "あ", Cursor: 3},
+		platform.TextEditEvent{Kind: platform.TextEditDelete, Before: 2, After: 1},
+		platform.FocusEvent{Focused: true},
+	} {
+		got, err := DecodeInput(EncodeInput(ev))
+		if err != nil || got != ev {
+			t.Errorf("%#v came back as %#v %v", ev, got, err)
+		}
+	}
+	if EncodeInput(platform.CompositionEvent{Text: "a", Cursor: 5}) != nil {
+		t.Error("cursor past the text encoded")
+	}
+	ti := TextInput{Focused: true, State: platform.TextInputState{Kind: platform.TextInputEmail, Text: "x@y", SelStart: 3, SelEnd: 3, CompStart: -1, CompEnd: -1}}
+	got, err := DecodeTextInput(ti.Encode())
+	if err != nil || got.State.Kind != platform.TextInputEmail || got.State.CompStart != -1 || got.State.Text != "x@y" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	ti.State.Text = "\xff"
+	if _, err := DecodeTextInput(ti.Encode()); err == nil {
+		t.Error("invalid UTF-8 accepted")
 	}
 }

@@ -85,6 +85,10 @@ type Options struct {
 	// Display: the display and accessibility preferences the tab starts
 	// with (SetDisplay changes them).
 	Display proto.Display
+	// OnTextInputState and OnCaretRect: the focused editable for the
+	// browser's input method (textinput.go).
+	OnTextInputState func(TextInputReport)
+	OnCaretRect      func(r image.Rectangle, ok bool)
 	// OnChooseFiles shows the browser's file chooser and returns the
 	// files the user chose (none: cancelled); it may block. nil: file
 	// inputs cannot be filled (filechooser.go).
@@ -847,6 +851,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			return
 		}
 		go t.fetch(q, s, r.Canceled())
+	case proto.KTextInput:
+		t.textInput(m) // textinput.go
+	case proto.KCaretRect:
+		t.caretRect(m)
 	case proto.KChooseFiles:
 		t.chooseFiles(m, r) // filechooser.go
 	case proto.KUpload:

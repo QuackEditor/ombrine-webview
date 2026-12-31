@@ -86,18 +86,21 @@ const (
 	KDisplay               // notify (parent to tab): Display, changed display preferences (display.go)
 	KUpload                // call (tab to parent): Upload, a piece of a request body sent ahead (upload.go)
 	KChooseFiles           // stream call (tab to parent): ChooseFiles; the stream carries the chosen files (filechooser.go)
+	KTextInput             // notify (tab to parent): TextInput, the focused editable for the input method (textinput.go)
+	KCaretRect             // notify (tab to parent): CaretRect, where the input method's windows go (textinput.go)
 )
 
 // Command ops (KCommand).
 const (
-	CmdBack     = 1 + iota
-	CmdForward  // history
-	CmdGoTo     // N: history offset
-	CmdReload   //
-	CmdStop     //
-	CmdFind     // Str: query; Flags: FindBackward, FindNext, FindCase
-	CmdStopFind // Flags: FindSelect (select the active match)
-	CmdZoom     // F: device pixel ratio
+	CmdBack           = 1 + iota
+	CmdForward        // history
+	CmdGoTo           // N: history offset
+	CmdReload         //
+	CmdStop           //
+	CmdFind           // Str: query; Flags: FindBackward, FindNext, FindCase
+	CmdStopFind       // Flags: FindSelect (select the active match)
+	CmdZoom           // F: device pixel ratio
+	CmdRevealEditable // scroll the focused editable into view (a soft keyboard opened)
 	cmdEnd
 )
 
@@ -478,9 +481,17 @@ const (
 	inTSelCmd     // a command on the touch selection
 	inTSelClear   // the touch selection ends
 	inLongPress   // a long press, numbered: the tab answers with KLongPressAck
+	// textinput.go
+	inComposition // an input method's composition (preedit)
+	inTextEdit    // a soft keyboard's edit by offset
+	inFocus       // the window gained or lost the focus
 )
 
-const maxKeyText = 256
+const (
+	maxKeyText         = 256
+	maxCompositionText = 4 << 10 // an input method's preedit
+	maxEditOffset      = 1 << 30 // UTF-16 offsets of a soft keyboard's edits
+)
 
 // EncodeInput encodes the input events a tab accepts (mouse, wheel,
 // key); it returns nil for any other event.
@@ -518,6 +529,23 @@ func EncodeInput(ev platform.Event) []byte {
 		w.U32(uint32(e.Mods))
 		w.Bool(e.Down)
 		w.Bool(e.Repeat)
+	case platform.CompositionEvent:
+		if len(e.Text) > maxCompositionText || e.Cursor < 0 || e.Cursor > len(e.Text) {
+			return nil
+		}
+		w.U8(inComposition)
+		w.U8(uint8(e.Kind))
+		w.Str(e.Text)
+		w.U32(uint32(e.Cursor))
+	case platform.TextEditEvent:
+		w.U8(inTextEdit)
+		w.U8(uint8(e.Kind))
+		for _, v := range []int{e.Start, e.End, e.Before, e.After} {
+			w.U32(uint32(min(max(v, 0), maxEditOffset)))
+		}
+	case platform.FocusEvent:
+		w.U8(inFocus)
+		w.Bool(e.Focused)
 	default:
 		return nil
 	}
@@ -552,6 +580,28 @@ func DecodeInput(b []byte) (platform.Event, error) {
 		ev = e
 	case inKey:
 		ev = platform.KeyEvent{Key: r.Str(maxKeyText), Code: r.Str(maxKeyText), Text: r.Str(maxKeyText), Mods: platform.Mods(r.U32()), Down: r.Bool(), Repeat: r.Bool()}
+	case inComposition:
+		e := platform.CompositionEvent{Kind: platform.CompositionKind(r.U8()), Text: r.Str(maxCompositionText), Cursor: int(r.U32())}
+		if e.Kind > platform.CompositionEnd || e.Cursor < 0 || e.Cursor > len(e.Text) {
+			return nil, ErrBad
+		}
+		ev = e
+	case inTextEdit:
+		e := platform.TextEditEvent{Kind: platform.TextEditKind(r.U8())}
+		vs := [4]int{}
+		for i := range vs {
+			vs[i] = int(r.U32())
+			if vs[i] < 0 || vs[i] > maxEditOffset {
+				return nil, ErrBad
+			}
+		}
+		e.Start, e.End, e.Before, e.After = vs[0], vs[1], vs[2], vs[3]
+		if e.Kind > platform.TextEditFocusPrevious {
+			return nil, ErrBad
+		}
+		ev = e
+	case inFocus:
+		ev = platform.FocusEvent{Focused: r.Bool()}
 	default:
 		return nil, ErrBad
 	}

@@ -267,6 +267,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			p.StopFind(c.Flags&proto.FindSelect != 0)
 		case proto.CmdZoom:
 			p.SetZoom(c.F)
+		case proto.CmdRevealEditable:
+			p.RevealFocusedEditable()
 		}
 	case proto.KAudioOutState:
 		t.audioState(m.Payload) // audio.go
@@ -399,6 +401,8 @@ func (t *tab) start(in proto.Init) error {
 		},
 		OnContextMenu:    t.contextMenu,    // menu.go
 		OnChooseFiles:    t.chooseFiles,    // filechooser.go
+		OnTextInputState: t.textInput,      // textinput.go
+		OnCaretRect:      t.caretRect,      // textinput.go
 		OnTouchSelection: t.touchSelection, // menu.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
