@@ -106,6 +106,7 @@ var viewKeys = map[string]map[string]bool{
 
 // internalDoc is the channel state of an internal page document.
 type internalDoc struct {
+	catalog  *catalogRequest
 	name     string
 	guardAt  time.Time // last in-place update that inserted a data-guard control
 	shiftAt  time.Time // last live refresh that inserted, moved or removed elements

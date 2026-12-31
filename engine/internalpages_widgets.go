@@ -50,16 +50,18 @@ type wgVersion struct {
 	Bytes   int64
 }
 type wgPage struct {
-	CanPick                      bool
-	Review                       *packageReview
-	Query, View                  string
-	HasApps, CanCreate, Writable bool
-	History                      *wgRow
-	Versions                     []wgVersion
-	Current                      int
-	Msg, Err                     string
-	Rows                         []wgRow
-	Ask                          *wgRow // delete confirmation
+	Catalog, Configured, Busy, Ready bool
+	Cards                            []catalogCard
+	CanPick                          bool
+	Review                           *packageReview
+	Query, View                      string
+	HasApps, CanCreate, Writable     bool
+	History                          *wgRow
+	Versions                         []wgVersion
+	Current                          int
+	Msg, Err                         string
+	Rows                             []wgRow
+	Ask                              *wgRow // delete confirmation
 }
 
 var widgetsTemplate = lazyTemplate(func() *htmltemplate.Template {
@@ -126,15 +128,26 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <div class="hero"><h1>{{T "internalpages_widgets.title" "App Library"}}</h1>
 {{if .CanCreate}}<form action="about:apps" method="post"><button type="submit" class="create" name="do" value="create">+ {{T "library.create" "Create an app"}}</button></form>{{end}}</div>
 <div class="filters"><nav>
+{{if .Writable}}
+<a href="about:apps"{{if not .Catalog}} aria-current="page"{{end}}>{{T "library.mine" "My apps"}}</a>
+<a href="about:apps?view=discover"{{if eq .View "discover"}} aria-current="page"{{end}}>{{T "library.discover" "Discover"}}</a>
+<a href="about:apps?view=updates"{{if eq .View "updates"}} aria-current="page"{{end}}>{{T "library.updates" "Updates"}}</a>
+</nav></div><div class="filters"><nav>
+{{end}}
+{{if .Catalog}}
+{{if .Busy}}<span role="status">{{T "library.fetching" "Loading and verifying…"}}</span>{{else if .Configured}}
+<form action="about:apps" method="post"><button type="submit" class="create" name="do" value="catalog-refresh">{{T "library.refresh" "Refresh catalogue"}}</button></form>
+{{end}}
+{{else}}
 <a href="about:apps"{{if eq .View ""}} aria-current="page"{{end}}>{{T "library.all" "All apps"}}</a>
 <a href="about:apps?view=favorites"{{if eq .View "favorites"}} aria-current="page"{{end}}>{{T "library.favorites" "Favorites"}}</a>
 <a href="about:apps?view=recent"{{if eq .View "recent"}} aria-current="page"{{end}}>{{T "library.recent" "Recent"}}</a>
-</nav>
+{{end}}</nav>
 <form class="search" method="get" action="about:apps"><input type="hidden" name="view" value="{{.View}}"><input type="text" name="q" value="{{.Query}}" maxlength="128" aria-label="{{T "library.search" "Search apps"}}" placeholder="{{T "library.search" "Search apps"}}"><button type="submit">{{T "common.search" "Search"}}</button></form></div>
 {{if .Writable}}
-{{with .Review}}
+{{if .Review}}{{with .Review}}
 <section class="ask" role="alertdialog"><h2>{{T "library.review" "Review app"}}</h2>
-<p><strong>{{.Name}}</strong> · {{T "internalpages_widgets.badge_offline" "Offline"}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}{{if .Release}} · {{T "library.release" "Release {n}" "n" .Release}}{{end}}</p>
+<p><strong>{{.Name}}</strong>{{if .Publisher}} · {{.Publisher}}{{end}} · {{T "internalpages_widgets.badge_offline" "Offline"}} · {{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}{{if .Release}} · {{T "library.release" "Release {n}" "n" .Release}}{{end}}</p>
 {{if .Updates}}
 <p>{{T "library.update_trust" "The signing key matches. Update only if you trust the sender. The new code can read and change this copy’s saved data."}}</p>
 {{range .Updates}}
@@ -147,8 +160,8 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <p>{{T "library.copy_hint" "A separate copy starts with empty storage."}}</p>
 {{else}}<p>{{T "library.trust" "This app is unverified. Install it only if you trust the sender. It will have its own empty storage."}}</p>{{end}}
 <form action="about:apps" method="post"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="digest" value="{{.Digest}}">
-<a href="about:apps" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a> <button type="submit" name="do" value="install" data-guard>{{if .Updates}}{{T "library.install_copy" "Install separate copy"}}{{else}}{{T "library.install" "Install app"}}{{end}}</button></form></section>
-{{else}}
+<a href="{{if $.Catalog}}about:apps?view={{$.View}}{{else}}about:apps{{end}}" data-cancel autofocus>{{T "common.cancel" "Cancel"}}</a> <button type="submit" name="do" value="install" data-guard>{{if .Updates}}{{T "library.install_copy" "Install separate copy"}}{{else}}{{T "library.install" "Install app"}}{{end}}</button></form></section>
+{{end}}{{else if not .Catalog}}
 {{if .CanPick}}<form class="import" action="about:apps" method="post"><button type="submit" name="do" value="pick-package">{{T "library.import" "Import an app"}}</button></form>
 {{else}}<details class="import"><summary>{{T "library.import" "Import an app"}}</summary>
 <form action="about:apps" method="post"><label>{{T "library.path" "Full path to a .ombrine file"}}<br><input type="text" name="path" maxlength="4096" required></label>
@@ -173,6 +186,18 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 <a href="about:apps">{{T "common.cancel" "Cancel"}}</a>
 </section>
 {{end}}
+{{if .Catalog}}
+{{if not .Configured}}<div class="empty">{{T "library.no_catalog" "No catalogue is configured. You can still import a package in My apps."}}</div>
+{{else if and (not .Busy) (not .Ready)}}<div class="empty">{{T "library.fetch_hint" "Refresh to browse the signed catalogue. Your list of installed apps stays on this device."}}</div>
+{{else if and .Ready (not .Cards)}}<div class="empty">{{if .Query}}{{T "library.empty" "No apps match this view."}}{{else if eq .View "updates"}}{{T "library.up_to_date" "No updates are available in this catalogue."}}{{else}}{{T "library.none_published" "No apps have been published yet."}}{{end}}</div>{{end}}
+<div class="gallery">
+{{range .Cards}}<article class="wg">
+<div class="cardtop"><span class="icon c{{.Tint}}">{{.Letter}}</span><span class="badge">{{if .Update}}{{T "library.new_release" "Update available"}}{{else if .Installed}}{{T "library.present" "Installed"}}{{else}}{{T "internalpages_widgets.badge_offline" "Offline"}}{{end}}</span></div>
+<div class="nm">{{.Name}}</div><div class="dt">{{.Publisher}} · {{T "library.release" "Release {n}" "n" .Release}}</div>
+<p>{{.Description}}</p><div class="dt">{{T "internalpages_widgets.bytes" "{n} bytes" "n" .Size}}</div>
+{{if not $.Busy}}<form class="actions" action="about:apps" method="post"><input type="hidden" name="digest" value="{{.Digest}}"><button type="submit" class="link" name="do" value="catalog-review">{{if .Update}}{{T "library.review_update" "Review update"}}{{else}}{{T "library.review" "Review app"}}{{end}}</button></form>{{end}}</article>{{end}}
+</div>
+{{else}}
 {{if not .Rows}}<div class="empty">{{if .HasApps}}{{T "library.empty" "No apps match this view."}} <a href="about:apps">{{T "library.all" "All apps"}}</a>{{else}}<h2>{{T "internalpages_widgets.none" "You have no apps or games yet."}}</h2>{{if .CanCreate}}<p>{{T "library.start" "Describe an app in the AI tab, try the preview, then save it here."}}</p>{{end}}{{end}}</div>{{end}}
 <div class="gallery">
 {{range $row := .Rows}}<article class="wg{{if .Just}} just{{end}}">
@@ -201,6 +226,7 @@ body{background:#121620;color:#f0f3ff}.wg,.empty{background:#202635;border-color
 </div></details>{{end}}</article>
 {{end}}
 </div>
+{{end}}
 <p class="note">{{T "internalpages_widgets.intro" "Apps and games run in the browser, each in its own space. An offline one never uses the network. An online one reaches only the servers you approved. None of them can see your websites, cookies, passwords or each other."}}</p>
 </main>
 {{if .Err}}<div id="toast" class="toast" role="status">{{.Err}}</div>{{else if .Msg}}<div id="toast" class="toast" role="status">{{.Msg}}</div>{{end}}
@@ -221,6 +247,12 @@ func (p *Page) widgetsPage(q url.Values, ic *ipCtx) string {
 	}
 	d.Query = strings.TrimSpace(clipUTF8(q.Get("q"), 512))
 	d.View = q.Get("view")
+	if !prof.Private() && (d.View == "discover" || d.View == "updates") {
+		d.Catalog = true
+		d.Writable = true
+		p.catalogPage(s, &d, q, ic.Action)
+		return renderWidgets(d)
+	}
 	if d.View != "recent" && d.View != "favorites" {
 		d.View = ""
 	}

@@ -306,3 +306,29 @@ func TestLibraryUpdateAndRollback(t *testing.T) {
 	ipAct(tp, allOf(formWith("do", "undo"), formWith("id", string(installed.ID))), nil, "do=undo")
 	check(3, "release three")
 }
+
+func TestLibraryDiscoverViews(t *testing.T) {
+	for _, private := range []bool{false, true} {
+		var prof *profile.Profile
+		if private {
+			prof = profile.OpenPrivate(profile.Prefs{}, nil)
+		} else {
+			prof = profile.OpenInMemory()
+		}
+		t.Cleanup(func() { prof.Close() })
+		tp := newTestPage(t, false, func(c *Config) { c.Profile = prof })
+		for _, view := range []string{"discover", "updates"} {
+			tp.load("about:apps?view=" + view + "&do=install&digest=invalid")
+			text := docText(tp)
+			if private && (strings.Contains(text, "Discover") || strings.Contains(text, "catalogue")) {
+				t.Fatal(text)
+			}
+			if !private && (!strings.Contains(text, "No catalogue is configured") || !strings.Contains(text, "My apps")) {
+				t.Fatal(text)
+			}
+			if hasElement(tp, named("button", "do", "install")) || hasElement(tp, named("button", "do", "catalog-refresh")) {
+				t.Fatal("unexpected action")
+			}
+		}
+	}
+}

@@ -1,0 +1,123 @@
+package engine
+
+import (
+	"context"
+	"net/url"
+	"strings"
+	"time"
+
+	"browser/internal/appcatalog"
+	"browser/internal/i18n"
+	"browser/profile/widgets"
+)
+
+type catalogCard struct {
+	appcatalog.Entry
+	Letter            string
+	Tint              int
+	Installed, Update bool
+}
+type catalogRequest struct {
+	entry        appcatalog.Entry
+	pkg          *widgets.Package
+	busy, failed bool
+}
+
+func (p *Page) catalogPage(s *widgets.Store, d *wgPage, q url.Values, action bool) {
+	source := p.cfg.AppCatalog
+	if source == nil || !d.Writable {
+		return
+	}
+	d.Configured = true
+	if action && p.cur != nil && p.cur.channelOK() && p.cur.ipage.name == "apps" {
+		ds := p.cur
+		req := ds.ipage.catalog
+		do := q.Get("do")
+		switch do {
+		case "catalog-refresh", "catalog-review":
+			if req == nil || !req.busy {
+				req = &catalogRequest{busy: true}
+				if do == "catalog-review" {
+					entry, ok := source.Lookup(q.Get("digest"))
+					if !ok {
+						d.Err = catalogError()
+						return
+					}
+					req.entry = entry
+				}
+				ds.ipage.catalog = req
+				p.loadCatalog(ds, source, req)
+			}
+			d.Busy = true
+		case "catalog-ready":
+			if req == nil || req.failed || req.busy {
+				d.Err = catalogError()
+				break
+			}
+			if req.pkg != nil {
+				a := req.entry
+				if current, ok := source.Lookup(a.Digest); !ok || current != a {
+					d.Err = catalogError()
+					break
+				}
+				d.Review = &packageReview{Name: a.Name, Publisher: a.Publisher, Release: a.Release, Size: req.pkg.Size(), Digest: a.Digest, Updates: s.PackageUpdates(req.pkg)}
+			}
+		case "install", "update-package":
+			if req == nil || req.pkg == nil || req.busy {
+				d.Err = catalogError()
+				break
+			}
+			ds.ipage.catalog = nil
+			if current, ok := source.Lookup(req.entry.Digest); !ok || current != req.entry {
+				d.Err = catalogError()
+				break
+			}
+			applyReviewedPackage(s, d, req.pkg, req.entry.Digest, q)
+		}
+	}
+	c := source.Current()
+	if c == nil {
+		return
+	}
+	d.Ready = true
+	installed := s.InstalledReleases()
+	for i, a := range c.Apps {
+		versions := installed[a.SigningID]
+		card := catalogCard{Entry: a, Installed: len(versions) > 0, Letter: strings.ToUpper(string([]rune(a.Name)[0])), Tint: i % 6}
+		for _, n := range versions {
+			if n < a.Release {
+				card.Update = true
+			}
+		}
+		if d.View == "updates" && !card.Update || !strings.Contains(strings.ToLower(a.Name+" "+a.Description+" "+a.Publisher), strings.ToLower(d.Query)) {
+			continue
+		}
+		d.Cards = append(d.Cards, card)
+	}
+}
+
+func catalogError() string {
+	return i18n.T("library.catalog_error", "Could not load or verify this catalogue or package. Try refreshing the catalogue.")
+}
+
+func (p *Page) loadCatalog(ds *docState, source *appcatalog.Source, req *catalogRequest) {
+	ctx, cancel := context.WithTimeout(ds.ctx, 45*time.Second)
+	loader := p.loader
+	go func() {
+		defer cancel()
+		var pkg *widgets.Package
+		var err error
+		if req.entry.Digest == "" {
+			err = source.Refresh(ctx, loader)
+		} else {
+			pkg, err = source.Package(ctx, loader, req.entry.Digest)
+		}
+		p.post("user-interaction", func() {
+			if p.cur != ds || !ds.channelOK() || ds.ipage.catalog != req {
+				return
+			}
+			req.busy, req.failed, req.pkg = false, err != nil, pkg
+			ds.ipageRun(url.Values{"do": {"catalog-ready"}}, false, nil)
+		})
+	}()
+}

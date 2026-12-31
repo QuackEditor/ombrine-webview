@@ -28,6 +28,7 @@ import (
 	"browser/dom"
 	"browser/download"
 	"browser/gfx/text"
+	"browser/internal/appcatalog"
 	"browser/internal/audible"
 	"browser/internal/csp"
 	"browser/internal/widgetid"
@@ -50,6 +51,7 @@ type Sandbox struct {
 // page's event-loop goroutine; they must not block for long and must not
 // call back into the Page synchronously (posting is fine).
 type Config struct {
+	AppCatalog *appcatalog.Source
 	// OpenAppEditor opens the AI tab from a confirmed library action. Empty ID creates an app.
 	OpenAppEditor func(widgetid.ID)
 	// TakeAppPackage consumes a single OS launch request, never a URL parameter.

@@ -22,6 +22,7 @@ import (
 	"browser/engine"
 	"browser/gfx"
 	"browser/gfx/text"
+	"browser/internal/appcatalog"
 	"browser/internal/brand"
 	"browser/internal/geom"
 	"browser/internal/i18n"
@@ -35,6 +36,7 @@ import (
 
 // Config configures the GUI browser.
 type Config struct {
+	AppCatalog    *appcatalog.Source
 	Width, Height int     // initial window size (px)
 	DPR           float64 // initial page zoom; <= 0: the display scale factor (platform.Scaler), else 1
 	Scripting     bool
@@ -738,7 +740,8 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 	visits := &b.app.visits
 	sw := &sessWatch{t: t, gen: gen} // tabsession.go: the tab's back/forward list for the session
 	cfg := engine.Config{
-		Width: pw, Height: ph, DPR: t.zoom, DisplayScale: b.cfg.DPR, MobileViewport: b.mobileViewport(), PhoneUI: b.phoneLayout(), // mobileviewport.go, phone_layout.go
+		AppCatalog: b.cfg.AppCatalog,
+		Width:      pw, Height: ph, DPR: t.zoom, DisplayScale: b.cfg.DPR, MobileViewport: b.mobileViewport(), PhoneUI: b.phoneLayout(), // mobileviewport.go, phone_layout.go
 		Loader: b.tabLoader(t), Profile: prof, Fonts: b.fonts, ScriptingEnabled: b.cfg.Scripting, Clipboard: b.pageClipboard(t), // containers.go
 		Primary: b.pagePrimary(t), ForcedDark: b.cfg.ForcedDark, Sandbox: t.x.sandbox, MediaPrefs: b.a11yp.media, MaxTouchPoints: b.touchPoints(),
 		PrefersDark: b.pagesPreferDark(), // theme.go

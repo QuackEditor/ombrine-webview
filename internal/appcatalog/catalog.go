@@ -1,0 +1,257 @@
+// Package appcatalog verifies a static collection of offline app releases.
+package appcatalog
+
+import (
+	"context"
+	"crypto/mldsa"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"browser/internal/updates"
+	"browser/internal/widgetid"
+	"browser/netload"
+	"browser/profile/widgets"
+)
+
+type Trust struct {
+	Base string `json:"base"`
+	RSA  []byte `json:"rsa"`
+	ML   []byte `json:"ml"`
+}
+type Entry struct {
+	Slug        string `json:"slug"`
+	Publisher   string `json:"publisher"`
+	Description string `json:"description"`
+	Name        string `json:"name"`
+	SigningID   string `json:"signingID"`
+	Release     int    `json:"release"`
+	Size        int    `json:"size"`
+	Digest      string `json:"sha256"`
+}
+
+type Catalog struct {
+	Schema   int       `json:"schema"`
+	Sequence uint64    `json:"sequence"`
+	Issued   time.Time `json:"issued"`
+	Expires  time.Time `json:"expires"`
+	Apps     []Entry   `json:"apps"`
+}
+
+var ErrInvalid = errors.New("invalid or stale app catalogue")
+
+func clean(s string, n int) bool {
+	return len(s) > 0 && len(s) <= n && strings.TrimSpace(s) == s && strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }) < 0
+}
+
+func (c Catalog) Valid() bool {
+	if c.Schema != 1 || c.Sequence == 0 || c.Issued.IsZero() || !c.Expires.After(c.Issued) || c.Expires.Sub(c.Issued) > 90*24*time.Hour || len(c.Apps) > 120 {
+		return false
+	}
+	names, keys := map[string]bool{}, map[string]bool{}
+	for _, a := range c.Apps {
+		if !widgetid.ValidShortName(a.Slug) || names[a.Slug] || keys[a.SigningID] || !clean(a.Name, 256) || !clean(a.Publisher, 160) || !clean(a.Description, 640) || !updates.ValidDigest(a.SigningID) || !updates.ValidDigest(a.Digest) || a.Release <= 0 || a.Size <= 0 || a.Size > widgets.MaxPackageBytes {
+			return false
+		}
+		names[a.Slug], keys[a.SigningID] = true, true
+	}
+	return true
+}
+
+type envelope struct{ Data, Signature []byte }
+type Source struct {
+	base, cache string
+	local       bool
+	rsa         *rsa.PublicKey
+	ml          *mldsa.PublicKey
+	mu          sync.RWMutex
+	current     *Catalog
+	digest      string
+}
+
+func read(f *os.File, limit int) ([]byte, error) {
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() > int64(limit) {
+		return nil, ErrInvalid
+	}
+	b, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil || len(b) > limit {
+		return nil, ErrInvalid
+	}
+	return b, nil
+}
+
+// Open takes operator-supplied trust configuration. Nothing in a downloaded
+// catalogue can supply a key, a path or a network destination.
+func Open(path, profileDir string) (*Source, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := read(f, netload.ReleaseLimit)
+	var t Trust
+	if err != nil || !updates.DecodeMetadata(data, &t) {
+		return nil, ErrInvalid
+	}
+	key, err := x509.ParsePKCS1PublicKey(t.RSA)
+	if err != nil || key.N.BitLen() != 4096 {
+		return nil, ErrInvalid
+	}
+	ml, err := mldsa.NewPublicKey(mldsa.MLDSA87(), t.ML)
+	if err != nil {
+		return nil, err
+	}
+	s := &Source{rsa: key, ml: ml}
+	if t.Base == "." {
+		s.local = true
+		s.base = filepath.Dir(path)
+	} else {
+		u, err := url.Parse(t.Base)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return nil, ErrInvalid
+		}
+		s.base = strings.TrimRight(u.String(), "/") + "/"
+	}
+	if profileDir != "" {
+		s.cache = filepath.Join(profileDir, "app-catalog-"+updates.Digest(append(t.RSA, t.ML...))+".json")
+		f, err := os.Open(s.cache)
+		if errors.Is(err, os.ErrNotExist) {
+			return s, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		raw, err := read(f, 3*netload.ReleaseLimit)
+		var e envelope
+		if err != nil || json.Unmarshal(raw, &e) != nil {
+			return nil, ErrInvalid
+		}
+		if err = s.accept(e, false); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+func (s *Source) get(ctx context.Context, l *netload.Loader, name string, limit int) ([]byte, error) {
+	if !s.local {
+		return l.CatalogData(ctx, s.base+name, limit)
+	}
+	f, err := os.OpenInRoot(s.base, name)
+	if err != nil {
+		return nil, err
+	}
+	return read(f, limit)
+}
+
+func (s *Source) Refresh(ctx context.Context, l *netload.Loader) error {
+	data, err := s.get(ctx, l, "catalog.json", netload.ReleaseLimit)
+	if err != nil {
+		return err
+	}
+	sig, err := s.get(ctx, l, "catalog.json.sig", netload.ReleaseLimit)
+	if err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	return s.accept(envelope{data, sig}, true)
+}
+
+func (s *Source) accept(e envelope, refresh bool) error {
+	var c Catalog
+	if !updates.VerifyCatalog(s.rsa, s.ml, e.Data, e.Signature) || !updates.DecodeMetadata(e.Data, &c) || !c.Valid() {
+		return ErrInvalid
+	}
+	digest := updates.Digest(e.Data)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if refresh {
+		if !c.fresh() {
+			return ErrInvalid
+		}
+		if old := s.current; old != nil && (c.Sequence < old.Sequence || c.Sequence == old.Sequence && digest != s.digest) {
+			return ErrInvalid
+		}
+		if s.cache != "" {
+			data, err := json.Marshal(e)
+			if err != nil {
+				return err
+			}
+			tmp, err := os.CreateTemp(filepath.Dir(s.cache), ".catalog-*")
+			if err != nil {
+				return err
+			}
+			defer os.Remove(tmp.Name())
+			_, err = tmp.Write(data)
+			if err == nil {
+				err = tmp.Sync()
+			}
+			if err = errors.Join(err, tmp.Close()); err != nil {
+				return err
+			}
+			if err = os.Rename(tmp.Name(), s.cache); err != nil {
+				return err
+			}
+		}
+	}
+	s.current, s.digest = &c, digest
+	return nil
+}
+
+func (c *Catalog) fresh() bool {
+	now := time.Now()
+	return c != nil && !c.Issued.After(now.Add(5*time.Minute)) && now.Before(c.Expires)
+}
+
+// Current returns the immutable verified snapshot, if still fresh.
+func (s *Source) Current() *Catalog {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.current.fresh() {
+		return s.current
+	}
+	return nil
+}
+
+func (s *Source) Lookup(digest string) (Entry, bool) {
+	if c := s.Current(); c != nil {
+		for _, a := range c.Apps {
+			if a.Digest == digest {
+				return a, true
+			}
+		}
+	}
+	return Entry{}, false
+}
+
+// Package checks the entire archive and the app's own signed release.
+func (s *Source) Package(ctx context.Context, l *netload.Loader, digest string) (*widgets.Package, error) {
+	a, ok := s.Lookup(digest)
+	if !ok {
+		return nil, ErrInvalid
+	}
+	data, err := s.get(ctx, l, a.Digest+".ombrine", a.Size)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) != a.Size || updates.Digest(data) != a.Digest {
+		return nil, ErrInvalid
+	}
+	pkg, err := widgets.ReadPackage(data)
+	if err != nil || pkg.Name() != a.Name || pkg.SigningID() != a.SigningID || pkg.Release() != a.Release {
+		return nil, ErrInvalid
+	}
+	return pkg, nil
+}

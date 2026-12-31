@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"browser/internal/brand"
 )
@@ -55,12 +56,24 @@ func (l *Loader) releaseTransport(class netClass) *http.Transport {
 // a fresh, unpooled connection with no TLS resumption state, bypassing page
 // identity, cache, cookies, auth and response side effects.
 func (l *Loader) ReleaseData(ctx context.Context, signature bool) ([]byte, error) {
-	l.init()
-	ctx, _ = withDialInfo(ctx)
 	u := releaseURL
 	if signature {
 		u += ".sig"
 	}
+	return l.metadataRequest(ctx, u, ReleaseLimit)
+}
+
+// CatalogData fetches a pinned catalogue resource without page identity.
+func (l *Loader) CatalogData(ctx context.Context, u string, limit int) ([]byte, error) {
+	if !strings.HasPrefix(u, "https://") || limit <= 0 || limit > 24<<20 {
+		return nil, errors.New("invalid catalogue request")
+	}
+	return l.metadataRequest(ctx, u, limit)
+}
+
+func (l *Loader) metadataRequest(ctx context.Context, u string, limit int) ([]byte, error) {
+	l.init()
+	ctx, _ = withDialInfo(ctx)
 	r, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, err
@@ -95,11 +108,11 @@ func (l *Loader) ReleaseData(ctx context.Context, signature bool) ([]byte, error
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 || resp.ContentLength > ReleaseLimit {
+	if resp.StatusCode != 200 || resp.ContentLength > int64(limit) {
 		return nil, errors.New("release response rejected")
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, ReleaseLimit+1))
-	if len(data) > ReleaseLimit {
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if len(data) > limit {
 		return nil, errors.New("release too large")
 	}
 	return data, err

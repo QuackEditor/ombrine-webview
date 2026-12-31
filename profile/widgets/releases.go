@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"browser/internal/widgetid"
 )
@@ -196,4 +197,30 @@ func (s *Store) UpdatePackage(id widgetid.ID, expected int, p *Package) error {
 	}
 	s.touchLocked(id)
 	return nil
+}
+
+// SigningID identifies a release line without revealing the installation ID.
+func (p *Package) SigningID() string {
+	if p.Release() == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(p.header.PublicKey))
+}
+
+// InstalledReleases lists signed copies by signing key for catalogue comparisons.
+func (s *Store) InstalledReleases() map[string][]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string][]int)
+	for id, w := range s.ws {
+		if w.Source != Imported {
+			continue
+		}
+		_, r, err := s.importedLocked(id)
+		if err == nil {
+			key := fmt.Sprintf("%x", sha256.Sum256(r.Package.PublicKey))
+			out[key] = append(out[key], r.Package.Release)
+		}
+	}
+	return out
 }

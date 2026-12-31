@@ -37,6 +37,7 @@ import (
 	"browser/engine"
 	"browser/gfx/text"
 	"browser/html"
+	"browser/internal/appcatalog"
 	"browser/internal/brand"
 	"browser/internal/gctune"
 	"browser/netload"
@@ -81,6 +82,7 @@ func main() {
 	dark := flag.Bool("dark", false, "force dark on pages (toggle in the GUI with Ctrl+Shift+D)")
 	textMode := flag.Bool("text", false, "text-mode browser in the terminal (like links/w3m); prints the page like -dump when not on a terminal")
 	textCols := flag.Int("cols", 80, "-dump width in cells (default: the terminal width, else 80)")
+	catalogPath := flag.String("app-catalog", "", "trusted app catalogue configuration file")
 	profileDir := flag.String("profile", "", "profile directory (cookies, history, bookmarks, cache, localStorage); default "+defaultProfileHelp())
 	private := flag.Bool("private", false, "private browsing: in-memory profile, nothing is written to disk; starts with the profile's settings, or in the Strict privacy posture when no profile was set up yet")
 	lang := flag.String("lang", "", "preferred languages as navigator.languages / Accept-Language, comma-separated (e.g. fr-FR,fr); \"os\" = the OS locale; default: the OS locale in the GUI, en-US headless")
@@ -222,6 +224,14 @@ func main() {
 		os.Exit(0)
 	}
 	prof := openProfile(*profileDir, *private)
+	var catalog *appcatalog.Source
+	if *catalogPath != "" && !prof.Private() {
+		var err error
+		catalog, err = appcatalog.Open(*catalogPath, prof.Dir())
+		if err != nil {
+			warn("-app-catalog:", err)
+		}
+	}
 	wpCtrl := initWebProfileSession(target, *private)
 	home := target
 	if wpCtrl != nil {
@@ -262,7 +272,8 @@ func main() {
 				firstRun = false // do not open about:welcome over the unlock page
 			}
 			cfg := ui.Config{
-				Width: *width, Height: *height, DPR: uiDPR, Scripting: *scripting, SearchURL: uiSearch,
+				AppCatalog: catalog,
+				Width:      *width, Height: *height, DPR: uiDPR, Scripting: *scripting, SearchURL: uiSearch,
 				Home: home, Quiet: *quiet, ForcedDark: *dark, Profile: prof, Private: *private || prof.Private(), // private: also a locked profile with "Always open private windows"
 				FirstRun:        firstRun,   // ui/firstrun.go: about:welcome once per profile
 				RestoreGeometry: !sizeGiven, // ui/sessionrestore.go: the restored session's window size
