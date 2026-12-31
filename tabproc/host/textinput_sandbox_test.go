@@ -127,6 +127,10 @@ func TestTextInputReportLimits(t *testing.T) {
 	if last().Gesture {
 		t.Fatal("one input opened the keyboard twice")
 	}
+	report(2, true) // nor does an earlier focus come back with its gesture
+	if last().Gesture {
+		t.Fatal("a spent focus reopened the keyboard")
+	}
 	tab.caretRect(wire.Msg{Payload: proto.CaretRect{Rect: image.Rect(5, -40, 7, -20), OK: true}.Encode()})
 	time.Sleep(3 * textReportGap)
 	mu.Lock()

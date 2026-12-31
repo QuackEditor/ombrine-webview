@@ -67,6 +67,7 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
+	sheet remoteSheet // remotepage_textinput.go
 	// mediaMu orders media session reports with the crash's "none"
 	// (remotepage_media.go): a report that passed its check is queued
 	// before the crash's.

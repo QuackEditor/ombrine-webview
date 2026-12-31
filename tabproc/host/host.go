@@ -92,8 +92,8 @@ type Options struct {
 	// OnSelectSheet and OnPickerSheet show a touch form sheet, at most
 	// one per user input in the tab (sheet.go); answer with
 	// SelectSheetDone or PickerSheetDone.
-	OnSelectSheet func(proto.SelectSheet)
-	OnPickerSheet func(proto.PickerSheet)
+	OnSelectSheet func(*Tab, proto.SelectSheet)
+	OnPickerSheet func(*Tab, proto.PickerSheet)
 	// OnChooseFiles shows the browser's file chooser and returns the
 	// files the user chose (none: cancelled); it may block. nil: file
 	// inputs cannot be filled (filechooser.go).

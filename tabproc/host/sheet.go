@@ -41,7 +41,7 @@ func (t *Tab) selectSheet(m wire.Msg) {
 		return
 	}
 	if t.o.OnSelectSheet != nil && t.sheetAllowed() {
-		t.o.OnSelectSheet(s)
+		t.o.OnSelectSheet(t, s)
 	}
 }
 
@@ -52,7 +52,7 @@ func (t *Tab) pickerSheet(m wire.Msg) {
 		return
 	}
 	if t.o.OnPickerSheet != nil && t.sheetAllowed() {
-		t.o.OnPickerSheet(s)
+		t.o.OnPickerSheet(t, s)
 	}
 }
 

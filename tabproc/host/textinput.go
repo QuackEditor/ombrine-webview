@@ -66,11 +66,14 @@ func (t *Tab) textInput(m wire.Msg) {
 	// A soft keyboard opens for a focus the user caused: the tab's claim
 	// counts only right after input the browser delivered, once per input
 	// (the same focus's later reports keep it).
+	if !r.Focused || r.FocusSeq != s.gestSeq {
+		s.gestSeq = 0 // the focus moved on: its gesture is spent
+	}
 	if r.Gesture && r.Focused {
 		act := t.lastActivation()
 		switch {
-		case s.gestSeq != 0 && r.FocusSeq == s.gestSeq:
-			rep.Gesture = true
+		case s.gestSeq != 0:
+			rep.Gesture = true // the same focus
 		case !act.IsZero() && time.Since(act) <= activationWindow && act.After(s.usedAct):
 			s.usedAct, s.gestSeq, rep.Gesture = act, r.FocusSeq, true
 		}

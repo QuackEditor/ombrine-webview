@@ -27,7 +27,7 @@ func TestTabSelectSheet(t *testing.T) {
 	sheets := make(chan proto.SelectSheet, 4)
 	w := newWatcher()
 	tab, err := Start(Options{W: 300, H: 200, Scripting: true, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
-		OnSelectSheet: func(s proto.SelectSheet) { sheets <- s }})
+		OnSelectSheet: func(_ *Tab, s proto.SelectSheet) { sheets <- s }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestTabSelectSheet(t *testing.T) {
 // One sheet per user input: a tab's sheets without input are not shown.
 func TestSheetNeedsInput(t *testing.T) {
 	shown := 0
-	tab := &Tab{o: Options{OnPickerSheet: func(proto.PickerSheet) { shown++ }}}
+	tab := &Tab{o: Options{OnPickerSheet: func(*Tab, proto.PickerSheet) { shown++ }}}
 	msg := func() { tab.pickerSheet(wireMsg(proto.PickerSheet{ID: 1, Kind: "date"}.Encode())) }
 	msg()
 	if shown != 0 {
