@@ -31,7 +31,7 @@ func (t *tab) readChosen(r engine.FileChooserRequest) []engine.ChosenFile {
 		return nil
 	}
 	n := int(binary.LittleEndian.Uint32(h[:]))
-	if n > proto.MaxChosenFiles {
+	if n < 0 || n > proto.MaxChosenFiles {
 		return nil
 	}
 	var files []engine.ChosenFile

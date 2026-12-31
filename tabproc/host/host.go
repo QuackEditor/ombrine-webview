@@ -837,20 +837,25 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			t.fail(fmt.Errorf("host: bad request: %w", err))
 			return
 		}
+		up := 0 // a body sent ahead stays counted in t.up.bytes until the fetch ends
 		if q.Upload != 0 {
 			body, ok := t.takeUpload(q.Upload) // upload.go
 			if !ok {
 				r.Error("no such upload")
 				return
 			}
-			q.Body, q.Upload = body, 0
+			q.Body, q.Upload, up = body, 0, len(body)
 		}
 		s := r.Stream()
 		if wire.StreamErr(s) != nil {
+			t.releaseUpload(up)
 			r.Error("too many requests at once") // over MaxStreams: not fetched
 			return
 		}
-		go t.fetch(q, s, r.Canceled())
+		go func() {
+			defer t.releaseUpload(up)
+			t.fetch(q, s, r.Canceled())
+		}()
 	case proto.KTextInput:
 		t.textInput(m) // textinput.go
 	case proto.KCaretRect:

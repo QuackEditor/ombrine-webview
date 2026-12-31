@@ -973,7 +973,12 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			} else {
 				id, e = n.Docs.replaceAll(v)
 				clear(n.tokens) // a new page: no earlier navigation is pending
-				n.visit(resp.URL)
+				// A source view records nothing: its plain URL would
+				// load as a document of the page's origin (Back, a
+				// restored entry), an authority the view never had.
+				if !viewSource {
+					n.visit(resp.URL)
+				}
 				if v.Origin != "" && !v.Sandbox && !viewSource {
 					n.visitOrigin(resp.URL)
 				}

@@ -73,6 +73,11 @@ func TestUploadLimits(t *testing.T) {
 	if _, ok := tab.takeUpload(1); ok {
 		t.Fatal("taken twice")
 	}
+	// a claimed body counts until its fetch ends
+	if tab.up.bytes != 1010 {
+		t.Fatalf("claimed body uncounted: %d", tab.up.bytes)
+	}
+	tab.releaseUpload(1010)
 	// one body over the limit is dropped
 	for range maxUploadBody/proto.MaxUploadPiece + 1 {
 		if e := send(2, proto.MaxUploadPiece, false); e != "" {
@@ -88,5 +93,51 @@ func TestUploadLimits(t *testing.T) {
 	}
 	if e := send(99, 1, false); e == "" {
 		t.Fatal("more unclaimed uploads than the limit")
+	}
+}
+
+// Bodies of running fetches keep the budget: claiming one does not make
+// room for the next.
+func TestUploadBudgetSpansFetches(t *testing.T) {
+	tab := &Tab{}
+	full := func(id uint64) string {
+		for i := 0; i < maxUploadBody/proto.MaxUploadPiece+1; i++ {
+			n := min(proto.MaxUploadPiece, maxUploadBody-i*proto.MaxUploadPiece)
+			r := &fakeResponder{}
+			tab.upload(wire.Msg{ID: 1, Payload: proto.Upload{ID: id, Data: make([]byte, n), Last: n < proto.MaxUploadPiece || (i+1)*proto.MaxUploadPiece == maxUploadBody}.Encode()}, r)
+			if r.err != "" {
+				return r.err
+			}
+			if (i+1)*proto.MaxUploadPiece >= maxUploadBody {
+				break
+			}
+		}
+		return ""
+	}
+	for id := uint64(1); id <= 2; id++ {
+		if e := full(id); e != "" {
+			t.Fatal(id, e)
+		}
+		if _, ok := tab.takeUpload(id); !ok {
+			t.Fatal("not taken", id)
+		}
+	}
+	if e := full(3); e == "" {
+		t.Fatal("a third 8 MiB body accepted while two fetches hold theirs")
+	}
+	tab.releaseUpload(maxUploadBody)
+	if e := full(4); e != "" {
+		t.Fatal("budget not returned:", e)
+	}
+}
+
+// A chooser refused (no user input) answers at once, with no stream to
+// wait on the tab's credit on the mux's one worker.
+func TestFileChooserRefusedAtOnce(t *testing.T) {
+	tab := &Tab{o: Options{OnChooseFiles: func(ChooseFilesRequest) []ChosenFile { t.Fatal("asked"); return nil }}}
+	r := &fakeResponder{}
+	tab.chooseFiles(wire.Msg{ID: 1, Payload: proto.ChooseFiles{}.Encode()}, r)
+	if r.err != "denied" || tab.choosing.Load() {
+		t.Fatalf("got %q, choosing %v", r.err, tab.choosing.Load())
 	}
 }

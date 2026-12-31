@@ -13,7 +13,7 @@ import (
 // body limit, a few at a time, for a short while.
 const (
 	maxUploadBody    = 8 << 20  // one body (broker.Build's limit)
-	maxUploadPending = 16 << 20 // all of a tab's unclaimed bodies
+	maxUploadPending = 16 << 20 // all of a tab's bodies, unclaimed or in a fetch still running
 	maxUploads       = 8        // unclaimed bodies of a tab
 	uploadTTL        = 2 * time.Minute
 )
@@ -25,7 +25,9 @@ type upload struct {
 }
 
 type uploads struct {
-	m     map[uint64]*upload
+	m map[uint64]*upload
+	// bytes: unclaimed bodies and those of fetches still running (a
+	// claimed body stays counted until releaseUpload)
 	bytes int
 }
 
@@ -78,15 +80,23 @@ func (t *Tab) upload(m wire.Msg, r wire.Responder) {
 	r.Reply(proto.KUpload, nil)
 }
 
-// takeUpload returns and forgets a complete body sent ahead.
+// takeUpload returns and forgets a complete body sent ahead; its bytes
+// stay counted until releaseUpload(len(body)), when its fetch ends.
 func (t *Tab) takeUpload(id uint64) ([]byte, bool) {
 	t.upMu.Lock()
 	defer t.upMu.Unlock()
+	t.expireUploadsLocked()
 	u := t.up.m[id]
 	if u == nil || !u.done {
 		return nil, false
 	}
-	t.up.bytes -= len(u.data)
 	delete(t.up.m, id)
 	return u.data, true
+}
+
+// releaseUpload uncounts a claimed body whose fetch ended.
+func (t *Tab) releaseUpload(n int) {
+	t.upMu.Lock()
+	t.up.bytes -= n
+	t.upMu.Unlock()
 }

@@ -40,13 +40,16 @@ func (t *Tab) chooseFiles(m wire.Msg, r wire.Responder) {
 		t.fail(errors.New("host: bad file chooser request"))
 		return
 	}
-	s := r.Stream()
-	if wire.StreamErr(s) != nil {
-		r.Error("busy")
+	// Refused before the stream: writing one waits for the tab's credit,
+	// and this handler runs on the mux's one worker.
+	if t.o.OnChooseFiles == nil || !t.consumeActivation() || !t.choosing.CompareAndSwap(false, true) {
+		r.Error("denied")
 		return
 	}
-	if t.o.OnChooseFiles == nil || !t.consumeActivation() || !t.choosing.CompareAndSwap(false, true) {
-		sendFiles(s, nil)
+	s := r.Stream()
+	if wire.StreamErr(s) != nil {
+		t.choosing.Store(false)
+		r.Error("busy")
 		return
 	}
 	req := ChooseFilesRequest{Multiple: q.Multiple, Directory: q.Directory, Accept: q.Accept, Done: t.Done()}
