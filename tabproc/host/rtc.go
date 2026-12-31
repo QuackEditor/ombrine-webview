@@ -351,7 +351,7 @@ func rtcCandidateSize(c ice.Candidate) int {
 	return 512 + 6*(len(c.Foundation)+len(c.Protocol)+len(c.Host)+len(c.TCPType)+len(c.RelayProtocol)+len(c.URL)+len(c.Ufrag))
 }
 func rtcEventSize(e ice.Event) int {
-	n := 256 + 6*len(e.Message) + rtcCandidateSize(e.Local) + rtcCandidateSize(e.Remote)
+	n := 256 + 6*(len(e.Message)+len(e.URL)) + rtcCandidateSize(e.Local) + rtcCandidateSize(e.Remote)
 	if e.Candidate != nil {
 		n += rtcCandidateSize(*e.Candidate)
 	}

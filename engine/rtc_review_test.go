@@ -65,31 +65,45 @@ func TestBrowserRTCContainerPermissions(t *testing.T) {
 }
 
 func TestRTCBlockedNumericHosts(t *testing.T) {
-	for _, proxy := range []bool{false, true} {
-		for _, kind := range []string{"stun", "turn", "candidate"} {
-			for _, host := range []string{"127.1", "2130706433", "0x7f000001", "0177.0.0.1", "127.0.0.1.", "127.1.", "192.168.1", "0xc0a80101", "0251.0376.0251.0376"} {
-				if !rtcBlocked(netload.AddressPublic, host, 3478, kind, true, proxy) {
-					t.Errorf("restricted accepted %s (%s proxy=%v)", host, kind, proxy)
-				}
-				if kind != "candidate" && !rtcBlocked(netload.AddressPublic, host, 3478, kind, false, proxy) {
-					t.Errorf("public accepted %s (%s proxy=%v)", host, kind, proxy)
-				}
+	for _, kind := range []string{"stun", "turn", "candidate"} {
+		for _, host := range []string{"127.1", "2130706433", "0x7f000001", "0177.0.0.1", "127.0.0.1.", "127.1.", "192.168.1", "0xc0a80101", "0251.0376.0251.0376"} {
+			if !rtcBlocked(netload.AddressPublic, host, 3478, kind, true) {
+				t.Errorf("restricted accepted %s (%s)", host, kind)
 			}
-			if !rtcBlocked(netload.AddressLoopback, "0xa9fea9fe", 3478, kind, false, proxy) {
-				t.Error("metadata allowed")
-			}
-			if !rtcBlocked(netload.AddressPublic, "4294967296", 3478, kind, false, proxy) {
-				t.Error("invalid numeric host allowed")
-			}
-			if rtcBlocked(netload.AddressLoopback, "127.1", 3478, kind, false, proxy) {
-				t.Error("loopback document lost loopback access")
-			}
-			if rtcBlocked(netload.AddressPublic, "0xcb007101", 3478, kind, false, proxy) {
-				t.Error("public numeric address blocked")
+			if kind != "candidate" && !rtcBlocked(netload.AddressPublic, host, 3478, kind, false) {
+				t.Errorf("public accepted %s (%s)", host, kind)
 			}
 		}
-		if rtcBlocked(netload.AddressPublic, "turn.example", 3478, "turn", false, proxy) {
-			t.Error("changed unresolved TURN hostname policy")
+		if !rtcBlocked(netload.AddressLoopback, "0xa9fea9fe", 3478, kind, false) {
+			t.Error("metadata allowed")
+		}
+		if !rtcBlocked(netload.AddressPublic, "4294967296", 3478, kind, false) {
+			t.Error("invalid numeric host allowed")
+		}
+		if rtcBlocked(netload.AddressLoopback, "127.1", 3478, kind, false) {
+			t.Error("loopback document lost loopback access")
+		}
+		if rtcBlocked(netload.AddressPublic, "0xcb007101", 3478, kind, false) {
+			t.Error("public numeric address blocked")
+		}
+	}
+	if rtcBlocked(netload.AddressPublic, "turn.example", 3478, "turn", false) {
+		t.Error("changed unresolved TURN hostname policy")
+	}
+}
+
+// A local-device restriction filters resolved IPs; public TURN hostnames can
+// still be resolved and used through a proxy under that setting.
+func TestRTCBlockedTURNHostnameResolution(t *testing.T) {
+	for _, restricted := range []bool{false, true} {
+		if rtcBlocked(netload.AddressPublic, "turn.example", 443, "turn", restricted) {
+			t.Fatal("public TURN hostname refused before resolution")
+		}
+		if !rtcBlocked(netload.AddressPublic, "192.168.1.1", 443, "turn", restricted) {
+			t.Fatal("resolved private IP allowed for public document")
+		}
+		if rtcBlocked(netload.AddressPublic, "8.8.8.8", 443, "turn", restricted) {
+			t.Fatal("resolved public IP refused")
 		}
 	}
 }

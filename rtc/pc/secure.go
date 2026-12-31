@@ -377,6 +377,8 @@ func (st *secureTransport) handleEvents() {
 	p := st.p
 	for _, ev := range st.agent.Events() {
 		switch ev.Kind {
+		case ice.EventServerError:
+			p.emit([]event{func(o Observer) { o.OnICECandidateError("", 0, ev.URL, 701, ev.Message) }})
 		case ice.EventLocalCandidate:
 			st.localCandidate(ev.Candidate)
 		case ice.EventGatheringState:

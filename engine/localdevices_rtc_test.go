@@ -84,7 +84,7 @@ func TestLocalDevicesRTC(t *testing.T) {
 	}
 	set(priv, top.URL, true)
 	p := frame.Policy()
-	if p.IPHandling != rtc.ProxiedOnly || !p.Blocked("ice.example", 3478, "turn") || p.Blocked("203.0.113.1", 3478, "turn") {
-		t.Error("proxy-only TURN must use an address we can check")
+	if p.IPHandling != rtc.ProxiedOnly || p.Blocked("ice.example", 3478, "turn") || p.Blocked("203.0.113.1", 3478, "turn") || !p.Blocked("192.168.1.1", 3478, "turn") {
+		t.Error("proxy-only TURN must resolve hostnames and check the resulting addresses")
 	}
 }

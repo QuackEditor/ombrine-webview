@@ -1233,7 +1233,7 @@
       "id": "AUTH-11",
       "title": "RTC network and privacy policy",
       "impact": "P2",
-      "invariant": "ICE candidates and server addresses obey address policy; proxied-only mode cannot open direct UDP or leak local DNS, and relay-only mode cannot publish direct candidates.",
+      "invariant": "ICE candidates and server addresses obey address policy; proxied-only mode cannot open direct UDP. TURN names use the browser resolver even through a proxy, which receives only policy-checked IPs; failed resolution refuses the server. TLS retains the hostname. Relay-only mode cannot publish direct candidates.",
       "paths": [
         "rtc/ice/policy.go",
         "rtc/ice/sock.go",
@@ -1251,7 +1251,7 @@
         },
         {
           "package": "./rtc/ice",
-          "name": "TestSecProxiedOnlyTURNNoLocalDNSLeak"
+          "name": "TestSecProxiedOnlyTURNLocalResolution"
         },
         {
           "package": "./rtc/ice",

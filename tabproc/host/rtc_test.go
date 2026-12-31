@@ -9,7 +9,6 @@ import (
 
 	"browser/engine"
 	"browser/netload"
-	"browser/rtc"
 	"browser/rtc/pc"
 	"browser/tabproc/broker"
 )
@@ -80,17 +79,5 @@ func TestRTCAuthority(t *testing.T) {
 	n.Docs.Remove(d.ID)
 	if tab.rtcEnvironment(d.ID) != nil {
 		t.Fatal("revoked document")
-	}
-}
-
-type rtcNoProxy struct{ rtc.Net }
-
-func TestRTCProxyCapability(t *testing.T) {
-	out, in := &rtcTraffic{}, &rtcTraffic{}
-	if _, ok := boundRTCNet(rtcNoProxy{pc.SystemNet()}, out, in).(rtc.ProxyHostDialer); ok {
-		t.Fatal("invented hostname proxy capability")
-	}
-	if _, ok := boundRTCNet(pc.SystemNet(), out, in).(rtc.ProxyHostDialer); !ok {
-		t.Fatal("lost hostname proxy capability")
 	}
 }

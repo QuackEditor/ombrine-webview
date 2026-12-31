@@ -159,9 +159,8 @@ func (h webHost) RTCEnv() *pc.Env {
 		restricted := BlockLocalDevices(ps, initiator) || (top != initiator && BlockLocalDevices(ps, top))
 		pol.AllowLoopback = !restricted && docSpace == netload.AddressLoopback
 		pol.DisableMDNS = restricted
-		proxyOnly := pol.IPHandling == rtc.ProxiedOnly
 		pol.Block = func(host string, port uint16, kind string) bool {
-			return rtcBlocked(docSpace, host, port, kind, restricted, proxyOnly)
+			return rtcBlocked(docSpace, host, port, kind, restricted)
 		}
 		return pol
 	}
@@ -206,9 +205,9 @@ func proxied(u *url.URL) bool {
 // (design b' "Network policy"): port 0, Fetch bad ports for servers, cloud
 // metadata addresses, and private or loopback servers named by a public
 // document are refused; loopback candidates only for loopback documents.
-// Locally resolved host names are checked again by rtc/ice. Proxy-resolved
-// TURN hostnames retain the separate policy noted in tabproc/TODO.md.
-func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string, restricted, proxyOnly bool) bool {
+// All server hostnames, including proxied TURN, are resolved locally and
+// checked again by rtc/ice; proxy CONNECT targets the checked IP.
+func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string, restricted bool) bool {
 	if port == 0 {
 		return true
 	}
@@ -223,14 +222,14 @@ func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string,
 	}
 	if !isIP {
 		name := strings.TrimSuffix(strings.ToLower(h), ".")
-		// Proxy-only TURN names are resolved beyond our address checks.
-		if restricted && (strings.HasSuffix(name, ".local") || (proxyOnly && kind == "turn")) {
+		// Local names are refused before resolution when local devices are blocked.
+		if restricted && strings.HasSuffix(name, ".local") {
 			return true
 		}
 		if name == "localhost" || strings.HasSuffix(name, ".localhost") {
 			return restricted || doc != netload.AddressLoopback
 		}
-		return false // checked on the resolved address when resolution is local
+		return false // checked on the resolved address before any dial
 	}
 	if netload.IsCloudMetadataIP(ip) {
 		return true
@@ -455,7 +454,7 @@ func BrowserRTCEnv(prof *profile.Profile, u *url.URL, origin, top string, space 
 		pol.AllowLoopback = !restricted && space == netload.AddressLoopback
 		pol.DisableMDNS = restricted
 		pol.Block = func(host string, port uint16, kind string) bool {
-			return rtcBlocked(space, host, port, kind, restricted, pol.IPHandling == rtc.ProxiedOnly)
+			return rtcBlocked(space, host, port, kind, restricted)
 		}
 		return pol
 	}

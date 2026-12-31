@@ -1040,14 +1040,8 @@ func (a *Agent) startServers(now time.Time) {
 			continue
 		}
 		if _, err := netip.ParseAddr(u.host); err != nil {
-			// In ProxiedOnly mode, if Net supports hostname-based proxy tunnels,
-			// skip local DNS resolution to avoid leaking TURN server hostnames
-			// to the local resolver.
-			if proxied && u.isTURN() && u.relayProto() != "udp" {
-				if _, ok := a.cfg.Net.(rtc.ProxyHostDialer); ok {
-					continue
-				}
-			}
+			// Resolve locally even through a proxy: CONNECT must target the
+			// exact IP checked against the document destination policy.
 			if !a.resolving[u.host] && a.resolved[u.host] == nil {
 				a.resolving[u.host] = true
 				a.resolve(u.host)
@@ -1179,26 +1173,9 @@ func (a *Agent) startTURN(now time.Time) {
 			sock = socks[0]
 			local = sock.base.Addr()
 		}
-		var srv netip.AddrPort
-		var proxyHostDial rtc.ProxyHostDialer
-		useProxyHost := false
-		if proxied && proto != "udp" {
-			if _, err := netip.ParseAddr(u.host); err != nil {
-				if phd, ok := a.cfg.Net.(rtc.ProxyHostDialer); ok {
-					proxyHostDial = phd
-					useProxyHost = true
-				}
-			}
-		}
-		if !useProxyHost {
-			var pending bool
-			srv, pending = a.serverAddr(u, local)
-			if pending {
-				continue
-			}
-			if !srv.IsValid() {
-				continue
-			}
+		srv, pending := a.serverAddr(u, local)
+		if pending || !srv.IsValid() {
+			continue
 		}
 		if len(a.relays) >= a.lim.MaxTURNAllocations || !a.charge(rtc.ResTURNAllocations) {
 			a.warn("ice: TURN allocation budget exhausted")
@@ -1225,11 +1202,9 @@ func (a *Agent) startTURN(now time.Time) {
 			a.sockets++
 			r.dialID = a.id()
 			a.dials[r.dialID] = r
-			if useProxyHost {
-				a.dialProxiedHost(r.dialID, proxyHostDial, tr == turn.TLS, u.host, u.port)
-			} else {
-				a.dial(r.dialID, tr == turn.TLS, srv, u.host)
-			}
+			// The transport (and proxy CONNECT) gets the checked IP; TLS
+			// authenticates the original hostname. DNS failure never falls back.
+			a.dial(r.dialID, tr == turn.TLS, srv, u.host)
 		}
 	}
 }

@@ -27,16 +27,12 @@ type Net interface {
 	// DialTLS opens a TLS connection with normal certificate and host name
 	// verification against serverName (TURN/TLS).
 	DialTLS(ctx context.Context, remote netip.AddrPort, serverName string) (net.Conn, error)
-	// Resolve looks up a STUN/TURN server name. It is never used for
-	// candidate addresses (those are literals or mDNS names).
+	// Resolve looks up a STUN/TURN server name using the browser resolver,
+	// including in ProxiedOnly mode. ICE checks the returned addresses
+	// before dialing; proxy CONNECT must use the checked IP, while TLS
+	// retains the original server name. It is never used for candidate
+	// addresses (those are literals or mDNS names).
 	Resolve(ctx context.Context, host string) ([]netip.Addr, error)
-}
-
-// ProxyHostDialer is an optional interface implemented by an rtc.Net that can
-// open proxied TCP/TLS tunnels by hostname without local DNS resolution
-// (preventing DNS leaks in ProxiedOnly mode).
-type ProxyHostDialer interface {
-	DialProxiedHost(ctx context.Context, host string, port uint16, useTLS bool) (net.Conn, error)
 }
 
 type proxyRequiredKey struct{}

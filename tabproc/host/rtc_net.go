@@ -57,23 +57,8 @@ func (n rtcBoundNet) DialTLS(ctx context.Context, r netip.AddrPort, s string) (n
 	return n.wrap(c, err)
 }
 
-// Preserve optional capability detection: claiming hostname proxy support
-// for a Net without it would suppress the ICE agent's normal dial path.
-type rtcBoundProxyNet struct {
-	rtcBoundNet
-	dialer rtc.ProxyHostDialer
-}
-
 func boundRTCNet(n rtc.Net, out, in *rtcTraffic) rtc.Net {
-	base := rtcBoundNet{n, out, in}
-	if d, ok := n.(rtc.ProxyHostDialer); ok {
-		return rtcBoundProxyNet{base, d}
-	}
-	return base
-}
-func (n rtcBoundProxyNet) DialProxiedHost(ctx context.Context, h string, p uint16, tls bool) (net.Conn, error) {
-	c, err := n.dialer.DialProxiedHost(ctx, h, p, tls)
-	return n.wrap(c, err)
+	return rtcBoundNet{n, out, in}
 }
 func (n rtcBoundNet) wrap(c net.Conn, err error) (net.Conn, error) {
 	if err != nil {

@@ -241,114 +241,121 @@ func TestSecInboxByteCapAndMDNSBudgetRelease(t *testing.T) {
 	}
 }
 
-// dnsSpyNet records whether Resolve or DialProxiedHost is called under
-// ProxiedOnly when ProxyHostDialer is implemented.
+// dnsSpyNet resolves locally and records the IP and TLS identity given to Net.
+// DialProxiedHost is a trap for the former unchecked-hostname path.
 type dnsSpyNet struct {
 	rtc.Net
 	resolves atomic.Int32
 	dialHost atomic.Int32
-	dialCh   chan string
+	addrs    []netip.Addr
+	err      error
+	dialCh   chan turnDial
+}
+
+type turnDial struct {
+	remote   netip.AddrPort
+	name     string
+	required bool
 }
 
 func (n *dnsSpyNet) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	n.resolves.Add(1)
-	return nil, rtc.ErrPolicy
+	return n.addrs, n.err
 }
 
-func (n *dnsSpyNet) DialProxiedHost(ctx context.Context, host string, port uint16, useTLS bool) (net.Conn, error) {
+func (n *dnsSpyNet) DialProxiedHost(context.Context, string, uint16, bool) (net.Conn, error) {
 	n.dialHost.Add(1)
-	if n.dialCh != nil {
-		select {
-		case n.dialCh <- fmt.Sprintf("%s:%d", host, port):
-		default:
-		}
-	}
 	return nil, rtc.ErrClosed
 }
 
-// TestSecProxiedOnlyTURNNoLocalDNSLeak verifies that in ProxiedOnly mode,
-// TURN/TCP and TURN/TLS hostnames use ProxyHostDialer without issuing local
-// Resolve() DNS lookups.
-func TestSecProxiedOnlyTURNNoLocalDNSLeak(t *testing.T) {
-	e := newEnv(t, 5)
-	h := e.host(nil, "a", "198.51.100.1", time.Millisecond)
-	spy := &dnsSpyNet{Net: h, dialCh: make(chan string, 4)}
-	a, err := NewAgent(Config{
-		Controlling: true,
-		Ufrag:       "ufrag5",
-		Pwd:         "passwordpassword123456",
-		Policy:      rtc.Policy{IPHandling: rtc.ProxiedOnly},
-		Servers:     []Server{{URLs: []string{"turns:turn.attacker.example:443"}, Username: "u", Credential: "p"}},
-		Net:         spy,
-		Clock:       e.clk,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	a.Gather()
-	select {
-	case <-spy.dialCh:
-	case <-time.After(2 * time.Second):
-		t.Fatalf("ProxiedOnly did not call DialProxiedHost for TURN/TLS hostname")
-	}
-	if r := spy.resolves.Load(); r != 0 {
-		t.Fatalf("ProxiedOnly leaked %d local DNS Resolve calls for TURN/TLS hostname", r)
-	}
+func (n *dnsSpyNet) DialTCP(ctx context.Context, _ netip.Addr, remote netip.AddrPort) (net.Conn, error) {
+	n.dialCh <- turnDial{remote: remote, required: rtc.ProxyRequired(ctx)}
+	return nil, rtc.ErrClosed
 }
 
-// TestSecProxiedOnlyTURNServerRefused verifies that ProxiedOnly hostname
-// dialing via ProxyHostDialer still enforces serverRefused (Fetch bad ports
-// and Policy.Block).
-func TestSecProxiedOnlyTURNServerRefused(t *testing.T) {
-	e := newEnv(t, 6)
-	h := e.host(nil, "a", "198.51.100.1", time.Millisecond)
-	spy := &dnsSpyNet{Net: h, dialCh: make(chan string, 8)}
-	a, err := NewAgent(Config{
-		Controlling: true,
-		Ufrag:       "ufrag6",
-		Pwd:         "passwordpassword123456",
-		Policy: rtc.Policy{
-			IPHandling: rtc.ProxiedOnly,
-			Block: func(host string, port uint16, kind string) bool {
-				return host == "blocked-host.example"
-			},
-		},
-		Servers: []Server{
-			{URLs: []string{"turn:internal-smtp.corp:25?transport=tcp"}, Username: "u", Credential: "p"},
-			{URLs: []string{"turns:blocked-host.example:443"}, Username: "u", Credential: "p"},
-			{URLs: []string{"turns:allowed.example:443"}, Username: "u", Credential: "p"},
-		},
-		Net:   spy,
-		Clock: e.clk,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	a.Gather()
+func (n *dnsSpyNet) DialTLS(ctx context.Context, remote netip.AddrPort, name string) (net.Conn, error) {
+	n.dialCh <- turnDial{remote: remote, name: name, required: rtc.ProxyRequired(ctx)}
+	return nil, rtc.ErrClosed
+}
 
-	// Wait for the allowed server to be dialed, which also ensures the entire
-	// startTURN loop has completed and launched any dial goroutines.
-	var dialed []string
-	select {
-	case got := <-spy.dialCh:
-		dialed = append(dialed, got)
-	case <-time.After(2 * time.Second):
-		t.Fatalf("expected allowed TURN server to be dialed via DialProxiedHost")
-	}
-	// Close waits for all in-flight dial goroutines (a.wg.Wait) to finish.
-	a.Close()
-	for len(spy.dialCh) > 0 {
-		dialed = append(dialed, <-spy.dialCh)
-	}
-	for _, target := range dialed {
-		if target != "allowed.example:443" {
-			t.Fatalf("ProxiedOnly DialProxiedHost dialed refused TURN server %q (all=%v)", target, dialed)
-		}
-	}
-	if r := spy.resolves.Load(); r != 0 {
-		t.Fatalf("ProxiedOnly leaked %d local DNS Resolve calls", r)
+func TestSecProxiedOnlyTURNLocalResolution(t *testing.T) {
+	for _, tc := range []struct {
+		name, url, tlsName string
+		resolveErr         error
+		empty              bool
+		blocked            bool
+		wantDial           bool
+	}{
+		{name: "tcp", url: "turn:turn.example:8080?transport=tcp", wantDial: true},
+		{name: "tls", url: "turns:turn.example:443", tlsName: "turn.example", wantDial: true},
+		{name: "dns failure", url: "turns:turn.example:443", resolveErr: rtc.ErrPolicy},
+		{name: "empty DNS answer", url: "turns:turn.example:443", empty: true},
+		{name: "blocked name", url: "turns:turn.example:443", blocked: true},
+		{name: "bad port", url: "turn:turn.example:25?transport=tcp"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, 5)
+			spy := &dnsSpyNet{Net: e.host(nil, "a", "198.51.100.1", time.Millisecond),
+				addrs: []netip.Addr{addr("10.0.0.1"), addr("203.0.113.1")}, err: tc.resolveErr, dialCh: make(chan turnDial, 4)}
+			if tc.empty {
+				spy.addrs = nil
+			}
+			checked := false
+			a, err := NewAgent(Config{Net: spy, Clock: e.clk, Ufrag: "ufrag5", Pwd: "passwordpassword123456",
+				Policy: rtc.Policy{IPHandling: rtc.ProxiedOnly, Block: func(host string, _ uint16, _ string) bool {
+					if host == "203.0.113.1" {
+						checked = true
+					}
+					return host == "10.0.0.1" || tc.blocked
+				}}, Servers: []Server{{URLs: []string{tc.url}, Username: "u", Credential: "p"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.Close()
+			a.Gather()
+			deadline := time.Now().Add(2 * time.Second)
+			for len(a.resolving) > 0 && time.Now().Before(deadline) {
+				a.Poll(e.clk.Now())
+				time.Sleep(time.Millisecond)
+			}
+			if len(a.resolving) > 0 {
+				t.Fatal("resolution did not finish")
+			}
+			// Close joins every dial goroutine before inspecting the spy.
+			a.Close()
+			if spy.dialHost.Load() != 0 {
+				t.Fatal("unchecked hostname dial")
+			}
+			if !tc.wantDial {
+				if len(spy.dialCh) != 0 {
+					t.Fatal("refused server dialed")
+				}
+				if (tc.resolveErr != nil || tc.empty) && !a.warned["ice: resolving a server name failed"] {
+					t.Fatal("missing ICE error")
+				}
+				if tc.resolveErr != nil || tc.empty {
+					found := false
+					for _, ev := range a.Events() {
+						found = found || ev.Kind == EventServerError && ev.URL == tc.url
+					}
+					if !found {
+						t.Fatal("missing ICE server error event")
+					}
+				}
+				return
+			}
+			if spy.resolves.Load() != 1 || !checked {
+				t.Fatal("dial without local resolution and policy check")
+			}
+			select {
+			case d := <-spy.dialCh:
+				if d.remote.Addr() != addr("203.0.113.1") || d.name != tc.tlsName || !d.required {
+					t.Fatalf("dial = %+v", d)
+				}
+			default:
+				t.Fatal("no checked IP dial")
+			}
+		})
 	}
 }
 
