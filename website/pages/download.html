@@ -144,6 +144,28 @@ or GPU WebGL yet.</li>
 </ul>
 <p><a href="docs/ios-install.html">Step-by-step installation guide</a>.</p>
 </section>
+
+<section class="os" aria-labelledby="chromium">
+<h2 id="chromium">Chrome extension</h2>
+<p>An experiment: Ombrine compiled to WebAssembly, running in a tab of
+Chrome or Chromium on a computer. It is slower than the apps above and
+not in the Chrome Web Store.</p>
+<ol>
+<li>Download <code>ombrine-VERSION-chromium.zip</code> and extract it to a
+folder you keep.</li>
+<li>Open <code>chrome://extensions</code>, turn on <strong>Developer
+mode</strong>, choose <strong>Load unpacked</strong> and select the folder
+that contains <code>manifest.json</code>.</li>
+<li>Click <strong>Ombrine</strong> in the extensions menu, then enter an
+HTTPS address and choose <strong>Open</strong>, or try the offline demo.</li>
+</ol>
+<p>The extension asks for access to each site you open, runs in its own
+tab and touches no other tab. It sends no cookies. Images or fonts from
+other sites may not load. Review or revoke access under <strong>Extensions ›
+Ombrine › Details › Site access</strong>.
+<a href="{{.Blob}}cmd/wasmdemo/README.md#chromium-extension">More
+details</a>.</p>
+</section>
 </div>
 
 <h2 id="verify">Check your download</h2>
