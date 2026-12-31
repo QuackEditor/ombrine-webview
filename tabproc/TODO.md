@@ -80,15 +80,21 @@
   sheets, WebSockets, localStorage, storage events, BroadcastChannel
   and Web Locks, beforeunload, hung-script and OOM stop, Memory Saver
   discard, blob:, data: and POST downloads, allow selection and caret
-  browsing, Android tests at the reduced level). Still missing in tab
-  processes: the agent and the assistant (refused with an explanation:
-  agent needs bounded commands to the tab's document), IndexedDB, the
-  Cache API and service workers through the browser, cross-tab blob:
-  URLs, password fill, the content blocker's counts, cosmetic filters
-  and scriptlets, the JavaScript bar's tiers, reader mode, the PDF
-  viewer's zoom and save, desktop site, spellcheck, translation,
-  inspector, accessibility, WebRTC, WebTransport, GPU and hardware
-  video. The
+  browsing, content blocking (counts, request log, cosmetic filters,
+  scriptlets, picker) and JavaScript tiers, password fill and save,
+  passkeys, HTTP auth, Android tests at the reduced level). Still
+  missing in tab processes: the agent and the assistant (refused with
+  an explanation: agent needs bounded commands to the tab's document),
+  IndexedDB, the Cache API and service workers through the browser,
+  cross-tab blob: URLs, reader mode, the PDF viewer's zoom and save,
+  desktop site, spellcheck, translation, inspector, accessibility,
+  WebRTC, WebTransport, GPU and hardware video. Credentials: save
+  offers need a top-level POST the broker carried (GET forms, script
+  and single-page logins offer nothing; no failed-login suppression);
+  passkeys in frames fail closed (needs browser frame-policy records);
+  conditional mediation opens the account panel instead of merging
+  rows into the field's dropdown, and lacks the signal methods;
+  password generation and address autofill are missing. The
   error page record (broker/failure.go) holds only the newest
   top-level navigation.
 - CSP connect-src (fetch, WebSocket) is applied in the tab only; the
