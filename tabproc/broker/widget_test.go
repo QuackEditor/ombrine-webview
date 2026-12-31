@@ -58,3 +58,37 @@ func TestWidgetBroker(t *testing.T) {
 		t.Fatal("stale process accepted after reinstall")
 	}
 }
+
+// An app's WebSocket server (wss:) is checked as such, not as the
+// handshake's https URL: approved alone it suffices, and only it.
+func TestWidgetWebSocketServer(t *testing.T) {
+	prof := profile.OpenInMemory()
+	defer prof.Close()
+	l := prof.NewLoader()
+	s, _ := prof.Widgets()
+	w, err := s.InstallLibrary("example", "Example", widgets.Online, []string{"wss://api.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Apply(w.ID, widgets.Change{Write: map[string][]byte{"index.html": []byte("ok")}}); err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := NewWidgetNet(l, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := netload.ParseURL(w.ID.Origin() + "/")
+	r, _, err := n.Do(context.Background(), NetRequest{URL: u.String(), Mode: "navigate", Credentials: "include", Dest: netload.DestDocument, NavToken: n.IssueNavToken(u)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.WebSocketRequest(DocID(r.Client), "wss://api.example/socket", nil); err != nil {
+		t.Fatal("approved wss server refused:", err)
+	}
+	if _, err := n.WebSocketRequest(DocID(r.Client), "wss://other.example/socket", nil); err == nil {
+		t.Fatal("unapproved wss server permitted")
+	}
+	if _, err := n.Build(NetRequest{Client: DocID(r.Client), URL: "https://api.example/x", Mode: "cors", Credentials: "include"}); err == nil {
+		t.Fatal("a wss approval permitted https fetches")
+	}
+}

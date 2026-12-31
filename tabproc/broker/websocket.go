@@ -22,7 +22,7 @@ func (n *Net) WebSocketRequest(id DocID, target string, protocols []string) (net
 	} else {
 		httpURL.Scheme = "https"
 	}
-	q, err := n.Build(NetRequest{Client: id, URL: httpURL.String(), Mode: "no-cors", Credentials: "include"})
+	q, err := n.Build(NetRequest{Client: id, URL: httpURL.String(), Mode: "no-cors", Credentials: "include", wsTarget: u})
 	if err != nil {
 		return netload.WebSocketRequest{}, err
 	}

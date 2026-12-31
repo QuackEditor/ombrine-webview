@@ -72,6 +72,12 @@ func (l *Loader) CheckWidget(app, target *url.URL, dest Destination) error {
 	return l.checkWidget(app, app, target, dest, false)
 }
 
+// CheckWidgetWebSocket is CheckWidget for a WebSocket from the app to
+// target (a ws or wss URL).
+func (l *Loader) CheckWidgetWebSocket(app, target *url.URL) error {
+	return l.checkWidget(app, app, target, DestEmpty, true)
+}
+
 // checkWidget applies the widget policy to a load of target (the first
 // URL or a redirect target) with destination dest. ws marks a
 // WebSocket.

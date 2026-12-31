@@ -215,6 +215,10 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 }
 
 type NetRequest struct {
+	// wsTarget: set by WebSocketRequest only (a tab cannot), the ws(s)
+	// URL whose handshake URL is the request's; an app's server policy
+	// applies to it rather than to the http(s) URL.
+	wsTarget    *url.URL
 	Client      DocID
 	URL         string
 	Method      string
@@ -328,6 +332,20 @@ func (n *Net) allows(u *url.URL, dest netload.Destination) bool {
 		return err == nil && parsed.String() == u.String() && u.Host == n.app.Host
 	}
 	return validURL(u)
+}
+
+// allowsWebSocket is allows for a WebSocket handshake to target (u its
+// http(s) form): an app's policy for WebSockets applies to the target.
+func (n *Net) allowsWebSocket(u, target *url.URL) bool {
+	if n.app == nil {
+		return validURL(u)
+	}
+	select {
+	case <-n.invalidated:
+		return false
+	default:
+	}
+	return n.Loader.CheckWidgetWebSocket(n.app, target) == nil && validURL(u)
 }
 
 // FormContentType reports whether ct is a Content-Type an HTML form
@@ -639,7 +657,7 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 		return deny()
 	}
 	u, err := url.Parse(r.URL)
-	if err != nil || !n.allows(u, r.Dest) {
+	if err != nil || r.wsTarget == nil && !n.allows(u, r.Dest) || r.wsTarget != nil && !n.allowsWebSocket(u, r.wsTarget) {
 		return deny()
 	}
 	q.URL = u
