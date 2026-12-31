@@ -342,7 +342,9 @@ func (t *Tab) download(m wire.Msg) {
 	}
 	switch u.Scheme {
 	case "http", "https":
-		if u.User != nil || u.Opaque != "" || u.Hostname() == "" {
+		// The browser fetches these itself: bytes from the tab would be
+		// saved as that site's file without the site ever sending them.
+		if u.User != nil || u.Opaque != "" || u.Hostname() == "" || d.Transfer != 0 {
 			return
 		}
 	case "data", "blob":

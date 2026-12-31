@@ -131,8 +131,15 @@ func (t *Tab) ConfirmClose(done func(bool)) {
 		}
 	}()
 }
-func (t *Tab) StopScript()      { t.stopLifecycle(proto.KStopScript) }
-func (t *Tab) StopOutOfMemory() { t.stopLifecycle(proto.KStopOOM) }
+// StopScript asks the tab to stop its running script (the page lives
+// on, as in one process); a tab that does not answer is killed. A tab
+// that answers but goes on only spends its own process's time: closing
+// the tab ends it.
+func (t *Tab) StopScript() { t.stopLifecycle(proto.KStopScript) }
+
+// StopOutOfMemory ends the tab process: the browser does not take the
+// tab's word that it released its memory.
+func (t *Tab) StopOutOfMemory() { t.Kill() }
 func (t *Tab) stopLifecycle(kind wire.Kind) {
 	t.life.mu.Lock()
 	if t.life.stopping {

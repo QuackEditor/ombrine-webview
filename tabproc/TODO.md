@@ -1,17 +1,24 @@
 # tabproc TODO
 
-- Lifecycle: transport bounded control/media/custom history state for discard.
-  Currently such documents stay live; remote Do exposes only the read-only
-  discard snapshot. Browser-known iframe sandbox claims remain conservative.
+- An out-of-memory stop ends a tab process (the tab shows its crashed
+  state, not the engine's out-of-memory page): the browser cannot
+  check a tab's claim that it let its memory go. The memory governor
+  has no OS accounting of tab processes yet (docs/tab-isolation.md
+  says it should); a tab's weight report is its own word.
+- Memory Saver: a page with form edits, media or custom history state
+  is not discarded in a tab process (its state would need a bounded
+  transport); the browser's Do sees only the discard snapshot.
 
 - document.cookie goes to the browser (broker/cookie.go): one round
   trip per read, uncached, cut at 96 KiB of cookies (one process
   returns them all). A cache in the tab would need the browser to
   invalidate it on every jar change (responses, other tabs). The
   Storage Access API's unpartitioned cookies (engine/storageaccess.go)
-  are not carried. Still to check: localStorage, sessionStorage,
-  IndexedDB and the Cache API have no profile in a tab process (kept
-  in its memory, not shared with other tabs or saved?).
+  are not carried. localStorage, storage events, BroadcastChannel and
+  Web Locks go through the browser (host/storage.go); IndexedDB, the
+  Cache API and service workers still live in the tab process's
+  memory (not saved, not shared with other tabs), and sessionStorage
+  is lost when the process restarts.
 - `broker/navdownload.go` copies the engine's download decision
   (engine/downloads.go `mustDownload`, `canRender`, `bookType`,
   `isComic`). Engine: export it from a small shared package so the two
@@ -70,14 +77,18 @@
   network errors and interstitials, session restore and saved
   back/forward history, display and accessibility preferences, request
   bodies over 64 KiB, file inputs, IME and soft keyboards, touch form
-  sheets, WebSockets, Android tests at the reduced level). Still
-  missing in tab processes: the agent and the assistant (refused with
-  an explanation: agent needs bounded commands to the tab's document),
-  storage through the browser (see above), cross-tab BroadcastChannel,
-  Web Locks and blob: URLs, beforeunload, hung-script and OOM stop,
-  Memory Saver discard, blob: and large data: downloads, password
-  fill, the content blocker's counts, cosmetic filters and scriptlets,
-  accessibility, WebRTC, WebTransport, GPU and hardware video. The
+  sheets, WebSockets, localStorage, storage events, BroadcastChannel
+  and Web Locks, beforeunload, hung-script and OOM stop, Memory Saver
+  discard, blob:, data: and POST downloads, allow selection and caret
+  browsing, Android tests at the reduced level). Still missing in tab
+  processes: the agent and the assistant (refused with an explanation:
+  agent needs bounded commands to the tab's document), IndexedDB, the
+  Cache API and service workers through the browser, cross-tab blob:
+  URLs, password fill, the content blocker's counts, cosmetic filters
+  and scriptlets, the JavaScript bar's tiers, reader mode, the PDF
+  viewer's zoom and save, desktop site, spellcheck, translation,
+  inspector, accessibility, WebRTC, WebTransport, GPU and hardware
+  video. The
   error page record (broker/failure.go) holds only the newest
   top-level navigation.
 - CSP connect-src (fetch, WebSocket) is applied in the tab only; the

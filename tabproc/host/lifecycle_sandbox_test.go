@@ -10,7 +10,6 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 )
@@ -79,12 +78,13 @@ func TestTabLifecycle(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no close result")
 	}
+	// the browser ends the process rather than trust the tab to stop
 	tab.StopOutOfMemory()
-	lifecycleWait(t, "OOM error document", func() bool {
-		watch.mu.Lock()
-		defer watch.mu.Unlock()
-		return watch.state.Title != "life" && strings.Contains(strings.ToLower(watch.state.Title), "too much memory")
-	})
+	select {
+	case <-tab.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the process outlived an out-of-memory stop")
+	}
 }
 func TestTabStopsBusyScript(t *testing.T) {
 	skipUnavailable(t)
