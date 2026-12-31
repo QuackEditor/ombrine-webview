@@ -26,6 +26,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Keep** and **Open anyway** it goes to Android's package installer,
   which asks you to allow installs from Ombrine the first time
   ([files](docs/files-and-printing.md#download-files)).
+- `text-wrap: pretty` avoids a lone short word on the last line of a
+  paragraph: as in Chromium, the last four lines are rebroken at their
+  existing break points, keeping the line count. Contributed by
+  [@stagas](https://github.com/stagas) in
+  [#38](https://github.com/ombrine/ombrine/pull/38).
 
 ### Changed
 
