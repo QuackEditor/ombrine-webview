@@ -7,7 +7,7 @@ import (
 
 func TestBroadcastIPCDecodeBounds(t *testing.T) {
 	for _, b := range [][]byte{nil, []byte("garbage"), bytes.Repeat([]byte{0}, (1<<20)+1)} {
-		if _, err := decodeBroadcast(b); err == nil {
+		if _, _, err := decodeBroadcast(b); err == nil {
 			t.Fatal("malformed clone accepted")
 		}
 	}
@@ -16,7 +16,7 @@ func TestBroadcastIPCDecodeBounds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := decodeBroadcast(b); err == nil {
+		if _, _, err := decodeBroadcast(b); err == nil {
 			t.Fatal("oversized metadata accepted")
 		}
 	}
@@ -26,7 +26,7 @@ func TestBroadcastIPCDecodeBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := decodeBroadcast(b)
+	got, _, err := decodeBroadcast(b)
 	if err != nil || got.vals[0] != got {
 		t.Fatal("cycle lost", err)
 	}

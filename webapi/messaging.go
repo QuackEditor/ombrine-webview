@@ -523,7 +523,7 @@ type bcKey struct {
 // bcChannel is a BroadcastChannel object. Channels are keyed by the
 // storage key of their agent (origin + top-level site) and their name.
 type bcChannel struct {
-	remote       func(*sval)
+	remote       func([]byte) // a browser-side proxy for another process's channel
 	remoteSend   func([]byte) error
 	remoteCancel func()
 	Target
@@ -614,9 +614,9 @@ func (w *Window) installBroadcastChannel() {
 		c.This.Object().SetHost(ch)
 		if w.opts.Coordination != nil {
 			send, cancel, err := w.opts.Coordination.Channel(name, func(b []byte) {
-				v, e := decodeBroadcast(b)
+				v, nodes, e := decodeBroadcast(b)
 				if e == nil {
-					ch.receiveRemote(v, len(b))
+					ch.receiveRemote(b, v, nodes)
 				}
 			})
 			if err != nil {
@@ -682,11 +682,21 @@ func (w *Window) installBroadcastChannel() {
 			runtime.AddCleanup(bp, func(c *netCharge) { c.release() }, bp.charge)
 		}
 		bp.left.Store(int32(len(dests)))
+		var ipc []byte // the IPC form, encoded once for every proxy
+		wired := false
 		for _, x := range dests {
 			x := x
 			if x.remote != nil {
-				if m.bytes <= 1<<20 {
-					x.remote(m.data)
+				if !wired {
+					wired = true
+					if m.bytes <= 1<<20 {
+						if b, err := encodeSval(m.data); err == nil && len(b) <= 1<<20 {
+							ipc = b
+						}
+					}
+				}
+				if ipc != nil {
+					x.remote(ipc)
 				}
 				bp.done()
 				continue

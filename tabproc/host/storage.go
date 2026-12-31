@@ -24,7 +24,15 @@ type webStorageState struct {
 	queued    atomic.Int64
 	watching  atomic.Int32
 	resources int
+	// memory: the areas of documents under a cross-site ancestor, kept
+	// for the tab's life as the browser process keeps them per page
+	memory map[string]*profile.Storage
 }
+
+// maxMemoryAreas bounds a tab's cross-site-ancestor areas (each has the
+// ordinary quota, held in the browser process).
+const maxMemoryAreas = 16
+
 type storageEndpoint struct {
 	budget   *atomic.Int64
 	events   chan []byte
@@ -91,7 +99,17 @@ func (t *Tab) storageAuthority(client uint64) (*profile.Storage, webapi.Coordina
 	if part == key.TopSite {
 		area = t.o.Profile.LocalStorageFor(key)
 	} else {
-		area = profile.NewMemoryStorage(key.Origin)
+		s := &t.webStorage
+		s.mu.Lock()
+		id := key.Origin + "\x00" + part
+		if area = s.memory[id]; area == nil && len(s.memory) < maxMemoryAreas {
+			if s.memory == nil {
+				s.memory = map[string]*profile.Storage{}
+			}
+			area = profile.NewMemoryStorage(key.Origin)
+			s.memory[id] = area
+		}
+		s.mu.Unlock()
 	}
 	return area, webapi.SharedCoordination(t.o.Profile.Namespace(), key.Origin, part), area != nil
 }

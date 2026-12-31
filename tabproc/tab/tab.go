@@ -44,7 +44,9 @@ func Main(c *sandbox.Child) {
 	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{}), muxReady: make(chan struct{}), names: make(chan string, 1)}
 	// One worker: navigations and input events must keep their order,
 	// and every handler here returns at once.
-	t.mux = wire.NewMux(wire.NewMsgConn(c.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024})
+	// MaxStreams as the host's (tabproc/host/host.go): the streams of this
+	// tab's calls are counted on both sides, and the host refuses past it.
+	t.mux = wire.NewMux(wire.NewMsgConn(c.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})
 	// Cameras, microphones and screens are the browser's (capture.go).
 	t.capture = &remoteCapture{t: t}
 	platform.SetCaptureBackend(t.capture)

@@ -25,12 +25,7 @@ type sharedCoordination struct{ ns, org, part, id string }
 
 func (s sharedCoordination) Channel(name string, deliver func([]byte)) (func([]byte) error, func(), error) {
 	ch := &bcChannel{key: bcKey{s.ns, s.org, s.part, name}}
-	ch.remote = func(v *sval) {
-		b, err := encodeSval(v)
-		if err == nil && len(b) <= 1<<20 {
-			deliver(b)
-		}
-	}
+	ch.remote = func(b []byte) { deliver(b) }
 	msgMu.Lock()
 	bcRegistry[ch.key] = append(bcRegistry[ch.key], ch)
 	msgMu.Unlock()
@@ -38,30 +33,42 @@ func (s sharedCoordination) Channel(name string, deliver func([]byte)) (func([]b
 		if len(b) > 1<<20 {
 			return errors.New("channel message too large")
 		}
-		v, err := decodeBroadcast(b)
-		if err != nil {
-			return err
-		}
 		msgMu.Lock()
-		dest := append([]*bcChannel(nil), bcRegistry[ch.key]...)
+		var dest []*bcChannel
+		local := false
+		for _, x := range bcRegistry[ch.key] {
+			if x != ch && !x.closed {
+				dest = append(dest, x)
+				local = local || x.remote == nil
+			}
+		}
 		closed := ch.closed
 		msgMu.Unlock()
 		if closed {
 			return errors.New("channel closed")
 		}
-		for _, x := range dest {
-			if x != ch {
-				x.receiveRemote(v, len(b))
+		// Other processes get the bytes as sent (each validates them); the
+		// message is decoded once, and only for this process's own pages.
+		var v *sval
+		nodes := 0
+		if local {
+			var err error
+			if v, nodes, err = decodeBroadcast(b); err != nil {
+				return err
 			}
+		}
+		for _, x := range dest {
+			x.receiveRemote(b, v, nodes)
 		}
 		return nil
 	}
 	return send, func() { msgMu.Lock(); ch.unregisterLocked(); msgMu.Unlock() }, nil
 }
 
-// receiveRemote queues a message from another process (size: its
-// encoded bytes, charged to the receiving page until delivered).
-func (ch *bcChannel) receiveRemote(v *sval, size int) {
+// receiveRemote queues a message from another process: b as sent, v
+// its decoded form of nodes values (nil when every receiver is remote).
+// Its size is charged to a receiving page until delivered.
+func (ch *bcChannel) receiveRemote(b []byte, v *sval, nodes int) {
 	msgMu.Lock()
 	if ch.closed {
 		msgMu.Unlock()
@@ -70,7 +77,11 @@ func (ch *bcChannel) receiveRemote(v *sval, size int) {
 	if ch.remote != nil {
 		f := ch.remote
 		msgMu.Unlock()
-		f(v)
+		f(b)
+		return
+	}
+	if v == nil {
+		msgMu.Unlock()
 		return
 	}
 	if ch.pending >= maxPortQueue || ch.w.msgDead() {
@@ -86,9 +97,9 @@ func (ch *bcChannel) receiveRemote(v *sval, size int) {
 		msgMu.Unlock()
 		return
 	}
-	// Reserve the message's size before queuing Go data outside JS (the
-	// decoded form is about as large as the encoded one).
-	charge := &netCharge{b: ch.w.netBudget(), n: 2*int64(size) + bcTaskBytes}
+	// Reserve the message's size before queuing Go data outside JS: its
+	// bytes and a bound on each decoded value's overhead.
+	charge := &netCharge{b: ch.w.netBudget(), n: 2*int64(len(b)) + int64(nodes)*svalBytes + bcTaskBytes}
 	if !charge.b.tryCharge(charge.n) {
 		msgMu.Lock()
 		ch.pending--
@@ -197,13 +208,13 @@ func (s sharedCoordination) Query() (held, pending []LockInfo) {
 }
 
 // The IPC form has tighter limits than an in-process structured clone.
-func decodeBroadcast(b []byte) (*sval, error) {
+func decodeBroadcast(b []byte) (*sval, int, error) {
 	if len(b) > 1<<20 {
-		return nil, errBadValue
+		return nil, 0, errBadValue
 	}
 	v, err := decodeSval(b)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	seen := map[*sval]bool{}
 	todo := []*sval{v}
@@ -215,12 +226,16 @@ func decodeBroadcast(b []byte) (*sval, error) {
 		}
 		seen[x] = true
 		if len(seen) > 10000 || x.length > 1<<20 || x.off > 1<<20 {
-			return nil, errBadValue
+			return nil, 0, errBadValue
 		}
 		todo = append(todo, x.vals...)
 		if x.buf != nil {
 			todo = append(todo, x.buf)
 		}
 	}
-	return v, nil
+	return v, len(seen), nil
 }
+
+// svalBytes bounds the memory of one decoded value beyond its bytes
+// (the sval itself and a pointer in its parent).
+const svalBytes = 256

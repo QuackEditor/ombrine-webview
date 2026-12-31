@@ -1134,7 +1134,9 @@ func (t *Tab) fetch(q broker.NetRequest, s wire.StreamWriter, canceled <-chan st
 		return
 	}
 	from, hasFrom := t.net.Docs.Get(q.Client)
-	if !hasFrom {
+	// A browser navigation (typed, history, reload) has no initiator:
+	// the page it leaves neither blocks its download nor refers it.
+	if !hasFrom && !(q.Client == 0 && q.NavToken != 0) {
 		from, hasFrom = t.net.Docs.Top()
 	}
 	resp, body, err := t.net.Do(ctx, q)
