@@ -16,6 +16,11 @@ import (
 // the target window's loop, skipping frozen (back/forward cached)
 // documents and capping the queue.
 func (h webHost) WatchStorage(session bool, deliver func(webapi.StorageChange)) (publish func(webapi.StorageChange), cancel func(), ok bool) {
+	if !session {
+		if a, ok := h.host.Storage(false).(webapi.StorageEventHost); ok {
+			return a.WatchStorage(false, deliver)
+		}
+	}
 	area, _ := h.host.Storage(session).(*profile.Storage)
 	if area == nil {
 		return nil, nil, false

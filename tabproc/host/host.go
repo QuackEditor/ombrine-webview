@@ -42,6 +42,7 @@ type Options struct {
 	W, H           int     // viewport in device pixels
 	DPR            float64 // 0: 1
 	Scripting      bool
+	Profile        *profile.Profile // web storage authority; never sent to the child
 	WidgetProfile  *profile.Profile // profile that owns the app storage
 	Widget         widgetid.ID      // dedicate this process to this installation
 	// MaxTouchPoints > 0: the window is a touch screen (engine.Config).
@@ -200,12 +201,13 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
-	ws      webSockets
-	storage widgetStorageState
-	o       Options
-	proc    *tabproc.Proc
-	mux     *wire.Mux
-	net     *broker.Net
+	webStorage webStorageState
+	ws         webSockets
+	storage    widgetStorageState
+	o          Options
+	proc       *tabproc.Proc
+	mux        *wire.Mux
+	net        *broker.Net
 
 	frameMu  sync.Mutex
 	consumer *frames.Consumer
@@ -830,6 +832,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.openTab(m)
 	case proto.KDownload:
 		t.download(m)
+	case proto.KWebStorage:
+		t.webStorageCall(m, r)
+	case proto.KStorageWatch:
+		t.storageWatch(m, r)
 	case proto.KWidgetStorage:
 		t.widgetStorage(m, r)
 	case proto.KProceed:

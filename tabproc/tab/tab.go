@@ -85,16 +85,18 @@ type navToken struct {
 const maxNavTokens = 16
 
 type tab struct {
-	artwork   image.Image // the media session's, last sent (page goroutine; artwork.go)
-	shm       []byte
-	mux       *wire.Mux
-	muxReady  chan struct{} // closed once mux is set (handle waits for it)
-	kick      chan struct{}
-	stop      chan struct{}
-	names     chan string    // KProcName, for the main goroutine
-	perm      perms          // perm.go
-	capture   *remoteCapture // capture.go
-	storageMu sync.Mutex     // The host assembles one app storage request at a time across all documents.
+	webStorageMu sync.Mutex
+	webStorage   map[uint64]*remoteStorage
+	artwork      image.Image // the media session's, last sent (page goroutine; artwork.go)
+	shm          []byte
+	mux          *wire.Mux
+	muxReady     chan struct{} // closed once mux is set (handle waits for it)
+	kick         chan struct{}
+	stop         chan struct{}
+	names        chan string    // KProcName, for the main goroutine
+	perm         perms          // perm.go
+	capture      *remoteCapture // capture.go
+	storageMu    sync.Mutex     // The host assembles one app storage request at a time across all documents.
 
 	mu         sync.Mutex
 	page       *engine.Page
@@ -398,7 +400,7 @@ func (t *tab) start(in proto.Init) error {
 		}
 		area = func(client uint64) engine.StorageArea { return widgetStorage{t, client} }
 	}
-	t.page = engine.NewPage(engine.Config{WidgetStorage: area, WidgetDatabase: db,
+	t.page = engine.NewPage(engine.Config{LocalStorage: t.localStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
 		Width: in.W, Height: in.H, DPR: in.DPR,
 		PrefersDark: in.Display.PrefersDark, ForcedDark: in.Display.ForcedDark, MediaPrefs: mediaPrefs(in.Display), // display.go
 		DisplayScale: in.Display.DisplayScale,

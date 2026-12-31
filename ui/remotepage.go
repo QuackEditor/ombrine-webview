@@ -189,7 +189,7 @@ func (p *remotePage) start() error {
 	p.mu.Unlock()
 	p.audibleReset()    // whatever an earlier process reported
 	disp := p.display() // remotepage_display.go
-	t, err := host.Start(host.Options{Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
+	t, err := host.Start(host.Options{Profile: p.cfg.Profile, Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)

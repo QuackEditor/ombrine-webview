@@ -38,6 +38,7 @@ import (
 	"browser/profile"
 	"browser/profile/idb"
 	"browser/profile/vault"
+	"browser/webapi"
 )
 
 // Sandbox is a sandboxing flag set for a top-level browsing context
@@ -58,6 +59,10 @@ type Config struct {
 	TakeAppPackage func() string
 	PickAppFile    func(icon bool, reply func(string))
 	RunWidgetTile  WidgetTileRunner // desktop new-tab app processes
+	// LocalStorage and Coordination connect web documents in a sandboxed
+	// tab to browser-owned state. The browser authorizes the client ID.
+	LocalStorage func(client uint64) StorageArea
+	Coordination func(client uint64) webapi.Coordination
 	// WidgetStorage connects a sandboxed app document to its profile area.
 	WidgetStorage  func(client uint64) StorageArea
 	WidgetDatabase func(client uint64) *idb.Factory

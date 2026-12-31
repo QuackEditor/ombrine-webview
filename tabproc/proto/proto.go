@@ -93,6 +93,8 @@ const (
 	KSheetDone             // notify (parent to tab): SheetDone, the user's choice in a sheet (sheet.go)
 	KWebSocket             // stream call (tab to parent): WebSocketOpen; the stream carries the handshake, then message records (websocket.go)
 	KWebSocketSend         // call (tab to parent): WebSocketSend, a bounded message chunk, answered once taken (websocket.go)
+	KWebStorage            // bounded operations on browser-owned storage and coordination
+	KStorageWatch          // document event stream
 )
 
 // Command ops (KCommand).

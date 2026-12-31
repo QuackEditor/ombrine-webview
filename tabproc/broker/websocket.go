@@ -59,7 +59,8 @@ func (n *Net) WebSocketRequest(id DocID, target string, protocols []string) (net
 func (n *Net) WatchDocument(ctx context.Context, id DocID) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
 	changed := n.Docs.removedSignal()
-	if _, ok := n.Docs.Get(id); !ok {
+	original, exists := n.Docs.Get(id)
+	if !exists {
 		cancel()
 		return ctx, cancel
 	}
@@ -71,7 +72,7 @@ func (n *Net) WatchDocument(ctx context.Context, id DocID) (context.Context, con
 			case <-changed:
 			}
 			changed = n.Docs.removedSignal()
-			if _, ok := n.Docs.Get(id); !ok {
+			if current, ok := n.Docs.Get(id); !ok || current.Origin != original.Origin || current.Sandbox != original.Sandbox {
 				cancel()
 				return
 			}

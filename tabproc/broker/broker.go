@@ -144,6 +144,7 @@ func (d *Docs) makeOpaque(id DocID, sandbox bool) error {
 	if !ok {
 		return ErrDenied
 	}
+	d.signalRemoved()
 	v.Origin = ""
 	v.Sandbox = v.Sandbox || sandbox
 	d.docs[id] = v
