@@ -1447,13 +1447,11 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 	count := 0
 	seen := map[*dom.Node]bool{root: true}
 	queue := []*dom.Node{root}
-	// follow queues the element a same-document reference u names
-	follow := func(u string) bool {
-		id, ok := svgFragment(u)
-		if !ok || doc == nil || !svgFollowRefs {
+	// followID queues the element with id id (a same-document reference)
+	followID := func(id string) bool {
+		if doc == nil || !svgFollowRefs {
 			return false
 		}
-		id = svgUnescapeID(id) // (as the renderer looks it up)
 		x := doc.GetElementByID(id)
 		h.ws(id)
 		if x == nil {
@@ -1469,6 +1467,19 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 		}
 		h.wu(uint64(len(seen)))
 		return true
+	}
+	// follow follows an attribute reference ("#id", url(#id))
+	follow := func(u string) bool {
+		id, ok := svgFragment(u)
+		if !ok {
+			return false
+		}
+		return followID(svgUnescapeID(id)) // (as the renderer looks it up)
+	}
+	// followCSS follows a computed (resolved) url() reference
+	followCSS := func(u string) bool {
+		id, ok := svgCSSRefID(doc, u)
+		return ok && followID(id)
 	}
 	for len(queue) > 0 {
 		top := queue[0]
@@ -1498,7 +1509,7 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 				}
 				if n != root {
 					cs := t.r.Style(n)
-					if cs != nil && cs.ClipPath.Kind == css.ShapeURL && !follow(svgDocRef(doc, cs.ClipPath.URL)) {
+					if cs != nil && cs.ClipPath.Kind == css.ShapeURL && !followCSS(cs.ClipPath.URL) {
 						return 0
 					}
 					if cs != nil && cs.MaskLayers() != nil {
@@ -1508,7 +1519,7 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 							if im == nil {
 								continue
 							}
-							if u, ok := im.(*css.URLImage); !ok || !follow(svgDocRef(doc, u.URL)) {
+							if u, ok := im.(*css.URLImage); !ok || !followCSS(u.URL) {
 								return 0
 							}
 						}
@@ -1526,6 +1537,13 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 						}
 					}
 					h.wu(t.svgStyleHash(cs))
+					if n.LocalName == "use" {
+						// the instance inherits from the use element:
+						// var() in the referenced content reads its custom
+						// properties (svgStyleHash leaves them out, being
+						// substituted in the element's own values)
+						h.wu(t.customHash(cs.Custom))
+					}
 				}
 			case dom.TextNode, dom.CDATASectionNode:
 				h.ws(n.Data)
@@ -1564,30 +1582,68 @@ func svgPaintRef(p css.Paint) string {
 	return p.URL
 }
 
-// svgDocRef returns the computed (resolved) reference u as "#id" when it
-// names an element of doc, as the SVG renderer resolves it (svg
-// fragmentID: the document's URL or base URL, without fragment, before
-// the "#"); else u unchanged.
-func svgDocRef(doc *dom.Document, u string) string {
+// svgCSSRefID returns the id a computed (resolved) url() reference u
+// names in doc, as the SVG renderer resolves it (svg fragmentID): a bare
+// fragment and one after the document's URL are percent-decoded, one
+// after the base URL is taken as it is; ok is false for other documents.
+func svgCSSRefID(doc *dom.Document, u string) (id string, ok bool) {
+	u = strings.TrimSpace(u)
 	i := strings.IndexByte(u, '#')
-	if i <= 0 || doc == nil {
-		return u
+	if i < 0 {
+		return "", false
+	}
+	if i == 0 {
+		return svgUnescapeID(u[1:]), true
+	}
+	if doc == nil {
+		return "", false
 	}
 	if base := doc.BaseURL(); base != nil {
 		b := *base
 		b.Fragment = ""
 		if u[:i] == b.String() {
-			return u[i:]
+			return u[i+1:], true
 		}
 	}
 	d := doc.URL
 	if j := strings.IndexByte(d, '#'); j >= 0 {
 		d = d[:j]
 	}
-	if u[:i] == d {
-		return u[i:]
+	if u[:i] != d {
+		return "", false
 	}
-	return u
+	return svgUnescapeID(u[i+1:]), true
+}
+
+// customHash is a hash of the custom property set c by value (its order
+// unspecified: the entries' hashes are summed), memoized per set (sets
+// are immutable) and carried to the next tree like styleHashes.
+func (t *Tree) customHash(c *css.CustomProps) uint64 {
+	if c.Len() == 0 {
+		return 0
+	}
+	if v, ok := t.customHashes[c]; ok {
+		return v
+	}
+	if t.customHashes == nil {
+		t.customHashes = map[*css.CustomProps]uint64{}
+	}
+	if v, ok := t.oldCustomHashes[c]; ok {
+		t.customHashes[c] = v
+		return v
+	}
+	sum := uint64(c.Len())
+	c.Range(func(name string, v []css.ComponentValue) bool {
+		var h hasher
+		h.reset()
+		h.ws(name)
+		hashReflect(&h, reflect.ValueOf(v), 0)
+		h.unhashable()
+		sum += h.Sum64()
+		return true
+	})
+	t.customHashes[c] = sum
+	return sum
 }
 
 // svgUnescapeID percent-decodes a fragment id as the SVG renderer does

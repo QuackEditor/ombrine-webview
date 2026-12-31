@@ -106,6 +106,8 @@ type Tree struct {
 	// svgStyleHashes: svgStyleHash's memo, carried to the next tree of
 	// the lineage as oldSVGStyleHashes (read only) like styleHashes
 	svgStyleHashes, oldSVGStyleHashes map[*css.ComputedStyle]uint64
+	// customHashes: customHash's memo, carried likewise
+	customHashes, oldCustomHashes map[*css.CustomProps]uint64
 
 	textMaps map[*Box]*textMap // text offset maps (selection queries)
 	order    map[*dom.Node]int // DOM preorder index (selection queries)
@@ -280,6 +282,11 @@ func layoutWith(doc *dom.Document, r *style.Resolver, res resource.Provider, vp 
 			t.oldSVGStyleHashes = prev.oldSVGStyleHashes
 		} else {
 			t.oldSVGStyleHashes = prev.svgStyleHashes
+		}
+		if len(prev.customHashes) == 0 {
+			t.oldCustomHashes = prev.oldCustomHashes
+		} else {
+			t.oldCustomHashes = prev.customHashes
 		}
 		if prev.reusable(doc, r, res, vp) {
 			t.old, t.oldIdx, t.oldEpoch, t.oldUnrec = prev.Root, prev.boxOf, prev.epoch, prev.unrec

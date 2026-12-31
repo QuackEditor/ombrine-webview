@@ -105,18 +105,44 @@ func TestSVGFragment(t *testing.T) {
 	}
 }
 
-func TestSVGDocRef(t *testing.T) {
-	doc := html.ParseString(`<!DOCTYPE html><p>x`, html.ParseOptions{})
+func TestSVGCSSRefID(t *testing.T) {
+	doc := html.ParseString(`<!DOCTYPE html><base href="https://example.com/base"><p>x`, html.ParseOptions{})
 	doc.URL = "https://example.com/watch?v=1#t"
 	for u, want := range map[string]string{
-		"https://example.com/watch?v=1#cp": "#cp",
-		"https://example.com/other#cp":     "https://example.com/other#cp",
-		"#cp":                              "#cp",
-		"https://example.com/watch?v=1":    "https://example.com/watch?v=1",
+		"https://example.com/watch?v=1#%63p": "cp",   // document URL: decoded
+		"https://example.com/base#%63p":      "%63p", // base URL: as it is (svg fragmentID)
+		"#%63p":                              "cp",
+		"https://example.com/other#cp":       "<no>",
+		"https://example.com/watch?v=1":      "<no>",
 	} {
-		if got := svgDocRef(doc, u); got != want {
-			t.Errorf("svgDocRef(%q) = %q, want %q", u, got, want)
+		got, ok := svgCSSRefID(doc, u)
+		if !ok {
+			got = "<no>"
 		}
+		if got != want {
+			t.Errorf("svgCSSRefID(%q) = %q, want %q", u, got, want)
+		}
+	}
+}
+
+// TestSVGSigUseCustomProperty checks that a <use> icon whose sprite reads
+// a custom property inherited from the use element repaints when the
+// property changes on an ancestor. Adapted from a reproduction written by
+// Gemini Neon.
+func TestSVGSigUseCustomProperty(t *testing.T) {
+	doc := html.ParseString(`<!doctype html><style>.card{--c:red} .card.active{--c:blue}</style><svg style="display:none"><defs><rect id="r" width="40" height="40" style="fill: var(--c)"/></defs></svg><div id=card class="card"><svg width="40" height="40"><use href="#r"/></svg></div>`, html.ParseOptions{})
+	r := style.NewResolver(doc)
+	vp := Viewport{W: 400, H: 300, DPR: 1}
+	r.SetMedia(css.MediaEnv{Width: 400, Height: 300, DPR: 1})
+	doc.AddObserver(r.NoteMutation)
+	tr := Layout(doc, r, resource.Null{}, vp)
+	cur := tr
+	doc.AddObserver(func(rec dom.MutationRecord) { cur.NoteMutation(rec) })
+	sig := tr.VolatileItems()[0].Sig
+	doc.GetElementByID("card").SetAttribute("class", "card active")
+	next := Relayout(tr, doc, r, resource.Null{}, vp)
+	if got := next.VolatileItems()[0].Sig; sig != 0 && got == sig {
+		t.Errorf("--c changed but the signature stayed %x", got)
 	}
 }
 
@@ -176,6 +202,28 @@ func TestSVGSigEscapedClipReference(t *testing.T) {
 		t.Fatal("no volatile items")
 	}
 	sig := vs[0].Sig
+	doc.GetElementByID("cr").SetAttribute("width", "30")
+	next := Relayout(tr, doc, r, resource.Null{}, vp)
+	if got := next.VolatileItems()[0].Sig; sig != 0 && got == sig {
+		t.Errorf("clip geometry changed but the signature stayed %x", got)
+	}
+}
+
+// TestSVGSigBaseURLClipReference checks that a clip-path reference
+// written against the base URL resolves its id as the renderer does
+// (verbatim: the clip path's id is "%63p"). Adapted from a reproduction
+// written by Codex (GPT-6.1 Sol).
+func TestSVGSigBaseURLClipReference(t *testing.T) {
+	doc := html.ParseString(`<!doctype html><base href="https://example.test/base"><style>.cl{clip-path:url(https://example.test/base#%63p)}</style><svg style="display:none"><defs><clipPath id="%63p"><rect id="cr" width="5" height="5"/></clipPath></defs></svg><svg id="icon" width="40" height="40"><g class="cl"><rect width="40" height="40" fill="red"/></g></svg>`, html.ParseOptions{})
+	doc.URL = "https://example.test/page"
+	r := style.NewResolver(doc)
+	vp := Viewport{W: 400, H: 300, DPR: 1}
+	r.SetMedia(css.MediaEnv{Width: 400, Height: 300, DPR: 1})
+	doc.AddObserver(r.NoteMutation)
+	tr := Layout(doc, r, resource.Null{}, vp)
+	cur := tr
+	doc.AddObserver(func(rec dom.MutationRecord) { cur.NoteMutation(rec) })
+	sig := tr.VolatileItems()[0].Sig
 	doc.GetElementByID("cr").SetAttribute("width", "30")
 	next := Relayout(tr, doc, r, resource.Null{}, vp)
 	if got := next.VolatileItems()[0].Sig; sig != 0 && got == sig {
