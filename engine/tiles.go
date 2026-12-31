@@ -40,7 +40,8 @@ import (
 //     items patched since its last scan (layout bandmemo.go);
 //   - selection changes: the old and new selection rectangles;
 //   - animated images: their boxes (animRect); background animations and
-//     subresource arrivals (ds.loadGen) drop the whole cache;
+//     subresource arrivals (ds.loadGen) drop the whole cache, except
+//     images of inline SVG where svgtiles.go allows less;
 //   - content that painting reads outside the layout tree (canvas
 //     bitmaps, frame documents, form control values, inline SVG):
 //     layout.Tree.VolatileItems, on every content change and new tree
@@ -183,7 +184,7 @@ type tileCache struct {
 	speed   float64
 	speedAt time.Time
 	ptree   *layout.Tree // tree of the last tiled frame
-	loadGen uint64
+	loadGen uint64       // ds.loadGen-ds.svgLoads
 	bands   map[int]*tileBand
 	bytes   int
 	clock   uint64
@@ -546,9 +547,9 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 		return false
 	}
 	sxDev, syDev := int(sxf), int(syf)
-	if tc.ds != ds || tc.w != w || tc.dpr != dpr || tc.sxDev != sxDev || tc.loadGen != ds.loadGen || animFull || tc.bands == nil {
+	if tc.ds != ds || tc.w != w || tc.dpr != dpr || tc.sxDev != sxDev || tc.loadGen != ds.loadGen-ds.svgLoads || animFull || tc.bands == nil {
 		tc.recycle()
-		tc.ds, tc.w, tc.dpr, tc.sxDev, tc.loadGen = ds, w, dpr, sxDev, ds.loadGen
+		tc.ds, tc.w, tc.dpr, tc.sxDev, tc.loadGen = ds, w, dpr, sxDev, ds.loadGen-ds.svgLoads
 		tc.bands = map[int]*tileBand{}
 	}
 	tc.planLo, tc.planHi = planLo, planHi
