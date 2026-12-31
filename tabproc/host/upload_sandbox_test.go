@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"browser/netload"
@@ -152,5 +153,27 @@ func TestWebSocketSendAfterRevocation(t *testing.T) {
 	tab.webSocketSend(wire.Msg{ID: 1, Payload: proto.WebSocketChunk{ID: 7, Type: 1, Final: true, Payload: []byte("x")}.Encode()}, r)
 	if r.err != "WebSocket document gone" {
 		t.Fatalf("got %q", r.err)
+	}
+}
+
+// A storage change over a tab's event budget is refused before it is
+// encoded: a large change published to many documents of one tab costs
+// the browser one encoding, not one per document.
+func TestStorageEventBudgetBeforeEncoding(t *testing.T) {
+	var budget atomic.Int64
+	ends := make([]*storageEndpoint, 3)
+	for i := range ends {
+		ends[i] = &storageEndpoint{budget: &budget, events: make(chan []byte, 64)}
+	}
+	big := 20 << 20
+	if !ends[0].reserve(big) {
+		t.Fatal("first event refused")
+	}
+	ends[0].push(make([]byte, big-10), big)
+	if ends[1].reserve(big) || ends[2].reserve(big) {
+		t.Fatal("events past the tab's budget accepted")
+	}
+	if got := budget.Load(); got != int64(big-10) {
+		t.Fatalf("budget %d, want the queued event's size", got)
 	}
 }

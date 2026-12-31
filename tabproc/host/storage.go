@@ -38,22 +38,49 @@ type storageEndpoint struct {
 }
 
 func (e *storageEndpoint) enqueue(ev proto.StorageEvent) {
-	b := ev.Encode()
+	if n := len(ev.Data) + 32; e.reserve(n) {
+		e.push(ev.Encode(), n)
+	}
+}
+
+// reserve charges n bytes to the endpoint and the tab before an event is
+// encoded: an event over budget costs no encoding (a storage change is
+// published to every subscriber on the writer's goroutine).
+func (e *storageEndpoint) reserve(n int) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.dead || e.bytes+len(b) > 32<<20 {
-		return
+	if e.dead || len(e.events) == cap(e.events) || e.bytes+n > 32<<20 {
+		return false
 	}
-	if e.budget.Add(int64(len(b))) > 32<<20 {
-		e.budget.Add(-int64(len(b)))
-		return
+	if e.budget.Add(int64(n)) > 32<<20 {
+		e.budget.Add(-int64(n))
+		return false
+	}
+	e.bytes += n
+	return true
+}
+
+// push queues an encoded event whose size n was reserved.
+func (e *storageEndpoint) push(b []byte, n int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.dead {
+		return // the endpoint's charges were returned when it died
 	}
 	select {
 	case e.events <- b:
-		e.bytes += len(b)
+		d := len(b) - n // charge what the reader will return
+		e.bytes += d
+		e.budget.Add(int64(d))
 	default:
-		e.budget.Add(-int64(len(b)))
+		e.bytes -= n
+		e.budget.Add(-int64(n))
 	}
+}
+
+// storageChangeSize bounds the encoded size of a change event.
+func storageChangeSize(c profile.StorageChange) int {
+	return len(c.Key) + len(c.OldValue) + len(c.NewValue) + len(c.URL) + 96
 }
 func (t *Tab) storageAuthority(client uint64) (*profile.Storage, webapi.Coordination, bool) {
 	key, part, ok := t.net.Docs.CoordinationKey(broker.DocID(client))
@@ -106,7 +133,9 @@ func (t *Tab) storageWatch(m wire.Msg, r wire.Responder) {
 			if _, _, ok := t.net.Docs.CoordinationKey(broker.DocID(client)); !ok {
 				return
 			}
-			e.enqueue(proto.StorageEvent{Kind: proto.StorageWatch, Data: proto.EncodeStorageChange(c)})
+			if n := storageChangeSize(c); e.reserve(n) {
+				e.push(proto.StorageEvent{Kind: proto.StorageWatch, Data: proto.EncodeStorageChange(c)}.Encode(), n)
+			}
 		})
 		s.docs[client] = e
 		s.mu.Unlock()

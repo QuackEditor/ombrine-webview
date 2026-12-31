@@ -19,10 +19,12 @@ import (
 )
 
 type remoteStorage struct {
-	t         *tab
-	client    uint64
-	mu        sync.Mutex
-	storage   func(webapi.StorageChange)
+	t      *tab
+	client uint64
+	mu     sync.Mutex
+	// storage: the storage event deliveries of the windows sharing this
+	// client (a page and its about:blank frames), by watch number
+	storage   map[uint64]func(webapi.StorageChange)
 	callbacks map[uint64]func(proto.StorageEvent)
 	seq       atomic.Uint64
 }
@@ -83,12 +85,17 @@ func (t *tab) storageFor(client uint64) *remoteStorage {
 			}
 			a.mu.Lock()
 			f := a.callbacks[ev.Token]
-			storage := a.storage
+			var storage []func(webapi.StorageChange)
+			for _, d := range a.storage {
+				storage = append(storage, d)
+			}
 			a.mu.Unlock()
 			if ev.Kind == proto.StorageWatch {
 				c, err := proto.DecodeStorageChange(ev.Data)
-				if err == nil && storage != nil {
-					storage(webapi.StorageChange(c))
+				if err == nil {
+					for _, d := range storage {
+						d(webapi.StorageChange(c))
+					}
 				}
 			} else if f != nil {
 				f(ev)
@@ -156,11 +163,32 @@ func (a *remoteStorage) Set(k, v string) error {
 }
 func (a *remoteStorage) Remove(k string) { a.call(proto.StorageRemove, 0, k, nil) }
 func (a *remoteStorage) Clear()          { a.call(proto.StorageClear, 0, "", nil) }
+
+// WatchStorage subscribes one window. The browser sends a change to the
+// client's other documents and tabs, not back to its own client: the
+// windows sharing this client get each other's changes here.
 func (a *remoteStorage) WatchStorage(_ bool, deliver func(webapi.StorageChange)) (func(webapi.StorageChange), func(), bool) {
+	n := a.seq.Add(1)
 	a.mu.Lock()
-	a.storage = deliver
+	if a.storage == nil {
+		a.storage = map[uint64]func(webapi.StorageChange){}
+	}
+	a.storage[n] = deliver
 	a.mu.Unlock()
-	return func(webapi.StorageChange) {}, func() { a.mu.Lock(); a.storage = nil; a.mu.Unlock() }, true
+	publish := func(c webapi.StorageChange) {
+		a.mu.Lock()
+		var others []func(webapi.StorageChange)
+		for m, d := range a.storage {
+			if m != n {
+				others = append(others, d)
+			}
+		}
+		a.mu.Unlock()
+		for _, d := range others {
+			d(c)
+		}
+	}
+	return publish, func() { a.mu.Lock(); delete(a.storage, n); a.mu.Unlock() }, true
 }
 func (a *remoteStorage) register(f func(proto.StorageEvent)) uint64 {
 	n := a.seq.Add(1)

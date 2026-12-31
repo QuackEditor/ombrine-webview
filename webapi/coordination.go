@@ -51,14 +51,17 @@ func (s sharedCoordination) Channel(name string, deliver func([]byte)) (func([]b
 		}
 		for _, x := range dest {
 			if x != ch {
-				x.receiveRemote(v)
+				x.receiveRemote(v, len(b))
 			}
 		}
 		return nil
 	}
 	return send, func() { msgMu.Lock(); ch.unregisterLocked(); msgMu.Unlock() }, nil
 }
-func (ch *bcChannel) receiveRemote(v *sval) {
+
+// receiveRemote queues a message from another process (size: its
+// encoded bytes, charged to the receiving page until delivered).
+func (ch *bcChannel) receiveRemote(v *sval, size int) {
 	msgMu.Lock()
 	if ch.closed {
 		msgMu.Unlock()
@@ -83,8 +86,9 @@ func (ch *bcChannel) receiveRemote(v *sval) {
 		msgMu.Unlock()
 		return
 	}
-	// Reserve the maximum IPC payload before queuing Go data outside JS.
-	charge := &netCharge{b: ch.w.netBudget(), n: 2 << 20}
+	// Reserve the message's size before queuing Go data outside JS (the
+	// decoded form is about as large as the encoded one).
+	charge := &netCharge{b: ch.w.netBudget(), n: 2*int64(size) + bcTaskBytes}
 	if !charge.b.tryCharge(charge.n) {
 		msgMu.Lock()
 		ch.pending--

@@ -131,6 +131,7 @@ func (t *Tab) ConfirmClose(done func(bool)) {
 		}
 	}()
 }
+
 // StopScript asks the tab to stop its running script (the page lives
 // on, as in one process); a tab that does not answer is killed. A tab
 // that answers but goes on only spends its own process's time: closing

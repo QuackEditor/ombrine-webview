@@ -616,7 +616,7 @@ func (w *Window) installBroadcastChannel() {
 			send, cancel, err := w.opts.Coordination.Channel(name, func(b []byte) {
 				v, e := decodeBroadcast(b)
 				if e == nil {
-					ch.receiveRemote(v)
+					ch.receiveRemote(v, len(b))
 				}
 			})
 			if err != nil {
