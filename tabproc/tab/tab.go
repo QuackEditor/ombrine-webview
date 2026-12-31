@@ -405,6 +405,7 @@ func (t *tab) start(in proto.Init) error {
 			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
 		OnContextMenu:    t.contextMenu,    // menu.go
+		OnChooseFiles:    t.chooseFiles,    // filechooser.go
 		OnTouchSelection: t.touchSelection, // menu.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())

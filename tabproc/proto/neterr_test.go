@@ -81,3 +81,21 @@ func TestDisplayRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestFileChooserCodecs(t *testing.T) {
+	q := ChooseFiles{Multiple: true, Accept: []string{"image/*", ".pdf"}}
+	got, err := DecodeChooseFiles(q.Encode())
+	if err != nil || !got.Multiple || len(got.Accept) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	h := FileHead{Name: "a.txt", Size: 3, ModUnixMilli: 5}
+	gh, err := DecodeFileHead(h.Encode())
+	if err != nil || gh != h {
+		t.Fatalf("%+v %v", gh, err)
+	}
+	for _, bad := range []FileHead{{Name: "../x"}, {Name: "a", Size: -1}, {Name: "a", Size: MaxChosenBytes + 1}} {
+		if _, err := DecodeFileHead(bad.Encode()); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}

@@ -191,6 +191,7 @@ func (p *remotePage) start() error {
 		ProcessNames: p.names, Require: tabSandboxLevel(),
 		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
 		ConfirmProceed: p.confirmProceed, // proceed.go
+		OnChooseFiles:  p.chooseFiles,    // remotepage_files.go
 		Display:        p.display(),      // remotepage_display.go
 		Clipboard:      p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go

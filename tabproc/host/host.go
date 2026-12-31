@@ -85,6 +85,10 @@ type Options struct {
 	// Display: the display and accessibility preferences the tab starts
 	// with (SetDisplay changes them).
 	Display proto.Display
+	// OnChooseFiles shows the browser's file chooser and returns the
+	// files the user chose (none: cancelled); it may block. nil: file
+	// inputs cannot be filled (filechooser.go).
+	OnChooseFiles func(ChooseFilesRequest) []ChosenFile
 	// ConfirmProceed asks the user, in the browser's own prompt, to go
 	// past an interstitial (HTTPS-Only, a block page, a threat warning);
 	// it may block until answered. nil: never (interstitial.go).
@@ -221,6 +225,8 @@ type Tab struct {
 	pl   pointerLock // pointerlock.go
 	// proceeding: a ProceedPrompt is open (interstitial.go)
 	proceeding atomic.Bool
+	// choosing: a file chooser is open (filechooser.go)
+	choosing atomic.Bool
 	// request bodies sent ahead (upload.go)
 	upMu sync.Mutex
 	up   uploads
@@ -841,6 +847,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 			return
 		}
 		go t.fetch(q, s, r.Canceled())
+	case proto.KChooseFiles:
+		t.chooseFiles(m, r) // filechooser.go
 	case proto.KUpload:
 		t.upload(m, r) // upload.go
 	case proto.KClipRead:

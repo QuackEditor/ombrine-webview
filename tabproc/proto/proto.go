@@ -85,6 +85,7 @@ const (
 	KSessionHistory        // call (parent to tab): empty; reply Restore (Token 0), the tab's session history (restore.go)
 	KDisplay               // notify (parent to tab): Display, changed display preferences (display.go)
 	KUpload                // call (tab to parent): Upload, a piece of a request body sent ahead (upload.go)
+	KChooseFiles           // stream call (tab to parent): ChooseFiles; the stream carries the chosen files (filechooser.go)
 )
 
 // Command ops (KCommand).
