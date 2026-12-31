@@ -1,12 +1,29 @@
 {
   "schema": 1,
-  "issued": 1798634644,
-  "latest": "0.6.0",
-  "date": "2026-12-30",
-  "minimumSafe": "0.6.0",
+  "issued": 1798757828,
+  "latest": "1.0.0",
+  "date": "2027-01-01",
+  "minimumSafe": "1.0.0",
   "download": "https://ombrine.org/download.html",
-  "expires": "2027-01-29",
+  "expires": "2027-01-30",
   "releases": [
+    {
+      "version": "1.0.0",
+      "advisories": [
+        {
+          "id": "OM-2027-001",
+          "severity": "moderate",
+          "affectedFrom": "0.2.0",
+          "text": "With a proxy set, a page could make the proxy connect to this computer or the local network through a call's relay server."
+        },
+        {
+          "id": "OM-2027-002",
+          "severity": "low",
+          "affectedFrom": "0.1.0",
+          "text": "One IndexedDB write could make the browser run out of memory."
+        }
+      ]
+    },
     {
       "version": "0.6.0",
       "advisories": [
@@ -104,68 +121,68 @@
   "files": [
     {
       "name": "BUILDINFO.txt",
-      "size": 8687,
-      "sha256": "f6e164e6585da98d5be8f8e38315f33aebd838611ab896571e5ebc9155210b40"
+      "size": 8695,
+      "sha256": "a81e4230f69c7da1158eec0922fc583012cc0eeba503c01b9f7e1a10c8ba9aea"
     },
     {
-      "name": "ombrine-0.6.0-android.apk",
-      "size": 70157097,
-      "sha256": "e1a1af0fbf3b97c376577333204f0e67297cf84994f958aca6c214b6876ea2c0"
+      "name": "ombrine-1.0.0-android.apk",
+      "size": 71660397,
+      "sha256": "d7d848a0deeb0fdf6cdf4411e3c730146f97a6ba27354b2c29bbcb5331a0bb31"
     },
     {
-      "name": "ombrine-0.6.0-chromium.zip",
-      "size": 36336003,
-      "sha256": "96160ef226271eddbf3b18fb23b828b9fc1decb231ed552e6fe47e47554a4702"
+      "name": "ombrine-1.0.0-chromium.zip",
+      "size": 37108410,
+      "sha256": "5a31cda32b403936ef122d8aea628ee7710b9f8a5e7bdd5a0e628bdee3ffa5bf"
     },
     {
-      "name": "ombrine-0.6.0-ios-unsigned.ipa",
-      "size": 45300851,
-      "sha256": "dad624f26265272c80d2768b79ca38a2c3fe4172dccdc3599c26d1d3bdc9221b"
+      "name": "ombrine-1.0.0-ios-unsigned.ipa",
+      "size": 46029806,
+      "sha256": "00828b551a60f6e6727108696f89a72dfcfc17ba8674e66e00b25e3d3dd0c2b5"
     },
     {
-      "name": "ombrine-0.6.0-linux-amd64-static.tar.gz",
-      "size": 37267819,
-      "sha256": "f35a5a8e6910d3d04e7b8c39d20943f3aae57f061887c3692fd9a1f8b74fd736"
+      "name": "ombrine-1.0.0-linux-amd64-static.tar.gz",
+      "size": 38024420,
+      "sha256": "3aa727ca6bbc7cb653bd4e9c9cff39756b994b109c705473364b81f586e84642"
     },
     {
-      "name": "ombrine-0.6.0-linux-amd64.deb",
-      "size": 28251988,
-      "sha256": "069743f1ad71e1b089a2bcfde134619f9ae66054599ef2a50a5bb9bd75c6b9b6"
+      "name": "ombrine-1.0.0-linux-amd64.deb",
+      "size": 28810256,
+      "sha256": "b726978cd98c061dbf18ff58b2993973797fa3378a70c6412d1eb0ba049bd33c"
     },
     {
-      "name": "ombrine-0.6.0-linux-amd64.tar.gz",
-      "size": 37586520,
-      "sha256": "7185926c692373ae80e807f79cd2327973e05cdeb0889e2b31b01c13a314b1ef"
+      "name": "ombrine-1.0.0-linux-amd64.tar.gz",
+      "size": 38356756,
+      "sha256": "72ec16dfd232dc832448e81a4a6b94b31ee9d251365fe68b6221f0b2f055cdf5"
     },
     {
-      "name": "ombrine-0.6.0-linux-arm64-static.tar.gz",
-      "size": 34175369,
-      "sha256": "0bd6f05a902cbba3f22afd06962a001a52e40ee8538e2272be3169806ebffd66"
+      "name": "ombrine-1.0.0-linux-arm64-static.tar.gz",
+      "size": 34856606,
+      "sha256": "afff88ef6bb830959cb92bac0e61c3d8311a99d1added1e506432d82f64d0687"
     },
     {
-      "name": "ombrine-0.6.0-linux-arm64.tar.gz",
-      "size": 34468931,
-      "sha256": "2faf891c80c67a7881d656fd40764cd187adc08672ec8c04d42b93a59a409ea6"
+      "name": "ombrine-1.0.0-linux-arm64.tar.gz",
+      "size": 35166250,
+      "sha256": "7c73479586df80342db6958eb688f039afca51d301cea692760d47148a6dffab"
     },
     {
-      "name": "ombrine-0.6.0-macos.zip",
-      "size": 72652107,
-      "sha256": "2bf468bcbca3130ae48f6a3f9204024739b77df81c0ddc55fde652b1e9bb273b"
+      "name": "ombrine-1.0.0-macos.zip",
+      "size": 74237441,
+      "sha256": "bdd4d1ac7364fce2c21869e5b7dd5eab4704c4360685e4c9c27cba8b77097be7"
     },
     {
-      "name": "ombrine-0.6.0-windows-amd64-setup.exe",
-      "size": 27793128,
-      "sha256": "ae79859ba56f1ee77b810c42b92c7b52e738158cfce91c6a7b4d4acbc8824f75"
+      "name": "ombrine-1.0.0-windows-amd64-setup.exe",
+      "size": 28341428,
+      "sha256": "29678efe37ba1726491a6a9bb436468ec94e0aa175fd9748713d37a141317afe"
     },
     {
-      "name": "ombrine-0.6.0-windows-amd64.zip",
-      "size": 39025120,
-      "sha256": "e814674c399306b00fd551a0fd053ac07c691f4d2c38a2b0c4b64d0f74e6078e"
+      "name": "ombrine-1.0.0-windows-amd64.zip",
+      "size": 39802490,
+      "sha256": "a80e024dbf0f554a5d4adf5bd44e060b9c4e2bf07e85175c457e92971aba18b0"
     },
     {
-      "name": "ombrine-0.6.0-windows-arm64.zip",
-      "size": 35653422,
-      "sha256": "837921977a09bea41a636b38fd480688811e7aa63ca792c786a2e300c73384de"
+      "name": "ombrine-1.0.0-windows-arm64.zip",
+      "size": 36373088,
+      "sha256": "0d0b42e0d5e6b6215fa981ed01b9dcd86c5c18e0dbc887f999528d297e14e025"
     }
   ]
 }

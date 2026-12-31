@@ -1,6 +1,10 @@
 {
-  "minimumSafe": "0.6.0",
+  "minimumSafe": "1.0.0",
   "releases": [
+    {"version": "1.0.0", "advisories": [
+      {"id":"OM-2027-001","severity":"moderate","affectedFrom":"0.2.0","text":"With a proxy set, a page could make the proxy connect to this computer or the local network through a call's relay server."},
+      {"id":"OM-2027-002","severity":"low","affectedFrom":"0.1.0","text":"One IndexedDB write could make the browser run out of memory."}
+    ]},
     {"version": "0.6.0", "advisories": [
       {"id":"OM-2026-006","severity":"low","affectedFrom":"0.1.0","text":"A page could stop a scrolled text box from painting."},
       {"id":"OM-2026-007","severity":"moderate","affectedFrom":"0.1.0","text":"A site could make a request that left it and was redirected back look same-site, sending cookies meant only for same-site requests."},
