@@ -115,6 +115,7 @@ const (
 	KDropFiles
 	KSavePDF
 	KDragText
+	KHardwarePolicy // bounded document hardware decision; no origin claims
 )
 
 // Command ops (KCommand).
@@ -424,6 +425,7 @@ func DecodeFrameAck(b []byte) (FrameAck, error) {
 // it is a claim: the browser's own record of the document (broker.Docs)
 // is the authority for the URL and the origin.
 type State struct {
+	GPUContexts                                                 uint8 // diagnostic only; conveys no browser authority
 	ReaderAvailable, ReaderActive, PDF, LayoutPending, TouchPan bool
 	PDFZoom                                                     float64
 	PreviewW, PreviewH                                          int
@@ -470,6 +472,7 @@ func EncodeState(m State, seq uint64) []byte {
 	w.I64(int64(m.PreviewW))
 	w.I64(int64(m.PreviewH))
 	w.Bool(m.PreviewTouch)
+	w.U8(m.GPUContexts)
 	return w.Out()
 }
 
@@ -483,6 +486,10 @@ func DecodeState(b []byte) (State, uint64, error) {
 	m.PDFZoom = r.F64()
 	pw, ph := r.I64(), r.I64()
 	m.PreviewW, m.PreviewH, m.PreviewTouch = int(pw), int(ph), r.Bool()
+	m.GPUContexts = r.U8()
+	if m.GPUContexts > 64 {
+		return State{}, 0, ErrBad
+	}
 	if !(m.PDFZoom >= 0 && m.PDFZoom <= 100) || pw < 0 || ph < 0 || pw > 16384 || ph > 16384 {
 		return State{}, 0, ErrBad
 	}

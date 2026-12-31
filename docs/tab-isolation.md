@@ -506,9 +506,9 @@ The single-process mode keeps today's security level and says so.
 
 | Platform | Tab sandbox |
 |---|---|
-| Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, single-process mode (as for the GPU helper today). Every helper mode also needs Landlock (`platform/helper` `static`); kernels built without it (Raspberry Pi OS) get no helpers at all. A namespaces+seccomp mode without Landlock would cover them; not planned (2026-12-30). Tabs without the GPU may not make memory executable (`mmap` and `mprotect` with `PROT_EXEC` fail), as Windows blocks dynamic code: no injected machine code. |
-| macOS | Seatbelt deny-default profile (`platform/helper`): no network, no files but the font directories (and the metadata of the directories above them), no process creation or signals, no Mach services. Done for `strict` tabs; `gpu`/`media` policies will add the Metal or VideoToolbox services. |
-| Windows | Restricted token, low integrity, AppContainer without capabilities, job object. `strict` tabs can also block win32k calls; `gpu` tabs cannot. Done for `strict` tabs (the only policy so far): win32k calls and dynamic code are blocked, and the network is unreachable (a connection to the browser's own loopback listener is dropped). |
+| Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, single-process mode (as for the GPU helper today). Every helper mode also needs Landlock (`platform/helper` `static`); kernels built without it (Raspberry Pi OS) get no helpers at all. A namespaces+seccomp mode without Landlock would cover them; not planned (2026-12-30). Tabs without GPU or media capabilities may not make memory executable (`mmap` and `mprotect` with `PROT_EXEC` fail), as Windows blocks dynamic code: no injected machine code. |
+| macOS | Seatbelt deny-default profile (`platform/helper`): no network, no files but the font directories (and the metadata of the directories above them), no process creation or signals, no Mach services. `gpu` adds Metal service rules; `media` adds the same VideoToolbox decoder/encoder XPC services as the media helper. Native GPU WebGL rendering currently has a Linux GLES backend only. |
+| Windows | Restricted token, low integrity, AppContainer without capabilities, job object. `strict` tabs can also block win32k calls; `gpu` tabs cannot. Strict tabs block win32k and dynamic code. GPU and media tabs keep desktop access, win32k and driver-generated code for D3D11/Media Foundation; the AppContainer, restricted token and job remain. |
 | Android, step 1 | Done (the reduced level, which the UI requires there): the Go browser starts tab processes itself (`platform/helper` ModeSeccompOnly) with `no_new_privs` and a seccomp filter on top of Android's own: no file opens or path lookups, sockets, `execve`, signals to others or new executable memory after start-up. The tab indexes the system fonts and keeps their files open before (`gfx/text` KeepFontFilesOpen). It gets the shell's page-shaping variables but not the socket, DNS servers or app directories (`androidenv.ChildEnv`). Same app user, so a kernel bug, or a descriptor leaked to it, reaches the app. Touch input reaches tab processes: taps, pans, flings, pinch and double-tap zoom, and the page's touch events with their answers (preventDefault, touch-action), with the mobile layout viewport, long press (the context menu or a word selected, with the selection handles and toolbar). MediaCodec stays in the existing `:media` Java process. |
 | Android, step 2 | `android:isolatedProcess` services (throwaway user id, `isolated_app` SELinux domain), descriptors passed by the Java shell over Binder. Open question: whether `isolated_app` may execute our binary from `nativeLibraryDir`; if not, it needs a JNI library, which needs cgo, a policy exception. |
 | iOS | No other processes are possible for a self-signed app. BrowserEngineKit content extensions need Apple-granted entitlements and EU App Store or marketplace distribution, which Ombrine does not use. iOS stays single-process. |
@@ -558,8 +558,10 @@ of Linux, Windows, macOS and Android.
    uploads, permissions, automation moved behind browser checks.
 5. **Process policy:** cross-site swaps, popups, spare, cap, back/forward
    cache and discard, resources and memory governor.
-6. **`gpu` and `media` policies:** move the GPU and media helper code
-   into the tab role; retire the separate helpers.
+6. **`gpu` and `media` policies:** GPU and media run inside the tab
+   process (owner decision 2026-12-31). The browser chooses immutable
+   capabilities from its profile and navigation records. Separate helpers
+   remain in use in single-process mode. See the implementation notes below.
 7. **macOS and Windows** policies and tests; then Android step 1, then
    step 2.
 
@@ -594,9 +596,10 @@ bands; the tab then copies frames into the shared slots).
 
 ## When it ships
 
-- CLAUDE.md: tab processes become a helper role; GPU drivers and OS
-  codecs load only in tab processes with the `gpu`/`media` policy; the
-  GPU and media helper exceptions are replaced.
+- CLAUDE.md: tab processes become a sandboxed role; GPU drivers and OS
+  codecs run inside tabs only with browser-selected `gpu`/`media` capabilities.
+  Extend the purego/helper exceptions to those tabs while retaining the
+  existing GPU and media helpers for single-process mode.
 - [security-model.md](security-model.md): process table, site isolation
   row (tab, not site; frames share), Spectre section, the frame limit.
 - ARCHITECTURE.md: the engine contract gains the remote implementation
@@ -675,3 +678,60 @@ that handle once, within 30 seconds; navigation, leaving and another drag revoke
 it. Only the recorded paths are read, using the existing chooser size/count and
 metadata rules. Reading and streaming run outside the single host mux worker.
 Text uses at most sixteen 64 KiB messages, and URI metadata has a 96 KiB cap.
+
+### GPU and media implementation (2026-12-31)
+
+`host.HardwareCaps` computes the process capabilities from browser-held
+profile preferences and the intended navigation URL. A remote page replaces
+its process when a navigation or permission change requires different
+capabilities. The broker checks the final fetched top-level URL before
+committing or returning document bytes, including redirects and history
+loads. A mismatched response is closed; at most one replacement request is
+made per process. Its initiator is a browser document record, not a child
+origin claim. Opaque local commits also pass the policy gate.
+
+Processes are still dedicated to one tab/profile; there is no implemented
+spare pool or cap-based sharing. Any future pool or sharing must key entries
+by the exact capability set as well as profile, partition and site. A strict
+spare cannot be widened, and a hardware spare cannot serve an unapproved
+site. Permissions never widen an existing process. Revocation replaces it
+with a strict process. Reloading the same document retains the browser-checked
+session history. Other process swaps still need full history/state parity.
+
+Tab preparation loads and warms EGL/GLES on Linux only for GPU-capable tabs.
+The local GPU adapter executes the existing validated command executor on
+locked driver threads; no browser-to-helper GPU channel is introduced.
+Readback is composited by the engine and uses the existing tab frame slots.
+The adapter limits staging to eight contexts, each with a 64 MiB upload and
+64 MiB download area, plus executor and driver allocations. A four-second
+native command timeout terminates the tab. Strict tabs install no GPU opener
+and use the CPU renderer. Missing hardware falls back to software WebGL.
+
+Media-capable tabs install and probe the real registered platform backends
+before final lockdown, through the existing checked hw wrappers: VA-API/V4L2,
+VideoToolbox or Media Foundation. Linux reuses the media helper's device and
+library policy, Windows keeps the D3D11 desktop and driver mitigations, and
+macOS permits the existing VideoToolbox services. Strict tabs do not install
+these backends. Android keeps its existing shell codec path.
+
+A document-level hardware query (KHardwarePolicy, appended to the kind list)
+contains exactly one nonzero 64-bit broker document ID. The reply contains one
+byte of GPU/decode/encode bits. The browser derives both document and top-level
+sites and the profile from its records, checks process capabilities, and
+rechecks document liveness before replying. Admission is limited to 128 calls
+per second and one preferences worker per tab. The child caches at most
+broker.MaxDocs decisions, clears them on permission refresh, and rejects an
+in-flight cache fill from an older refresh epoch. New processes start empty.
+This preserves per-document decisions when multiple frame sites share a tab.
+
+The appended State GPUContexts diagnostic is an unsigned byte capped at 64;
+it grants no authority. The host does no GPU or native codec work. Tests cover
+permission selection, immutable grant/revocation transitions, diagnostic
+bounds and Linux sandboxed WebGL pixels with an actual GPU context count
+(the GPU case skips when no render node exists).
+
+Outstanding parity: GPU hardware contexts on Windows/macOS have no existing
+backend in this tree; hardware prompt/hint transport, reloading existing
+contexts after frame-only permission changes, full navigation state across
+policy swaps, and the local GPU
+context/staging budget need follow-up before declaring the parity gate met.

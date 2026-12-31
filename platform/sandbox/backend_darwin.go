@@ -3,20 +3,13 @@
 package sandbox
 
 import (
-	"fmt"
-
 	"browser/platform/helper"
 )
 
 // reducedMode: macOS has one mode (the Seatbelt profile).
 const reducedMode = -1
 
-func supported(caps Cap) error {
-	if bad := caps & (GPU | VideoDecode | VideoEncode); bad != 0 {
-		return fmt.Errorf("%w: %v", ErrCapUnsupported, bad)
-	}
-	return nil
-}
+func supported(caps Cap) error { return nil }
 
 // policyFor: the Seatbelt profile allows reading the policy's ReadOnly
 // paths and nothing else beyond helper.BaseProfile.
@@ -33,7 +26,16 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 	return p, nil
 }
 
-func lockSteps(caps Cap) []string { return nil }
+func lockSteps(caps Cap) []string {
+	var rules []string
+	if caps&(VideoDecode|VideoEncode) != 0 {
+		rules = append(rules, `(allow mach-lookup (xpc-service-name "com.apple.coremedia.videodecoder") (xpc-service-name "com.apple.coremedia.videoencoder"))`)
+	}
+	if caps&GPU != 0 {
+		rules = append(rules, `(allow mach-lookup (global-name "com.apple.MTLCompilerService"))`, `(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient") (iokit-user-client-class "IOAccelerator"))`)
+	}
+	return rules
+}
 
 func spawn(o helper.SpawnOptions, caps Cap) (*helper.Process, error) { return helper.Spawn(o) }
 

@@ -40,7 +40,11 @@ import (
 
 // Options describe a tab.
 type Options struct {
-	UserAgent string
+	// InitialURL selects immutable hardware authority at process creation.
+	InitialURL string
+	// OnPolicyNavigation runs on a bounded fetch worker when a replacement is needed.
+	OnPolicyNavigation func(string, *Opener)
+	UserAgent          string
 
 	Spell engine.SpellChecker
 	// OnAccessibilityFocus moves browser focus to content after an AT action.
@@ -217,6 +221,12 @@ type Options struct {
 
 // Tab is a running tab process.
 type Tab struct {
+	caps         sandbox.Cap
+	policySwap   atomic.Bool
+	hardwareBusy atomic.Bool
+	hardwareMu   sync.Mutex
+	hardwareAt   time.Time
+	hardwareN    int
 	features     featureState
 	desktop      atomic.Bool
 	ax           accessibilityState
@@ -336,12 +346,13 @@ func Start(o Options) (*Tab, error) {
 	if req == sandbox.None {
 		req = testRequire
 	}
-	proc, err := tabproc.Spawn(tabproc.SpawnOptions{ShmSize: o.Shm, Require: req, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
+	caps := HardwareCaps(o.Profile, o.InitialURL)
+	proc, err := tabproc.Spawn(tabproc.SpawnOptions{Caps: caps, ShmSize: o.Shm, Require: req, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
 	if err != nil {
 		return nil, err
 	}
 	network.RetainDownloads = true
-	t := &Tab{o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
+	t := &Tab{caps: caps, o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
 	if o.Mute != nil {
 		t.audible.ShareMute(o.Mute)
 	}
@@ -401,6 +412,7 @@ func Start(o Options) (*Tab, error) {
 			o.OnCommit()
 		}
 	}
+	t.net.AcceptNavigation = t.AcceptHardwareNavigation
 	// One worker keeps the tab's messages in order; no handler blocks
 	// (fetches run on their own goroutines, bounded by MaxStreams).
 	t.mux = wire.NewMux(wire.NewMsgConn(proc.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})
@@ -816,6 +828,8 @@ func (t *Tab) Resize(ctx context.Context, w, h int) error {
 
 func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 	switch m.Kind {
+	case proto.KHardwarePolicy:
+		t.hardwarePolicy(m, r)
 	case proto.KAccessibility:
 		t.accessibility(m)
 	case proto.KFrameGone:

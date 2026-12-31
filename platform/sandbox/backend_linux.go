@@ -10,6 +10,7 @@ import (
 
 	gpusandbox "browser/platform/gpu/sandbox"
 	"browser/platform/helper"
+	"browser/platform/mediahelper"
 )
 
 // reducedMode is the helper mode behind Reduced: Landlock without
@@ -20,7 +21,7 @@ func supported(caps Cap) error {
 	if helper.ReducedMode() == helper.ModeSeccompOnly && caps&GPU != 0 {
 		return fmt.Errorf("%w: %v on Android", ErrCapUnsupported, GPU)
 	}
-	if caps&(VideoDecode|VideoEncode) != 0 {
+	if helper.ReducedMode() == helper.ModeSeccompOnly && caps&(VideoDecode|VideoEncode) != 0 {
 		return fmt.Errorf("%w: %v", ErrCapUnsupported, caps&(VideoDecode|VideoEncode))
 	}
 	return nil
@@ -36,7 +37,7 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 	}
 	// Pure Go makes no code at run time; GPU drivers do (shader
 	// compilers, NVIDIA's JIT).
-	p := &helper.Policy{Env: []string{"TZ=UTC", "LANG=C.UTF-8"}, NoExec: caps&GPU == 0}
+	p := &helper.Policy{Env: []string{"TZ=UTC", "LANG=C.UTF-8"}, NoExec: caps&(GPU|VideoDecode|VideoEncode) == 0}
 	if caps&ReadFonts != 0 {
 		dirs := fontDirs()
 		p.ReadOnly = append(p.ReadOnly, dirs...)
@@ -47,16 +48,27 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 	}
 	if caps&GPU != 0 {
 		d, err := gpusandbox.Detect("")
-		if err != nil {
-			return nil, fmt.Errorf("sandbox: detect GPU: %w", err)
+		if err == nil {
+			g := gpusandbox.Policy(d)
+			p.DevNodes = append(p.DevNodes, g.DevNodes...)
+			p.ReadOnly = append(p.ReadOnly, g.ReadOnly...)
+			p.ListDirs = append(p.ListDirs, g.ListDirs...)
+			p.SysDirs = append(p.SysDirs, g.SysDirs...)
+			p.Env = append(p.Env, g.Env...)
+			p.Seccomp = append(p.Seccomp, g.Seccomp...)
 		}
-		g := gpusandbox.Policy(d)
-		p.DevNodes = append(p.DevNodes, g.DevNodes...)
-		p.ReadOnly = append(p.ReadOnly, g.ReadOnly...)
-		p.ListDirs = append(p.ListDirs, g.ListDirs...)
-		p.SysDirs = append(p.SysDirs, g.SysDirs...)
-		p.Env = append(p.Env, g.Env...)
-		p.Seccomp = append(p.Seccomp, g.Seccomp...)
+	}
+	if caps&(VideoDecode|VideoEncode) != 0 {
+		m, err := mediahelper.TabPolicy()
+		if err != nil {
+			return nil, err
+		}
+		p.DevNodes = append(p.DevNodes, m.DevNodes...)
+		p.ReadOnly = append(p.ReadOnly, m.ReadOnly...)
+		p.SysDirs = append(p.SysDirs, m.SysDirs...)
+		p.ListDirs = append(p.ListDirs, m.ListDirs...)
+		p.Env = append(p.Env, m.Env...)
+		p.Seccomp = append(p.Seccomp, m.Seccomp...)
 	}
 	return p, nil
 }

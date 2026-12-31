@@ -53,6 +53,9 @@ type Sandbox struct {
 // page's event-loop goroutine; they must not block for long and must not
 // call back into the Page synchronously (posting is fine).
 type Config struct {
+	// RemoteHardwarePolicy asks the browser for the current broker document's
+	// GPU, native decode and native encode permissions in an isolated tab.
+	RemoteHardwarePolicy func(client uint64) (gpu, decode, encode bool)
 	// Credential services for isolated tabs; the vault remains in the browser.
 	RemotePasswords       bool
 	OnPasswordChoose      func(client, request uint64)

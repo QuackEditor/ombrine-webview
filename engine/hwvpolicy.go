@@ -196,6 +196,7 @@ func SetHWVideoMode(ps *profile.PrefStore, m HWVideoMode) error {
 	hwvSetMu.Unlock()
 	if err == nil && changed {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -238,6 +239,7 @@ func SetHWVideoBuiltin(ps *profile.PrefStore, host string, active bool) error {
 	hwvSetMu.Unlock()
 	if err == nil {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -252,6 +254,7 @@ func RestoreHWVideoBuiltins(ps *profile.PrefStore) error {
 	hwvSetMu.Unlock()
 	if err == nil && had {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -364,6 +367,7 @@ func SetHWVideoPermission(ps *profile.PrefStore, site string, v profile.Toggle) 
 	}()
 	if err == nil && changed {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -386,6 +390,7 @@ func ClearHWVideoPermissions(ps *profile.PrefStore, site string) error {
 	hwvPermMu.Unlock()
 	if err == nil && had {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -488,6 +493,10 @@ func (ds *docState) hwVideoAllowed() bool {
 	if ds == nil || ds.p == nil || ds.hwvInternal() {
 		return false
 	}
+	if f := ds.p.cfg.RemoteHardwarePolicy; f != nil {
+		_, decode, _ := f(ds.client)
+		return decode
+	}
 	if ds.offlineApp() {
 		if v, ok := HWVideoEnvOverride(); ok {
 			return v != "off"
@@ -515,6 +524,10 @@ func (h webHost) HardwareVideoEncodingAllowed() bool {
 		return false
 	}
 	ds.p.hwv.top.Store(ds.topDoc())
+	if f := ds.p.cfg.RemoteHardwarePolicy; f != nil {
+		_, _, encode := f(ds.client)
+		return encode
+	}
 	return hwvAllowed(ds.p.gpuGlobalPrefs(), ds.p.prefStore(), ds.hwvHost(), ds.jsSite)
 }
 

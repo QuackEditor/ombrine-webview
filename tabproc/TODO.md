@@ -87,7 +87,8 @@
   an explanation: agent needs bounded commands to the tab's document),
   IndexedDB, the Cache API and service workers through the browser,
   cross-tab blob: URLs, translation, inspector,
-  WebRTC, WebTransport, GPU and hardware video. Credentials: save
+  WebRTC and WebTransport. GPU and hardware video now have in-tab paths;
+  the remaining parity work is listed below. Credentials: save
   offers need a top-level POST the broker carried (GET forms, script
   and single-page logins offer nothing; no failed-login suppression);
   passkeys in frames fail closed (needs browser frame-policy records);
@@ -129,3 +130,23 @@
   once after an accepted drop. Text is sent in bounded pieces up to the engine's
   1 MiB limit; URI metadata must fit the 96 KiB feature-message limit. Pre-drop
   items carry only extension-derived MIME placeholders, never filesystem paths.
+
+## GPU and media
+
+- Browser-owned immutable capability selection and a precommit broker gate
+  protect top-level policy transitions. Permissions replace the process;
+  single-process mode retains the GPU/media helpers.
+- Per-document GPU/decode/encode decisions now query browser records with a
+  bounded document-ID-only request; the child cache is bounded and invalidated
+  on permission refresh. Reload existing contexts after a frame-only policy
+  change. Transport GPU hints and hardware-video prompts through bounded
+  browser-authorized records. Preserve full navigation/history/form/POST state
+  across policy swaps (same-document reload history is retained).
+- The current native GPU backend is GLES on Linux. Windows/macOS policy rules
+  and native video reuse are present; D3D/Metal WebGL renderers are not present
+  in the original helper code and still need implementations.
+- Local GPU staging is capped at eight 128 MiB contexts; share the upload and
+  download arenas across contexts to match the helper's context budget without
+  multiplying staging memory. Native driver allocations also need accounting.
+- No spare pool or cap-based sharing exists yet. Future reuse must require an
+  exact hardware capability match plus the browser profile/partition/site key.

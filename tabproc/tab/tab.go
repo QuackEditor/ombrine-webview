@@ -89,6 +89,7 @@ type navToken struct {
 const maxNavTokens = 16
 
 type tab struct {
+	hardware     hardwareCache
 	axMirror     *a11y.Mirror
 	axSession    uint64
 	credentialMu sync.Mutex
@@ -372,6 +373,7 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.mu.Unlock()
 		t.poke()
 	case proto.KPermState:
+		t.clearHardwarePolicy()
 		s, err := proto.DecodePermState(m.Payload)
 		if err != nil {
 			r.Error("bad permission state")
@@ -462,7 +464,7 @@ func (t *tab) start(in proto.Init) error {
 		}
 		area = func(client uint64) engine.StorageArea { return widgetStorage{t, client} }
 	}
-	t.page = engine.NewPage(engine.Config{LocalStorage: t.localStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
+	t.page = engine.NewPage(engine.Config{RemoteHardwarePolicy: t.hardwarePolicy, LocalStorage: t.localStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
 		Width: in.W, Height: in.H, DPR: in.DPR, UserAgent: in.UserAgent,
 		Spell: remoteSpell{t}, Screen: t.screenInfo, OnExternalDrop: t.dropFiles,
 		PrefersDark: in.Display.PrefersDark, ForcedDark: in.Display.ForcedDark, MediaPrefs: mediaPrefs(in.Display), // display.go

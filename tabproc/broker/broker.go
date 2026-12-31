@@ -301,6 +301,8 @@ type Net struct {
 	// recorded (outside the broker's locks): the browser's UI follows the
 	// committed document even if the tab reports nothing.
 	OnCommit func()
+	// AcceptNavigation checks process policy against the browser-fetched final URL.
+	AcceptNavigation func(*url.URL, *Doc) bool
 	// UpgradeHTTP, if set, is HTTPS-Only mode for the tab's top-level
 	// navigations (netload.Request.UpgradeHTTP: the browser's profile
 	// decides, never the tab).
@@ -490,6 +492,10 @@ func (n *Net) commitLocal(gen uint64) (DocID, error) {
 	}
 	n.mu.Lock()
 	if gen != 0 && gen != n.navGen {
+		n.mu.Unlock()
+		return 0, ErrDenied
+	}
+	if n.AcceptNavigation != nil && !n.AcceptNavigation(&url.URL{Scheme: "about", Opaque: "blank"}, nil) {
 		n.mu.Unlock()
 		return 0, ErrDenied
 	}
@@ -1040,13 +1046,20 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			// Under n.mu: a newer navigation cannot start between the
 			// check and the replacement.
 			n.mu.Lock()
+			client, live := n.Docs.Get(r.Client)
+			policyFrom := grant.from
+			if r.NavToken == 0 {
+				policyFrom = &client
+			}
 			if gen != n.navGen {
 				e = ErrSuperseded
-			} else if _, ok := n.Docs.Get(r.Client); r.NavToken == 0 && !ok {
+			} else if r.NavToken == 0 && !live {
 				// Started by a document revoked since (a frame its
 				// parent navigated): it commits nothing. Frame
 				// revocation takes n.mu too, so this cannot change
 				// before the replacement.
+				e = ErrDenied
+			} else if n.AcceptNavigation != nil && !n.AcceptNavigation(resp.URL, policyFrom) {
 				e = ErrDenied
 			} else {
 				if old, ok := n.Docs.Top(); ok && old.BlockPage != nil {

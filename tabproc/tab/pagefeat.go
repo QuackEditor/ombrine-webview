@@ -15,6 +15,7 @@ func (t *tab) reportFeatures(p *engine.Page) {
 	z, pdf := p.PDFZoom()
 	w, h, touch := p.ResponsivePreview()
 	t.setState(func(s *proto.State) {
+		s.GPUContexts = uint8(min(max(gpuContextCount(), 0), 64))
 		s.ReaderAvailable = r.Available
 		s.ReaderActive = r.Active
 		s.PDF = pdf

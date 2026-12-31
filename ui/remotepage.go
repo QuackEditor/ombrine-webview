@@ -68,8 +68,10 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
-	axMirror *a11y.Mirror // under mu
-	sheet    remoteSheet  // remotepage_textinput.go
+	navMu     sync.Mutex
+	policyURL string
+	axMirror  *a11y.Mirror // under mu
+	sheet     remoteSheet  // remotepage_textinput.go
 	// mediaMu orders media session reports with the crash's "none"
 	// (remotepage_media.go): a report that passed its check is queued
 	// before the crash's.
@@ -192,7 +194,21 @@ func (p *remotePage) start() error {
 	p.mu.Unlock()
 	p.audibleReset()    // whatever an earlier process reported
 	disp := p.display() // remotepage_display.go
-	t, err := host.Start(host.Options{OnContentBlocked: p.cfg.OnContentBlocked, OnPrivacyState: func(s proto.PrivacyState) {
+	p.mu.Lock()
+	policyURL := p.policyURL
+	p.mu.Unlock()
+	t, err := host.Start(host.Options{InitialURL: policyURL, OnPolicyNavigation: func(u string, o *host.Opener) {
+		p.mu.Lock()
+		valid := p.tabGen == gen && !p.closed
+		p.mu.Unlock()
+		if valid {
+			var from *openerRef
+			if o != nil {
+				from = &openerRef{opener: *o}
+			}
+			go p.navigate(u, from, "")
+		}
+	}, OnContentBlocked: p.cfg.OnContentBlocked, OnPrivacyState: func(s proto.PrivacyState) {
 		if p.cfg.OnScriptsBlocked != nil {
 			p.cfg.OnScriptsBlocked(s.Scripts)
 		}
@@ -665,12 +681,24 @@ func pageWidget(raw string) widgetid.ID {
 }
 
 func (p *remotePage) navigate(u string, from *openerRef, _ string) {
+	p.navMu.Lock()
+	defer p.navMu.Unlock()
 	p.auth.userNavigated()
 	if from == nil && p.internalNavigate != nil && (internalURL(u) || p.widget != pageWidget(u)) {
 		p.internalNavigate(u)
 		return
 	}
+	if t := p.current(); t != nil && host.HardwareCaps(p.cfg.Profile, u) != t.HardwarePolicy() {
+		p.mu.Lock()
+		p.policyURL = u
+		p.mu.Unlock()
+		p.restart(u, from)
+		return
+	}
 	if p.isCrashed() {
+		p.mu.Lock()
+		p.policyURL = u
+		p.mu.Unlock()
 		p.restart(u, from)
 		return
 	}
@@ -784,6 +812,10 @@ func (p *remotePage) Reload() {
 		p.restart(u, nil)
 		return
 	}
+	if t := p.current(); t != nil && host.HardwareCaps(p.cfg.Profile, t.URL()) != t.HardwarePolicy() {
+		p.navigate(t.URL(), nil, "")
+		return
+	}
 	p.command(proto.Command{Op: proto.CmdReload})
 }
 
@@ -795,13 +827,28 @@ func (p *remotePage) ReloadForSetting(reason engine.ReloadNoticeReason) {
 func (p *remotePage) restart(u string, from *openerRef) {
 	p.mu.Lock()
 	old, closed := p.tab, p.closed
+	p.policyURL = u
 	p.mu.Unlock()
 	if closed {
 		return
 	}
+	var history []proto.RestoreEntry
+	current := -1
+	if old != nil && u == old.URL() && from == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		if entries, cur, ok := old.SessionHistory(ctx); ok {
+			history, current = entries, cur
+		}
+		cancel()
+	}
 	if old != nil {
-		old.SetAccessibility(nil) // finish mirror ownership before installing the replacement
-		go old.Close()
+		old.SetAccessibility(nil)
+		// Invalidate callbacks before releasing the old process. At most one
+		// process belongs to this page during a policy transition.
+		p.mu.Lock()
+		p.tabGen = 0
+		p.mu.Unlock()
+		old.Close()
 	}
 	p.endMenus()
 	if err := p.start(); err != nil {
@@ -809,6 +856,9 @@ func (p *remotePage) restart(u string, from *openerRef) {
 		return
 	}
 	if t := p.current(); u != "" && t != nil {
+		if current >= 0 && current < len(history) && t.RestoreHistory(history, current, 0, 0) == nil {
+			return
+		}
 		p.navTo(t, u, from)
 	}
 }

@@ -154,6 +154,7 @@ func SetGPUMode(ps *profile.PrefStore, m GPUMode) error {
 	}
 	if old != m {
 		gpuPolicyChanged()
+		permissionsChanged(ps)
 		if m == GPUModeOff {
 			if f := GPUHelperShutdown; f != nil {
 				go f()
@@ -262,6 +263,7 @@ func SetGPUPermission(ps *profile.PrefStore, site string, v profile.Toggle) erro
 	}()
 	if err == nil && changed {
 		gpuPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -313,6 +315,7 @@ func ClearGPUPermissions(ps *profile.PrefStore, site string) error {
 	gpuPermMu.Unlock()
 	if err == nil && had {
 		gpuPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -374,6 +377,14 @@ func (ds *docState) gpuAllowed() bool {
 		return false
 	}
 	internal := ds.ipage != nil || ds.viewSource || ds.pdf != nil
+	if f := ds.p.cfg.RemoteHardwarePolicy; f != nil {
+		top := ds.topDoc()
+		if internal || top.ipage != nil || top.viewSource || top.pdf != nil {
+			return false
+		}
+		gpu, _, _ := f(ds.client)
+		return gpu
+	}
 	mode := EffectiveGPUMode(ds.p.gpuGlobalPrefs())
 	if internal || mode == GPUModeOff {
 		return false

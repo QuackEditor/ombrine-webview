@@ -216,14 +216,10 @@ func TestLaunchCrash(t *testing.T) {
 	}
 }
 
-func TestUnsupportedCap(t *testing.T) {
-	bad := []Cap{VideoDecode, VideoEncode}
-	if runtime.GOOS == "darwin" {
-		bad = append(bad, GPU)
-	}
-	for _, c := range bad {
-		if _, err := Launch("sbtest", Profile{Caps: c}, nil); !errors.Is(err, ErrCapUnsupported) {
-			t.Errorf("%v not refused: %v", c, err)
+func TestHardwareCapsSupported(t *testing.T) {
+	for _, c := range []Cap{GPU, VideoDecode, VideoEncode, GPU | VideoDecode | VideoEncode} {
+		if err := supported(c); err != nil {
+			t.Errorf("%v: %v", c, err)
 		}
 	}
 }
