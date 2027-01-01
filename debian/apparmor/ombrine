@@ -1,0 +1,22 @@
+# This profile allows everything and only exists to give Ombrine a name
+# instead of the label "unconfined", with the userns rule: Ubuntu 23.10
+# and later let only programs whose profile allows it create user
+# namespaces, which Ombrine's tab processes and GPU and media helpers
+# need to build their own, much stricter sandbox (namespaces, Landlock,
+# seccomp: docs/tab-isolation.md). Same form as the profiles Ubuntu
+# ships for Firefox and Chrome. Installed by the .deb where AppArmor 4
+# is present.
+#
+# Only root-owned paths: a user-writable path here would let any program
+# put there skip the restriction. /opt/ombrine is for the Linux archive
+# unpacked there by an administrator (docs/troubleshooting.md).
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ombrine /{usr/bin,opt/ombrine}/ombrine flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/ombrine>
+}

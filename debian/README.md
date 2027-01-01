@@ -21,6 +21,16 @@ or `dh-golang` packages).
 - **Go modules:** run `go mod download` once while online; subsequent builds
   work offline from the module cache.
 
+## AppArmor profile
+
+`debian/apparmor/ombrine` is installed as `/usr/share/ombrine/apparmor/ombrine`;
+`postinst` copies it to `/etc/apparmor.d/ombrine` and loads it only where
+AppArmor 4 is present (`/etc/apparmor.d/abi/4.0`: Ubuntu 24.04, Debian 13
+and later), and `postrm` unloads and removes it. It confines nothing and only
+adds the `userns` rule that Ubuntu 23.10 and later require before a program
+may create user namespaces, which Ombrine's tab and helper sandboxes use. It
+has the same form as the profiles Ubuntu ships for Firefox and Chrome.
+
 ## Building `.deb` packages
 
 Run all commands from the **repository root** (one level above `debian/`).
