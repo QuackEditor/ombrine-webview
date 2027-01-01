@@ -32,10 +32,11 @@ func keepTabSpare(level sandbox.Level) {
 		host.DisableSpare()
 		return
 	}
+	// Under the lock with the hold: a window's memory pressure cannot
+	// slip between the check and the enable.
 	tabSpare.mu.Lock()
-	held := time.Now().Before(tabSpare.holdUntil)
-	tabSpare.mu.Unlock()
-	if held {
+	defer tabSpare.mu.Unlock()
+	if time.Now().Before(tabSpare.holdUntil) {
 		return
 	}
 	host.EnableSpare(level, true) // ExactLevel, as remotepage.go
@@ -49,7 +50,7 @@ func dropTabSpare() { host.DisableSpare() }
 // pressure).
 func holdTabSpare() {
 	tabSpare.mu.Lock()
+	defer tabSpare.mu.Unlock()
 	tabSpare.holdUntil = time.Now().Add(spareHold)
-	tabSpare.mu.Unlock()
 	host.DisableSpare()
 }

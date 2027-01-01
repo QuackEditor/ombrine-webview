@@ -229,8 +229,9 @@ policy-driven process replacement and lifecycle support.
   policy starts its own.
 - A **process cap** by memory (done 2027-01-01, ui/tabbudget.go): the
   browser measures every tab process from the OS (Linux and Android:
-  private resident memory from `/proc/PID/statm`, which the tab cannot
-  understate; `host.Tab.ProcessMemory`). When all tab processes
+  anonymous plus shared memory past the frame slots, from
+  `/proc/PID/status`, read only while the process is not reaped, so a
+  reused PID never counts; `host.Tab.ProcessMemory`). When all tab processes
   together pass half of physical memory (a quarter on Android; at
   least 1 GiB), the least recently used background tab of any window
   is discarded with the Memory Saver's protections, at most one every
@@ -784,11 +785,11 @@ loads. A mismatched response is closed; at most one replacement request is
 made per process. Its initiator is a browser document record, not a child
 origin claim. Opaque local commits also pass the policy gate.
 
-Processes are still dedicated to one tab/profile; there is no implemented
-spare pool or cap-based sharing. Any future pool or sharing must key entries
-by the exact capability set as well as profile, partition and site. A strict
-spare cannot be widened, and a hardware spare cannot serve an unapproved
-site. Permissions never widen an existing process. Revocation replaces it
+Processes are dedicated to one tab/profile and never shared. The one
+spare (tabproc/host/spare.go) is a strict process that has never loaded a
+page, adopted only by a tab that needs exactly the strict policy, the
+default frame memory and the session's level. A strict spare cannot be
+widened, and there is no hardware spare. Permissions never widen an existing process. Revocation replaces it
 with a strict process. Reloading the same document retains the browser-checked
 session history. Other process swaps still need full history/state parity.
 

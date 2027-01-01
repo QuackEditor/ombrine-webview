@@ -160,8 +160,9 @@
 - Local GPU staging is capped at eight 128 MiB contexts; share the upload and
   download arenas across contexts to match the helper's context budget without
   multiplying staging memory. Native driver allocations also need accounting.
-- No spare pool or cap-based sharing exists yet. Future reuse must require an
-  exact hardware capability match plus the browser profile/partition/site key.
+- The spare (host/spare.go) is strict only; processes are never shared
+  (owner decision 2027-01-01: the cap discards, ui/tabbudget.go). A
+  hardware spare would need an exact capability match.
 - Frames in a GPU or media tab process: a frame runs in its parent's
   process, so a frame from a site without the same permission is
   refused there (host AcceptHardwareFrame), where one process would

@@ -6,24 +6,61 @@ import (
 	"strings"
 )
 
-// ProcessMemory is the tab process's private resident memory as the
-// kernel counts it (/proc/PID/statm: resident minus shared pages, so the
-// frame slots shared with the browser are left out). Unlike the tab's
-// own weight report, the tab cannot understate it. ok is false once the
-// process is gone.
+// ProcessMemory is the tab process's resident memory as the kernel
+// counts it (/proc/PID/status): anonymous memory plus shared memory past
+// the frame slots it shares with the browser, so memory the tab maps
+// from a memfd of its own counts too. ok is false once the process has
+// exited.
+//
+// The PID is read only while the process is not yet reaped: the kernel
+// cannot give its PID to another process before that, so a crashed tab
+// never counts someone else's memory. Done is checked again after the
+// read (a reap during it discards the value).
 func (t *Tab) ProcessMemory() (bytes int64, ok bool) {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(t.proc.Pid) + "/statm")
-	if err != nil {
+	if t.procGone() {
 		return 0, false
 	}
-	f := strings.Fields(string(b))
-	if len(f) < 3 {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(t.proc.Pid) + "/status")
+	if err != nil || t.procGone() {
 		return 0, false
 	}
-	res, err1 := strconv.ParseInt(f[1], 10, 64)
-	shared, err2 := strconv.ParseInt(f[2], 10, 64)
-	if err1 != nil || err2 != nil || res < shared {
+	var anon, shmem int64
+	var haveAnon bool
+	for _, line := range strings.Split(string(b), "\n") {
+		k, v, found := strings.Cut(line, ":")
+		if !found {
+			continue
+		}
+		switch k {
+		case "RssAnon", "RssShmem":
+		default:
+			continue
+		}
+		f := strings.Fields(v)
+		if len(f) < 1 {
+			continue
+		}
+		n, err := strconv.ParseInt(f[0], 10, 64)
+		if err != nil || n < 0 || n > 1<<40 {
+			return 0, false
+		}
+		if k == "RssAnon" {
+			anon, haveAnon = n<<10, true
+		} else {
+			shmem = n << 10
+		}
+	}
+	if !haveAnon {
 		return 0, false
 	}
-	return (res - shared) * int64(os.Getpagesize()), true
+	return anon + max(0, shmem-int64(len(t.proc.Shm))), true
+}
+
+func (t *Tab) procGone() bool {
+	select {
+	case <-t.proc.Done():
+		return true
+	default:
+		return false
+	}
 }
