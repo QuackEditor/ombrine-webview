@@ -7,6 +7,9 @@ import (
 	"errors"
 	"image"
 	"io"
+	"path"
+	"path/filepath"
+	"strings"
 
 	"browser/engine"
 	"browser/tabproc/proto"
@@ -140,7 +143,7 @@ func (t *Tab) SavePage(ctx context.Context, opts engine.SaveOptions) (*engine.Sa
 	}
 	total := meta.DataSize
 	for _, f := range meta.Files {
-		if f.Size < 0 || f.Size > maxBytes || len(f.Name) == 0 || len(f.Name) > 255 {
+		if f.Size < 0 || f.Size > maxBytes || !plainFileName(f.Name) {
 			return nil, errPrint
 		}
 		if total += f.Size; total < 0 || total > maxBytes {
@@ -160,6 +163,19 @@ func (t *Tab) SavePage(ctx context.Context, opts engine.SaveOptions) (*engine.Sa
 		out.Files = append(out.Files, engine.SavedFile{Name: f.Name, Data: buf})
 	}
 	return out, nil
+}
+
+// plainFileName reports whether name, which comes from the tab, can only
+// name a file directly inside the companion folder: no path separator of
+// either platform, no drive or alternate stream colon, and no leading
+// dot (so not "." or ".." either). Names the browser receives are used
+// for more than writing (the mark of the web is set on each saved file),
+// so the check belongs here, not only in the writer.
+func plainFileName(name string) bool {
+	if name == "" || len(name) > 255 || strings.ContainsAny(name, `/\:`) || strings.HasPrefix(name, ".") {
+		return false
+	}
+	return name == filepath.Base(name) && name == path.Base(name)
 }
 
 func (t *Tab) printStream(ctx context.Context, q proto.PrintReq) (io.ReadCloser, error) {
