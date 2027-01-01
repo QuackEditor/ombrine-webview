@@ -159,7 +159,7 @@ func (p *painter) collectFilterDeps(idx, end int, h *hasher) (refs [maxStillImgs
 					return refs, false
 				}
 			case replSVG:
-				sig := t.svgSig(x, p.gen)
+				sig := t.svgSigSMIL(x, p.gen, false) // (SMIL: never cached)
 				if sig == 0 {
 					return refs, false
 				}

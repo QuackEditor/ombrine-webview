@@ -15,6 +15,7 @@ import (
 	"browser/internal/geom"
 	"browser/internal/scratch"
 	"browser/layout/fc"
+	"browser/svg"
 )
 
 // Support for tiled paint caches in the embedder.
@@ -1425,9 +1426,18 @@ func (t *Tree) frameSig(it *ditem, gen int) uint64 {
 // gradient and pattern hrefs, markers, clip-path and mask) are
 // followed: the referenced subtrees are part of the signature (sprite
 // icons; Lottie animations clip every layer). Anything else that refers
-// outside the document or animates without changing the DOM (SMIL),
-// filters by reference, and large subtrees get 0.
+// outside the document, animates without changing the DOM (SMIL reached
+// through a reference, or animating referenced content; the root's own
+// SMIL animations are repainted by the engine), filters by reference,
+// and large subtrees get 0.
 func (t *Tree) svgSig(it *ditem, gen int) uint64 {
+	return t.svgSigSMIL(it, gen, true)
+}
+
+// svgSigSMIL is svgSig; when ownSMIL is false, the root's own SMIL
+// animations (and elements animated from anywhere) give 0 too, for
+// caches that the engine's SMIL damage does not reach (filtercache.go).
+func (t *Tree) svgSigSMIL(it *ditem, gen int, ownSMIL bool) uint64 {
 	root := it.box.Node
 	if t.r == nil || root == nil || root.Namespace != dom.NamespaceSVG {
 		return 0
@@ -1491,9 +1501,24 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 			}
 			switch n.Type {
 			case dom.ElementNode:
+				if (top != root || !ownSMIL) && svg.Animated(t.r, n) {
+					// another root's content, animated from wherever
+					// the animation element is: the engine repaints
+					// only the root holding it
+					return 0
+				}
 				switch n.LocalName {
-				case "animate", "set", "animateTransform", "animateMotion", "animateColor", "foreignObject",
-					"script", "image", "feImage", "a":
+				case "animate", "set", "animateTransform", "animateMotion", "animateColor":
+					// SMIL animations in the root's own subtree: the
+					// engine repaints what their values change (engine
+					// smil.go markSMILDirty: the animated shapes' old and
+					// new bounds, else the root's box), so they do not
+					// make the root's pixels unknown. Reached through a
+					// reference (another root's content) they do.
+					if top != root || !ownSMIL {
+						return 0
+					}
+				case "foreignObject", "script", "image", "feImage", "a":
 					return 0
 				}
 				h.ws(n.LocalName)
