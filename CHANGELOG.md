@@ -18,6 +18,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   such as a kernel without Landlock, tabs run in the browser process
   and a bar says so. Settings shows which sandbox tabs get and why.
 
+### Developer
+
+- `perfbench -tab` runs Ombrine's side of a benchmark in a sandboxed
+  tab process, to compare it with the in-process engine.
+
 ## [1.0.0] - 2027-01-01
 
 ### Added

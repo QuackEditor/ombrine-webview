@@ -185,11 +185,15 @@ The helper is locked down before it handles any page data:
   trying to is fatal.
 
 Where the system does not allow these namespaces (some distributions
-disable them for unprivileged users), the GPU is not used unless you
-explicitly allow a reduced sandbox in Settings. Every Linux helper also
+disable them for unprivileged users; Ubuntu 23.10 and later allow them
+only to programs with an AppArmor profile that permits them, which the
+`.deb` installs), the GPU is not used. Every Linux helper also
 needs Landlock: on a kernel built without it (Raspberry Pi OS's, for
-example) no helper starts, so WebGL stays on the software renderer,
-video uses Ombrine's own decoders and tab processes can't start. That
+example) no helper starts, so WebGL stays on the software renderer
+and video uses Ombrine's own decoders. Tab processes, when turned on,
+use a reduced sandbox without namespaces there, or run in the browser
+process with a warning where Landlock is missing
+([tab isolation](tab-isolation.md#platforms)). That
 loses speed, not safety: nothing that would run in a helper runs in
 the browser process instead.
 
@@ -431,7 +435,7 @@ crashes or stops answering, Ombrine restarts it; VP9 and AV1 continue in
 Ombrine's own decoders, H.264 and HEVC resume at the next key frame, and
 after three failures in two minutes hardware video stays off for the
 session. Without unprivileged user namespaces the helper is not started
-and hardware video is off (unless you allowed the reduced sandbox).
+and hardware video is off.
 
 On macOS, VideoToolbox runs in the same kind of media helper, under a
 macOS sandbox profile that denies file access, network and process

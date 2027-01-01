@@ -6,6 +6,11 @@ process by default, as [security-model.md](security-model.md)
 describes; users can turn tab processes on (see
 [Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process)).
 
+Start failures (2027-01-01): where the full sandbox is refused, tabs
+use the reduced Linux sandbox, or the browser process with a warning
+where there is none (see [Platforms](#platforms)); the `.deb` installs
+an AppArmor profile for Ubuntu 23.10 and later.
+
 Implementation in 1.0 (still opt-in): the portable sandbox (`platform/sandbox`,
 tested on Linux, macOS and Windows), the wire protocol, the frame
 buffers, the broker, and a first remote page: `tabproc/host` starts a
@@ -637,6 +642,19 @@ private, 45 MB PSS (shown: about 56 MB private), and repaints when
 shown. Next: fewer full-size copies of the viewport (the engine keeps
 its paint target, the compositor's last presented frame and tile
 bands; the tab then copies frames into the shared slots).
+
+amazon.fr in tab mode (2027-01-01, Linux laptop, `perfbench run
+-scenario amazon-search -browsers ours -tab -baseline` an in-process run
+of the same build, replay of one recording, 3 runs each, full sandbox):
+the flow completes in a tab process. Typing (p50 58 ms against 55),
+scrolling (23 ms against 31 during settled scrolling) and the first
+loads (quiet about 5.2 s against 7.7 s, partly because the tab
+process's CPU replaces the engine's main-loop time in quiet detection)
+are on par or better. Hovering results is slower: p50 140 to 240 ms
+against 6 to 13 ms in one process (tabproc/TODO.md). Peak memory: about
+1.2 GB (tab process 1.0 GB plus the benchmark's browser side) against
+2.0 GB in one process. Before the default flips, the hover gap must be
+understood and the run repeated with Chromium for the ratios.
 
 ## When it ships
 

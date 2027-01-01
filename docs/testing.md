@@ -479,6 +479,13 @@ go run ./cmd/perfbench run -no-pages -bench sp3,jetstream,motionmark
   machine is busy, so results stay comparable.
 - The benchmarks (Speedometer 3, JetStream, MotionMark) run from local
   clones under `~/.cache/perfbench/bench`.
+- `-tab` runs Ombrine's side in a sandboxed tab process, as the browser
+  with tab processes on, instead of in the benchmark's own process.
+  The results keep the `ours` label, so compare a tab-mode run with an
+  in-process one through `-baseline`. In tab mode, "main CPU" is the
+  whole tab process's CPU (so a page counts as quiet later), there is
+  no phase breakdown, the first frame is the tab's blank frame, and
+  memory adds the tab process to the benchmark's.
 
 ### The amazon.fr workflow
 
