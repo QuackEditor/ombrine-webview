@@ -24,6 +24,7 @@ var fonts *text.FontDB
 // that will refuse every file open (Android), the fonts are indexed now
 // and their files kept open, so that pages can still load faces.
 func prepare(c *sandbox.Child) error {
+	startGC() // gc.go: before lockdown, while memory and CPU counts are readable
 	var db *text.FontDB
 	if c.FontDirs != nil {
 		db = text.NewFontDBDirs(c.FontDirs)
