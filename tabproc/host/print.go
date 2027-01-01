@@ -15,6 +15,16 @@ import (
 
 var errPrint = errors.New("host: print failed")
 
+// printErr maps a stream error back to its sentinel: only the message
+// crosses the wire, so engine.ErrPrintDocumentChanged is recognized by text
+// and the UI closes the preview when the page navigated mid-print.
+func printErr(err error) error {
+	if err != nil && err.Error() == engine.ErrPrintDocumentChanged.Error() {
+		return engine.ErrPrintDocumentChanged
+	}
+	return err
+}
+
 func (t *Tab) printRequest(m wire.Msg) {
 	if m.ID != 0 || len(m.Payload) != 0 {
 		t.fail(errors.New("host: bad print request"))
@@ -47,11 +57,11 @@ func (t *Tab) PrintToPDF(ctx context.Context, s engine.PrintSettings) ([]byte, e
 	defer body.Close()
 	var info engine.PrintInfo
 	if err := readPrintHead(body, &info); err != nil {
-		return nil, info, err
+		return nil, info, printErr(err)
 	}
 	pdf, err := io.ReadAll(io.LimitReader(body, proto.MaxPrintPDF+1))
 	if err != nil || len(pdf) > proto.MaxPrintPDF {
-		return nil, info, errPrint
+		return nil, info, printErr(err)
 	}
 	return pdf, info, nil
 }
@@ -64,11 +74,11 @@ func (t *Tab) PrintPreview(ctx context.Context, s engine.PrintSettings, scale fl
 	defer body.Close()
 	var info engine.PrintInfo
 	if err := readPrintHead(body, &info); err != nil {
-		return nil, info, err
+		return nil, info, printErr(err)
 	}
 	var nbuf [4]byte
 	if _, err := io.ReadFull(body, nbuf[:]); err != nil {
-		return nil, info, err
+		return nil, info, printErr(err)
 	}
 	n := int(binary.LittleEndian.Uint32(nbuf[:]))
 	if n < 0 || n > proto.MaxPrintPreview {
@@ -78,7 +88,7 @@ func (t *Tab) PrintPreview(ctx context.Context, s engine.PrintSettings, scale fl
 	for i := 0; i < n; i++ {
 		var dim [8]byte
 		if _, err := io.ReadFull(body, dim[:]); err != nil {
-			return nil, info, err
+			return nil, info, printErr(err)
 		}
 		w, h := int(binary.LittleEndian.Uint32(dim[0:])), int(binary.LittleEndian.Uint32(dim[4:]))
 		if w <= 0 || h <= 0 || int64(w)*int64(h) > proto.MaxPrintPixels {
@@ -86,7 +96,7 @@ func (t *Tab) PrintPreview(ctx context.Context, s engine.PrintSettings, scale fl
 		}
 		img := image.NewRGBA(image.Rect(0, 0, w, h))
 		if _, err := io.ReadFull(body, img.Pix); err != nil {
-			return nil, info, err
+			return nil, info, printErr(err)
 		}
 		pages = append(pages, img)
 	}
@@ -112,7 +122,7 @@ func (t *Tab) SavePage(ctx context.Context, opts engine.SaveOptions) (*engine.Sa
 		}
 	}
 	if err := readPrintHead(body, &meta); err != nil {
-		return nil, err
+		return nil, printErr(err)
 	}
 	if len(meta.Files) > 1500 || len(meta.Title) > 1024 || len(meta.URL) > 4096 || meta.DataSize < 0 || meta.DataSize > proto.MaxPrintSave {
 		return nil, errPrint
