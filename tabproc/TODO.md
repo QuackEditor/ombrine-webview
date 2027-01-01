@@ -2,9 +2,12 @@
 
 - An out-of-memory stop ends a tab process (the tab shows its crashed
   state, not the engine's out-of-memory page): the browser cannot
-  check a tab's claim that it let its memory go. The memory governor
-  has no OS accounting of tab processes yet (docs/tab-isolation.md
-  says it should); a tab's weight report is its own word.
+  check a tab's claim that it let its memory go. The tab process
+  budget (ui/tabbudget.go) measures tab processes from the OS on Linux
+  and Android only (host.Tab.ProcessMemory); Windows
+  (GetProcessMemoryInfo) and macOS (task_info) need process APIs
+  outside syscall. The memory governor still uses the tab's weight
+  report, its own word.
 - Memory Saver: a page with form edits, media or custom history state
   is not discarded in a tab process (its state would need a bounded
   transport); the browser's Do sees only the discard snapshot.

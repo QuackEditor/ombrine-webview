@@ -1085,3 +1085,16 @@ func (p *remotePage) DoubleTapZoom(x, y float64) {
 }
 
 func (p *remotePage) RefreshPasswordState() { p.command(proto.Command{Op: proto.CmdRefreshPassword}) }
+
+// processMemory is the tab process's private resident memory from the
+// OS (tabbudget.go); false while no process runs or where the OS gives
+// none.
+func (p *remotePage) processMemory() (int64, bool) {
+	p.mu.Lock()
+	t := p.tab
+	p.mu.Unlock()
+	if t == nil {
+		return 0, false
+	}
+	return t.ProcessMemory()
+}

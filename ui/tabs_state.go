@@ -72,10 +72,11 @@ type tabStrip struct {
 	ovDirty bool
 	ovSize  image.Point // window size the overlays were laid out for
 
-	testLimit int // smaller window capacity in saturation tests
-	nextTrim  time.Time
-	lastCheck time.Time     // last memory-saver check
-	blink     time.Duration // caret blink phase of the tab overlays
+	testLimit  int // smaller window capacity in saturation tests
+	nextTrim   time.Time
+	lastCheck  time.Time     // last memory-saver check
+	lastBudget time.Time     // last tab process budget check (tabbudget.go)
+	blink      time.Duration // caret blink phase of the tab overlays
 
 	// checkEvery, discardAfter (tests): this window's memory-saver check
 	// interval and idle time, when > 0 (per window, so a browser left

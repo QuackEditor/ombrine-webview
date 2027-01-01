@@ -19,6 +19,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and a bar says so. Settings shows which sandbox tabs get and why.
 - With tab processes on, a new tab starts at once: the browser keeps one
   spare tab process ready (not on machines under 4 GB).
+- On Linux and Android, when tab processes together use more than half
+  of the memory (a quarter on Android), the least recently used
+  background tab is put to sleep as Memory Saver does.
 
 ### Developer
 
