@@ -55,5 +55,5 @@ func (t *Tab) ProcessMemory() (bytes int64, ok bool) {
 	if !haveAnon {
 		return 0, false
 	}
-	return anon + max(0, shmem-t.frameBytes()), true
+	return anon + max(0, shmem-int64(len(t.proc.Shm))), true
 }

@@ -126,11 +126,12 @@ const (
 
 // Request describes a resource load.
 type Request struct {
-	URL    *url.URL
-	Method string // default GET
-	Header http.Header
-	Body   []byte
-	Dest   Destination
+	URL        *url.URL
+	Method     string // default GET
+	FormSubmit bool   // document navigation from a form, for password save offers
+	Header     http.Header
+	Body       []byte
+	Dest       Destination
 
 	// Initiator is the URL of the document that started the request; nil
 	// means a browser-initiated navigation (typed URL, command line).

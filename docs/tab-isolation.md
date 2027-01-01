@@ -235,9 +235,12 @@ policy-driven process replacement and lifecycle support.
   browser measures every tab process from the OS (Linux and Android:
   anonymous plus shared memory past the frame slots, from
   `/proc/PID/status`, read only while the process is not reaped, so a
-  reused PID never counts; `host.Tab.ProcessMemory`). Windows uses
-  `K32GetProcessMemoryInfo` and macOS uses `proc_pidinfo`, with the
-  same live-process check. When all tab processes
+  reused PID never counts; `host.Tab.ProcessMemory`). Windows uses the
+  working set from `K32GetProcessMemoryInfo` and macOS uses the resident
+  size from `proc_pidinfo`, with the same live-process check. These desktop
+  counters include resident shared pages, so summing across tabs can count
+  some pages more than once. Untouched frame reservations do not reduce
+  the measured usage. When all tab processes
   together pass half of physical memory (a quarter on Android; at
   least 1 GiB), the least recently used background tab of any window
   is discarded with the Memory Saver's protections, at most one every

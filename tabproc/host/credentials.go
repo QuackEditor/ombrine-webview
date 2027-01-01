@@ -312,7 +312,7 @@ func clipFillAddress(a vault.Address) *proto.FillAddress {
 // spent either way). Script logins (fetch/XHR) are not seen as document
 // navigations and offer nothing.
 func (t *Tab) credentialSubmission(q broker.NetRequest, d broker.Doc, ok bool, resp *netload.Response) {
-	if q.Dest != netload.DestDocument || q.Method != "POST" && q.Method != "GET" {
+	if q.Dest != netload.DestDocument || q.Method != "POST" && (!q.FormSubmit || q.Method != "GET" && q.Method != "") {
 		return
 	}
 	if resp == nil || resp.Status < 200 || resp.Status >= 400 {

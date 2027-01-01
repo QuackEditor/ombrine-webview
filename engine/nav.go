@@ -507,7 +507,7 @@ func (p *Page) navigate(req navRequest) {
 		return
 	}
 	u = cspUpgradeNavigation(req, u) // upgrade-insecure-requests (csp.go)
-	nreq := netload.Request{URL: u, Method: req.method, Body: req.body, Dest: netload.DestDocument, Initiator: req.initiator,
+	nreq := netload.Request{URL: u, Method: req.method, Body: req.body, FormSubmit: req.formSubmit, Dest: netload.DestDocument, Initiator: req.initiator,
 		InitiatorAddressSpace: req.source.initiatorSpace()}
 	req.refApply(&nreq) // referrer policy and source (referrer.go)
 	if a := req.source.appContext(); a != nil {

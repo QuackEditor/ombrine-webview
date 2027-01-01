@@ -11,8 +11,8 @@ import (
 
 // Tab process memory budget: the process cap (docs/tab-isolation.md).
 //
-// Each tab process is measured from the OS (host.Tab.ProcessMemory:
-// private resident memory, which the tab cannot understate). When the
+// Each tab process's resident memory is measured by the OS
+// (host.Tab.ProcessMemory). When the
 // tab processes of all windows together pass the budget, the least
 // recently used background tab of any window is discarded as the Memory
 // Saver does (discard.go: its protections apply, so a tab playing audio

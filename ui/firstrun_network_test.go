@@ -148,9 +148,6 @@ func spellTestServer(t *testing.T) *httptest.Server {
 }
 
 func TestFirstRunNoNetworkUntilConsent(t *testing.T) {
-	if remoteTabsEnabled(false) {
-		t.Skip("tab-process mode: first-run network consent and list downloads are not wired for tab processes yet")
-	}
 	t.Run("navigate", func(t *testing.T) {
 		rec := useNetRec(t, false)
 		srv := spellTestServer(t)

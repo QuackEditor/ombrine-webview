@@ -95,6 +95,11 @@ func TestGetFormSubmissionOffers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab.credentialSubmission(q, d, true, res)
+	if got.Password != "" || tab.credentials.offer == nil {
+		t.Fatal("ordinary GET consumed a pending login")
+	}
+	q.FormSubmit = true
+	tab.credentialSubmission(q, d, true, res)
 	if got.Password != "s3cret" || got.Username != "alice" {
 		t.Fatalf("no save offer for a GET login: %+v", got)
 	}

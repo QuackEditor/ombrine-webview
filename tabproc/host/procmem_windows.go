@@ -31,8 +31,9 @@ type processMemoryCountersEx struct {
 	privateUsage               uintptr
 }
 
-// ProcessMemory is the tab process's working set, minus the frame slots
-// shared with the browser. ok is false once the process has exited.
+// ProcessMemory is the tab process's working set. It includes resident
+// shared pages, including any resident frame slots.
+// ok is false once the process has exited.
 // The PID is queried only while the process is not yet reaped, and Done
 // is checked again after the query.
 func (t *Tab) ProcessMemory() (bytes int64, ok bool) {
@@ -54,5 +55,5 @@ func (t *Tab) ProcessMemory() (bytes int64, ok bool) {
 	if n < 0 || n > 1<<40 {
 		return 0, false
 	}
-	return max(0, n-t.frameBytes()), true
+	return n, true
 }

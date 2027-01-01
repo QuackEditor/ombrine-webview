@@ -109,6 +109,7 @@ type remotePage struct {
 
 	// A navigation the browser asked for: the committed URL then, and
 	// a generation for its revert timer.
+	navTimer   *time.Timer
 	navPending bool
 	navFrom    string
 	navGen     uint64
@@ -589,11 +590,17 @@ func (p *remotePage) showAddressLocked(committed, claimed, search string, force 
 // address bar goes back to the committed URL.
 func (p *remotePage) navStarted(t *host.Tab) {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	if p.navTimer != nil {
+		p.navTimer.Stop()
+	}
 	p.navPending, p.navFrom = true, t.URL()
 	p.navGen++
 	gen := p.navGen
-	p.mu.Unlock()
-	time.AfterFunc(navRevert, func() {
+	p.navTimer = time.AfterFunc(navRevert, func() {
 		p.mu.Lock()
 		revert := !p.closed && p.navPending && p.navGen == gen && p.tab == t && t.URL() == p.navFrom
 		if revert {
@@ -605,6 +612,7 @@ func (p *remotePage) navStarted(t *host.Tab) {
 			p.showURL(t, claimed, true)
 		}
 	})
+	p.mu.Unlock()
 }
 
 func (p *remotePage) onFind(f proto.FindResult) {
@@ -676,6 +684,10 @@ func (p *remotePage) Close() {
 	p.mu.Lock()
 	t := p.tab
 	p.closed = true
+	if p.navTimer != nil {
+		p.navTimer.Stop()
+		p.navTimer = nil
+	}
 	if p.permStop != nil {
 		p.permStop()
 	}
@@ -694,7 +706,16 @@ func (p *remotePage) Close() {
 	p.audibleReset() // as an engine page's close
 }
 
-func (p *remotePage) Navigate(u string) { p.navigate(u, nil, "") }
+func (p *remotePage) Navigate(u string) {
+	// This entry point is browser-owned. The sandboxed engine cannot
+	// release the browser's first-run gate when it loads the page.
+	if engine.FirstRunHeldNow() {
+		if target, err := netload.ParseURL(u); err == nil && (target.Scheme == "http" || target.Scheme == "https") {
+			engine.FirstRunUserNavigated()
+		}
+	}
+	p.navigate(u, nil, "")
+}
 
 // NavigateFrom is a navigation a page started (a link it opened in a
 // new tab): with the opener's authority (host.Opener, from the
@@ -1104,7 +1125,7 @@ func (p *remotePage) DoubleTapZoom(x, y float64) {
 
 func (p *remotePage) RefreshPasswordState() { p.command(proto.Command{Op: proto.CmdRefreshPassword}) }
 
-// processMemory is the tab process's private resident memory from the
+// processMemory is the tab process's resident memory from the
 // OS (tabbudget.go); false while no process runs or where the OS gives
 // none.
 func (p *remotePage) processMemory() (int64, bool) {

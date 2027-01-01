@@ -684,6 +684,7 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 	case netload.DestDocument:
 		q.Mode = "navigate"
 		q.Reload = req.Cache == netload.CacheNoCache
+		q.FormSubmit = req.FormSubmit
 		n.t.mu.Lock()
 		if req.Initiator == nil {
 			// The browser's navigation: its token is for this exact URL

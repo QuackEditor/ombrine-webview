@@ -283,7 +283,8 @@ type NetRequest struct {
 	// request more secure.
 	UpgradeInsecure bool
 	// Reload affects cache and history for a document's reload of its own URL.
-	Reload bool
+	Reload     bool
+	FormSubmit bool // tab hint for matching GET submissions, grants no authority
 	// Upload names a body the tab sent ahead in pieces (too large for one
 	// message: tabproc/host upload.go), which the host puts in Body.
 	Upload uint64

@@ -127,9 +127,8 @@
 - A view-source page records no visited URL: Back to it loads its
   source with the tab's own authority (no SameSite=Strict cookies).
 - Tab-mode UI behavior still differing (each has a test that skips with
-  BROWSER_TAB_PROCESS=1): first-run network consent and list downloads,
-  memory-pressure frame trim of a background tab process, PRIMARY
-  selection from the search box, queued pointer-lock grants, back/forward
+  BROWSER_TAB_PROCESS=1): memory-pressure frame trim of a background tab
+  process, PRIMARY selection from the search box, queued pointer-lock grants, back/forward
   cache across discard, the touch scroll indicator overlay, UA-identity
   reloads, and remotePage retention after a run ends (leak check
   needed).
