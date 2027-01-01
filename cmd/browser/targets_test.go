@@ -10,8 +10,11 @@ import (
 func TestSplitTargets(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "page.html")
-	if err := os.WriteFile(f, []byte("<p>x"), 0o600); err != nil {
-		t.Fatal(err)
+	g := filepath.Join(dir, "second page.html") // (a space in the name)
+	for _, p := range []string{f, g} {
+		if err := os.WriteFile(p, []byte("<p>x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, c := range []struct {
 		args []string
@@ -21,7 +24,13 @@ func TestSplitTargets(t *testing.T) {
 		{[]string{"https://a.example/"}, []string{"https://a.example/"}},
 		{[]string{"https://www.nerfcheck.com/", "https://github.com/ombrine/ombrine"}, []string{"https://www.nerfcheck.com/", "https://github.com/ombrine/ombrine"}},
 		{[]string{"example.com", "docs.python.org/3/", "localhost:8080", "192.168.1.2"}, []string{"example.com", "docs.python.org/3/", "localhost:8080", "192.168.1.2"}},
-		{[]string{f, "about:blank"}, []string{f, "about:blank"}},
+		{[]string{f, g, "https://a.example/"}, []string{f, g, "https://a.example/"}},
+		{[]string{"localhost", "https://a.example/"}, []string{"localhost", "https://a.example/"}},
+		// what the address bar would look up first, or opens only typed
+		{[]string{"node.js", "d3.js"}, []string{"node.js d3.js"}},
+		{[]string{"https://a.example/", "intranet.corp"}, []string{"https://a.example/ intranet.corp"}},
+		{[]string{"https://a.example/", "about:blank"}, []string{"https://a.example/ about:blank"}},
+		{[]string{"https://a.example/", "data:text/html,hi"}, []string{"https://a.example/ data:text/html,hi"}},
 		{[]string{"cheap", "flights", "lisbon"}, []string{"cheap flights lisbon"}},
 		{[]string{"node.js", "tutorial"}, []string{"node.js tutorial"}},
 		{[]string{"python", "3.12", "release"}, []string{"python 3.12 release"}},

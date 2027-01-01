@@ -27,7 +27,6 @@ import (
 	"image/png"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -116,9 +115,12 @@ func main() {
 		target, moreTargets = targets[0], targets[1:]
 	}
 	gui := !*textMode && !*dumpMode && !*headless && *out == "" && !*dumpDOM && *printPDFOut == "" && !headlessSave()
-	if len(moreTargets) > 0 && (!gui || *mcpMode) {
+	if len(moreTargets) > 0 && (!gui || *mcpMode || wantAutoText()) {
 		warn("one URL at a time in this mode; ignoring", strings.Join(moreTargets, " "))
 		moreTargets = nil
+	}
+	for i, t := range moreTargets {
+		moreTargets[i] = targetURL(t) // (files: as a hand-off carries them)
 	}
 	// The real network for peer connections; documents see
 	// RTCPeerConnection while the WebRTC switch is on (the default),
@@ -255,6 +257,7 @@ func main() {
 	if wpCtrl != nil {
 		wpCtrl.SetManagedLoop(prof)
 		home = webProfileURL // open about:webprofile until unlocked or user picks temporary session
+		moreTargets = nil    // (nothing loads before that)
 	}
 	applyPersonPosture(prof, *profileDir, *private, *noFirstRun) // posture.go
 	// the UI language: -ui-lang, the profile's setting or the OS (uilang.go)
@@ -394,16 +397,9 @@ func handOffToRunning(dir string, targets []string) bool {
 	}
 	var urls []string
 	for _, target := range targets {
-		if target == "" {
-			continue
+		if target != "" {
+			urls = append(urls, targetURL(target))
 		}
-		u := target
-		if fi, err := os.Stat(target); err == nil && fi.Mode().IsRegular() {
-			if abs, err := filepath.Abs(target); err == nil {
-				u = netload.FilePathToURL(abs)
-			}
-		}
-		urls = append(urls, u)
 	}
 	return handOff(dir, urls)
 }

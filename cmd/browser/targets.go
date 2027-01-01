@@ -2,7 +2,11 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
+
+	"browser/netload"
+	"browser/ui"
 )
 
 // maxStartTargets bounds the tabs opened from the command line (as many
@@ -36,44 +40,38 @@ func splitTargets(args []string) []string {
 	return []string{strings.Join(args, " ")}
 }
 
-// urlLike reports whether a is an address rather than a search word: a
-// URL with a scheme ("https://", "about:", "file:"), an existing file,
-// or a host name with dots and an optional port and path
-// ("example.com", "localhost:8080/x" has no dots but a port).
+// urlLike reports whether a is an address rather than a search word:
+// an existing file, or what the address bar takes for a URL without a
+// lookup (ui.ClassifyInput) with an http, https or file scheme, the
+// schemes a launch hands over as addresses (ui.OpenExternal). Names
+// the address bar would look up first ("intranet.corp", "node.js") are
+// words of a search.
 func urlLike(a string) bool {
-	if a == "" || strings.ContainsAny(a, " \t\r\n") {
+	if a == "" {
 		return false
-	}
-	low := strings.ToLower(a)
-	for _, p := range [...]string{"http://", "https://", "file:", "about:", "data:", "view-source:"} {
-		if strings.HasPrefix(low, p) {
-			return true
-		}
 	}
 	if fi, err := os.Stat(a); err == nil && fi.Mode().IsRegular() {
 		return true
 	}
-	host := a
-	if i := strings.IndexAny(host, "/?#"); i >= 0 {
-		host = host[:i]
-	}
-	port := false
-	if i := strings.LastIndexByte(host, ':'); i >= 0 {
-		p := host[i+1:]
-		if p == "" || len(p) > 5 || strings.Trim(p, "0123456789") != "" {
-			return false
-		}
-		host, port = host[:i], true
-	}
-	labels := strings.Split(host, ".")
-	if len(labels) < 2 && !(port && host == "localhost") {
+	if strings.ContainsAny(a, " \t\r\n") {
 		return false
 	}
-	for _, l := range labels {
-		if l == "" || len(l) > 63 || strings.Trim(strings.ToLower(l), "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
-			return false
+	c := ui.ClassifyInput(a)
+	if c.Kind != ui.InputURL {
+		return false
+	}
+	low := strings.ToLower(c.URL)
+	return strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "file:")
+}
+
+// targetURL turns a command-line target into what a hand-off or an
+// extra tab takes: an existing file becomes a file: URL (resolved
+// against this process's directory), anything else stays as given.
+func targetURL(target string) string {
+	if fi, err := os.Stat(target); err == nil && fi.Mode().IsRegular() {
+		if abs, err := filepath.Abs(target); err == nil {
+			return netload.FilePathToURL(abs)
 		}
 	}
-	// (a dotted word ending in digits only, as "1.5", is a number)
-	return strings.Trim(labels[len(labels)-1], "0123456789") != "" || len(labels) == 4 || port
+	return target
 }

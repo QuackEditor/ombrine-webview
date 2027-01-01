@@ -231,13 +231,8 @@ func (b *Browser) openStartupTabs() {
 	}
 	home := b.cur()
 	for _, u := range b.cfg.MoreTabs {
-		if u == "" {
-			continue
-		}
-		if path := packageLaunchPath(u); path != "" {
-			b.openPackageTab(path)
-		} else if b.newTab(u) == nil {
-			break // (the tab limit)
+		if u != "" {
+			b.openHandedOff(u) // external.go: the checks of a hand-off
 		}
 	}
 	b.fixTabOrder()

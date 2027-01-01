@@ -191,7 +191,9 @@ func serveHandoff(c net.Conn, open func([]string) bool) {
 }
 
 // handOff gives urls to the instance holding dir and reports whether it
-// took them (the caller then exits). false: no instance answers.
+// took them (the caller then exits). false: no instance answers. URLs
+// that do not fit one message (maxHandoffBytes, maxHandoffURLs) go in
+// further messages; one that never fits is left out.
 func handOff(dir string, urls []string) bool {
 	path := instanceSocketPath(dir)
 	if path == "" || !handoffSupported() {
@@ -200,9 +202,41 @@ func handOff(dir string, urls []string) bool {
 	if fi, err := os.Lstat(path); err != nil || fi.Mode()&os.ModeSocket == 0 && runtime.GOOS != "windows" {
 		return false
 	}
-	if urls == nil {
-		urls = []string{}
+	batches := handoffBatches(urls)
+	if !handOffMsg(path, batches[0]) {
+		return false
 	}
+	for _, b := range batches[1:] {
+		handOffMsg(path, b) // (the instance took the first)
+	}
+	return true
+}
+
+// handoffBatches splits urls into lists that each encode within
+// maxHandoffBytes and maxHandoffURLs; the first may be empty (a request
+// for a new window).
+func handoffBatches(urls []string) [][]string {
+	fits := func(b []string) bool {
+		msg, err := json.Marshal(handoffMsg{V: 1, URLs: b})
+		return err == nil && len(msg) <= maxHandoffBytes && len(b) <= maxHandoffURLs
+	}
+	out := [][]string{{}}
+	for _, u := range urls {
+		if !fits([]string{u}) {
+			continue
+		}
+		last := out[len(out)-1]
+		if next := append(append([]string(nil), last...), u); fits(next) {
+			out[len(out)-1] = next
+		} else {
+			out = append(out, []string{u})
+		}
+	}
+	return out
+}
+
+// handOffMsg sends one hand-off message to the socket at path.
+func handOffMsg(path string, urls []string) bool {
 	msg, err := json.Marshal(handoffMsg{V: 1, URLs: urls})
 	if err != nil || len(msg) > maxHandoffBytes {
 		return false
