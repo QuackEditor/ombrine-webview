@@ -231,6 +231,7 @@ type Tab struct {
 	miscBusy     sync.Mutex
 	miscGen      uint64
 	caps         sandbox.Cap
+	noHardware   bool // reduced Linux sandbox: no GPU or hardware video (gpumedia.go)
 	policySwap   atomic.Bool
 	hardwareBusy atomic.Bool
 	hardwareMu   sync.Mutex
@@ -356,7 +357,8 @@ func Start(o Options) (*Tab, error) {
 		req = testRequire
 	}
 	caps := HardwareCaps(o.Profile, o.InitialURL)
-	if o.StrictHardware {
+	noHardware := reducedNoHardware(req)
+	if o.StrictHardware || noHardware {
 		caps = 0
 	}
 	proc, err := tabproc.Spawn(tabproc.SpawnOptions{Caps: caps, ShmSize: o.Shm, Require: req, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
@@ -364,7 +366,7 @@ func Start(o Options) (*Tab, error) {
 		return nil, err
 	}
 	network.RetainDownloads = true
-	t := &Tab{domSession: domSessions.Add(1), caps: caps, o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
+	t := &Tab{domSession: domSessions.Add(1), caps: caps, noHardware: noHardware, o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
 	if o.Mute != nil {
 		t.audible.ShareMute(o.Mute)
 	}
@@ -613,6 +615,9 @@ func (t *Tab) Kill() { t.failAs(ExitKilled, errors.New("host: killed")) }
 
 // Pid is the tab process's ID.
 func (t *Tab) Pid() int { return t.proc.Pid }
+
+// Strength is the sandbox the tab process runs in (full or reduced).
+func (t *Tab) Strength() sandbox.Strength { return t.proc.Strength() }
 
 // Close ends the tab and releases its memory. It waits for a callback
 // in progress, and no callback runs after it returns, so it must not be

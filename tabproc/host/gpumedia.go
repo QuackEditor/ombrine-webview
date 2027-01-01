@@ -2,6 +2,7 @@ package host
 
 import (
 	"browser/engine"
+	"browser/internal/androidenv"
 	"browser/platform/sandbox"
 	"browser/profile"
 	"browser/tabproc/broker"
@@ -37,12 +38,30 @@ func HardwareCaps(p *profile.Profile, raw string) sandbox.Cap {
 	return sandbox.AvailableHardwareCaps(caps)
 }
 
+// reducedNoHardware: a tab process in the reduced Linux sandbox
+// (Landlock and seccomp without namespaces, used where user namespaces
+// are refused) never gets GPU or hardware video capabilities; the GPU
+// and media helpers need the user's consent for that sandbox too
+// (security-model.md). Its pages use the software paths. Android's
+// reduced level is its only one and keeps its own rules.
+func reducedNoHardware(req sandbox.Level) bool {
+	return req == sandbox.Reduced && !androidenv.Active()
+}
+
+// hardwareCaps is HardwareCaps for this tab's sandbox level.
+func (t *Tab) hardwareCaps(raw string) sandbox.Cap {
+	if t.noHardware {
+		return 0
+	}
+	return HardwareCaps(t.o.Profile, raw)
+}
+
 // AcceptHardwareNavigation is also used for redirects and history requests.
 // A mismatch is refused before any document bytes reach the old process.
 func (t *Tab) AcceptHardwareNavigation(u *url.URL, from *broker.Doc, opaque bool) bool {
 	var required sandbox.Cap
 	if !opaque {
-		required = HardwareCaps(t.o.Profile, u.String())
+		required = t.hardwareCaps(u.String())
 	}
 	if required == t.caps {
 		return true
@@ -150,7 +169,7 @@ func (t *Tab) hardwarePolicy(m wire.Msg, r wire.Responder) {
 // CurrentHardwareRequirement uses browser-owned commit metadata for opaque pages.
 func (t *Tab) CurrentHardwareRequirement() sandbox.Cap {
 	if d, ok := t.net.Docs.Top(); ok && !d.Sandbox {
-		return HardwareCaps(t.o.Profile, d.URL.String())
+		return t.hardwareCaps(d.URL.String())
 	}
 	return 0
 }
