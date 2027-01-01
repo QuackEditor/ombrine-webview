@@ -168,7 +168,7 @@ const (
 	opPutPrivate     // obj pn v -> v
 	opDefPrivate     // obj pn v -> obj  (field add)
 	opAddPrivMethod  // obj pn fn kind -> obj  ... kind operand
-	opNewPrivateName // nameK
+	opNewPrivateName // nameK n : n = the class's private names (capacity hint)
 
 	opNewArray     // n hint
 	opArrayHole    // arr -> arr
@@ -250,6 +250,7 @@ const (
 	opThrowSuperTwice
 	opLoopHint
 	opInitFields        // obj -> obj : run active function's field initializers
+	opRunFields         // 0 : _ this -> result : call the active base constructor's field initializer (as opCall)
 	opJumpIfNullishCall // t : [fn this] -> if fn nullish: [undefined] & jump
 	opGetImport         // idx nameK : -> value (module import binding)
 	opImportCall        // spec options -> promise
@@ -309,7 +310,7 @@ var opInfo = [numOps]opDesc{
 	opDeleteElem: {"deleteelem", 0}, opIn: {"in", 0}, opPrivateIn: {"privatein", 0},
 	opGetSuper: {"getsuper", 0}, opPutSuper: {"putsuper", 0}, opGetSuperMethod: {"getsupermethod", 0},
 	opGetPrivate: {"getprivate", 0}, opPutPrivate: {"putprivate", 0}, opDefPrivate: {"defprivate", 0},
-	opAddPrivMethod: {"addprivmethod", 1}, opNewPrivateName: {"newprivatename", 1},
+	opAddPrivMethod: {"addprivmethod", 1}, opNewPrivateName: {"newprivatename", 2},
 	opNewObject: {"newobject", 1}, opNewArray: {"newarray", 1}, opArrayPush: {"arraypush", 0}, opArrayHole: {"arrayhole", 0},
 	opArraySpread: {"arrayspread", 0}, opDefineField: {"definefield", 0}, opDefineFieldName: {"definefieldname", 2},
 	opDefineMethod: {"definemethod", 2}, opCopyData: {"copydata", 0}, opCopyDataExcl: {"copydataexcl", 1},
@@ -345,7 +346,7 @@ var opInfo = [numOps]opDesc{
 	opResumeGen: {"resumegen", 1}, opResumeAwait: {"resumeawait", 0}, opDelegateCall: {"delegatecall", 2},
 	opDelegateCheck: {"delegatecheck", 2}, opAsyncGenResult: {"asyncgenresult", 0},
 	opDebugger: {"debugger", 0}, opCheckThisInit: {"checkthisinit", 0}, opThrowSuperTwice: {"throwsupertwice", 0},
-	opLoopHint: {"loophint", 0}, opInitFields: {"initfields", 0}, opJumpIfNullishCall: {"jumpifnullishcall", 1},
+	opLoopHint: {"loophint", 0}, opInitFields: {"initfields", 0}, opRunFields: {"runfields", 1}, opJumpIfNullishCall: {"jumpifnullishcall", 1},
 	opGetImport: {"getimport", 2}, opImportCall: {"importcall", 0}, opImportMeta: {"importmeta", 0},
 	opResolveName: {"resolvename", 1}, opGetRef: {"getref", 1}, opPutRef: {"putref", 2},
 	opToPropertyKeyObj: {"topropertykeyobj", 0}, opCaseJump: {"casejump", 2},

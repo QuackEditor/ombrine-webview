@@ -68,6 +68,9 @@ func (fc *compiler) functionBody(f *syntax.Function, fs *funcScope, name string)
 	if f.Kind == syntax.FuncClassFieldInit {
 		fc.fieldInitBody(f)
 	} else {
+		if f.Kind == syntax.FuncClassConstructor && f.Class != nil && fc.an.classes[f.Class].fieldInit != nil {
+			fc.runFields()
+		}
 		fc.params(f)
 		code.paramsEnd = int32(len(fc.code))
 		if !f.SimpleParams {
@@ -437,9 +440,15 @@ func (c *compiler) classExpr(cl *syntax.Class, name string) {
 	c.enterScope(cs)
 	c.classStack = append(c.classStack, &classCtx{c: cl, ci: ci})
 	// private names (declaration order)
+	nprivate := int32(0)
 	for _, b := range cs.order {
 		if b.kind == bPrivate {
-			c.emit(opNewPrivateName, c.name(b.name))
+			nprivate++
+		}
+	}
+	for _, b := range cs.order {
+		if b.kind == bPrivate {
+			c.emit(opNewPrivateName, c.name(b.name), nprivate)
 			c.storeBinding(b, true)
 		}
 	}
@@ -543,6 +552,9 @@ func (c *compiler) defaultCtor(cl *syntax.Class, name string) *FuncCode {
 		fc.kind = syntax.FuncDerivedConstructor
 		fc.code = []int32{opNewTarget, opSuperCallFwd, opInitFields, opReturn}
 		fc.maxStack = 4
+	} else if c.an.classes[cl].fieldInit != nil {
+		fc.code = []int32{opUndef, opThis, opRunFields, 0, opPop, opUndef, opReturn}
+		fc.maxStack = 2
 	} else {
 		fc.code = []int32{opUndef, opReturn}
 		fc.maxStack = 2
@@ -550,6 +562,18 @@ func (c *compiler) defaultCtor(cl *syntax.Class, name string) *FuncCode {
 	fc.lines = []pcPos{{0, int32(cl.Start)}}
 	fc.seal()
 	return fc
+}
+
+// runFields emits the start of a base class constructor whose class has
+// instance fields or private methods: its field initializer runs as an
+// ordinary call from the constructor's frame (InitializeInstanceElements
+// precedes the body, parameter initializers included), so [[Construct]]
+// of such a class stays on the VM's inline path.
+func (c *compiler) runFields() {
+	c.emit(opUndef)
+	c.emit(opThis)
+	c.emit(opRunFields, 0)
+	c.emit(opPop)
 }
 
 // fieldInitBody compiles the body of a synthetic field initializer.
@@ -606,12 +630,20 @@ func (c *compiler) fieldInitBody(f *syntax.Function) {
 				c.emit(opPop)
 				continue
 			}
-			if m.Computed {
-				c.resolveAndLoad(ci.fieldKeys[m])
-			} else {
+			if !m.Computed {
+				// CreateDataPropertyOrThrow with a constant key: through
+				// the define cache of object literals (opDefineFieldName)
 				name, _ = propKeyString(m.Key)
-				c.pushString(name)
+				if m.Init != nil {
+					c.exprNamed(m.Init, name)
+				} else {
+					c.emit(opUndef)
+				}
+				c.emit(opDefineFieldName, c.name(name), c.ic())
+				c.emit(opPop)
+				continue
 			}
+			c.resolveAndLoad(ci.fieldKeys[m])
 			if m.Init != nil {
 				if m.Computed && isAnonFn(m.Init) {
 					c.expr(m.Init)

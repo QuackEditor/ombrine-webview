@@ -1091,6 +1091,48 @@ outer:
 						goto called
 					}
 				}
+			case opGetPrivate:
+				// a private field (not a method or accessor) of an object
+				if ov := stack[sp-2]; ov.kind == KindObject {
+					if x := ov.obj().x; x != nil {
+						if pn := privName(stack[sp-1]); pn != nil {
+							if i := privIndex(x.priv, pn); i >= 0 && x.priv[i].kind == 0 {
+								stack[sp-2] = x.priv[i].value
+								sp--
+								stack[sp] = Value{}
+								pc++
+								continue
+							}
+						}
+					}
+				}
+			case opPutPrivate:
+				if ov := stack[sp-3]; ov.kind == KindObject {
+					if x := ov.obj().x; x != nil {
+						if pn := privName(stack[sp-2]); pn != nil {
+							if i := privIndex(x.priv, pn); i >= 0 && x.priv[i].kind == 0 {
+								v := stack[sp-1]
+								x.priv[i].value = v
+								stack[sp-3] = v
+								sp -= 2
+								stack[sp], stack[sp+1] = Value{}, Value{}
+								pc++
+								continue
+							}
+						}
+					}
+				}
+			case opDefPrivate:
+				if ov := stack[sp-3]; ov.kind == KindObject {
+					o := ov.obj()
+					if pn := privName(stack[sp-2]); pn != nil && (o.x == nil || privIndex(o.x.priv, pn) < 0) {
+						o.appendPriv(privEntry{name: pn, value: stack[sp-1]})
+						sp -= 2
+						stack[sp], stack[sp+1] = Value{}, Value{}
+						pc++
+						continue
+					}
+				}
 			case opReturn:
 				if !f.entry && !f.construct {
 					sp--
@@ -1844,7 +1886,7 @@ outer:
 				}
 			case opDefineFieldName:
 				o := stack[sp-2].obj()
-				if ic := &f.code.ics[insns[pc+2]]; o.shape == ic.shape && ic.hshape != nil && o.flags&ofExotic == 0 && len(o.slots) < cap(o.slots) {
+				if ic := &f.code.ics[insns[pc+2]]; o.shape == ic.shape && ic.hshape != nil && o.flags&(ofExotic|ofNonExtensible) == 0 && len(o.slots) < cap(o.slots) {
 					// cached transition of a literal's shape (see runSlow)
 					sp--
 					o.shape = ic.hshape
@@ -2506,8 +2548,8 @@ redispatch:
 		pc += 2
 	case opNewPrivateName:
 		name := code.names[insns[pc+1]].name
-		vm.push(internalVal(&privateName{desc: name}))
-		pc += 2
+		vm.push(internalVal(&privateName{desc: name, n: insns[pc+2]}))
+		pc += 3
 
 	case opNewObject:
 		// literals and closures allocate in straight-line code with no
@@ -2595,9 +2637,10 @@ redispatch:
 		v = vm.pop()
 		o := vm.stack[vm.sp-1].obj()
 		ic := &code.ics[insns[pc+2]]
-		if o.shape == ic.shape && ic.hshape != nil && o.flags&ofExotic == 0 {
-			// cached transition of a literal's shape (non-dict, so the
-			// key is known to be absent and the result is the same)
+		if o.shape == ic.shape && ic.hshape != nil && o.flags&(ofExotic|ofNonExtensible) == 0 {
+			// cached transition of a literal's or an instance's shape
+			// (non-dict, so the key is known to be absent and the result
+			// is the same; extensibility is a flag, not in the shape)
 			o.shape = ic.hshape
 			o.appendSlot(v)
 			pc += 3
@@ -2869,7 +2912,7 @@ redispatch:
 		fv := vm.stack[fnIdx]
 		if fv.kind == KindObject {
 			fo := fv.obj()
-			if fd := fo.fn; fd != nil && fd.kind == fkClosure && fo.flags&ofConstructor != 0 && fd.fields == nil && !fd.code.isDerived {
+			if fd := fo.fn; fd != nil && fd.kind == fkClosure && fo.flags&ofConstructor != 0 && !fd.code.isDerived {
 				// inline [[Construct]] of an ordinary or base-class constructor
 				if pv, ok := rt.ctorPrototype(fo); ok {
 					if rt.callDepth >= rt.maxCallDepth {
@@ -2967,6 +3010,17 @@ redispatch:
 		}
 		vm.push(v)
 		pc++
+	case opRunFields:
+		// [_ this] -> the initializer's result, through opCall (argc 0)
+		if af := activeFunc(f); af != nil && af.fn != nil && af.fn.fields != nil {
+			vm.stack[vm.sp-2] = af.fn.fields.Value()
+			op = opCall
+			goto redispatch
+		}
+		vm.stack[vm.sp-1] = Value{}
+		vm.sp--
+		vm.stack[vm.sp-1] = Undefined
+		pc += 2
 	case opInitFields:
 		ov := vm.stack[vm.sp-1]
 		if af := activeFunc(f); af != nil && af.fn != nil && af.fn.fields != nil {
@@ -4377,7 +4431,7 @@ func (vm *vm) slowNew(fo *Object) error {
 	pc := int(f.pc)
 	argc := int(f.code.code[pc+1])
 	fnIdx := vm.sp - argc - 1
-	if fd := fo.fn; fd != nil && fd.kind == fkClosure && fo.flags&ofConstructor != 0 && fd.fields == nil && !fd.code.isDerived {
+	if fd := fo.fn; fd != nil && fd.kind == fkClosure && fo.flags&ofConstructor != 0 && !fd.code.isDerived {
 		if pv, ok := rt.ctorPrototype(fo); ok {
 			proto := rt.objectProto
 			if pv.kind == KindObject {

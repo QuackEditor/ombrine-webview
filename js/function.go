@@ -520,16 +520,7 @@ func (rt *Runtime) construct(fn *Object, args []Value, newTarget *Object) (Value
 		if n := fd.instSlots; n > 0 && newTarget == fn {
 			this.slots = make([]Value, 0, n)
 		}
-		if fd.fields != nil {
-			// the field initializers run as part of the constructor call
-			nn := len(rt.natives)
-			rt.natives = append(rt.natives, nativeRec{fn: fn, this: this.Value(), depth: int32(len(rt.vm.frames)), construct: true})
-			_, err := rt.call(fd.fields, this.Value(), nil)
-			rt.truncateNatives(nn)
-			if err != nil {
-				return Undefined, err
-			}
-		}
+		// a base class constructor runs its own field initializer (opRunFields)
 		return rt.vm.callClosure(fn, this.Value(), args, newTarget, true)
 	case fkBound:
 		if b := fd.bound; b.target != nil && (b.target.fn == nil || b.target.fn.kind != fkBound) && len(b.args) == 0 {
