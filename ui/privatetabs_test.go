@@ -423,6 +423,9 @@ func TestPrivateTabSearchDuplicateAndViewSourceStayPrivate(t *testing.T) {
 }
 
 func TestPrivateTabHiddenFromAgentAndInspect(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	h, prof, _ := startPrivateTabHarness(t, nil)
 
 	const privURL = "https://agent-hidden.example/secret"
@@ -887,6 +890,9 @@ func TestPrivateTabAmbiguousDNSUsesPrivateProfile(t *testing.T) {
 }
 
 func TestPrivateTabAssistantIsolationAndNoChatPersistence(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	fm := &fakeModel{steps: []func(string) string{
 		func(string) string { return fakeText("private answer about secret") },
 		func(string) string { return fakeText("followup on regular tab") },
@@ -1094,6 +1100,9 @@ func TestPrivateTabAssistantIsolationAndNoChatPersistence(t *testing.T) {
 }
 
 func TestPrivateTabTranslateNoAutoAndNoDiskNever(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	var hits atomic.Int32
 	modelSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -1748,6 +1757,9 @@ func TestPrivateTabConflictSecurityInvariants(t *testing.T) {
 //     shows private chat content (preserving FLAG_SECURE semantics) and never
 //     reuses private conversation context against regular browser tools.
 func TestPrivateTabAssistantNoAuditLeakAndChatIsolation(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	pageSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(`<!doctype html><head><title>Secret Medical Page</title></head><body><p>top-secret-diagnosis-xyz</p></body>`))

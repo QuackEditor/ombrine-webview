@@ -126,6 +126,12 @@
   the browser inflate up to 4 MiB a frame, 1024 frames a second.
 - A view-source page records no visited URL: Back to it loads its
   source with the tab's own authority (no SameSite=Strict cookies).
+- Tab-mode UI behavior still differing (each has a test that skips with
+  BROWSER_TAB_PROCESS=1): first-run network consent and list downloads,
+  memory-pressure frame trim of a background tab process, PRIMARY
+  selection from the search box, queued pointer-lock grants, back/forward
+  cache across discard, and remotePage retention after a run ends (leak
+  check needed).
 - A top-level file: navigation is refused in a tab process (the
   sandbox cannot open files; the broker's navigation tokens are
   http/https only), so "Show in folder"'s folder listing and file:

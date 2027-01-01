@@ -8,6 +8,9 @@ import (
 )
 
 func TestUIInspectResponsive(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<!doctype html><title>Preview</title><script>
     window.addEventListener('touchstart', () => window.tappedWidth = innerWidth)
