@@ -191,8 +191,8 @@ only to programs with an AppArmor profile that permits them, which the
 needs Landlock: on a kernel built without it (Raspberry Pi OS's, for
 example) no helper starts, so WebGL stays on the software renderer
 and video uses Ombrine's own decoders. Tab processes, when turned on,
-use a reduced sandbox without namespaces there, or run in the browser
-process with a warning where Landlock is missing
+use a reduced sandbox without namespaces there, or show a start failure
+where Landlock is missing
 ([tab isolation](tab-isolation.md#platforms)). That
 loses speed, not safety: nothing that would run in a helper runs in
 the browser process instead.

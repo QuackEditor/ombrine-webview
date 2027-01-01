@@ -564,8 +564,8 @@ What to expect:
   and later allow only with an AppArmor profile; the `.deb` installs
   one. Without them, tabs use a reduced sandbox without the GPU or
   hardware video; with no sandbox at all (a kernel without Landlock),
-  tabs run in the browser process and a bar says so. See
-  [Troubleshooting](troubleshooting.md#tabs-are-not-sandboxed-on-this-system).
+  web tabs show a start failure. See
+  [Troubleshooting](troubleshooting.md#web-tabs-cannot-start-on-this-system).
 - If a tab process can't start for another reason, the tab says so,
   and **Reload** tries again.
 - If a tab process crashes, only that tab shows it: its last image,

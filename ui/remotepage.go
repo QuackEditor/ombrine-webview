@@ -13,6 +13,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"net/url"
 	"os"
@@ -30,6 +31,7 @@ import (
 	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
+	"browser/platform/sandbox"
 	"browser/profile"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
@@ -183,6 +185,9 @@ func (p *remotePage) failed(err error) {
 }
 
 func (p *remotePage) start() error {
+	if level, why := tabSandbox(); level == sandbox.None {
+		return fmt.Errorf("sandbox unavailable: %s", why)
+	}
 	p.mu.Lock()
 	if p.permStop == nil && !p.closed {
 		p.permStop = engine.WatchPermissions(p.permissionsChanged) // remotepage_perm.go

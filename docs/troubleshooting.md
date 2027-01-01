@@ -159,12 +159,12 @@ tab and the page.
 If you start Ombrine from a terminal, the pages' console messages are
 printed there too (unless you add `-q`).
 
-## "Tabs are not sandboxed on this system"
+## Web tabs cannot start on this system
 
-With tab processes on, Ombrine shows this bar when the system allows no
-sandbox at all, so tabs run in the browser process. On Linux the
-sandbox needs Landlock, which some kernels leave out (Raspberry Pi
-OS's, for example). **Details** opens the setting, with the reason.
+With tab processes on, web tabs show a start failure when the system allows
+no sandbox at all. On Linux the sandbox needs Landlock, which some kernels
+leave out (Raspberry Pi OS's, for example). The tab process setting shows
+the reason. Disabling tab processes explicitly permits in-process browsing.
 
 If Settings says tabs use a **reduced** sandbox instead, the system
 refused user namespaces. On Ubuntu 23.10 and later, install Ombrine from

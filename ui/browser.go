@@ -295,9 +295,6 @@ type Browser struct {
 	ctNext time.Time
 	sbar   *sessionBar // session infobar (sessionbar.go)
 
-	noSandboxWarned  bool // tabsandbox.go: the no-sandbox bar was shown
-	noSandboxPending bool // it waits for another bar to close
-
 	jsui jsUIState // JavaScript buttons' tooltip and first-run hint (jsbutton.go)
 
 	ctrNext string // container of the next tab newTabWith makes (containers.go withContainer)
@@ -638,15 +635,14 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 	// (cfg.Sandbox: host.Options.Sandbox).
 	remote := remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs()))
 	if remote {
-		// tabsandbox.go: the full sandbox, else the reduced one, else
-		// this process with a warning. A refusal at start lowers the
+		// tabsandbox.go: the full sandbox, else the reduced one. If neither
+		// is available, show a failed tab. A refusal at start lowers the
 		// level (at most twice), then the tab is made again.
 		for range 3 {
-			level, _ := tabSandbox()
+			level, why := tabSandbox()
 			if level == sandbox.None {
 				dropTabSpare()
-				b.noteTabInProcess()
-				return b.newEnginePage(t)
+				return b.newUnavailableTabPage(t, why)
 			}
 			p, err := b.newRemoteTabPage(t, id)
 			if err == nil {
@@ -659,13 +655,42 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 			dropTabSpare()
 			tabSandboxRefused(level, err)
 		}
-		b.noteTabInProcess()
-		return b.newEnginePage(t)
+		_, why := tabSandbox()
+		return b.newUnavailableTabPage(t, why)
 	}
 	if !remote {
 		dropTabSpare() // tab processes turned off
 	}
 	return b.newEnginePage(t)
+}
+
+// newUnavailableTabPage keeps web content out of the browser process when
+// tab isolation was requested but the system cannot provide a sandbox.
+func (b *Browser) newUnavailableTabPage(t *tab, why string) Page {
+	cfg, _ := b.tabPageConfig(t)
+	p := &remotePage{cfg: cfg, w: cfg.Width, h: cfg.Height, visible: true}
+	b.bindInternalNavigation(t, p)
+	p.failed(fmt.Errorf("sandbox unavailable: %s", why))
+	return p
+}
+
+func (b *Browser) bindInternalNavigation(t *tab, p *remotePage) {
+	p.internalNavigate = func(u string) {
+		w := t.owner()
+		if w == nil || t.page != p {
+			return
+		}
+		p.Close()
+		if internalURL(u) {
+			t.page = w.newInternalPage(t)
+		} else {
+			t.page = w.newBoundTabPage(t, pageWidget(u))
+		}
+		w.mediaTabGone(t)
+		t.x.muteSent = 0
+		w.syncMute(t)
+		t.page.Navigate(u)
+	}
 }
 
 // newRemoteTabPage makes t's page in a tab process at the session's
@@ -689,22 +714,7 @@ func (b *Browser) newRemoteTabPage(t *tab, id widgetid.ID) (*remotePage, error) 
 		sw.remote.Store(p) // tabsession.go: its back/forward list for the session
 		// Page.Navigate is browser-owned. Requests from content use
 		// NavigateFrom/NewTab instead, and cannot enter this handoff.
-		p.internalNavigate = func(u string) {
-			w := t.owner()
-			if w == nil || t.page != p {
-				return
-			}
-			p.Close()
-			if internalURL(u) {
-				t.page = w.newInternalPage(t)
-			} else {
-				t.page = w.newBoundTabPage(t, pageWidget(u))
-			}
-			w.mediaTabGone(t) // the tab process's session goes
-			t.x.muteSent = 0  // tabaudio.go: the new page is told
-			w.syncMute(t)
-			t.page.Navigate(u)
-		}
+		b.bindInternalNavigation(t, p)
 		if tab := p.current(); id != "" && tab != nil {
 			go func() {
 				<-tab.Done()

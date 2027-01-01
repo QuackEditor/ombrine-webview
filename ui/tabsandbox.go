@@ -9,7 +9,6 @@ import (
 	"browser/internal/androidenv"
 	"browser/internal/i18n"
 	"browser/platform/sandbox"
-	"browser/profile"
 )
 
 // Where tab processes run, decided once per session and only lowered:
@@ -22,8 +21,7 @@ import (
 //     .deb installs for /usr/bin/ombrine but a copy elsewhere lacks).
 //     Tabs there get no GPU or hardware video (tabproc/host gpumedia.go);
 //   - else (no Landlock either, e.g. Raspberry Pi OS; no sandbox on
-//     this system at all) tabs run in the browser process, as with tab
-//     processes off, and the window says so once (sessionBarNoSandbox).
+//     this system at all) web tabs show a start failure.
 //
 // The static checks (sandbox.Available) can be wrong both ways; a tab
 // process the system refuses at start (sandbox.Unavailable: ErrConfine)
@@ -33,7 +31,7 @@ import (
 var tabSandboxState struct {
 	mu    sync.Mutex
 	done  bool
-	level sandbox.Level // None: tabs run in the browser process
+	level sandbox.Level // None: web tabs cannot start
 	why   string        // why not the full sandbox ("" when full)
 }
 
@@ -117,7 +115,7 @@ func tabSandboxRefused(level sandbox.Level, err error) {
 func logTabSandbox(level sandbox.Level, why string) {
 	switch {
 	case level == sandbox.None:
-		fmt.Fprintf(os.Stderr, "tab processes: no sandbox on this system, tabs run in the browser process: %s\n", why)
+		fmt.Fprintf(os.Stderr, "tab processes: no sandbox on this system, web tabs cannot start: %s\n", why)
 	case why != "":
 		fmt.Fprintf(os.Stderr, "tab processes: reduced sandbox (no namespaces, no GPU or hardware video in tabs): %s\n", why)
 	}
@@ -139,7 +137,7 @@ func tabSandboxStatus() string {
 	level, why := tabSandbox()
 	switch level {
 	case sandbox.None:
-		return i18n.T("settings.tab_processes.none", "This system does not allow the sandbox, so tabs run in the browser process without it ({why}).", "why", why)
+		return i18n.T("settings.tab_processes.unavailable", "This system does not allow the sandbox, so web tabs cannot start ({why}).", "why", why)
 	case sandbox.Reduced:
 		if androidenv.Active() {
 			return ""
@@ -147,25 +145,4 @@ func tabSandboxStatus() string {
 		return i18n.T("settings.tab_processes.reduced", "This system does not allow the full sandbox, so tabs use a reduced one, without the GPU or hardware video ({why}). On Ubuntu, installing Ombrine from its .deb package allows the full sandbox.", "why", why)
 	}
 	return ""
-}
-
-// noteTabInProcess shows, once per window, that a tab that should have
-// had a sandboxed process runs in the browser process.
-// Another bar in the way: shown when that one closes (hideSessionBar).
-func (b *Browser) noteTabInProcess() {
-	if b.noSandboxWarned {
-		return
-	}
-	if b.sbar != nil {
-		b.noSandboxPending = true
-		return
-	}
-	b.noSandboxWarned, b.noSandboxPending = true, false
-	b.showSessionBar(sessionBarNoSandbox, profile.SessionState{}, nil)
-}
-
-// noSandboxBarText is the bar's message and button.
-func noSandboxBarText() (msg, button string) {
-	return i18n.T("tabproc.no_sandbox", "Tabs are not sandboxed on this system: a flaw in a page could reach your saved passwords, cookies, files and other tabs."),
-		i18n.T("updates.details", "Details")
 }

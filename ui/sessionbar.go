@@ -26,7 +26,6 @@ const (
 	sessionBarOffer        // offer to restore the session
 	sessionBarProfileInUse // the profile is held by another instance (profilelocked.go)
 	sessionBarWebProfile   // remote encrypted profile sync alert (webprofile.go)
-	sessionBarNoSandbox    // tabs run without their sandbox (tabsandbox.go)
 )
 
 const (
@@ -88,10 +87,6 @@ func (b *Browser) hideSessionBar() {
 	if b.pressBtn == "sessbar" {
 		b.pressBtn = ""
 	}
-	if b.noSandboxPending {
-		b.noteTabInProcess() // tabsandbox.go: the warning that waited
-		return
-	}
 	b.updateChromeHeight()
 	b.resizePage()
 }
@@ -129,9 +124,6 @@ func (sb *sessionBar) text() (msg, button string) {
 	}
 	if sb.kind == sessionBarWebProfile {
 		return webProfileBarText(sb)
-	}
-	if sb.kind == sessionBarNoSandbox {
-		return noSandboxBarText()
 	}
 	if sb.kind == sessionBarOffer {
 		return i18n.T("sessionbar.crashed", "The browser did not shut down correctly."), i18n.T("sessionbar.restore", "Restore tabs")
@@ -242,10 +234,6 @@ func (b *Browser) sessionBarAction(name string) {
 		}
 		if sb.kind == sessionBarUpdate {
 			b.newTab("about:version#new-versions")
-			return
-		}
-		if sb.kind == sessionBarNoSandbox {
-			b.openSettings("about:settings#tab-processes")
 			return
 		}
 		if sb.kind == sessionBarOffer {

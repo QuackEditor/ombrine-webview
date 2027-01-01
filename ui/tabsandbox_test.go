@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"browser/platform/sandbox"
-	"browser/profile"
 )
 
 // TestTabSandboxRefusedLowers: a start the system refuses lowers the
@@ -99,24 +98,34 @@ func TestTabSandboxRefusedPicksReduced(t *testing.T) {
 	}
 }
 
-// TestNoSandboxWarningWaitsForOtherBar: the warning is not lost when
-// another session bar is shown; it appears when that one closes.
-func TestNoSandboxWarningWaitsForOtherBar(t *testing.T) {
-	h := newKbdHarness(t, "about:blank")
-	h.onUI(func(b *Browser) {
-		b.showSessionBar(sessionBarOffer, profile.SessionState{}, nil)
-		b.noteTabInProcess()
-		if b.sbar.kind != sessionBarOffer || b.noSandboxWarned {
-			t.Error("the warning replaced or hid behind the other bar")
+func TestNoSandboxFailsClosed(t *testing.T) {
+	s := &tabSandboxState
+	s.mu.Lock()
+	done, level, why := s.done, s.level, s.why
+	s.done, s.level, s.why = true, sandbox.None, "test: no sandbox"
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.done, s.level, s.why = done, level, why
+		s.mu.Unlock()
+	}()
+	h := startTabs(t, Config{TabProcesses: true}, false)
+	h.on(func() {
+		if level, why := tabSandbox(); level != sandbox.None {
+			t.Errorf("sandbox level changed: %v %q", level, why)
 		}
-		b.hideSessionBar()
-		if b.sbar == nil || b.sbar.kind != sessionBarNoSandbox {
-			t.Error("the warning did not follow the other bar")
+		tab := h.b.newTab("https://example.test/")
+		p, ok := tab.page.(*remotePage)
+		if !ok || !p.isCrashed() || p.current() != nil {
+			t.Errorf("unavailable sandbox started a web page: %T (failed=%v, process=%v)", tab.page, ok && p.isCrashed(), ok && p.current() != nil)
 		}
-		b.hideSessionBar()
-		b.noteTabInProcess() // once per window
-		if b.sbar != nil {
-			t.Error("the warning came back")
+		p.Reload()
+		if p.current() != nil {
+			t.Error("reload started a process without a sandbox")
+		}
+		h.b.navigateInput(tab, "about:settings")
+		if _, ok := tab.page.(*remotePage); ok {
+			t.Error("settings did not open from the failed tab")
 		}
 	})
 }
