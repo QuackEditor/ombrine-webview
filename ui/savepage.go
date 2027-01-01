@@ -152,9 +152,9 @@ func (b *Browser) writeSavedPageFor(t *tab, page savePageBackend, format engine.
 	defer cancel()
 	folder := pagesave.FolderName(filepath.Base(path))
 	sp, err := page.SavePage(ctx, engine.SaveOptions{Format: format, Folder: folder})
-	n := 0
+	var written []string
 	if err == nil {
-		n, err = writeSavedFiles(path, folder, sp)
+		written, err = writeSavedFiles(path, folder, sp)
 	}
 	b.postUser(func() {
 		if err != nil {
@@ -163,11 +163,10 @@ func (b *Browser) writeSavedPageFor(t *tab, page savePageBackend, format engine.
 		}
 		motwSrc := b.savedMOTWSrc(t, src)
 		markSavedFromWeb(path, motwSrc)
-		if format == engine.SaveComplete && n > 0 {
-			dir := filepath.Join(filepath.Dir(path), folder)
-			for _, f := range sp.Files {
-				markSavedFromWeb(filepath.Join(dir, f.Name), motwSrc)
-			}
+		// Only the resources that were written (writeSavedFiles checked
+		// their names and refused links): the names come from the page.
+		for _, f := range written {
+			markSavedFromWeb(f, motwSrc)
 		}
 		if printSaved != nil {
 			printSaved(b, t, path, int64(len(sp.Data)))
@@ -182,42 +181,44 @@ func (b *Browser) writeSavedPageFor(t *tab, page savePageBackend, format engine.
 }
 
 // writeSavedFiles writes the saved page to path and, for "complete", its
-// resources into folder next to it. It returns the resource count.
-func writeSavedFiles(path, folder string, sp *engine.SavedPage) (int, error) {
+// resources into folder next to it. It returns the paths of the resources
+// it wrote (their names come from the page: only plain names, never
+// through a link), for the caller to mark.
+func writeSavedFiles(path, folder string, sp *engine.SavedPage) ([]string, error) {
 	if !filepath.IsAbs(path) {
-		return 0, errors.New("not an absolute path")
+		return nil, errors.New("not an absolute path")
 	}
 	if err := writePrintFile(path, sp.Data); err != nil { // printsave.go
-		return 0, err
+		return nil, err
 	}
 	if len(sp.Files) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	if folder != filepath.Base(folder) || folder == "." || folder == ".." {
-		return 0, errors.New("bad folder name")
+		return nil, errors.New("bad folder name")
 	}
 	dir := filepath.Join(filepath.Dir(path), folder)
 	if fi, err := os.Lstat(dir); err == nil && !fi.IsDir() {
-		return 0, errors.New(i18n.T("savepage.not_folder_exists", "{path} exists and is not a folder", "path", dir))
+		return nil, errors.New(i18n.T("savepage.not_folder_exists", "{path} exists and is not a folder", "path", dir))
 	}
 	if err := os.Mkdir(dir, 0o755); err != nil && !os.IsExist(err) {
-		return 0, err
+		return nil, err
 	}
 	fi, err := os.Lstat(dir)
 	if err != nil || !fi.IsDir() {
-		return 0, errors.New(i18n.T("savepage.not_folder", "{path} is not a folder", "path", dir))
+		return nil, errors.New(i18n.T("savepage.not_folder", "{path} is not a folder", "path", dir))
 	}
 	// files are written through an os.Root of the folder, so a link
 	// swapped in later can neither redirect the folder nor a file in it
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer root.Close()
 	if rfi, err := root.Stat("."); err != nil || !os.SameFile(fi, rfi) {
-		return 0, errors.New(i18n.T("savepage.changed", "{path} changed while saving", "path", dir))
+		return nil, errors.New(i18n.T("savepage.changed", "{path} changed while saving", "path", dir))
 	}
-	n := 0
+	var written []string
 	for _, f := range sp.Files {
 		// names come from pagesave.Namer; check anyway: never outside dir
 		if f.Name == "" || f.Name != filepath.Base(f.Name) || strings.ContainsAny(f.Name, `/\:`) || strings.HasPrefix(f.Name, ".") {
@@ -227,11 +228,11 @@ func writeSavedFiles(path, folder string, sp *engine.SavedPage) (int, error) {
 			continue // never write through a link (or to a device) planted in the folder
 		}
 		if err := writeRootFile(root, f.Name, f.Data); err != nil {
-			return n, err
+			return written, err
 		}
-		n++
+		written = append(written, filepath.Join(dir, f.Name))
 	}
-	return n, nil
+	return written, nil
 }
 
 // writeRootFile writes data to name in root (replacing a regular file),
