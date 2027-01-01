@@ -96,7 +96,7 @@ func (t *Tab) filterRestore(rs proto.Restore) (entries []proto.RestoreEntry, cur
 		if i <= rs.Current {
 			cur = len(entries) // the current entry, or the nearest kept before it
 		}
-		entries = append(entries, proto.RestoreEntry{URL: u.String(), Title: e.Title})
+		entries = append(entries, proto.RestoreEntry{URL: u.String(), Title: e.Title, Post: e.Post})
 	}
 	if cur < 0 {
 		cur = 0

@@ -18,6 +18,7 @@ type Restore struct {
 // RestoreEntry is one history entry.
 type RestoreEntry struct {
 	URL, Title string
+	Post       bool // the entry's document is the result of a POST
 }
 
 // limits of a restore: as the engine's history (nav.go maxHistEntries)
@@ -43,6 +44,7 @@ func (r Restore) Encode() []byte {
 		for _, e := range es {
 			w.Str(e.URL)
 			w.Str(clip(e.Title, maxRestoreTitle))
+			w.Bool(e.Post)
 		}
 		w.U32(uint32(cur))
 		w.U64(r.Token)
@@ -72,7 +74,7 @@ func DecodeRestore(b []byte) (Restore, error) {
 	}
 	r := Restore{Entries: make([]RestoreEntry, 0, n)}
 	for range n {
-		r.Entries = append(r.Entries, RestoreEntry{URL: rd.Str(maxURL), Title: rd.Str(maxRestoreTitle)})
+		r.Entries = append(r.Entries, RestoreEntry{URL: rd.Str(maxURL), Title: rd.Str(maxRestoreTitle), Post: rd.Bool()})
 	}
 	r.Current = int(rd.U32())
 	r.Token = rd.U64()

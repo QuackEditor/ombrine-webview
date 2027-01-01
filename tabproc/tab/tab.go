@@ -259,7 +259,7 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		p.SessionHistory(func(es []engine.SessionEntry, cur int) {
 			rs := proto.Restore{Current: cur}
 			for _, e := range es {
-				rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title})
+				rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title, Post: e.Post})
 			}
 			if b := rs.Encode(); b != nil {
 				r.Reply(proto.KSessionHistory, b)

@@ -230,7 +230,7 @@ func (p *remotePage) start() error {
 		OnSessionHistory: func(es []proto.RestoreEntry, cur int) {
 			entries := make([]engine.SessionEntry, len(es))
 			for i, e := range es {
-				entries[i] = engine.SessionEntry{URL: e.URL, Title: e.Title}
+				entries[i] = engine.SessionEntry{URL: e.URL, Title: e.Title, Post: e.Post}
 			}
 			p.mu.Lock()
 			p.hist, p.histCur = entries, cur
