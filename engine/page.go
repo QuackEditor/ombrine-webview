@@ -70,7 +70,7 @@ type Config struct {
 	// the user just filled in document client (afPresave's counterpart
 	// where the page holds no Vault). The browser decides whether to keep it.
 	OnRemotePasswordPresave func(client uint64, offer PasswordOffer)
-	PasskeyProxy          func(client uint64) webapi.PasskeyHost
+	PasskeyProxy            func(client uint64) webapi.PasskeyHost
 
 	AppCatalog *appcatalog.Source
 	// OpenAppEditor opens the AI tab from a confirmed library action. Empty ID creates an app.

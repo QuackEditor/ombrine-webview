@@ -129,7 +129,7 @@ func (t *Tab) SavePage(ctx context.Context, opts engine.SaveOptions) (*engine.Sa
 	}
 	defer body.Close()
 	var meta struct {
-		Title, URL string
+		Title, URL     string
 		Saved, Skipped int
 		// Sizes are decoded as 64-bit and checked before any use as int,
 		// so a total cannot wrap on a 32-bit build.
