@@ -282,6 +282,8 @@ type NetRequest struct {
 	// over https (CSP upgrade-insecure-requests). It can only make the
 	// request more secure.
 	UpgradeInsecure bool
+	// Reload only affects cache and history for the client's own top URL.
+	Reload bool
 	// Upload names a body the tab sent ahead in pieces (too large for one
 	// message: tabproc/host upload.go), which the host puts in Body.
 	Upload uint64
@@ -469,6 +471,11 @@ type navGrant struct {
 }
 
 func (n *Net) IssueNavToken(u *url.URL) uint64 { return n.issue(u, navGrant{}) }
+
+// IssueRestoreToken loads a browser-restored entry without adding a visit.
+func (n *Net) IssueRestoreToken(u *url.URL) uint64 {
+	return n.issue(u, navGrant{history: true})
+}
 
 // IssueViewSourceToken is IssueNavToken for view-source: of u: the
 // document is recorded opaque (it shows u's source, runs nothing of it).
@@ -768,6 +775,10 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 		if d.Origin == "" {
 			q.Initiator = &url.URL{Scheme: "about", Opaque: "blank"}
 			q.NoReferrer = true
+		}
+		if r.Reload && d.Parent == 0 && d.URL != nil && withoutFragment(u) == withoutFragment(d.URL) {
+			q.Cache = netload.CacheNoCache
+			grant.history = true
 		}
 		if (r.Method == "" || strings.EqualFold(r.Method, "GET")) && len(r.Body) == 0 && n.historyStep(u) {
 			q.Initiator, q.Referrer, q.NoReferrer = nil, nil, true // the user's history step

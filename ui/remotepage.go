@@ -780,7 +780,9 @@ func (p *remotePage) pendingAddressLocked(fallback, raw string) {
 	}
 }
 
-func (p *remotePage) NavigateRestore(rawURL string, _, _ float64) { p.Navigate(rawURL) }
+func (p *remotePage) NavigateRestore(rawURL string, scrollX, scrollY float64) {
+	p.RestoreHistoryAt([]engine.SessionEntry{{URL: rawURL}}, 0, scrollX, scrollY)
+}
 
 // RestoreHistoryAt restores a session history (session restore,
 // reopening a closed tab): in the tab process when the current entry is

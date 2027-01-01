@@ -50,7 +50,7 @@ func (t *Tab) recordVisit(id broker.DocID, requested, final *url.URL) {
 
 // historyTitle records the title of the visited document (KState).
 func (t *Tab) historyTitle(st proto.State) {
-	if t.o.Profile == nil || st.Title == "" {
+	if t.o.Profile == nil || st.Title == "" || t.net.LastFailure().Req != nil {
 		return
 	}
 	t.histMu.Lock()

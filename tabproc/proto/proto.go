@@ -790,6 +790,7 @@ func EncodeRequest(q broker.NetRequest) []byte {
 		w.U8(0)
 	}
 	w.U64(q.Upload)
+	w.Bool(q.Reload)
 	return w.Out()
 }
 
@@ -822,6 +823,7 @@ func DecodeRequest(b []byte) (broker.NetRequest, error) {
 		return broker.NetRequest{}, ErrBad
 	}
 	q.Upload = r.U64()
+	q.Reload = r.Bool()
 	if r.Done() != nil || q.Upload != 0 && len(q.Body) != 0 {
 		return broker.NetRequest{}, ErrBad
 	}

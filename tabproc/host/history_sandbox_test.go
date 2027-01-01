@@ -25,6 +25,10 @@ func TestTabHistory(t *testing.T) {
 		case "/old":
 			http.Redirect(w, r, "/new", http.StatusFound)
 			return
+		case "/restore":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<title>Restored page</title>`))
+			return
 		case "/new":
 			w.Header().Set("Content-Type", "text/html")
 			w.Write([]byte(`<title>New page</title>hello`))
@@ -73,5 +77,12 @@ func TestTabHistory(t *testing.T) {
 	w.until(t, "reloaded", func(s proto.State, _ *image.RGBA) bool { return s.Title == "New page" && !s.Loading })
 	if got := len(prof.History().Visits()); got != n {
 		t.Fatalf("reload added visits: %d -> %d", n, got)
+	}
+	if err := tab.RestoreHistory([]proto.RestoreEntry{{URL: srv.URL + "/restore"}}, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "restored", func(s proto.State, _ *image.RGBA) bool { return s.Title == "Restored page" })
+	if got := len(prof.History().Visits()); got != n {
+		t.Fatalf("restore added visits: %d -> %d", n, got)
 	}
 }

@@ -42,7 +42,7 @@ func (t *Tab) RestoreHistory(entries []proto.RestoreEntry, current int, scrollX,
 		us = append(us, u)
 	}
 	cu, _ := netload.ParseURL(es[cur].URL)
-	tok := t.net.IssueNavToken(cu)
+	tok := t.net.IssueRestoreToken(cu)
 	if tok == 0 {
 		return broker.ErrDenied
 	}
