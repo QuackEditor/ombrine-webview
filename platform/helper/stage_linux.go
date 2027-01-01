@@ -137,6 +137,17 @@ func stage1(f Flags, spec RoleSpec) {
 		sendReady(nil, Ready{Err: "helper stage 1: " + what + ": " + err.Error(), Timing: t})
 		os.Exit(3)
 	}
+	// failConfine: the system refused the sandbox itself (ErrConfine):
+	// a mount in the new user namespace or a Landlock call was denied
+	// or is missing. Other errors (a missing path) stay plain failures.
+	failConfine := func(what string, err error) {
+		if !errors.Is(err, syscall.EPERM) && !errors.Is(err, syscall.EACCES) &&
+			!errors.Is(err, syscall.ENOSYS) && !errors.Is(err, syscall.EOPNOTSUPP) {
+			fail(what, err)
+		}
+		sendReady(nil, Ready{Err: "helper stage 1: " + what + ": " + err.Error(), Timing: t, Confine: true})
+		os.Exit(3)
+	}
 	setPdeathsig()
 	seccompOnly := f.Mode == ModeSeccompOnly
 	closeExtra := closeExtraFDs
@@ -161,13 +172,13 @@ func stage1(f Flags, spec RoleSpec) {
 	var status []string
 	if f.Mode == ModeFull {
 		if err := buildRoot(pol); err != nil {
-			fail("build root", err)
+			failConfine("build root", err)
 		}
 		status = append(status, "userns", "mountns", "pidns", "netns", "ipcns", "utsns")
 		t["s1_root"] = mono() - f.T0
 	}
 	if err := noNewPrivs(); err != nil {
-		fail("no_new_privs", err)
+		failConfine("no_new_privs", err)
 	}
 	if seccompOnly {
 		// No Landlock or capabilities to drop (an app has none); the
@@ -176,11 +187,11 @@ func stage1(f Flags, spec RoleSpec) {
 	} else {
 		abi, err := applyLandlock(pol, exe, f.Mode)
 		if err != nil {
-			fail("landlock", err)
+			failConfine("landlock", err)
 		}
 		t["s1_landlock"] = mono() - f.T0
 		if err := dropCaps(f.Mode); err != nil {
-			fail("drop capabilities", err)
+			failConfine("drop capabilities", err)
 		}
 		status = append(status, "landlock"+strconv.Itoa(abi), "nnp", "nocaps")
 	}

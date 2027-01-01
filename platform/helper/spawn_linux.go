@@ -238,6 +238,11 @@ func Spawn(o SpawnOptions) (*Process, error) {
 	if err != nil {
 		conn.Close()
 		syscall.Munmap(shm)
+		if o.Mode == ModeFull && (errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES)) {
+			// clone(CLONE_NEWUSER) refused: an AppArmor profile without
+			// a userns rule, or a policy the sysctl checks cannot see.
+			return nil, fmt.Errorf("helper: start: %w: %w", ErrConfine, err)
+		}
 		return nil, fmt.Errorf("helper: start: %w", err)
 	}
 	hp := &Process{Pid: p.Pid, Conn: conn, Shm: shm, proc: p, exited: make(chan struct{})}
@@ -277,6 +282,9 @@ func (p *Process) WaitReady(timeout time.Duration, payload any) (Ready, error) {
 		e := r.Err
 		if len(e) > 300 {
 			e = e[:300]
+		}
+		if r.Confine {
+			return r, fmt.Errorf("%w: %w: %s", ErrStartup, ErrConfine, e)
 		}
 		return r, fmt.Errorf("%w: %s", ErrStartup, e)
 	}

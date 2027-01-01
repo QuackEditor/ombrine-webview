@@ -121,9 +121,33 @@ func UsernsAvailable() (bool, string) {
 		return false, "user namespaces disabled (user.max_user_namespaces=0)"
 	}
 	if v, ok := read("/proc/sys/kernel/apparmor_restrict_unprivileged_userns"); ok && v != 0 {
-		return false, "unprivileged user namespaces restricted by AppArmor"
+		// Ubuntu 23.10 and later: only processes whose AppArmor profile
+		// has a userns rule may use them (the .deb installs one for
+		// /usr/bin/ombrine, debian/apparmor). Unconfined processes get a
+		// namespace without capabilities, so the helper cannot mount.
+		if label := appArmorLabel(); label == "" || label == "unconfined" {
+			return false, "unprivileged user namespaces restricted by AppArmor (no AppArmor profile for this executable)"
+		}
+		// Confined: the profile decides; the helper's start-up tells.
 	}
 	return true, ""
+}
+
+// appArmorLabel returns the process's AppArmor label ("unconfined",
+// "ombrine (unconfined)" gives "ombrine"), or "" if it cannot be read.
+func appArmorLabel() string {
+	for _, p := range []string{"/proc/self/attr/apparmor/current", "/proc/self/attr/current"} {
+		b, err := os.ReadFile(p)
+		if err != nil || len(b) > 4096 {
+			continue
+		}
+		s := strings.TrimRight(string(b), "\x00\n")
+		if i := strings.LastIndex(s, " ("); i > 0 && strings.HasSuffix(s, ")") {
+			s = s[:i] // the mode: (enforce), (complain), (unconfined)
+		}
+		return strings.TrimSpace(s)
+	}
+	return ""
 }
 
 // ---------------------------------------------------------------------------

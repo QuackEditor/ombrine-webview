@@ -143,7 +143,22 @@ var (
 	ErrCapUnsupported = errors.New("sandbox: capability not supported on this system")
 	// ErrWeak: the sandbox available here is weaker than required.
 	ErrWeak = errors.New("sandbox: only a weaker sandbox is available")
+	// ErrConfine wraps a Launch failure where the system refused the
+	// sandbox itself (see Unavailable).
+	ErrConfine = helper.ErrConfine
+	// ErrUnavailable: no sandbox of any accepted level on this system.
+	ErrUnavailable = errors.New("sandbox: unavailable")
 )
+
+// Unavailable reports whether err (from Available or Launch) means this
+// system cannot give the sandbox at all, for every process asking the
+// same level: no backend, a weaker sandbox than required, or the system
+// refusing it at start (ErrConfine). Other Launch errors (a role's
+// start-up, a crash, a timeout) may not recur.
+func Unavailable(err error) bool {
+	return errors.Is(err, ErrUnsupported) || errors.Is(err, ErrWeak) ||
+		errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConfine)
+}
 
 // MsgConn carries whole messages between the browser and a sandboxed
 // process: SOCK_SEQPACKET on Linux, a stream with a 4-byte little-endian
@@ -313,7 +328,7 @@ func Available(caps Cap, require Level) (Strength, error) {
 		return Strength{}, ErrWeak
 	}
 	if _, why := helper.Available(true); why != "" {
-		return Strength{}, fmt.Errorf("sandbox: unavailable: %s", why)
+		return Strength{}, fmt.Errorf("%w: %s", ErrUnavailable, why)
 	}
 	return Strength{Level: Reduced}, nil
 }
