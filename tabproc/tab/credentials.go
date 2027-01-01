@@ -129,6 +129,12 @@ func (t *tab) passwordOffer(client uint64, o engine.PasswordOffer) {
 	t.mux.Notify(proto.KCredentials, proto.EncodeCredentials(proto.Credentials{Op: "offer", Doc: client, Offer: o}))
 }
 
+// passwordPresave asks the browser to keep a generated password the user
+// filled (the browser holds the vault; it keeps only one it generated).
+func (t *tab) passwordPresave(client uint64, o engine.PasswordOffer) {
+	t.mux.Notify(proto.KCredentials, proto.EncodeCredentials(proto.Credentials{Op: "presave", Doc: client, Offer: o}))
+}
+
 type conditionalCredential struct {
 	mu       sync.Mutex
 	canceled bool

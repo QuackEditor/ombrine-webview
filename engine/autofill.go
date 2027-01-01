@@ -1553,7 +1553,14 @@ func (ds *docState) afFillGenerated(m *afMenu, pw string) {
 	// offers "Update password?" instead (Chromium presaves under an empty
 	// user name then; the vault keys logins by user name, so nothing is
 	// presaved here).
-	if ds.p.afSaveEnabled() && !ds.p.cfg.Vault.IsNever(m.origin) && !afHasLogin(ds.p.cfg.Vault, m.origin, user) {
+	switch {
+	case ds.p.cfg.Vault == nil:
+		// An isolated tab holds no vault: the browser keeps the presave
+		// and decides, as it does for the generator.
+		if ds.p.cfg.OnRemotePasswordPresave != nil {
+			ds.p.cfg.OnRemotePasswordPresave(ds.client, PasswordOffer{Username: user, Password: pw, Generated: true})
+		}
+	case ds.p.afSaveEnabled() && !ds.p.cfg.Vault.IsNever(m.origin) && !afHasLogin(ds.p.cfg.Vault, m.origin, user):
 		ds.p.afPresave(m.origin, user, pw)
 	}
 }

@@ -21,6 +21,15 @@ type credentialState struct {
 	recent      []time.Time
 	stateAt     time.Time
 	candidateAt time.Time
+	// generated is the last password the browser generated and the user
+	// accepted, for the document it was generated for.
+	generated generatedPassword
+}
+
+type generatedPassword struct {
+	doc      uint64
+	password string
+	at       time.Time
 }
 
 func (t *Tab) credentialDoc(id uint64) (broker.Doc, bool) {
@@ -82,6 +91,10 @@ func (t *Tab) credentialsMessage(m wire.Msg, r wire.Responder) {
 		t.credentials.offer = &q
 		t.credentials.candidateAt = time.Now()
 		t.credentials.mu.Unlock()
+		return
+	}
+	if q.Op == "presave" {
+		t.presavePassword(m, d, cfg, q)
 		return
 	}
 	if q.Op != "choose" && q.Op != "passkey" {
@@ -220,6 +233,9 @@ func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Confi
 		}
 		a := ask(engine.PasskeyRequest{Kind: engine.PasskeyPrimary, Title: "Use a strong password", OKLabel: "Use password", Accounts: []engine.PasskeyAccount{{ID: "generate", Name: "Use a strong password", Detail: pw}}})
 		if a.OK && a.Account == "generate" && ctx.Err() == nil {
+			t.credentials.mu.Lock()
+			t.credentials.generated = generatedPassword{doc: uint64(d.ID), password: pw, at: time.Now()}
+			t.credentials.mu.Unlock()
 			return proto.CredentialResult{Generated: pw}
 		}
 		return proto.CredentialResult{}
@@ -303,6 +319,42 @@ func (t *Tab) chooseAddress(ctx context.Context, cfg engine.Config, ask func(eng
 	}
 	cfg.Vault.MarkAddressUsed(a.ID)
 	return proto.CredentialResult{Address: clipFillAddress(a)}
+}
+
+// presaveGenerated is how long after the user accepted a generated
+// password its presave may follow (the page fills the form first).
+const presaveGenerated = 10 * time.Minute
+
+// presavePassword handles the tab's "presave" notify: keep a generated
+// password the user filled, as the engine's afPresave does, so a failed or
+// abandoned sign-up cannot lose it. Only the password the browser generated
+// for this document, which the user accepted: the tab cannot store a login
+// of its own choosing this way. It adds a login only; one with the same user
+// name is kept and the submission offers the update.
+func (t *Tab) presavePassword(m wire.Msg, d broker.Doc, cfg engine.Config, q proto.Credentials) {
+	if m.ID != 0 || cfg.Vault == nil || cfg.OnPasswordOffer == nil || cfg.Profile != nil && !cfg.Profile.Prefs().Get().OfferSavePasswords {
+		return
+	}
+	if len(q.Offer.Username) > vault.MaxUsernameLen || len(q.Offer.Password) > vault.MaxPasswordLen || q.Offer.Password == "" {
+		return
+	}
+	t.credentials.mu.Lock()
+	g := t.credentials.generated
+	t.credentials.mu.Unlock()
+	if g.doc != uint64(d.ID) || g.password == "" || g.password != q.Offer.Password || time.Since(g.at) > presaveGenerated {
+		return
+	}
+	if st, _ := cfg.Vault.State(); st == vault.StateDisabled || st == vault.StateBroken || cfg.Vault.IsNever(d.Origin) {
+		return
+	}
+	for _, l := range cfg.Vault.Matches(d.Origin) {
+		if l.Kind == vault.MatchExact && l.Username == q.Offer.Username {
+			return
+		}
+	}
+	// The vault may have to ask the OS keyring, which can prompt: off the
+	// mux worker, as the engine takes it off the page loop.
+	go cfg.Vault.SaveLogin(d.Origin, q.Offer.Username, q.Offer.Password, true)
 }
 
 func clipFillAddress(a vault.Address) *proto.FillAddress {

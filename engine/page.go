@@ -66,6 +66,10 @@ type Config struct {
 	RemotePasswords       bool
 	OnPasswordChoose      func(client, request uint64, hint RemoteFillHint)
 	OnRemotePasswordOffer func(client uint64, offer PasswordOffer)
+	// OnRemotePasswordPresave asks for the presave of a generated password
+	// the user just filled in document client (afPresave's counterpart
+	// where the page holds no Vault). The browser decides whether to keep it.
+	OnRemotePasswordPresave func(client uint64, offer PasswordOffer)
 	PasskeyProxy          func(client uint64) webapi.PasskeyHost
 
 	AppCatalog *appcatalog.Source

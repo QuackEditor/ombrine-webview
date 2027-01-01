@@ -208,6 +208,37 @@ func TestChooseGeneratedPasswordRefused(t *testing.T) {
 	}
 }
 
+// TestPresaveGeneratedPassword: the browser keeps the generated password
+// the user accepted for the document (as a login for the tab's user name),
+// and nothing else the tab asks it to presave.
+func TestPresaveGeneratedPassword(t *testing.T) {
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	cfg := engine.Config{Vault: v, OnPasswordOffer: func(engine.PasswordOffer) {}}
+	tab := &Tab{o: Options{Credentials: cfg}}
+	const pw = "generated-by-the-browser-1A!"
+	tab.credentials.generated = generatedPassword{doc: 7, password: pw, at: time.Now()}
+	d := broker.Doc{ID: 7, Origin: "https://example.test"}
+	tab.presavePassword(wire.Msg{}, d, cfg, proto.Credentials{Op: "presave", Offer: engine.PasswordOffer{Username: "mallory", Password: "the tab chose this"}})
+	tab.presavePassword(wire.Msg{}, broker.Doc{ID: 8, Origin: "https://other.test"}, cfg, proto.Credentials{Op: "presave", Offer: engine.PasswordOffer{Username: "mallory", Password: pw}})
+	tab.presavePassword(wire.Msg{ID: 1}, d, cfg, proto.Credentials{Op: "presave", Offer: engine.PasswordOffer{Username: "mallory", Password: pw}})
+	tab.presavePassword(wire.Msg{}, d, cfg, proto.Credentials{Op: "presave", Offer: engine.PasswordOffer{Username: "alice", Password: pw}})
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var names []string
+		for _, l := range v.Matches("https://example.test") {
+			names = append(names, l.Username)
+		}
+		if len(names) == 1 && names[0] == "alice" {
+			break
+		}
+		if time.Now().After(deadline) || len(names) > 1 {
+			t.Fatalf("presaved %q, want only alice", names)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestTabCredentialsGenerateAndAddress(t *testing.T) {
 	skipUnavailable(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

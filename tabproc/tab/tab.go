@@ -505,7 +505,7 @@ func (t *tab) start(in proto.Init) error {
 		OnSelectSheet:    t.selectSheetFn(in.Sheets), // sheet.go
 		OnPickerSheet:    t.pickerSheetFn(in.Sheets),
 		BlobURLs:         t.blobFor, BlobDocument: t.blobDocument, LocalDocumentClient: t.localDocumentClient,
-		RemotePasswords: true, OnPasswordChoose: t.passwordChoose, OnRemotePasswordOffer: t.passwordOffer, OnPasswordState: t.passwordState, PasskeyProxy: t.credentialFor,
+		RemotePasswords: true, OnPasswordChoose: t.passwordChoose, OnRemotePasswordOffer: t.passwordOffer, OnRemotePasswordPresave: t.passwordPresave, OnPasswordState: t.passwordState, PasskeyProxy: t.credentialFor,
 		OnTouchSelection: t.touchSelection, // menu.go
 		OnPrint: func() {
 			t.mux.Notify(proto.KPrint, nil)
