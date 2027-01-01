@@ -124,6 +124,7 @@ const (
 	KInspectDOM // call: bounded read-only DOM snapshot, selector or context menu ref
 	KMarkDOM    // notify: highlight or clear a DOM node
 	KBenchEval  // call (parent to tab): a benchmark script, answered with its result; only in a tab started with Init.Bench (bench.go)
+	KBenchLoop  // call (parent to tab): the page loop's thread ID in the tab's namespace (u32); only with Init.Bench
 )
 
 // Command ops (KCommand).

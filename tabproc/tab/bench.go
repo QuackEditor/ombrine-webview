@@ -4,9 +4,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"browser/engine"
@@ -29,8 +31,9 @@ import (
 const benchEvalLimit = 60 * time.Second
 
 type benchEval struct {
-	token string
-	busy  chan struct{} // one evaluation at a time
+	loopTID atomic.Int32 // the page loop's thread, once it runs (LoopStart)
+	token   string
+	busy    chan struct{} // one evaluation at a time
 
 	mu      sync.Mutex
 	seq     int
@@ -123,4 +126,30 @@ func (t *tab) benchMessage(m wire.Msg, r wire.Responder) {
 		}
 		r.Reply(proto.KBenchEval, []byte(s))
 	}()
+}
+
+// benchTracer is a benchmark tab's engine.Config.Tracer: it keeps the page
+// loop on one thread and records it, so the benchmark reads that thread's
+// CPU time as perfbench's in-process driver does (its "main CPU").
+type benchTracer struct{ b *benchEval }
+
+func (t benchTracer) LoopStart() {
+	runtime.LockOSThread()
+	t.b.loopTID.Store(int32(gettid()))
+}
+func (benchTracer) Begin(string) {}
+func (benchTracer) End(string)   {}
+
+// benchLoopMessage answers KBenchLoop: the loop thread's ID (0 before it runs).
+func (t *tab) benchLoopMessage(r wire.Responder) {
+	t.mu.Lock()
+	b := t.bench
+	t.mu.Unlock()
+	if b == nil {
+		r.Error("not a benchmark tab")
+		return
+	}
+	var w wire.Writer
+	w.U32(uint32(b.loopTID.Load()))
+	r.Reply(proto.KBenchLoop, w.Out())
 }

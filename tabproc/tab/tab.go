@@ -138,6 +138,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.miscMessage(m, r)
 	case proto.KBenchEval:
 		t.benchMessage(m, r) // bench.go
+	case proto.KBenchLoop:
+		t.benchLoopMessage(r)
 	case proto.KAccessibility, proto.KAccessibilityAction:
 		t.accessibility(m)
 	case proto.KLifecycle, proto.KConfirmClose, proto.KStopScript, proto.KStopOOM, proto.KDiscard:
@@ -473,12 +475,14 @@ func (t *tab) start(in proto.Init) error {
 	}
 	onConsole := func(string, string) {}
 	var scriptLimit time.Duration
+	var tracer engine.Tracer
 	if in.Bench { // bench.go: cmd/perfbench only
 		t.bench = newBenchEval()
 		onConsole = t.bench.console
 		scriptLimit = 15 * time.Minute // as perfbench's in-process driver
+		tracer = benchTracer{t.bench}
 	}
-	t.page = engine.NewPage(engine.Config{ScriptTimeLimit: scriptLimit, NoSmoothScroll: in.Bench, RTCEnvironment: t.rtcEnvironment, RemoteHardwarePolicy: t.hardwarePolicy, RemoteBucket: t.storageBucket, LocalStorage: t.localStorage, SessionStorage: t.sessionStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
+	t.page = engine.NewPage(engine.Config{Tracer: tracer, ScriptTimeLimit: scriptLimit, NoSmoothScroll: in.Bench, RTCEnvironment: t.rtcEnvironment, RemoteHardwarePolicy: t.hardwarePolicy, RemoteBucket: t.storageBucket, LocalStorage: t.localStorage, SessionStorage: t.sessionStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
 		Width: in.W, Height: in.H, DPR: in.DPR, UserAgent: in.UserAgent,
 		Spell: remoteSpell{t}, Screen: t.screenInfo, OnExternalDrop: t.dropFiles,
 		PrefersDark: in.Display.PrefersDark, ForcedDark: in.Display.ForcedDark, MediaPrefs: mediaPrefs(in.Display), // display.go

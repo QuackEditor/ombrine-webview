@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -46,9 +47,15 @@ func TestBenchEvalOnlyInBenchTabs(t *testing.T) {
 			if _, err := tab.mux.Call(ctx, proto.KBenchEval, []byte("window.answer")); err == nil || !strings.Contains(err.Error(), "not a benchmark tab") {
 				t.Fatalf("tab answered a benchmark script: %v", err)
 			}
+			if _, err := tab.mux.Call(ctx, proto.KBenchLoop, nil); err == nil {
+				t.Fatal("tab answered a benchmark loop query")
+			}
 		} else {
 			if err != nil || string(v) != "42" {
 				t.Fatalf("bench eval: %s %v", v, err)
+			}
+			if tid, err := tab.BenchLoopThread(ctx); err != nil || tid <= 0 && runtime.GOOS == "linux" {
+				t.Fatalf("loop thread: %d %v", tid, err)
 			}
 			if _, err := tab.BenchEval(ctx, "Promise.reject(new Error('no'))"); err == nil || !strings.Contains(err.Error(), "no") {
 				t.Fatalf("rejection: %v", err)

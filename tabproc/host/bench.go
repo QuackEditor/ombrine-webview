@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"browser/tabproc/proto"
+	"browser/tabproc/wire"
 )
 
 // BenchEval evaluates a JavaScript expression in a benchmark tab
@@ -34,4 +35,23 @@ func (t *Tab) BenchEval(ctx context.Context, expr string) (json.RawMessage, erro
 		return nil, errors.New("host: malformed benchmark answer")
 	}
 	return json.RawMessage(rest), nil
+}
+
+// BenchLoopThread returns the benchmark tab's page-loop thread ID in the
+// tab's own PID namespace (0 until the loop runs). The tab's word: the
+// benchmark maps it to a host thread of this tab's process only.
+func (t *Tab) BenchLoopThread(ctx context.Context) (int, error) {
+	if !t.o.Bench {
+		return 0, errors.New("host: not a benchmark tab")
+	}
+	m, err := t.mux.Call(ctx, proto.KBenchLoop, nil)
+	if err != nil {
+		return 0, err
+	}
+	r := wire.NewReader(m.Payload)
+	tid := r.U32()
+	if r.Done() != nil || tid > 1<<22 {
+		return 0, errors.New("host: malformed benchmark answer")
+	}
+	return int(tid), nil
 }
