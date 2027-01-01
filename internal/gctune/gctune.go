@@ -35,6 +35,13 @@
 //     the old 128 MB cap made the boost nearly inert; 400% / 512 MB
 //     measured -42% GC CPU on amazon-search for +21% peak RSS, with
 //     main-thread CPU and latency unchanged;
+//   - a pressure boost: the same raised goal (BoostPercent, at most
+//     BoostMax over the normal goal) when the collector uses more than
+//     GCPressure (default 10%) of GC and user CPU time since the last
+//     pressure decision. The boost ends when its share falls below
+//     half that threshold. Sustained allocation can cost significant
+//     GC CPU after the navigation boost expires, as in the Splay and
+//     CodeLoad benchmarks (15–20% of GC and user CPU time).
 //   - release: when a boost ends, and when the process has allocated
 //     less than QuietAlloc for QuietAfter (the page went quiet, boosted
 //     or not), if the heap holds much more memory than is live, one
@@ -111,6 +118,10 @@ type Config struct {
 	// goal (default: physical memory / 16, at least 128 MB and at most
 	// 512 MB; 256 MB when unknown).
 	BoostMax int64
+	// GCPressure is the collector's share of GC and user CPU time since the
+	// previous pressure decision above which the pressure boost applies (default 0.10;
+	// negative disables it; so does a negative BoostPercent).
+	GCPressure float64
 	// QuietAfter is how long the process must allocate less than
 	// QuietAlloc for the quiet release to run (default 4 s; negative
 	// disables). QuietAlloc defaults to 16 MB.
@@ -197,6 +208,9 @@ func Start(c Config) {
 	}
 	if c.BoostMax <= 0 {
 		c.BoostMax = defaultBoostMax(physicalMemory())
+	}
+	if c.GCPressure == 0 {
+		c.GCPressure = 0.10
 	}
 	if c.MaxHeadroom == 0 {
 		c.MaxHeadroom = defaultMaxHeadroom(physicalMemory())
@@ -459,6 +473,33 @@ func armCleanup() {
 
 var liveSample = []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
 
+// cpuSamples: the collector's and the program's CPU time (pressure boost).
+var cpuSamples = []metrics.Sample{{Name: "/cpu/classes/gc/total:cpu-seconds"}, {Name: "/cpu/classes/user:cpu-seconds"}}
+
+const pressureMinInterval = 0.05 // CPU seconds between two pressure decisions
+
+var (
+	pressured          bool    // guarded by mu: the pressure boost applies
+	pressGC, pressUser float64 // guarded by mu: CPU seconds at the last pressure decision
+)
+
+// pressure is the pressure boost's state after a sample in which the
+// collector used gc and the program user CPU seconds: on above high, off
+// under high/2, else unchanged. Samples of less than min seconds decide
+// nothing (ok is false: keep accumulating).
+func pressure(on bool, gc, user, high, min float64) (next, ok bool) {
+	if gc < 0 || user < 0 || gc+user < min {
+		return on, false
+	}
+	switch share := gc / (gc + user); {
+	case share > high:
+		return true, true
+	case share < high/2:
+		return false, true
+	}
+	return on, true
+}
+
 // Boost raises the heap goal until d from now (see the package doc): the
 // engine calls it when a navigation starts and when its load event fires.
 // A boost already running longer is not shortened. It does nothing
@@ -544,8 +585,18 @@ func retune() {
 	if liveSample[0].Value.Kind() == metrics.KindUint64 {
 		live = int64(liveSample[0].Value.Uint64())
 	}
+	if cfg.GCPressure > 0 && cfg.BoostPercent > 0 {
+		metrics.Read(cpuSamples)
+		if cpuSamples[0].Value.Kind() == metrics.KindFloat64 && cpuSamples[1].Value.Kind() == metrics.KindFloat64 {
+			gc, user := cpuSamples[0].Value.Float64(), cpuSamples[1].Value.Float64()
+			if next, ok := pressure(pressured, gc-pressGC, user-pressUser, cfg.GCPressure, pressureMinInterval); ok {
+				pressured = next
+				pressGC, pressUser = gc, user
+			}
+		}
+	}
 	now := time.Now()
-	boosted := !boostUntil.IsZero() && now.Before(boostUntil)
+	boosted := !boostUntil.IsZero() && now.Before(boostUntil) || pressured
 	base := cfg.Percent
 	if !boosted && activeUntil.Load() <= now.UnixNano() {
 		base = capPercent(live, cfg.Percent, cfg.MaxHeadroom, cfg.MinPercent)
