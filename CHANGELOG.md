@@ -5,6 +5,19 @@ All notable changes to Ombrine are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Tab processes** (experimental) now start on Ubuntu 23.10 and later:
+  the `.deb` installs an AppArmor profile, like the ones Ubuntu ships
+  for Firefox and Chrome, that lets Ombrine's sandbox use user
+  namespaces. Where the system refuses them, tabs use a reduced sandbox
+  (Landlock and the system call filter, without the GPU or hardware
+  video) instead of failing to start. Where there is no sandbox at all,
+  such as a kernel without Landlock, tabs run in the browser process
+  and a bar says so. Settings shows which sandbox tabs get and why.
+
 ## [1.0.0] - 2027-01-01
 
 ### Added

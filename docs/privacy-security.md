@@ -560,12 +560,14 @@ What to expect:
   frames still share the tab's process.
 - Each tab process uses memory of its own, about 60 MB for a small
   page.
-- If a tab process can't start, the tab says so, and **Reload** tries
-  again. Ombrine never quietly runs the tab in the browser process
-  instead. On Linux, the sandbox needs unprivileged user namespaces,
-  which some distributions, such as recent Ubuntu, restrict, and
-  Landlock, which some kernels leave out (Raspberry Pi OS's, for
-  example): there, tab processes can't start.
+- On Linux the full sandbox needs user namespaces, which Ubuntu 23.10
+  and later allow only with an AppArmor profile; the `.deb` installs
+  one. Without them, tabs use a reduced sandbox without the GPU or
+  hardware video; with no sandbox at all (a kernel without Landlock),
+  tabs run in the browser process and a bar says so. See
+  [Troubleshooting](troubleshooting.md#tabs-are-not-sandboxed-on-this-system).
+- If a tab process can't start for another reason, the tab says so,
+  and **Reload** tries again.
 - If a tab process crashes, only that tab shows it: its last image,
   dimmed, with the crash message. **Reload** starts a new process.
 
