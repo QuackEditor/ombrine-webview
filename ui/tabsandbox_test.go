@@ -75,6 +75,26 @@ func TestSandboxWhyStripsPrefixes(t *testing.T) {
 	}
 }
 
+// TestReducedFallbackOnlyOnLinux: where the reduced sandbox would keep
+// the network reachable (Windows) or does not exist (macOS), a refused
+// full sandbox fails closed even if the reduced one looks available.
+func TestReducedFallbackOnlyOnLinux(t *testing.T) {
+	saved := reducedOnDesktop
+	reducedOnDesktop = func() bool { return false }
+	defer func() { reducedOnDesktop = saved }()
+	savedReduced := reducedAvailable
+	reducedAvailable = func() error { return nil }
+	defer func() { reducedAvailable = savedReduced }()
+	full := fmt.Errorf("%w: AppContainer unavailable", sandbox.ErrWeak)
+	if l, why := reducedOrNone(full); l != sandbox.None || why != "AppContainer unavailable" {
+		t.Fatalf("got %v %q, want none with the full sandbox's reason", l, why)
+	}
+	reducedOnDesktop = func() bool { return true }
+	if l, _ := reducedOrNone(full); l != sandbox.Reduced {
+		t.Fatalf("level %v on Linux, want reduced", l)
+	}
+}
+
 // TestTabSandboxRefusedPicksReduced: with the real check, a full start
 // the system refused lowers the session to the reduced sandbox (where
 // this system can run it), not to the browser process, even though the

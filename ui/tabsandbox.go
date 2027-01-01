@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -76,6 +77,9 @@ var reducedAvailable = func() error {
 // full, and the reason to show.
 func reducedOrNone(full error) (sandbox.Level, string) {
 	why := sandboxWhy(full)
+	if !reducedOnDesktop() {
+		return sandbox.None, why
+	}
 	err := reducedAvailable()
 	if err == nil {
 		return sandbox.Reduced, why
@@ -85,6 +89,13 @@ func reducedOrNone(full error) (sandbox.Level, string) {
 	}
 	return sandbox.None, why
 }
+
+// reducedOnDesktop reports whether this system has a reduced sandbox to
+// fall back to. Only Linux does: Landlock and seccomp without namespaces,
+// without network. The Windows reduced mode keeps the network reachable
+// and macOS has none, so web tabs there show a start failure when the
+// full sandbox is refused (a variable for tests).
+var reducedOnDesktop = func() bool { return runtime.GOOS == "linux" }
 
 // sandboxWhy is err's message without the sandbox package's prefixes.
 func sandboxWhy(err error) string {
