@@ -448,7 +448,7 @@ func Start(o Options) (*Tab, error) {
 			o.OnCommit()
 		}
 	}
-	t.net.OnVisit = t.recordVisit // history.go
+	t.net.OnHistoryCommit = t.recordHistoryCommit
 	t.net.Popup = broker.ParsePopupSandbox(o.Sandbox.On, o.Sandbox.Allow)
 	t.net.AcceptNavigation = t.AcceptHardwareNavigation
 	t.net.AcceptFrame = t.AcceptHardwareFrame

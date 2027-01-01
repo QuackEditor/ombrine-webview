@@ -8,22 +8,15 @@ import (
 	"browser/tabproc/proto"
 )
 
-// Browsing history for tabs in a process: the broker reports each
-// top-level visit (broker.Net.OnVisit: not source views, history steps
-// or reloads) and the browser records it in the tab's profile, as the
-// engine does in one process (engine recordVisit). The title follows the
-// tab's state for the visited URL (engine: History.SetTitle on the
-// document's title); the tab names its own document's title, as a page
-// does in one process.
-
+// A committed top-level document may update the history title for its
+// URL. Reloads and history loads can update an existing visit's title.
 type historyState struct {
 	doc   broker.DocID
-	url   string // the URL of the last recorded visit ("" none)
+	url   string // the committed history URL
 	title string // its title as recorded
 }
 
-// recordVisit adds a visit to the profile's history (broker OnVisit).
-func (t *Tab) recordVisit(id broker.DocID, requested, final *url.URL) {
+func (t *Tab) recordHistoryCommit(id broker.DocID, requested, final *url.URL, addVisit bool) {
 	if t.o.Profile == nil || t.o.Widget != "" || final == nil {
 		return
 	}
@@ -32,20 +25,22 @@ func (t *Tab) recordVisit(id broker.DocID, requested, final *url.URL) {
 	default:
 		return
 	}
-	src := ""
-	if requested != nil && (requested.Scheme == "http" || requested.Scheme == "https") {
-		f := *requested
-		f.Fragment, f.RawFragment = "", ""
-		if f.Path == "" && f.Host != "" {
-			f.Path = "/"
-		}
-		src = f.String()
-	}
 	u := final.String()
 	t.histMu.Lock()
-	t.o.Profile.History().AddRedirected(src, u, "", time.Now())
+	defer t.histMu.Unlock()
+	if addVisit {
+		src := ""
+		if requested != nil && (requested.Scheme == "http" || requested.Scheme == "https") {
+			f := *requested
+			f.Fragment, f.RawFragment = "", ""
+			if f.Path == "" && f.Host != "" {
+				f.Path = "/"
+			}
+			src = f.String()
+		}
+		t.o.Profile.History().AddRedirected(src, u, "", time.Now())
+	}
 	t.hist = historyState{doc: id, url: u}
-	t.histMu.Unlock()
 }
 
 // historyTitle records the title of the visited document (KState).

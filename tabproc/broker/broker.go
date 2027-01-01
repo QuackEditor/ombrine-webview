@@ -329,12 +329,10 @@ type Net struct {
 	// SameOrigin, and may not download or open modal dialogs unless
 	// allowed, whatever the tab claims.
 	Popup PopupSandbox
-	// OnVisit, if set, is called after a top-level document from the
-	// network commits, unless it is a source view or the user's history
-	// step or reload: requested is the URL asked for, final the one
-	// committed (after server redirects). Called in commit order under the
-	// navigation lock. The callback must not reenter Net.
-	OnVisit func(id DocID, requested, final *url.URL)
+	// OnHistoryCommit binds a top-level network document to its history
+	// URL. addVisit is false for reloads and history loads. Called in
+	// commit order under the navigation lock; the callback must not reenter Net.
+	OnHistoryCommit func(id DocID, requested, final *url.URL, addVisit bool)
 	// OnCommit, if set, is called after each new top-level document is
 	// recorded (outside the broker's locks): the browser's UI follows the
 	// committed document even if the tab reports nothing.
@@ -1158,8 +1156,8 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 				if viewSource {
 					n.sourceView = []string{withoutFragment(q.URL), withoutFragment(resp.URL)}
 				}
-				if e == nil && !viewSource && !grant.history && n.OnVisit != nil {
-					n.OnVisit(id, copyURL(q.URL), copyURL(resp.URL))
+				if e == nil && !viewSource && n.OnHistoryCommit != nil {
+					n.OnHistoryCommit(id, copyURL(q.URL), copyURL(resp.URL), !grant.history)
 				}
 			}
 			n.mu.Unlock()
