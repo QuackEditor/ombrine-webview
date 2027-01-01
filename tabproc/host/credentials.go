@@ -73,14 +73,15 @@ func (t *Tab) credentialsMessage(m wire.Msg, r wire.Responder) {
 		if t.hidden.Load() || act.IsZero() || !act.After(committed) || actDoc != d.ID {
 			return
 		}
+		// No time-based re-offer throttle: the vault's Classify refuses an
+		// identical login and an update offer must reach the UI as it does
+		// in one process; the candidate is spent by the submission either way.
 		t.credentials.mu.Lock()
-		if time.Since(t.credentials.offered) > time.Minute {
-			q.Offer.Origin = d.Origin
-			q.Offer.Update = false
-			q.Offer.OldUsername = ""
-			t.credentials.offer = &q
-			t.credentials.candidateAt = time.Now()
-		}
+		q.Offer.Origin = d.Origin
+		q.Offer.Update = false
+		q.Offer.OldUsername = ""
+		t.credentials.offer = &q
+		t.credentials.candidateAt = time.Now()
 		t.credentials.mu.Unlock()
 		return
 	}
@@ -326,7 +327,10 @@ func (t *Tab) credentialSubmission(q broker.NetRequest, d broker.Doc, ok bool, r
 	t.credentials.mu.Lock()
 	offer := t.credentials.offer
 	t.credentials.offer = nil
-	if offer == nil || time.Since(t.credentials.candidateAt) > 30*time.Second || offer.Doc != uint64(q.Client) || time.Since(t.credentials.offered) < time.Minute {
+	// No time-based re-offer throttle: the vault's Classify already
+	// refuses an identical login, and an update offer (same username,
+	// new password) must reach the UI as it does in one process.
+	if offer == nil || time.Since(t.credentials.candidateAt) > 30*time.Second || offer.Doc != uint64(q.Client) {
 		t.credentials.mu.Unlock()
 		return
 	}
