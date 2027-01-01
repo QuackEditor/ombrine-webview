@@ -309,10 +309,12 @@ func clipFillAddress(a vault.Address) *proto.FillAddress {
 // Only a browser-observed top-level form POST can turn a candidate into a
 // save prompt. The source origin comes from Docs, never from the candidate.
 // credentialSubmission offers to save a tab's candidate after the top-level
-// POST it went with, if the server accepted it (a rejected login offers
-// nothing; the candidate is spent either way).
+// form submission it went with (POST, or GET for a method=get form), if the
+// server accepted it (a rejected login offers nothing; the candidate is
+// spent either way). Script logins (fetch/XHR) are not seen as document
+// navigations and offer nothing.
 func (t *Tab) credentialSubmission(q broker.NetRequest, d broker.Doc, ok bool, resp *netload.Response) {
-	if q.Dest != netload.DestDocument || q.Method != "POST" {
+	if q.Dest != netload.DestDocument || q.Method != "POST" && q.Method != "GET" {
 		return
 	}
 	if resp == nil || resp.Status < 200 || resp.Status >= 400 {
