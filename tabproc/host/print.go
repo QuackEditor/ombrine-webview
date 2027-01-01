@@ -19,11 +19,15 @@ import (
 var errPrint = errors.New("host: print failed")
 
 // printErr maps a stream error back to its sentinel: only the message
-// crosses the wire, so engine.ErrPrintDocumentChanged is recognized by text
-// and the UI closes the preview when the page navigated mid-print.
+// crosses the wire, so the engine's two print sentinels are recognized by
+// text. The UI closes the preview when the page navigated mid-print
+// (ErrPrintDocumentChanged) and asks to check a preview that changed
+// (ErrPrintPreviewStale); any other error is shown as a print failure.
 func printErr(err error) error {
-	if err != nil && err.Error() == engine.ErrPrintDocumentChanged.Error() {
-		return engine.ErrPrintDocumentChanged
+	for _, sentinel := range []error{engine.ErrPrintDocumentChanged, engine.ErrPrintPreviewStale} {
+		if err != nil && err.Error() == sentinel.Error() {
+			return sentinel
+		}
 	}
 	return err
 }
