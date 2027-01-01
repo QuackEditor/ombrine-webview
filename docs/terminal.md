@@ -41,6 +41,8 @@ Clipboard:
 
 - **Paste:** Ctrl+Shift+V (⌘V on macOS), Shift+Insert, or middle click
   when the program has not enabled mouse reporting.
+  Paste strips terminal control characters. When the program has not
+  enabled bracketed paste, line breaks and tabs become spaces.
 - **Copy:** drag with the left mouse button to select text, then
   Ctrl+Shift+C (⌘C on macOS). Holding Shift while dragging selects text
   even when a program (like the text-mode browser) has enabled mouse

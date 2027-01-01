@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"browser/engine"
@@ -500,24 +501,45 @@ func (p *terminalPage) paste(text string) {
 	if p.term == nil || p.emu == nil || text == "" {
 		return
 	}
+	data := encodeTerminalPaste(text, p.emu.Modes().BracketedPaste)
+	if len(data) == 0 {
+		return
+	}
+	p.clearSelection()
+	p.emu.ResetView()
+	_, _ = p.term.Write(data)
+}
+
+func encodeTerminalPaste(text string, bracketed bool) []byte {
 	const maxPaste = 1 << 20
 	if len(text) > maxPaste {
 		text = text[:maxPaste]
 	}
-	p.clearSelection()
 	text = strings.ReplaceAll(text, "\r\n", "\r")
-	text = strings.ReplaceAll(text, "\n", "\r")
-	var data []byte
-	if p.emu.Modes().BracketedPaste {
-		data = make([]byte, 0, len(text)+12)
-		data = append(data, "\x1b[200~"...)
-		data = append(data, text...)
-		data = append(data, "\x1b[201~"...)
-	} else {
-		data = []byte(text)
+	// Clipboard controls must never act as terminal input, including
+	// escape sequences that can end a bracketed paste early.
+	text = strings.Map(func(r rune) rune {
+		switch r {
+		case '\r', '\n':
+			if bracketed {
+				return '\r'
+			}
+			return ' '
+		case '\t':
+			if bracketed {
+				return r
+			}
+			return ' '
+		}
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+	if text == "" || !bracketed {
+		return []byte(text)
 	}
-	p.emu.ResetView()
-	_, _ = p.term.Write(data)
+	return []byte("\x1b[200~" + text + "\x1b[201~")
 }
 
 func terminalReservedKey(e platform.KeyEvent) bool {

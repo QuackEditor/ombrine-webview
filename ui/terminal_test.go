@@ -10,6 +10,21 @@ import (
 	"browser/terminal"
 )
 
+func TestEncodeTerminalPaste(t *testing.T) {
+	const clipboard = "café\r\n\tsecond\nline\x00\x1b\x7f\u009b\x03"
+	for _, tc := range []struct {
+		bracketed bool
+		want      string
+	}{
+		{true, "\x1b[200~café\r\tsecond\rline\x1b[201~"},
+		{false, "café  second line"},
+	} {
+		if got := string(encodeTerminalPaste(clipboard, tc.bracketed)); got != tc.want {
+			t.Errorf("bracketed=%v: got %q, want %q", tc.bracketed, got, tc.want)
+		}
+	}
+}
+
 func TestEncodeTerminalModifierKeys(t *testing.T) {
 	for _, k := range []string{"Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock", "Dead", "Process", "Compose"} {
 		ev := platform.KeyEvent{Key: k, Mods: platform.ModCtrl | platform.ModAlt | platform.ModShift, Down: true}

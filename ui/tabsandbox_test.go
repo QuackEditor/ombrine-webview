@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"browser/internal/widgetid"
 	"browser/platform/sandbox"
 )
 
@@ -118,10 +119,23 @@ func TestNoSandboxFailsClosed(t *testing.T) {
 		p, ok := tab.page.(*remotePage)
 		if !ok || !p.isCrashed() || p.current() != nil {
 			t.Errorf("unavailable sandbox started a web page: %T (failed=%v, process=%v)", tab.page, ok && p.isCrashed(), ok && p.current() != nil)
+			return
 		}
 		p.Reload()
 		if p.current() != nil {
 			t.Error("reload started a process without a sandbox")
+		}
+		id := widgetid.ID("abcdefghijklmnopqrstuvwxyz")
+		p.Close()
+		tab.page = h.b.newBoundTabPage(tab, id)
+		widget, ok := tab.page.(*remotePage)
+		if !ok || widget.widget != id {
+			t.Error("unavailable sandbox lost the widget identity")
+			return
+		}
+		widget.Navigate(id.Origin() + "/")
+		if tab.page != widget || !widget.isCrashed() || widget.current() != nil {
+			t.Error("failed widget navigation replaced the page or started a process")
 		}
 		h.b.navigateInput(tab, "about:settings")
 		if _, ok := tab.page.(*remotePage); ok {

@@ -642,7 +642,7 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 			level, why := tabSandbox()
 			if level == sandbox.None {
 				dropTabSpare()
-				return b.newUnavailableTabPage(t, why)
+				return b.newUnavailableTabPage(t, id, why)
 			}
 			p, err := b.newRemoteTabPage(t, id)
 			if err == nil {
@@ -656,7 +656,7 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 			tabSandboxRefused(level, err)
 		}
 		_, why := tabSandbox()
-		return b.newUnavailableTabPage(t, why)
+		return b.newUnavailableTabPage(t, id, why)
 	}
 	if !remote {
 		dropTabSpare() // tab processes turned off
@@ -666,9 +666,9 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 
 // newUnavailableTabPage keeps web content out of the browser process when
 // tab isolation was requested but the system cannot provide a sandbox.
-func (b *Browser) newUnavailableTabPage(t *tab, why string) Page {
+func (b *Browser) newUnavailableTabPage(t *tab, id widgetid.ID, why string) Page {
 	cfg, _ := b.tabPageConfig(t)
-	p := &remotePage{cfg: cfg, w: cfg.Width, h: cfg.Height, visible: true}
+	p := &remotePage{cfg: cfg, widget: id, w: cfg.Width, h: cfg.Height, visible: true}
 	b.bindInternalNavigation(t, p)
 	p.failed(fmt.Errorf("sandbox unavailable: %s", why))
 	return p
