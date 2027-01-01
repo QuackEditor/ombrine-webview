@@ -496,9 +496,14 @@ func (p *Page) renderStep() {
 				p.cfg.OnTitle(t)
 			}
 		}
-		if p.cfg.Profile != nil && t != "" && t != ds.histTitle && ds.historyTitled() {
+		if t != "" && t != ds.histTitle && ds.historyTitled() {
 			ds.histTitle = t
-			p.cfg.Profile.History().SetTitle(p.urlStr, t)
+			if p.cfg.Profile != nil {
+				p.cfg.Profile.History().SetTitle(p.urlStr, t)
+			}
+			if p.cfg.OnHistoryTitle != nil && ds.client != 0 {
+				p.cfg.OnHistoryTitle(ds.client, t)
+			}
 		}
 	}
 	p.vvCheck(ds) // viewport.go: <meta name="viewport">

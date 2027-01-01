@@ -461,6 +461,7 @@ type State struct {
 	PreviewW, PreviewH                                          int
 	PreviewTouch                                                bool
 	Title                                                       string
+	HistoryClient                                               uint64 // broker document that produced Title, or zero
 	URL                                                         string
 	Loading                                                     bool
 	// CanBack, CanForward: the session history allows them.
@@ -484,6 +485,7 @@ func EncodeState(m State, seq uint64) []byte {
 	var w wire.Writer
 	w.U64(seq)
 	w.Str(clip(m.Title, maxTitle))
+	w.U64(m.HistoryClient)
 	w.Str(clip(m.URL, maxURL))
 	w.Bool(m.Loading)
 	w.Bool(m.CanBack)
@@ -509,7 +511,7 @@ func EncodeState(m State, seq uint64) []byte {
 func DecodeState(b []byte) (State, uint64, error) {
 	r := wire.NewReader(b)
 	seq := r.U64()
-	m := State{Title: r.Str(maxTitle), URL: r.Str(maxURL), Loading: r.Bool()}
+	m := State{Title: r.Str(maxTitle), HistoryClient: r.U64(), URL: r.Str(maxURL), Loading: r.Bool()}
 	m.CanBack, m.CanForward, m.Status, m.Cursor = r.Bool(), r.Bool(), r.Str(maxURL), r.U8()
 	m.Scale, m.MinScale, m.MaxScale = r.F64(), r.F64(), r.F64()
 	m.ReaderAvailable, m.ReaderActive, m.PDF, m.LayoutPending, m.TouchPan = r.Bool(), r.Bool(), r.Bool(), r.Bool(), r.Bool()

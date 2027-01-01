@@ -531,7 +531,12 @@ func (t *tab) start(in proto.Init) error {
 			t.setState(func(st *proto.State) { st.ReaderAvailable, st.ReaderActive = s.Available, s.Active })
 		},
 		OnPDFZoom: func(z float64, on bool) { t.setState(func(st *proto.State) { st.PDFZoom, st.PDF = z, on }) },
-		OnTitle:   func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
+		OnTitle: func(s string) {
+			t.setState(func(st *proto.State) { st.Title, st.HistoryClient = s, 0 })
+		},
+		OnHistoryTitle: func(client uint64, title string) {
+			t.setState(func(st *proto.State) { st.Title, st.HistoryClient = title, client })
+		},
 		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
 		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
 		OnHistory: func(back, fwd bool) {

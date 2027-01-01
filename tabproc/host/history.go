@@ -50,13 +50,13 @@ func (t *Tab) recordVisit(id broker.DocID, requested, final *url.URL) {
 
 // historyTitle records the title of the visited document (KState).
 func (t *Tab) historyTitle(st proto.State) {
-	if t.o.Profile == nil || st.Title == "" || t.net.LastFailure().Req != nil {
+	if t.o.Profile == nil || st.HistoryClient == 0 || st.Title == "" {
 		return
 	}
 	t.histMu.Lock()
 	defer t.histMu.Unlock()
 	h := &t.hist
-	if h.doc == 0 || noFragment(st.URL) != noFragment(h.url) || st.Title == h.title {
+	if h.doc != broker.DocID(st.HistoryClient) || st.Title == h.title {
 		return
 	}
 	top, ok := t.net.Docs.Top()
@@ -65,13 +65,4 @@ func (t *Tab) historyTitle(st proto.State) {
 	}
 	h.title = st.Title
 	t.o.Profile.History().SetTitle(h.url, st.Title)
-}
-
-func noFragment(s string) string {
-	for i := 0; i < len(s); i++ {
-		if s[i] == '#' {
-			return s[:i]
-		}
-	}
-	return s
 }

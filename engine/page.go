@@ -198,7 +198,9 @@ type Config struct {
 	// geometry changes (from the loop or compositor goroutine).
 	OnVideoLayers func(layers []VideoLayer)
 	OnTitle       func(title string)
-	OnURL         func(url string)
+	// OnHistoryTitle binds a title to the broker's document that produced it.
+	OnHistoryTitle func(client uint64, title string)
+	OnURL          func(url string)
 	// WebNavigation, if set, is offered each top-level navigation to a
 	// URL that is not an internal page or a file (http, https, data,
 	// view-source, blob...), or to about:search (its results come from

@@ -25,6 +25,10 @@ func TestTabHistory(t *testing.T) {
 		case "/old":
 			http.Redirect(w, r, "/new", http.StatusFound)
 			return
+		case "/untitled":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<p>Untitled page</p>`))
+			return
 		case "/restore":
 			w.Header().Set("Content-Type", "text/html")
 			w.Write([]byte(`<title>Restored page</title>`))
@@ -84,5 +88,13 @@ func TestTabHistory(t *testing.T) {
 	w.until(t, "restored", func(s proto.State, _ *image.RGBA) bool { return s.Title == "Restored page" })
 	if got := len(prof.History().Visits()); got != n {
 		t.Fatalf("restore added visits: %d -> %d", n, got)
+	}
+	tab.Navigate(srv.URL + "/untitled")
+	w.until(t, "untitled", func(s proto.State, _ *image.RGBA) bool {
+		return s.URL == srv.URL+"/untitled" && s.Title == "" && !s.Loading
+	})
+	visitsAfterUntitled := prof.History().Visits()
+	if last := visitsAfterUntitled[len(visitsAfterUntitled)-1]; last.URL != srv.URL+"/untitled" || last.Title != "" {
+		t.Fatalf("untitled visit inherited a title: %+v", last)
 	}
 }
