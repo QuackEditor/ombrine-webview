@@ -483,9 +483,11 @@ go run ./cmd/perfbench run -no-pages -bench sp3,jetstream,motionmark
   with tab processes on, instead of in the benchmark's own process.
   The results keep the `ours` label, so compare a tab-mode run with an
   in-process one through `-baseline`. In tab mode, "main CPU" is the
-  whole tab process's CPU (so a page counts as quiet later), there is
-  no phase breakdown, the first frame is the tab's blank frame, and
-  memory adds the tab process to the benchmark's.
+  tab's page-loop thread (the whole tab process if the thread cannot
+  be found), there is no phase breakdown, the first frame is the tab's
+  blank frame, and memory adds the tab process to the benchmark's. The
+  tab gets an in-memory profile for web storage, as the browser gives
+  every tab.
 
 ### The amazon.fr workflow
 

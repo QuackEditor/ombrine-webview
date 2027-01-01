@@ -22,6 +22,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `perfbench -tab` runs Ombrine's side of a benchmark in a sandboxed
   tab process, to compare it with the in-process engine.
+- perfbench no longer hovers or clicks targets that another element
+  covers (amazon.fr's cookie banner took the "hover results" step).
 
 ## [1.0.0] - 2027-01-01
 

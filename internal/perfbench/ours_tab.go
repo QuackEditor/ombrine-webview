@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"browser/netload"
 	"browser/platform"
+	bprofile "browser/profile"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
 )
@@ -28,14 +31,16 @@ import (
 // Results keep the "ours" label, so a tab-mode run compares with an
 // in-process run through -baseline. Differences from the in-process
 // driver: no per-phase tracer or profiles of the page (they happen in
-// the tab process), main-thread CPU is the tab process's CPU, and peak
-// and settled memory add the tab process to the child.
+// the tab process), and peak and settled memory add the tab process to
+// the child. Main-thread CPU is the tab's page-loop thread, as in one
+// process (the tab reports its thread: KBenchLoop).
 
 // tabDriver drives a page in a tab process (Driver).
 type tabDriver struct {
 	t   *host.Tab
 	net *countingTransport
 
+	loopTID    int // host thread ID of the tab's page loop (0: unknown)
 	loads      atomic.Int32
 	loading    atomic.Bool
 	navStart   atomic.Int64
@@ -87,14 +92,54 @@ func (td *tabDriver) tabCPU() time.Duration {
 	return d
 }
 
+// loopCPU is the tab's page-loop thread's CPU time, as the in-process
+// driver's main CPU (the whole tab process if the thread is unknown).
+func (td *tabDriver) loopCPU() time.Duration {
+	if td.loopTID > 0 {
+		if d, ok := threadCPU(td.t.Pid(), td.loopTID); ok {
+			return d
+		}
+	}
+	return td.tabCPU()
+}
+
+// findLoopThread maps the tab's page-loop thread (its ID in the tab's PID
+// namespace, host.Tab.BenchLoopThread) to a host thread of the tab
+// process through the NSpid lines of /proc/PID/task/*/status.
+func (td *tabDriver) findLoopThread(ctx context.Context) {
+	ns, err := td.t.BenchLoopThread(ctx)
+	if err != nil || ns <= 0 {
+		return
+	}
+	pid := td.t.Pid()
+	dir := fmt.Sprintf("/proc/%d/task", pid)
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		b, err := os.ReadFile(dir + "/" + e.Name() + "/status")
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			rest, ok := strings.CutPrefix(line, "NSpid:")
+			if !ok {
+				continue
+			}
+			f := strings.Fields(rest)
+			if len(f) > 0 && f[len(f)-1] == strconv.Itoa(ns) {
+				td.loopTID, _ = strconv.Atoi(f[0])
+				return
+			}
+		}
+	}
+}
+
 func (td *tabDriver) Sample(ctx context.Context) Sample {
 	n, last := td.net.state()
-	return Sample{Busy: td.tabCPU(), Inflight: n, LastNet: last, Loads: int(td.loads.Load())}
+	return Sample{Busy: td.loopCPU(), Inflight: n, LastNet: last, Loads: int(td.loads.Load())}
 }
 
 func (td *tabDriver) CPU() (time.Duration, time.Duration) {
-	c := td.tabCPU()
-	return c, c + selfCPU()
+	return td.loopCPU(), td.tabCPU() + selfCPU()
 }
 
 func (td *tabDriver) StepBoundary(ctx context.Context, i int, name string) {}
@@ -106,6 +151,10 @@ func tabRun(cfg childConfig, res *RunResult, loader *netload.Loader, ct *countin
 	t, err := host.Start(host.Options{
 		Loader: loader, W: cfg.Opts.Width, H: cfg.Opts.Height, DPR: 1,
 		Scripting: true, UserAgent: ua, Bench: true, Stderr: os.Stderr,
+		// web storage, as the browser gives every tab (in one process the
+		// page keeps it in memory): without it localStorage throws and
+		// pages take other paths (amazon.fr shows no cookie banner)
+		Profile: bprofile.OpenInMemory(),
 		OnFrame: func(*image.RGBA, image.Rectangle) {
 			if td.navStart.Load() != 0 && td.firstFrame.Load() == 0 {
 				td.firstFrame.Store(time.Now().UnixNano())
@@ -128,6 +177,12 @@ func tabRun(cfg childConfig, res *RunResult, loader *netload.Loader, ct *countin
 	defer t.Close()
 	td.t = t
 	res.Sandbox = t.Strength().Detail
+	lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
+	td.findLoopThread(lctx)
+	lcancel()
+	if td.loopTID == 0 {
+		fmt.Fprintln(os.Stderr, "perfbench: tab page loop thread not found; main CPU is the whole tab process")
+	}
 	t.SendInput(platform.FocusEvent{Focused: true})
 	o := cfg.Opts
 	total := time.Duration(len(cfg.Scenario.Steps)+2) * (o.Cap + 30*time.Second)
