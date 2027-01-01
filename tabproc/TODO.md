@@ -130,8 +130,9 @@
   BROWSER_TAB_PROCESS=1): first-run network consent and list downloads,
   memory-pressure frame trim of a background tab process, PRIMARY
   selection from the search box, queued pointer-lock grants, back/forward
-  cache across discard, and remotePage retention after a run ends (leak
-  check needed).
+  cache across discard, the touch scroll indicator overlay, UA-identity
+  reloads, and remotePage retention after a run ends (leak check
+  needed).
 - A top-level file: navigation is refused in a tab process (the
   sandbox cannot open files; the broker's navigation tokens are
   http/https only), so "Show in folder"'s folder listing and file:

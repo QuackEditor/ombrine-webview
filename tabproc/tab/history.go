@@ -1,7 +1,6 @@
 package tab
 
 import (
-	"browser/engine"
 	"browser/tabproc/proto"
 )
 
@@ -16,13 +15,14 @@ func (t *tab) pushHistory() {
 	if p == nil {
 		return
 	}
-	p.SessionHistory(func(es []engine.SessionEntry, cur int) {
-		rs := proto.Restore{Current: cur}
-		for _, e := range es {
-			rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title, Post: e.Post})
-		}
-		if b := rs.Encode(); b != nil {
-			t.mux.Notify(proto.KHistory, b)
-		}
-	})
+	// the loop's published snapshot, without posting another loop task
+	// (a posted SessionHistory task raced a reload's draft)
+	es, cur := p.SessionHistoryNow()
+	rs := proto.Restore{Current: cur}
+	for _, e := range es {
+		rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title, Post: e.Post})
+	}
+	if b := rs.Encode(); b != nil {
+		t.mux.Notify(proto.KHistory, b)
+	}
 }
