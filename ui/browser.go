@@ -45,7 +45,10 @@ type Config struct {
 	// Resolver checks ambiguous address-bar input (default: the profile's secure DNS policy, netload.HostLookup).
 	Resolver HostResolver
 	Home     string // initial URL ("" = about:blank)
-	Quiet    bool   // do not print console messages
+	// MoreTabs: further URLs (or files) from the command line, opened in
+	// tabs after Home's, which stays the active one.
+	MoreTabs []string
+	Quiet    bool // do not print console messages
 	// TabProcesses runs tabs in sandboxed tab processes (experimental,
 	// Linux, Windows and macOS: docs/tab-isolation.md; also
 	// BROWSER_TAB_PROCESS=1).

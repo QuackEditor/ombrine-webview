@@ -135,3 +135,10 @@ func TestInstanceSocketPathTooLong(t *testing.T) {
 		t.Errorf("long path accepted: %q", p)
 	}
 }
+
+// A launch with several URLs hands them all over.
+func TestStartTargetsFitHandoff(t *testing.T) {
+	if maxStartTargets > maxHandoffURLs {
+		t.Errorf("maxStartTargets %d > maxHandoffURLs %d", maxStartTargets, maxHandoffURLs)
+	}
+}

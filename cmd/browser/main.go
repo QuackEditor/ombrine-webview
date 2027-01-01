@@ -110,8 +110,16 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	target := strings.Join(flag.Args(), " ")
+	targets := splitTargets(flag.Args()) // targets.go: several URLs open one tab each
+	target, moreTargets := "", []string(nil)
+	if len(targets) > 0 {
+		target, moreTargets = targets[0], targets[1:]
+	}
 	gui := !*textMode && !*dumpMode && !*headless && *out == "" && !*dumpDOM && *printPDFOut == "" && !headlessSave()
+	if len(moreTargets) > 0 && (!gui || *mcpMode) {
+		warn("one URL at a time in this mode; ignoring", strings.Join(moreTargets, " "))
+		moreTargets = nil
+	}
 	// The real network for peer connections; documents see
 	// RTCPeerConnection while the WebRTC switch is on (the default),
 	// unless -no-webrtc; -webrtc forces it on.
@@ -221,7 +229,7 @@ func main() {
 			sizeGiven = true
 		}
 	})
-	if !*private && handOffToRunning(*profileDir, target) { // instance.go: a browser already has this profile
+	if !*private && handOffToRunning(*profileDir, targets) { // instance.go: a browser already has this profile
 		os.Exit(0)
 	}
 	prof := openProfile(*profileDir, *private)
@@ -284,7 +292,7 @@ func main() {
 			cfg := ui.Config{
 				AppCatalog: catalog,
 				Width:      *width, Height: *height, DPR: uiDPR, Scripting: *scripting, SearchURL: uiSearch,
-				Home: home, Quiet: *quiet, ForcedDark: *dark, Profile: prof, Private: *private || prof.Private(), // private: also a locked profile with "Always open private windows"
+				Home: home, MoreTabs: moreTargets, Quiet: *quiet, ForcedDark: *dark, Profile: prof, Private: *private || prof.Private(), // private: also a locked profile with "Always open private windows"
 				FirstRun:        firstRun,   // ui/firstrun.go: about:welcome once per profile
 				RestoreGeometry: !sizeGiven, // ui/sessionrestore.go: the restored session's window size
 				TabProcesses:    *tabProcess,
@@ -369,11 +377,11 @@ const retryLockWait = 3 * time.Second
 // by another instance (the run then uses a temporary private profile).
 var lockedProfileDir string
 
-// handOffToRunning gives target (or, without one, a request for a new
+// handOffToRunning gives targets (or, without any, a request for a new
 // window) to a browser already running on the profile in dir ("": the
-// default profile) and reports whether it took it (instance.go). File
+// default profile) and reports whether it took them (instance.go). File
 // paths are resolved here, against this process's directory.
-func handOffToRunning(dir, target string) bool {
+func handOffToRunning(dir string, targets []string) bool {
 	if !handoffSupported() {
 		return false
 	}
@@ -385,14 +393,17 @@ func handOffToRunning(dir, target string) bool {
 		dir = d
 	}
 	var urls []string
-	if target != "" {
+	for _, target := range targets {
+		if target == "" {
+			continue
+		}
 		u := target
 		if fi, err := os.Stat(target); err == nil && fi.Mode().IsRegular() {
 			if abs, err := filepath.Abs(target); err == nil {
 				u = netload.FilePathToURL(abs)
 			}
 		}
-		urls = []string{u}
+		urls = append(urls, u)
 	}
 	return handOff(dir, urls)
 }

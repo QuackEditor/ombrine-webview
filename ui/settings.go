@@ -223,8 +223,33 @@ func (b *Browser) searchFor(terms string) string {
 
 // openStartupTabs opens the first tabs: the previous session (startup
 // mode "restore"), the home page ("home") or a blank tab, followed by
-// the URL given on the command line (Config.Home).
+// the URLs given on the command line (Config.Home, Config.MoreTabs).
 func (b *Browser) openStartupTabs() {
+	b.openStartupTabsHome()
+	if len(b.cfg.MoreTabs) == 0 || b.cfg.Home == "" {
+		return
+	}
+	home := b.cur()
+	for _, u := range b.cfg.MoreTabs {
+		if u == "" {
+			continue
+		}
+		if path := packageLaunchPath(u); path != "" {
+			b.openPackageTab(path)
+		} else if b.newTab(u) == nil {
+			break // (the tab limit)
+		}
+	}
+	b.fixTabOrder()
+	for i, t := range b.tabs {
+		if t == home && i != b.active {
+			b.switchTab(i)
+		}
+	}
+}
+
+// openStartupTabsHome opens the tabs of openStartupTabs up to Home's.
+func (b *Browser) openStartupTabsHome() {
 	p := profile.DefaultPrefs()
 	if b.set.prefs != nil {
 		p = b.set.prefs.Get()
