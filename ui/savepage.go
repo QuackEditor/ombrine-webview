@@ -71,6 +71,9 @@ var savePageBackendFor = func(t *tab) savePageBackend {
 	if ep := enginePage(t.page); ep != nil {
 		return ep
 	}
+	if rp, ok := t.page.(*remotePage); ok {
+		return rp
+	}
 	return noPrint{} // print.go
 }
 

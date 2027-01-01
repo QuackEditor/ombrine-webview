@@ -10,8 +10,88 @@ import (
 	"unicode/utf8"
 
 	"browser/a11y"
+	"browser/internal/geom"
 	"browser/tabproc/wire"
 )
+
+const MaxAXChars = 4096
+
+// AXText is one text-geometry query. Op is "rects" or "offset".
+type AXText struct {
+	Session, Epoch uint64
+	Node           a11y.NodeID
+	Op             string
+	Start, End     int
+	X, Y           float64
+}
+
+// AXTextResult is the tab's answer. Rects has one entry per requested rune.
+type AXTextResult struct {
+	Rects  []geom.Rect
+	Offset int
+}
+
+func (q AXText) Encode() []byte {
+	if q.Session == 0 || (q.Op != "rects" && q.Op != "offset") || q.Start < 0 || q.End < q.Start || q.End-q.Start > MaxAXChars {
+		return nil
+	}
+	if !axFloat(q.X) || !axFloat(q.Y) {
+		return nil
+	}
+	b, err := json.Marshal(q)
+	if err != nil || len(b) > 512 {
+		return nil
+	}
+	return b
+}
+
+func DecodeAXText(b []byte) (AXText, error) {
+	var q AXText
+	bad := errors.New("invalid accessibility text query")
+	if len(b) == 0 || len(b) > 512 || !utf8.Valid(b) {
+		return q, bad
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || q.Encode() == nil {
+		return AXText{}, bad
+	}
+	return q, nil
+}
+
+func (r AXTextResult) Encode() []byte {
+	if len(r.Rects) > MaxAXChars || r.Offset < -1 || r.Offset > 1<<20 {
+		return nil
+	}
+	for _, rc := range r.Rects {
+		if !axFloat(rc.Min.X) || !axFloat(rc.Min.Y) || !axFloat(rc.Max.X) || !axFloat(rc.Max.Y) {
+			return nil
+		}
+	}
+	b, err := json.Marshal(r)
+	if err != nil || len(b) > MaxAXMessage {
+		return nil
+	}
+	return b
+}
+
+func DecodeAXTextResult(b []byte) (AXTextResult, error) {
+	var r AXTextResult
+	bad := errors.New("invalid accessibility text result")
+	if len(b) == 0 || len(b) > MaxAXMessage || !utf8.Valid(b) {
+		return r, bad
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if d.Decode(&r) != nil || d.Decode(new(any)) != io.EOF || r.Encode() == nil {
+		return AXTextResult{}, bad
+	}
+	return r, nil
+}
+
+func axFloat(f float64) bool {
+	return !math.IsNaN(f) && !math.IsInf(f, 0) && math.Abs(f) <= 1e9
+}
 
 const (
 	MaxAXNodes   = 4096

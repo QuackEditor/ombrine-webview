@@ -71,6 +71,46 @@ func TestTabAccessibility(t *testing.T) {
 	if !heading || link == 0 || field == 0 {
 		t.Fatalf("page tree missing: nodes=%d doc=%+v", mirror.Len(), mirror.Doc())
 	}
+	q := mirror.Querier()
+	if q == nil {
+		t.Fatal("text querier missing")
+	}
+	var text a11y.NodeID
+	mirror.Read(func(v a11y.View) {
+		todo := []a11y.NodeID{v.Doc().Root}
+		for len(todo) > 0 {
+			id := todo[len(todo)-1]
+			todo = todo[:len(todo)-1]
+			n := v.Node(id)
+			if n == nil {
+				continue
+			}
+			todo = append(todo, n.Children...)
+			if n.Name == "Heading" || n.Role == a11y.RoleHeading {
+				text = n.ID
+			}
+		}
+	})
+	if text == 0 {
+		t.Fatal("heading text node missing")
+	}
+	rects := q.CharRects(text, 0, 1)
+	if len(rects) == 0 || rects[0].Max.X <= rects[0].Min.X {
+		// The heading element may not own the text; try its children.
+		mirror.Read(func(v a11y.View) {
+			n := v.Node(text)
+			if n != nil && len(n.Children) > 0 {
+				text = n.Children[0]
+			}
+		})
+		rects = q.CharRects(text, 0, 1)
+	}
+	if len(rects) != 1 || rects[0].Max.X <= rects[0].Min.X || rects[0].Max.Y <= rects[0].Min.Y {
+		t.Fatalf("heading char rects: %+v", rects)
+	}
+	if off := q.OffsetAt(text, (rects[0].Min.X+rects[0].Max.X)/2, (rects[0].Min.Y+rects[0].Max.Y)/2); off < 0 {
+		t.Fatalf("heading offset %d", off)
+	}
 	if !mirror.Do(a11y.Action{Kind: a11y.DoFocus, Node: field}) {
 		t.Fatal("focus refused")
 	}

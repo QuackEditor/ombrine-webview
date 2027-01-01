@@ -96,11 +96,13 @@ var printBackendFor = func(t *tab) printBackend {
 	if ep := enginePage(t.page); ep != nil {
 		return ep
 	}
+	if rp, ok := t.page.(*remotePage); ok {
+		return rp
+	}
 	return noPrint{}
 }
 
-// noPrint is the print and save backend of a page that is not in this
-// process (not supported there yet).
+// noPrint is the print and save backend of a page that cannot print.
 type noPrint struct{}
 
 var errNoPrint = errors.New("ui: printing and saving are not available for this page")

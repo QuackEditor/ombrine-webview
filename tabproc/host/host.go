@@ -53,7 +53,9 @@ type Options struct {
 	// OnAccessibilityFocus moves browser focus to content after an AT action.
 	// Like engine.Config callbacks, it must queue UI work without blocking.
 	OnAccessibilityFocus func()
-	Credentials          engine.Config // browser-only vault and prompt callbacks
+	// OnPrint opens the browser print preview for window.print().
+	OnPrint     func()
+	Credentials engine.Config // browser-only vault and prompt callbacks
 
 	// SearchEndpoint overrides about:search's endpoint (tests; ""
 	// for DuckDuckGo's, internal/ddgsearch).
@@ -895,6 +897,8 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.hardwarePolicy(m, r)
 	case proto.KAccessibility:
 		t.accessibility(m)
+	case proto.KPrint:
+		t.printRequest(m)
 	case proto.KFrameGone:
 		id, err := proto.DecodeFrameGone(m.Payload)
 		if err != nil {

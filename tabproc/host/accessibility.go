@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"image"
@@ -13,6 +14,53 @@ import (
 	"browser/tabproc/proto"
 	"browser/tabproc/wire"
 )
+
+type axQuerier struct {
+	t       *Tab
+	session uint64
+}
+
+func (q axQuerier) CharRects(node a11y.NodeID, start, end int) []geom.Rect {
+	res, ok := q.query(proto.AXText{Node: node, Op: "rects", Start: start, End: end})
+	if !ok {
+		return nil
+	}
+	return res.Rects
+}
+
+func (q axQuerier) OffsetAt(node a11y.NodeID, x, y float64) int {
+	res, ok := q.query(proto.AXText{Node: node, Op: "offset", X: x, Y: y})
+	if !ok {
+		return -1
+	}
+	return res.Offset
+}
+
+func (q axQuerier) query(req proto.AXText) (proto.AXTextResult, bool) {
+	targets := q.t.ax.targets.Load()
+	if targets == nil || q.session != targets.session || targets.nodes[req.Node].ID == 0 {
+		return proto.AXTextResult{}, false
+	}
+	req.Session, req.Epoch = targets.session, targets.epoch
+	b := req.Encode()
+	if b == nil {
+		return proto.AXTextResult{}, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	m, err := q.t.mux.Call(ctx, proto.KAccessibilityText, b)
+	if err != nil {
+		return proto.AXTextResult{}, false
+	}
+	res, err := proto.DecodeAXTextResult(m.Payload)
+	if err != nil {
+		return proto.AXTextResult{}, false
+	}
+	if req.Op == "rects" && len(res.Rects) != req.End-req.Start && len(res.Rects) != 0 {
+		return proto.AXTextResult{}, false
+	}
+	return res, true
+}
 
 type accessibilityState struct {
 	inbox          atomic.Pointer[chan []byte]
@@ -55,7 +103,7 @@ func (t *Tab) SetAccessibility(m *a11y.Mirror) {
 	s.mirror = m
 	if m != nil {
 		m.SetBoundsClipping(true)
-		m.SetHandler(axHandler{t, s.session}, nil)
+		m.SetHandler(axHandler{t, s.session}, axQuerier{t, s.session})
 		if s.queue == nil {
 			s.queue = make(chan []byte, 4)
 			s.inbox.Store(&s.queue)

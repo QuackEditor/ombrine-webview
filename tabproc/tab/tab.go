@@ -140,8 +140,10 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.benchMessage(m, r) // bench.go
 	case proto.KBenchLoop:
 		t.benchLoopMessage(r)
-	case proto.KAccessibility, proto.KAccessibilityAction:
-		t.accessibility(m)
+	case proto.KAccessibility, proto.KAccessibilityAction, proto.KAccessibilityText:
+		t.accessibility(m, r)
+	case proto.KPrint:
+		t.printMessage(m, r)
 	case proto.KLifecycle, proto.KConfirmClose, proto.KStopScript, proto.KStopOOM, proto.KDiscard:
 		t.lifecycle(m, r)
 	case proto.KDragText:
@@ -505,6 +507,9 @@ func (t *tab) start(in proto.Init) error {
 		BlobURLs:         t.blobFor, BlobDocument: t.blobDocument, LocalDocumentClient: t.localDocumentClient,
 		RemotePasswords: true, OnPasswordChoose: t.passwordChoose, OnRemotePasswordOffer: t.passwordOffer, OnPasswordState: t.passwordState, PasskeyProxy: t.credentialFor,
 		OnTouchSelection: t.touchSelection, // menu.go
+		OnPrint: func() {
+			t.mux.Notify(proto.KPrint, nil)
+		},
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},

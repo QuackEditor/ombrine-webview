@@ -120,11 +120,13 @@ const (
 	KBlob
 	KTranslateChanged
 	KBlobDocument
-	KRTC        // browser-owned ICE service
-	KInspectDOM // call: bounded read-only DOM snapshot, selector or context menu ref
-	KMarkDOM    // notify: highlight or clear a DOM node
-	KBenchEval  // call (parent to tab): a benchmark script, answered with its result; only in a tab started with Init.Bench (bench.go)
-	KBenchLoop  // call (parent to tab): the page loop's thread ID in the tab's namespace (u32); only with Init.Bench
+	KRTC               // browser-owned ICE service
+	KInspectDOM        // call: bounded read-only DOM snapshot, selector or context menu ref
+	KMarkDOM           // notify: highlight or clear a DOM node
+	KBenchEval         // call (parent to tab): a benchmark script, answered with its result; only in a tab started with Init.Bench (bench.go)
+	KBenchLoop         // call (parent to tab): the page loop's thread ID in the tab's namespace (u32); only with Init.Bench
+	KAccessibilityText // call (parent to tab): bounded text geometry query
+	KPrint             // notify or stream call: print and save-page (print.go)
 )
 
 // Command ops (KCommand).
