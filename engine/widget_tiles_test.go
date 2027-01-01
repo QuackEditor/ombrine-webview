@@ -96,6 +96,28 @@ func TestWidgetTile(t *testing.T) {
 			t.Fatal("missing tile drag event", kind)
 		}
 	}
+	// Leaving the window mid-press releases the tile and its keyboard focus.
+	tp.SendInput(platform.MouseEvent{Kind: platform.MouseDown, Button: platform.ButtonLeft, X: x, Y: y})
+	tp.SendInput(platform.FocusEvent{Focused: false})
+	tp.SendInput(platform.FocusEvent{Focused: true})
+	tp.SendInput(platform.KeyEvent{Down: true, Key: "c"})
+	tp.idle()
+	for _, kind := range []platform.MouseKind{platform.MouseDown, platform.MouseUp} {
+		select {
+		case ev := <-events:
+			e, ok := ev.(platform.MouseEvent)
+			if !ok || e.Kind != kind || (kind == platform.MouseUp && (e.X != -1 || e.Y != -1)) {
+				t.Fatalf("unexpected event around a window blur %+v, want %v", ev, kind)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("window blur did not release the tile", kind)
+		}
+	}
+	select {
+	case ev := <-events:
+		t.Fatalf("tile kept keyboard focus after a window blur: %+v", ev)
+	case <-time.After(100 * time.Millisecond):
+	}
 	tp.SetVisible(false)
 	select {
 	case <-stopped:
