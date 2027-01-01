@@ -990,17 +990,18 @@ func (tc *tileCache) ensureAll(ds *docState, tree *layout.Tree, first, last int,
 		for hi < len(jobs) && jobs[hi].sl == jobs[lo].sl {
 			hi++
 		}
-		batch := jobs[lo:hi]
-		switch {
-		case len(batch) == 1 || !batchBandPaints || !fitsScratch(batch):
-			for _, j := range batch {
-				if !tc.paintBand(ds, tree, j.sl, j.i, j.b, j.r, rasterWorkers()) {
-					failed = append(failed, j)
+		for _, batch := range regionClusters(jobs[lo:hi]) {
+			switch {
+			case len(batch) == 1 || !batchBandPaints || !fitsScratch(batch):
+				for _, j := range batch {
+					if !tc.paintBand(ds, tree, j.sl, j.i, j.b, j.r, rasterWorkers()) {
+						failed = append(failed, j)
+					}
 				}
-			}
-		default:
-			if !tc.paintRegions(ds, tree, batch) {
-				failed = append(failed, batch...)
+			default:
+				if !tc.paintRegions(ds, tree, batch) {
+					failed = append(failed, batch...)
+				}
 			}
 		}
 		lo = hi
@@ -1042,6 +1043,53 @@ type bandRegion struct {
 	b     *tileBand
 	r     image.Rectangle
 }
+
+// regionClusters splits the regions of one scrolling layer (in band
+// order) into batches that paintRegions paints in one pass each: a
+// region joins a batch when the bounding box of the batch stays close to
+// the area of its regions. One pass paints the whole bounding box (the
+// scratch image, the clip to the regions and every item over the box),
+// so a few small far-apart regions, such as status dots pulsing in
+// different parts of the page, are cheaper painted apart.
+func regionClusters(jobs []bandRegion) [][]bandRegion {
+	if len(jobs) <= 1 {
+		return [][]bandRegion{jobs}
+	}
+	type cluster struct {
+		jobs []bandRegion
+		box  image.Rectangle // band-0 device coordinates
+		area int
+	}
+	var cs []*cluster
+	for _, j := range jobs {
+		r := j.bounds(0)
+		a := r.Dx() * r.Dy()
+		var best *cluster
+		for _, c := range cs {
+			u := c.box.Union(r)
+			if ua := u.Dx() * u.Dy(); ua <= 2*(c.area+a)+clusterSlack {
+				best = c
+				break
+			}
+		}
+		if best == nil {
+			cs = append(cs, &cluster{jobs: []bandRegion{j}, box: r, area: a})
+			continue
+		}
+		best.jobs = append(best.jobs, j)
+		best.box = best.box.Union(r)
+		best.area += a
+	}
+	out := make([][]bandRegion, len(cs))
+	for i, c := range cs {
+		out[i] = c.jobs
+	}
+	return out
+}
+
+// clusterSlack is the device pixels a batch's bounding box may exceed
+// twice the area of its regions (regionClusters).
+const clusterSlack = 64 * 64
 
 // Sparse batches can span large gaps. Paint those bands separately
 // without triggering the retry reserved for raster failures.
