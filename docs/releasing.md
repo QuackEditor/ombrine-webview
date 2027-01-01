@@ -119,6 +119,57 @@ zip and the SDK and JDK of
   for byte. Compare before signing the APK and adding the Xcode build.
   The unsigned APK's hash is in `BUILDINFO.txt`.
 
+### Test builds
+
+To try the release files of a commit before tagging it, build them from
+a fresh clone. The clone is clean even when your working tree isn't, and
+the binaries then don't record `vcs.modified`:
+
+```sh
+git clone -q . /path/to/reltest/src       # clones the commit HEAD names
+cd /path/to/reltest/src
+scripts/release.sh -o /path/to/reltest/out all
+# on a Mac with Xcode, in a clone of the same commit, into its own OUTDIR:
+scripts/release.sh -v VERSION -o /path/to/reltest/ios ios
+```
+
+Give the Mac build the version the first build printed (`-v`): a clone
+made from a bundle or a shallow copy may lack the tag, and `git
+describe` then fails or names another version. Then add the IPA to the
+Linux output: copy it in, append the Mac's `BUILDINFO.txt` from its
+`== scripts/release.sh` line on (the header above it must match), and
+refresh the checksums and check the result:
+
+```sh
+cd /path/to/reltest/out
+find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\n' |
+    LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+/path/to/reltest/src/scripts/release.sh verify .
+```
+
+`scripts/release.sh -f -v VERSION -o OUTDIR ios` on a copy of the whole
+Linux OUTDIR does the same in one step.
+
+Without a tag on the commit, the version is what `git describe` gives,
+such as `1.0.0-34-g00119b3b9`: about:version shows it, and the file
+names carry it. The Android versionCode and iOS build number come from
+the `1.0.0` part, the same as the last release, so the test APK installs
+over the released app only when it carries the same signature. Two ways
+to install it:
+
+- Sign it with the release key (`sign-apk`, as below). It then updates
+  the released app in place and keeps its data. Publish nothing from the
+  test directory: a published APK with that version would confuse
+  users.
+- Sign it with the development key: run
+  `scripts/release.sh -f -o /path/to/reltest/out -debug-key android` in
+  the same clone, which writes `debug/ombrine-V-android-debug.apk`. It
+  installs only on a device without the released app (otherwise
+  uninstall first, which deletes its data).
+
+Test files are for testing only: don't run `update-manifest` on them,
+and don't upload them.
+
 ### The APK: build unsigned, sign on your own machine
 
 The release keystore ([created once](#creating-the-release-keystore-once))

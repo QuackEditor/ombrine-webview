@@ -550,11 +550,48 @@ other platforms remain `CGO_ENABLED=0`.
 
 You need:
 
-- a Mac running macOS with **Xcode** (no signing identity or paid
-  developer account is needed to build the unsigned `.ipa` or run in the
-  Simulator; minimum deployment target is iOS 15.0);
+- a Mac running macOS with **Xcode 15 or later** (no signing identity or
+  paid developer account is needed to build the unsigned `.ipa` or run in
+  the Simulator; minimum deployment target is iOS 15.0);
 - Go (the version in `go.mod`) and `python3` (for deterministic `.ipa`
   zip packaging).
+
+Xcode 15 is the minimum because the shell uses iOS 17 SDK APIs
+(`VTIsHardwareDecodeSupported` in `MediaService.swift`), behind
+availability checks. Pick the newest Xcode your macOS can run: Xcode 15.4
+needs macOS 14.0, Xcode 16.2 needs 14.5, and Xcode 26.6 needs 26.2 (the
+`LSMinimumSystemVersion` in the app's `Info.plist`). Xcode 15.4 on
+macOS 14 builds both the device and the simulator app; the 1.0 release
+IPA was built with Xcode 26.6. Release IPAs record the Xcode version in
+`BUILDINFO.txt` ([releasing.md](releasing.md#the-ios-ipa)).
+
+Xcode 15 and later no longer bundle the iOS Simulator runtime. Download
+it once; this needs network access but no Apple ID:
+
+```sh
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer  # if several are installed
+sudo xcodebuild -license accept && sudo xcodebuild -runFirstLaunch
+xcodebuild -downloadPlatform iOS          # about 7 GB
+xcrun simctl list runtimes
+```
+
+The Simulator renders with Metal on the Mac's GPU (on Intel Macs too, if
+the GPU supports Metal), so `MetalPresenter` runs as on a device.
+To try a build in a new simulator:
+
+```sh
+id=$(xcrun simctl create "Ombrine iPad" \
+  com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M2 \
+  com.apple.CoreSimulator.SimRuntime.iOS-17-5)   # see xcrun simctl list
+xcrun simctl boot "$id"
+open "$(xcode-select -p)/Applications/Simulator.app"
+xcrun simctl install "$id" ios/out/build/iphonesimulator/Ombrine.app
+xcrun simctl launch "$id" org.ombrine.browser
+```
+
+Open Simulator by its path as above: if Xcode was installed under
+another name (such as `Xcode_15.4.app`), `open -a Simulator` doesn't
+find it.
 
 Build:
 

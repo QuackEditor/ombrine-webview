@@ -125,8 +125,10 @@ xcrun swiftc -parse-as-library -target "$target" -sdk "$sdk" -I ios/stub \
 xcrun simctl spawn "$SIM_UDID" "$PWD/ios/out/input_sim"
 ```
 
-The refresh-rate and display-link checks need Metal in the simulator,
-as on an Apple silicon Mac.
+The refresh-rate and display-link checks need Metal in the simulator:
+an Apple silicon Mac, or an Intel Mac whose GPU supports Metal (see
+[docs/building.md](../docs/building.md#ios) for the Xcode versions and the
+simulator runtime).
 
 ### iOS Simulator end-to-end test
 
