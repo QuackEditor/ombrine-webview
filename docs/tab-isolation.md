@@ -645,16 +645,30 @@ bands; the tab then copies frames into the shared slots).
 
 amazon.fr in tab mode (2027-01-01, Linux laptop, `perfbench run
 -scenario amazon-search -browsers ours -tab -baseline` an in-process run
-of the same build, replay of one recording, 3 runs each, full sandbox):
-the flow completes in a tab process. Typing (p50 58 ms against 55),
-scrolling (23 ms against 31 during settled scrolling) and the first
-loads (quiet about 5.2 s against 7.7 s, partly because the tab
-process's CPU replaces the engine's main-loop time in quiet detection)
-are on par or better. Hovering results is slower: p50 140 to 240 ms
-against 6 to 13 ms in one process (tabproc/TODO.md). Peak memory: about
-1.2 GB (tab process 1.0 GB plus the benchmark's browser side) against
-2.0 GB in one process. Before the default flips, the hover gap must be
-understood and the run repeated with Chromium for the ratios.
+of the same build, replay of one recording, 3 runs each, full sandbox;
+medians):
+
+| Step | Tab process | One process | Chromium |
+|---|---|---|---|
+| Load home (quiet) | 6.0 s | 6.2 s | 4.0 s |
+| Type query (p50) | 48 ms | 50 ms | 33 ms |
+| Scroll results (p50) | 24 ms | 25 ms | 24 ms |
+| Hover results (p50) | 104 ms | 115 ms | 24 ms |
+| Open product (quiet) | 8.3 s | 9.0 s | 9.3 s |
+| Scroll product (p50) | 129 ms | 124 ms | 42 ms |
+| Change quantity | 344 ms | 304 ms | 37 ms |
+| Peak memory | 1.5 GB | 2.0 GB | 0.9 GB |
+
+The tab process costs nothing measurable on this flow: every step is
+within noise of one process, and the page-loop CPU is the same (5.4 s
+against 5.5 s loading the home page). The gaps to Chromium are the
+engine's and the same in both modes (hovering runs the page's
+mouseover handlers, which force a 40 to 60 ms style recalculation).
+Memory is the tab process (1.3 GB) plus the benchmark's browser side.
+An earlier run showed hovering at 140 to 240 ms in the tab against 6 to
+13 ms in one process: the benchmark's tab had no web storage, so
+amazon.fr showed no cookie banner there, while in one process (and in
+Chromium) the banner covered the results and took the hovers.
 
 ## When it ships
 
