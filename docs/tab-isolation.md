@@ -218,7 +218,15 @@ policy-driven process replacement and lifecycle support.
   in the process. A popup gets its own process; the existing restricted,
   asynchronous `WindowProxy` for other tabs (webapi/winproxy.go) carries
   `opener` and `postMessage` through the broker.
-- A **spare process** is started ahead of time to hide start-up latency.
+- A **spare process** is started ahead of time to hide start-up latency
+  (done 2027-01-01, tabproc/host/spare.go, ui/tabspare.go): one strict
+  process at the session's level, never given a page before a tab
+  adopts it, so no site state is shared. A tab that adopts it starts in
+  about 1 ms instead of 0.3 to 0.7 s; the next spare starts 2 s later.
+  It costs about 14 MB private (22 MB PSS) idle. None on machines under
+  4 GB, none for 5 minutes after memory pressure, and none while tabs
+  run in the browser process; a tab that needs the `gpu` or `media`
+  policy starts its own.
 - A **process cap** (by RAM; small on phones) is the one exception to
   "one process per tab": past it, tabs of the same site and the same
   profile share a process. Never across profiles or private windows.

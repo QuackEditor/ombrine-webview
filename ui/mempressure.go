@@ -96,6 +96,7 @@ func (b *Browser) trimSharedCaches(all bool) {
 
 // trimForPressure trims this window's tabs (UI goroutine).
 func (b *Browser) trimForPressure(critical bool) {
+	holdTabSpare() // tabspare.go
 	cur := b.cur()
 	for _, t := range b.tabs {
 		if t == cur {

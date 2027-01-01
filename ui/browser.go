@@ -635,24 +635,34 @@ func (b *Browser) newTabPage(t *tab) Page { return b.newBoundTabPage(t, "") }
 func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 	// Not yet for private tabs and sandboxed popups (their settings are
 	// not passed to a tab process yet).
-	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
+	remote := remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs()))
+	if remote && !t.priv && !t.x.sandbox.On {
 		// tabsandbox.go: the full sandbox, else the reduced one, else
 		// this process with a warning. A refusal at start lowers the
 		// level (at most twice), then the tab is made again.
 		for range 3 {
 			level, _ := tabSandbox()
 			if level == sandbox.None {
+				dropTabSpare()
 				b.noteTabInProcess()
 				return b.newEnginePage(t)
 			}
 			p, err := b.newRemoteTabPage(t, id)
+			if err == nil {
+				keepTabSpare(level) // tabspare.go: the next tab starts at once
+			}
 			if err == nil || !sandbox.Unavailable(err) {
 				return p
 			}
 			p.Close()
+			dropTabSpare()
 			tabSandboxRefused(level, err)
 		}
 		b.noteTabInProcess()
+		return b.newEnginePage(t)
+	}
+	if !remote {
+		dropTabSpare() // tab processes turned off
 	}
 	return b.newEnginePage(t)
 }

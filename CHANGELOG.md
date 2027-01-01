@@ -17,6 +17,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   video) instead of failing to start. Where there is no sandbox at all,
   such as a kernel without Landlock, tabs run in the browser process
   and a bar says so. Settings shows which sandbox tabs get and why.
+- With tab processes on, a new tab starts at once: the browser keeps one
+  spare tab process ready (not on machines under 4 GB).
 
 ### Developer
 
