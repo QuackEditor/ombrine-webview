@@ -226,7 +226,17 @@ func (p *remotePage) start() error {
 		OnChooseFiles:        p.chooseFiles,    // remotepage_files.go
 		OnAccessibilityFocus: p.cfg.OnAccessibilityFocus,
 		OnPrint:              p.cfg.OnPrint,
-		OnTextInputState:     p.textInputState, OnCaretRect: p.caretRect, // remotepage_textinput.go
+		OnFavicon:            p.cfg.OnFavicon,
+		OnSessionHistory: func(es []proto.RestoreEntry, cur int) {
+			entries := make([]engine.SessionEntry, len(es))
+			for i, e := range es {
+				entries[i] = engine.SessionEntry{URL: e.URL, Title: e.Title}
+			}
+			p.mu.Lock()
+			p.hist, p.histCur = entries, cur
+			p.mu.Unlock()
+		},
+		OnTextInputState: p.textInputState, OnCaretRect: p.caretRect, // remotepage_textinput.go
 		OnSelectSheet: p.selectSheetFn(), OnPickerSheet: p.pickerSheetFn(), // remotepage_textinput.go
 		Display:   disp,
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,

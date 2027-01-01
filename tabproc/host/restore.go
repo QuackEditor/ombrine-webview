@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"browser/netload"
 	"browser/tabproc/broker"
 	"browser/tabproc/proto"
+	"browser/tabproc/wire"
 )
 
 // maxVisited is broker.maxVisited: the restored URLs a history step may
@@ -75,7 +77,17 @@ func (t *Tab) SessionHistory(ctx context.Context) (entries []proto.RestoreEntry,
 	if err != nil {
 		return nil, 0, false
 	}
-	cur := -1
+	entries, cur := t.filterRestore(rs)
+	if len(entries) == 0 {
+		return nil, 0, false
+	}
+	return entries, cur, true
+}
+
+// filterRestore keeps only web entries of origins the tab committed a
+// document of: the tab's word, never taken on trust alone.
+func (t *Tab) filterRestore(rs proto.Restore) (entries []proto.RestoreEntry, cur int) {
+	cur = -1
 	for i, e := range rs.Entries {
 		u, err := netload.ParseURL(e.URL)
 		if err != nil || u == nil || u.User != nil || !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") || !t.net.VisitedOrigin(u) {
@@ -86,11 +98,26 @@ func (t *Tab) SessionHistory(ctx context.Context) (entries []proto.RestoreEntry,
 		}
 		entries = append(entries, proto.RestoreEntry{URL: u.String(), Title: e.Title})
 	}
-	if len(entries) == 0 {
-		return nil, 0, false
-	}
 	if cur < 0 {
 		cur = 0
 	}
-	return entries, cur, true
+	return entries, cur
+}
+
+// historyMessage handles the tab's KHistory notify: a pushed session
+// history (Restore with Token 0), filtered the same way as a reply.
+func (t *Tab) historyMessage(m wire.Msg) {
+	if m.ID != 0 {
+		t.fail(errors.New("host: bad history message"))
+		return
+	}
+	rs, err := proto.DecodeRestore(m.Payload)
+	if err != nil {
+		t.fail(errors.New("host: bad history"))
+		return
+	}
+	entries, cur := t.filterRestore(rs)
+	if t.o.OnSessionHistory != nil {
+		t.o.OnSessionHistory(entries, cur)
+	}
 }

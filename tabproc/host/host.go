@@ -54,8 +54,15 @@ type Options struct {
 	// Like engine.Config callbacks, it must queue UI work without blocking.
 	OnAccessibilityFocus func()
 	// OnPrint opens the browser print preview for window.print().
-	OnPrint     func()
-	Credentials engine.Config // browser-only vault and prompt callbacks
+	OnPrint func()
+	// OnFavicon receives the tab's decoded favicon (nil clears it); it must
+	// queue UI work without blocking, like engine.Config callbacks.
+	OnFavicon func(img image.Image)
+	// OnSessionHistory receives the tab's pushed session history (filtered
+	// to web entries of origins the tab committed); it must queue UI work
+	// without blocking.
+	OnSessionHistory func(entries []proto.RestoreEntry, current int)
+	Credentials      engine.Config // browser-only vault and prompt callbacks
 
 	// SearchEndpoint overrides about:search's endpoint (tests; ""
 	// for DuckDuckGo's, internal/ddgsearch).
@@ -899,6 +906,10 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		t.accessibility(m)
 	case proto.KPrint:
 		t.printRequest(m)
+	case proto.KFavicon:
+		t.faviconMessage(m)
+	case proto.KHistory:
+		t.historyMessage(m)
 	case proto.KFrameGone:
 		id, err := proto.DecodeFrameGone(m.Payload)
 		if err != nil {

@@ -510,6 +510,7 @@ func (t *tab) start(in proto.Init) error {
 		OnPrint: func() {
 			t.mux.Notify(proto.KPrint, nil)
 		},
+		OnFavicon: t.favicon, // favicon.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
@@ -541,11 +542,13 @@ func (t *tab) start(in proto.Init) error {
 		},
 		OnHistoryTitle: func(client uint64, title string) {
 			t.setState(func(st *proto.State) { st.Title, st.HistoryClient = title, client })
+			t.pushHistory()
 		},
 		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
 		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
 		OnHistory: func(back, fwd bool) {
 			t.setState(func(st *proto.State) { st.CanBack, st.CanForward = back, fwd })
+			t.pushHistory()
 		},
 		OnStatus: func(s string) { t.setState(func(st *proto.State) { st.Status = s }) },
 		OnCursor: func(c platform.Cursor) {
