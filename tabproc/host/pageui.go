@@ -243,12 +243,19 @@ func (t *Tab) dialog(m wire.Msg, r wire.Responder) {
 		t.fail(err)
 		return
 	}
+	top, live := t.net.Docs.Top()
+	from, known := top, live
+	if d.Client != 0 {
+		from, known = t.net.Docs.Get(broker.DocID(d.Client))
+	}
+	if !known || !live || from.Top != top.ID || from.ModalsBlocked || top.ModalsBlocked {
+		r.Reply(proto.KDialog, proto.EncodeDialogResult(proto.DialogResult{OK: d.Kind == "beforeunload"}))
+		return
+	}
+	d.Origin = docOrigin(from)
 	if d.Kind == "beforeunload" {
 		t.life.mu.Lock()
 		allowed := ((!t.life.closeAsked.IsZero() && time.Since(t.life.closeAsked) < 1500*time.Millisecond) || (!t.life.navAsked.IsZero() && time.Since(t.life.navAsked) < 1500*time.Millisecond)) && !t.life.closePrompt && t.unloadActive.Load()
-		if top, ok := t.net.Docs.Top(); !ok || top.ModalsBlocked {
-			allowed = false
-		}
 		if allowed {
 			t.life.closePrompt = true
 		}
@@ -280,15 +287,6 @@ func (t *Tab) dialog(m wire.Msg, r wire.Responder) {
 		}
 		r.Reply(proto.KDialog, proto.EncodeDialogResult(proto.DialogResult{})) // dismissed
 		return
-	}
-	// The origin the dialog names: the claimed one if a document of the
-	// tab has it, else the top-level document's.
-	top, ok := t.net.Docs.Top()
-	if _, has := t.net.Docs.Find(func(v broker.Doc) bool { return v.Origin != "" && v.Origin == d.Origin }); !has {
-		d.Origin = "null"
-		if ok && top.Origin != "" {
-			d.Origin = top.Origin
-		}
 	}
 	go func() {
 		defer t.endDialog()
@@ -344,7 +342,7 @@ func (t *Tab) openTab(m wire.Msg) {
 	} else {
 		from, ok = t.doc(o.Initiator)
 	}
-	if !ok {
+	if !ok || from.ID == 0 {
 		return
 	}
 	if u.Scheme == "blob" {
@@ -408,7 +406,7 @@ func (t *Tab) download(m wire.Msg) {
 		return
 	}
 	from, ok := t.doc(d.Initiator)
-	if !ok || from.DownloadsBlocked {
+	if !ok || from.ID == 0 || from.DownloadsBlocked || t.net.Popup.BlocksDownloads() {
 		return
 	}
 	// An opaque document (sandboxed, CSP sandbox) has no URL authority:

@@ -282,7 +282,7 @@ type NetRequest struct {
 	// over https (CSP upgrade-insecure-requests). It can only make the
 	// request more secure.
 	UpgradeInsecure bool
-	// Reload only affects cache and history for the client's own top URL.
+	// Reload affects cache and history for a document's reload of its own URL.
 	Reload bool
 	// Upload names a body the tab sent ahead in pieces (too large for one
 	// message: tabproc/host upload.go), which the host puts in Body.
@@ -776,7 +776,11 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 			q.Initiator = &url.URL{Scheme: "about", Opaque: "blank"}
 			q.NoReferrer = true
 		}
-		if r.Reload && d.Parent == 0 && d.URL != nil && withoutFragment(u) == withoutFragment(d.URL) {
+		// History API changes may alter the path without a network
+		// commit. A same-origin reload may skip a new visit while
+		// retaining the document's ordinary fetch authority.
+		if r.Reload && d.Parent == 0 && d.URL != nil &&
+			(withoutFragment(u) == withoutFragment(d.URL) || d.Origin != "" && origin.FromURL(u).Serialize() == d.Origin) {
 			q.Cache = netload.CacheNoCache
 			grant.history = true
 		}

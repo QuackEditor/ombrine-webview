@@ -19,6 +19,7 @@ const (
 // Dialog is an alert, confirm, prompt or beforeunload dialog
 // (engine.DialogRequest).
 type Dialog struct {
+	Client        uint64
 	Kind          string // "alert", "confirm", "prompt", "beforeunload"
 	Message       string
 	Default       string
@@ -37,6 +38,7 @@ func validDialogKind(k string) bool {
 
 func EncodeDialog(d Dialog) []byte {
 	var w wire.Writer
+	w.U64(d.Client)
 	w.Str(clip(d.Kind, maxShort))
 	w.Str(clip(d.Message, maxDialogText))
 	w.Str(clip(d.Default, maxDialogText))
@@ -48,7 +50,7 @@ func EncodeDialog(d Dialog) []byte {
 
 func DecodeDialog(b []byte) (Dialog, error) {
 	r := wire.NewReader(b)
-	d := Dialog{Kind: r.Str(maxShort), Message: r.Str(maxDialogText), Default: r.Str(maxDialogText), Origin: r.Str(maxShort),
+	d := Dialog{Client: r.U64(), Kind: r.Str(maxShort), Message: r.Str(maxDialogText), Default: r.Str(maxDialogText), Origin: r.Str(maxShort),
 		Reload: r.Bool(), OfferSuppress: r.Bool()}
 	if r.Done() != nil || !validDialogKind(d.Kind) {
 		return Dialog{}, ErrBad

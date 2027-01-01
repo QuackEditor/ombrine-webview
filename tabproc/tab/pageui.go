@@ -26,7 +26,7 @@ func (t *tab) dialog(r engine.DialogRequest) engine.DialogResult {
 		case <-ctx.Done():
 		}
 	}()
-	m, err := t.mux.Call(ctx, proto.KDialog, proto.EncodeDialog(proto.Dialog{Kind: r.Kind, Message: r.Message, Default: r.Default,
+	m, err := t.mux.Call(ctx, proto.KDialog, proto.EncodeDialog(proto.Dialog{Client: r.Client, Kind: r.Kind, Message: r.Message, Default: r.Default,
 		Origin: r.Origin, Reload: r.Reload, OfferSuppress: r.OfferSuppress}))
 	if err != nil {
 		return engine.DialogResult{Abort: true}

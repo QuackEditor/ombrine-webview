@@ -35,7 +35,11 @@ func TestTabHistory(t *testing.T) {
 			return
 		case "/new":
 			w.Header().Set("Content-Type", "text/html")
-			w.Write([]byte(`<title>New page</title>hello`))
+			if r.URL.RawQuery != "" {
+				w.Write([]byte(`<title>Reloaded page</title>`))
+				return
+			}
+			w.Write([]byte(`<title>New page</title><script>history.replaceState(null, "", "/new?view=1")</script>`))
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
@@ -70,15 +74,16 @@ func TestTabHistory(t *testing.T) {
 		t.Fatalf("first visit: %+v", v[0])
 	}
 	tab.Navigate(srv.URL + "/old")
-	w.until(t, "redirected", func(s proto.State, _ *image.RGBA) bool { return s.Title == "New page" })
+	w.until(t, "redirected", func(s proto.State, _ *image.RGBA) bool {
+		return s.Title == "New page" && s.URL == srv.URL+"/new?view=1"
+	})
 	v = visits(2)
 	if last := v[len(v)-1]; last.URL != srv.URL+"/new" || last.Title != "New page" {
 		t.Fatalf("redirected visit: %+v", last)
 	}
 	n := len(prof.History().Visits())
 	tab.Command(proto.Command{Op: proto.CmdReload})
-	time.Sleep(500 * time.Millisecond)
-	w.until(t, "reloaded", func(s proto.State, _ *image.RGBA) bool { return s.Title == "New page" && !s.Loading })
+	w.until(t, "reloaded", func(s proto.State, _ *image.RGBA) bool { return s.Title == "Reloaded page" && !s.Loading })
 	if got := len(prof.History().Visits()); got != n {
 		t.Fatalf("reload added visits: %d -> %d", n, got)
 	}
