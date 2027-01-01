@@ -1,0 +1,77 @@
+//go:build linux
+
+package host
+
+import (
+	"image"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	"browser/netload"
+	"browser/profile"
+	"browser/tabproc/proto"
+)
+
+// TestTabHistory: a tab process's top-level visits go to its profile's
+// browsing history with their titles, through server redirects (the
+// typed URL is recorded as redirected); a reload adds no visit.
+func TestTabHistory(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/old":
+			http.Redirect(w, r, "/new", http.StatusFound)
+			return
+		case "/new":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<title>New page</title>hello`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<title>First</title>hi`))
+	}))
+	defer srv.Close()
+	prof := profile.OpenInMemory()
+	w := newWatcher()
+	tab, err := Start(Options{W: 300, H: 200, Loader: netload.NewLoader(), Profile: prof, Scripting: true, OnFrame: w.onFrame, OnState: w.onState, Stderr: os.Stderr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tab.Close()
+	visits := func(n int) []profile.Visit {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			v := prof.History().Visits()
+			if len(v) >= n && (n == 0 || v[len(v)-1].Title != "") {
+				return v
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("history: %+v, want %d titled visits", v, n)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	tab.Navigate(srv.URL + "/")
+	w.until(t, "first", func(s proto.State, _ *image.RGBA) bool { return s.Title == "First" })
+	v := visits(1)
+	if v[0].URL != srv.URL+"/" || v[0].Title != "First" {
+		t.Fatalf("first visit: %+v", v[0])
+	}
+	tab.Navigate(srv.URL + "/old")
+	w.until(t, "redirected", func(s proto.State, _ *image.RGBA) bool { return s.Title == "New page" })
+	v = visits(2)
+	if last := v[len(v)-1]; last.URL != srv.URL+"/new" || last.Title != "New page" {
+		t.Fatalf("redirected visit: %+v", last)
+	}
+	n := len(prof.History().Visits())
+	tab.Command(proto.Command{Op: proto.CmdReload})
+	time.Sleep(500 * time.Millisecond)
+	w.until(t, "reloaded", func(s proto.State, _ *image.RGBA) bool { return s.Title == "New page" && !s.Loading })
+	if got := len(prof.History().Visits()); got != n {
+		t.Fatalf("reload added visits: %d -> %d", n, got)
+	}
+}

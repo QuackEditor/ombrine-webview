@@ -171,6 +171,15 @@ func (h *hostile) handle(m wire.Msg, r wire.Responder) {
 		if strings.HasSuffix(u, "/popup") {
 			h.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: u + "2", Initiator: u, Sandboxed: true, SandboxAllow: "allow-scripts"}))
 		}
+		if strings.HasSuffix(u, "/cspsandbox") {
+			// a document the browser recorded as sandboxed (its CSP)
+			// asks for a popup out of the sandbox
+			h.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: u + "2", Initiator: u}))
+		}
+		if strings.HasSuffix(u, "/cspsandbox-s") {
+			// the same document asking for a sandboxed popup (control)
+			h.mux.Notify(proto.KOpenTab, proto.EncodeOpenTab(proto.OpenTab{URL: u + "2", Initiator: u, Sandboxed: true}))
+		}
 		if strings.HasSuffix(u, "/perm") {
 			if ev, err := proto.DecodeInput(m.Payload); err == nil {
 				if k, ok := ev.(platform.KeyEvent); ok && k.Down {
@@ -646,6 +655,9 @@ func (h *hostile) loop() {
 
 func server(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/cspsandbox") {
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox")
+		}
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte("<title>x</title>"))
 	}))
@@ -706,27 +718,42 @@ func TestFetchNotificationKillsTab(t *testing.T) {
 	}
 }
 
-// A tab's claim that its popup is sandboxed (which would run it in the
-// browser process) is refused.
-func TestSandboxedPopupRefused(t *testing.T) {
+// A tab's claim that its popup is sandboxed only restricts it: the popup
+// opens sandboxed, with the claimed flags (its own tab process gets them).
+// A document the browser recorded as sandboxed cannot open a popup out of
+// the sandbox.
+func TestSandboxedPopup(t *testing.T) {
 	skipUnavailable(t)
 	srv := server(t)
-	opened := make(chan host.OpenTab, 1)
-	tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), OnOpenTab: func(r host.OpenTab) { opened <- r }})
-	if err != nil {
-		t.Fatal(err)
+	open := func(path string) (host.OpenTab, bool) {
+		t.Helper()
+		opened := make(chan host.OpenTab, 1)
+		tab, err := host.Start(host.Options{W: 64, H: 64, Loader: netload.NewLoader(), OnOpenTab: func(r host.OpenTab) { opened <- r }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tab.Close()
+		tab.Navigate(srv.URL + path)
+		deadline := time.Now().Add(10 * time.Second)
+		for tab.URL() == "" && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		tab.SendInput(platform.MouseEvent{X: 1, Y: 1, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+		select {
+		case r := <-opened:
+			return r, true
+		case <-time.After(time.Second):
+			return host.OpenTab{}, false
+		}
 	}
-	defer tab.Close()
-	tab.Navigate(srv.URL + "/popup")
-	deadline := time.Now().Add(10 * time.Second)
-	for tab.URL() == "" && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	if r, ok := open("/popup"); !ok || !r.Sandboxed || r.SandboxAllow != "allow-scripts" {
+		t.Fatalf("sandboxed popup: %+v %v", r, ok)
 	}
-	tab.SendInput(platform.MouseEvent{X: 1, Y: 1, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
-	select {
-	case r := <-opened:
-		t.Fatalf("sandboxed popup opened: %+v", r)
-	case <-time.After(time.Second):
+	if r, ok := open("/cspsandbox"); ok {
+		t.Fatalf("a sandboxed document opened a popup out of its sandbox: %+v", r)
+	}
+	if r, ok := open("/cspsandbox-s"); !ok || !r.Sandboxed || !r.From.Opaque() {
+		t.Fatalf("a sandboxed document's sandboxed popup: %+v %v", r, ok)
 	}
 }
 

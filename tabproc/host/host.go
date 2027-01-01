@@ -224,6 +224,11 @@ type Options struct {
 	// Bench starts a benchmark tab (cmd/perfbench only, never the
 	// browser): Tab.BenchEval runs scripts in it (bench.go).
 	Bench bool
+	// Sandbox: a sandboxed popup's inherited sandboxing flags. The tab's
+	// engine applies them, and the broker records the tab's documents
+	// as the flags say (opaque without allow-same-origin; no downloads
+	// or modal dialogs unless allowed).
+	Sandbox engine.Sandbox
 	// TestSeccompOnly (tests only, Linux): the Android sandbox.
 	TestSeccompOnly bool
 }
@@ -250,6 +255,8 @@ type Tab struct {
 	life         lifecycle
 
 	webStorage webStorageState
+	histMu     sync.Mutex
+	hist       historyState // history.go
 	ws         webSockets
 	storage    widgetStorageState
 	o          Options
@@ -346,6 +353,11 @@ func Start(o Options) (*Tab, error) {
 	if o.DPR == 0 {
 		o.DPR = 1
 	}
+	if len(o.Sandbox.Allow) > proto.MaxSandboxAllow {
+		// never cut (a cut token could become a valid one): the
+		// strictest, every allow-* dropped
+		o.Sandbox.Allow = ""
+	}
 	if o.Shm == 0 {
 		o.Shm = tabproc.DefaultShm
 	}
@@ -436,6 +448,8 @@ func Start(o Options) (*Tab, error) {
 			o.OnCommit()
 		}
 	}
+	t.net.OnVisit = t.recordVisit // history.go
+	t.net.Popup = broker.ParsePopupSandbox(o.Sandbox.On, o.Sandbox.Allow)
 	t.net.AcceptNavigation = t.AcceptHardwareNavigation
 	t.net.AcceptFrame = t.AcceptHardwareFrame
 	network.BlobFetch = t.fetchBlob
@@ -510,7 +524,8 @@ func Start(o Options) (*Tab, error) {
 	}
 	in := proto.Init{UserAgent: fixedUA, Widget: string(o.Widget), Online: info.Online, Servers: strings.Join(info.Servers, "\n"), W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
 		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI, Display: o.Display,
-		Sheets: o.OnSelectSheet != nil || o.OnPickerSheet != nil, Bench: o.Bench}
+		Sheets: o.OnSelectSheet != nil || o.OnPickerSheet != nil, Bench: o.Bench,
+		Sandbox: o.Sandbox.On, SandboxAllow: o.Sandbox.Allow}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)
@@ -907,6 +922,7 @@ func (t *Tab) handle(m wire.Msg, r wire.Responder) {
 		newer := seq > t.stateSeq && !t.closed
 		if newer {
 			t.stateSeq = seq
+			t.historyTitle(st) // history.go
 			if t.o.OnState != nil {
 				t.o.OnState(st)
 			}

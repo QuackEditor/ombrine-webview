@@ -312,7 +312,15 @@ type Init struct {
 	// answers KBenchEval and runs with the benchmark's engine settings
 	// (no smooth wheel scrolling, long script time limit).
 	Bench bool
+	// Sandbox, SandboxAllow: a sandboxed popup's inherited sandboxing
+	// flags (engine.Config.Sandbox: the allow-* tokens). The browser
+	// enforces them on its side too (broker.Net.Popup).
+	Sandbox      bool
+	SandboxAllow string
 }
+
+// MaxSandboxAllow bounds Init.SandboxAllow.
+const MaxSandboxAllow = 1024
 
 // MaxZone bounds a time zone name.
 const MaxZone = 64
@@ -337,6 +345,12 @@ func (m Init) Encode() []byte {
 	w.Str(m.Servers)
 	w.Str(clip(m.UserAgent, 4096))
 	w.Bool(m.Bench)
+	w.Bool(m.Sandbox)
+	allow := m.SandboxAllow
+	if len(allow) > MaxSandboxAllow {
+		allow = "" // never cut: a cut token could become a valid one
+	}
+	w.Str(allow)
 	m.Display.encode(&w)
 	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
@@ -350,6 +364,7 @@ func DecodeInit(b []byte, shm int64) (Init, error) {
 	m.Widget, m.Online, m.Servers = r.Str(33), r.Bool(), r.Str(8*270)
 	m.UserAgent = r.Str(4096)
 	m.Bench = r.Bool()
+	m.Sandbox, m.SandboxAllow = r.Bool(), r.Str(MaxSandboxAllow)
 	d, dok := decodeDisplay(r)
 	m.Display = d
 	l, err := frames.DecodeLayout(r, shm)

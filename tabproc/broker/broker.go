@@ -248,6 +248,35 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 	return v.ID, nil
 }
 
+// PopupSandbox is the sandbox of a sandboxed popup (Net.Popup): the
+// allow-* tokens that relax it.
+type PopupSandbox struct {
+	On, SameOrigin, Downloads, Modals bool
+}
+
+// ParsePopupSandbox reads a sandbox attribute's allow-* tokens (at most
+// 64, as the engine reads them).
+func ParsePopupSandbox(on bool, allow string) PopupSandbox {
+	s := PopupSandbox{On: on}
+	if !on {
+		return s
+	}
+	for i, tok := range strings.Fields(strings.ToLower(allow)) {
+		if i >= 64 {
+			break
+		}
+		switch tok {
+		case "allow-same-origin":
+			s.SameOrigin = true
+		case "allow-downloads":
+			s.Downloads = true
+		case "allow-modals":
+			s.Modals = true
+		}
+	}
+	return s
+}
+
 type NetRequest struct {
 	// wsTarget: set by WebSocketRequest only (a tab cannot), the ws(s)
 	// URL whose handshake URL is the request's; an app's server policy
@@ -315,6 +344,18 @@ type Net struct {
 	// moves.
 	navGen     uint64
 	navChanged chan struct{}
+	// Popup, when On, is the sandbox a sandboxed popup's tab inherited
+	// from its opener (set once by the host before the first
+	// navigation): every top-level document of the tab is opaque unless
+	// SameOrigin, and may not download or open modal dialogs unless
+	// allowed, whatever the tab claims.
+	Popup PopupSandbox
+	// OnVisit, if set, is called after a top-level document from the
+	// network commits, unless it is a source view or the user's history
+	// step or reload: requested is the URL asked for, final the one
+	// committed (after server redirects). The browsing history records it
+	// (host), as the engine does in one process (engine recordVisit).
+	OnVisit func(requested, final *url.URL)
 	// OnCommit, if set, is called after each new top-level document is
 	// recorded (outside the broker's locks): the browser's UI follows the
 	// committed document even if the tab reports nothing.
@@ -473,6 +514,7 @@ type navGrant struct {
 	refPolicy string
 	gen       uint64 // the navigation generation it was issued in
 	opaque    bool   // the document is shown opaque (view-source)
+	history   bool   // the user's history step or reload (no new visit)
 }
 
 func (n *Net) IssueNavToken(u *url.URL) uint64 { return n.issue(u, navGrant{}) }
@@ -534,7 +576,12 @@ func (n *Net) commitLocal(gen uint64) (DocID, error) {
 	n.histUntil, n.sourceView = time.Time{}, nil // a history grant ends here too
 	// Opaque by its Origin, not by Sandbox: the frames it hosts keep
 	// their own origins and credentials (a sandbox would pass down).
-	id, err := n.Docs.replaceAll(Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}})
+	local := Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}}
+	if p := n.Popup; p.On { // a sandboxed popup's local document
+		local.Sandbox = !p.SameOrigin
+		local.DownloadsBlocked, local.ModalsBlocked = !p.Downloads, !p.Modals
+	}
+	id, err := n.Docs.replaceAll(local)
 	n.mu.Unlock()
 	if err == nil && n.OnCommit != nil {
 		n.OnCommit() // the UI follows, as for any commit
@@ -776,6 +823,7 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 		}
 		if (r.Method == "" || strings.EqualFold(r.Method, "GET")) && len(r.Body) == 0 && n.historyStep(u) {
 			q.Initiator, q.Referrer, q.NoReferrer = nil, nil, true // the user's history step
+			grant.history = true
 		}
 	} else if r.Dest == netload.DestDocument {
 		if r.Client != 0 || r.FrameParent != 0 {
@@ -1099,6 +1147,12 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		v.ModalsBlocked = cspSandboxBlocks(resp.Header, "allow-modals")
 		v.Sandbox = cspSandboxed(resp.Header) || viewSource ||
 			r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
+		if r.Dest == netload.DestDocument && n.Popup.On {
+			// a sandboxed popup's documents (frames inherit from them)
+			v.Sandbox = v.Sandbox || !n.Popup.SameOrigin
+			v.DownloadsBlocked = v.DownloadsBlocked || !n.Popup.Downloads
+			v.ModalsBlocked = v.ModalsBlocked || !n.Popup.Modals
+		}
 		v.ViewSource = viewSource
 		policyURL := resp.URL
 		if viewSource {
@@ -1147,6 +1201,9 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 				}
 			}
 			n.mu.Unlock()
+			if e == nil && !viewSource && !grant.history && n.OnVisit != nil {
+				n.OnVisit(copyURL(q.URL), copyURL(resp.URL))
+			}
 			if e == nil && n.OnCommit != nil {
 				n.OnCommit()
 			}

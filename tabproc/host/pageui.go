@@ -356,11 +356,13 @@ func (t *Tab) openTab(m wire.Msg) {
 			return
 		}
 	}
-	// A sandboxed opener (by its claim, or by the CSP sandbox the browser
-	// recorded) would need a sandboxed popup, which runs in the browser
-	// process (engine pages only, for now): refused, so a tab cannot move
-	// a page out of its sandbox.
-	if o.Sandboxed || from.Sandbox {
+	// A sandboxed popup (the tab's claim: it only restricts the new tab
+	// compared with a plain popup) gets its own tab process with those
+	// flags (Options.Sandbox). A document the browser recorded as
+	// sandboxed may not open an unsandboxed one: the claim that its
+	// flags let popups escape the sandbox is refused, so a tab cannot
+	// move a page out of its sandbox.
+	if from.Sandbox && !o.Sandboxed {
 		return
 	}
 	t.stateMu.Lock()

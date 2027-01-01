@@ -97,7 +97,11 @@ func EncodeOpenTab(o OpenTab) []byte {
 	w.Str(clip(o.Initiator, maxURL))
 	w.Str(clip(o.ReferrerPolicy, maxShort))
 	w.Bool(o.Sandboxed)
-	w.Str(clip(o.SandboxAllow, maxShort))
+	allow := o.SandboxAllow
+	if len(allow) > maxShort {
+		allow = "" // never cut: a cut token could become a valid one
+	}
+	w.Str(allow)
 	w.U64(o.Client)
 	return w.Out()
 }
