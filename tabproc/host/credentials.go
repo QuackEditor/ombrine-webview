@@ -156,7 +156,7 @@ func (t *Tab) credentialsMessage(m wire.Msg, r wire.Responder) {
 		}()
 		res := proto.CredentialResult{}
 		if q.Op == "choose" {
-			res = t.choosePassword(ctx, d, cfg)
+			res = t.choosePassword(ctx, d, cfg, q)
 		} else {
 			id := ""
 			set := false
@@ -189,7 +189,7 @@ func (t *Tab) credentialsMessage(m wire.Msg, r wire.Responder) {
 		r.Reply(proto.KCredentials, proto.EncodeCredentials(res))
 	}()
 }
-func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Config) proto.CredentialResult {
+func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Config, q proto.Credentials) proto.CredentialResult {
 	v := cfg.Vault
 	ask := func(req engine.PasskeyRequest) engine.PasskeyDecision {
 		req.Origin = d.Origin
@@ -203,6 +203,17 @@ func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Confi
 		case <-ctx.Done():
 			return engine.PasskeyDecision{}
 		}
+	}
+	if q.FillKind == "generate" {
+		pw := vault.GeneratePassword(vault.GenerateOptions{Rules: q.Rules, MinLength: q.MinLength, MaxLength: q.MaxLength})
+		if pw == "" || len(pw) > vault.MaxPasswordLen {
+			return proto.CredentialResult{}
+		}
+		a := ask(engine.PasskeyRequest{Kind: engine.PasskeyPrimary, Title: "Use a strong password", OKLabel: "Use password", Accounts: []engine.PasskeyAccount{{ID: "generate", Name: "Use a strong password", Detail: pw}}})
+		if a.OK && a.Account == "generate" && ctx.Err() == nil {
+			return proto.CredentialResult{Generated: pw}
+		}
+		return proto.CredentialResult{}
 	}
 	if st, _ := v.State(); st == vault.StateLocked && v.HasPrimaryPassword() {
 		var verified bool
@@ -229,6 +240,9 @@ func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Confi
 			return proto.CredentialResult{}
 		}
 	}
+	if q.FillKind == "address" {
+		return t.chooseAddress(ctx, cfg, ask)
+	}
 	matches := v.Matches(d.Origin)
 	req := engine.PasskeyRequest{Kind: engine.PasskeyPrimary, Title: "Fill saved password", OKLabel: "Fill"}
 	for _, m := range matches {
@@ -250,6 +264,46 @@ func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Confi
 		}
 	}
 	return proto.CredentialResult{}
+}
+
+func (t *Tab) chooseAddress(ctx context.Context, cfg engine.Config, ask func(engine.PasskeyRequest) engine.PasskeyDecision) proto.CredentialResult {
+	if cfg.Profile != nil && !cfg.Profile.Prefs().Get().AutofillAddresses {
+		return proto.CredentialResult{}
+	}
+	if st, _ := cfg.Vault.State(); st != vault.StateOpen {
+		return proto.CredentialResult{}
+	}
+	addrs := cfg.Vault.Addresses()
+	req := engine.PasskeyRequest{Kind: engine.PasskeyPrimary, Title: "Fill saved address", OKLabel: "Fill"}
+	for _, a := range addrs {
+		if len(req.Accounts) == 8 {
+			break
+		}
+		req.Accounts = append(req.Accounts, engine.PasskeyAccount{ID: a.ID, Name: a.Label(), Detail: a.FullName()})
+	}
+	if len(req.Accounts) == 0 {
+		return proto.CredentialResult{}
+	}
+	picked := ask(req)
+	if !picked.OK || ctx.Err() != nil {
+		return proto.CredentialResult{}
+	}
+	a, ok := cfg.Vault.Address(picked.Account)
+	if !ok {
+		return proto.CredentialResult{}
+	}
+	cfg.Vault.MarkAddressUsed(a.ID)
+	return proto.CredentialResult{Address: clipFillAddress(a)}
+}
+
+func clipFillAddress(a vault.Address) *proto.FillAddress {
+	clip := func(s string) string {
+		if len(s) > 1024 {
+			return s[:1024]
+		}
+		return s
+	}
+	return &proto.FillAddress{ID: clip(a.ID), GivenName: clip(a.GivenName), AddlName: clip(a.AddlName), FamilyName: clip(a.FamilyName), Organization: clip(a.Organization), Street: clip(a.Street), City: clip(a.City), Region: clip(a.Region), PostalCode: clip(a.PostalCode), Country: clip(a.Country), Email: clip(a.Email), Phone: clip(a.Phone)}
 }
 
 // Only a browser-observed top-level form POST can turn a candidate into a

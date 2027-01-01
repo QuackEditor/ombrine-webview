@@ -171,10 +171,54 @@ func TestCredentialPasswordUnlock(t *testing.T) {
 		approveCredential(r, done)
 	}}
 	tab := &Tab{}
-	got := tab.choosePassword(ctx, broker.Doc{Origin: "https://example.test"}, cfg)
+	got := tab.choosePassword(ctx, broker.Doc{Origin: "https://example.test"}, cfg, proto.Credentials{FillKind: "login"})
 	if got.Username != "alice" || got.Password != "secret" {
 		t.Fatalf("unlock/fill %+v", got)
 	}
+}
+
+func TestChooseGeneratedPassword(t *testing.T) {
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	cfg := engine.Config{Vault: v, OnPasskeyRequest: approveCredential}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	got := (&Tab{}).choosePassword(ctx, broker.Doc{Origin: "https://example.test"}, cfg, proto.Credentials{FillKind: "generate"})
+	if got.Generated == "" {
+		t.Fatalf("no generated password: %+v", got)
+	}
+}
+
+func TestTabCredentialsGenerateAndAddress(t *testing.T) {
+	skipUnavailable(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<body style="margin:0"><input id=n type=password autocomplete=new-password style="display:block;width:220px;height:40px"><input id=e autocomplete=email style="display:block;width:220px;height:40px"><script>document.title='ready';setInterval(()=>{let n=document.getElementById('n').value,e=document.getElementById('e').value;if(n&&!e)document.title='generated:'+n.length;if(n&&e)document.title='filled:'+e},50)</script>`))
+	}))
+	defer srv.Close()
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	if _, e := v.SaveAddress(vault.Address{Email: "ada@example.test", GivenName: "Ada"}); e != nil {
+		t.Fatal(e)
+	}
+	watch := newWatcher()
+	tab, e := Start(Options{W: 400, H: 300, Scripting: true, Loader: netload.NewLoader(), OnFrame: watch.onFrame, OnState: watch.onState, Credentials: engine.Config{Vault: v, OnPasskeyRequest: approveCredential}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tab.Close()
+	tab.Navigate(srv.URL)
+	watch.until(t, "form", func(s proto.State, _ *image.RGBA) bool { return s.Title == "ready" })
+	click := func(x, y int) {
+		tab.SendInput(platform.MouseEvent{X: x, Y: y, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+		tab.SendInput(platform.MouseEvent{X: x, Y: y, Kind: platform.MouseUp, Button: platform.ButtonLeft})
+	}
+	click(40, 20)
+	watch.until(t, "generated password", func(s proto.State, _ *image.RGBA) bool {
+		return strings.HasPrefix(s.Title, "generated:") && s.Title != "generated:0"
+	})
+	click(40, 60)
+	watch.until(t, "saved address", func(s proto.State, _ *image.RGBA) bool { return s.Title == "filled:ada@example.test" })
 }
 
 func TestTabCredentialsConditional(t *testing.T) {

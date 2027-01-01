@@ -64,7 +64,7 @@ type Config struct {
 	RemoteHardwarePolicy func(client uint64) (gpu, decode, encode bool)
 	// Credential services for isolated tabs; the vault remains in the browser.
 	RemotePasswords       bool
-	OnPasswordChoose      func(client, request uint64)
+	OnPasswordChoose      func(client, request uint64, hint RemoteFillHint)
 	OnRemotePasswordOffer func(client uint64, offer PasswordOffer)
 	PasskeyProxy          func(client uint64) webapi.PasskeyHost
 
