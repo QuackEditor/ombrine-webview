@@ -24,14 +24,12 @@ import (
 
 	"browser/a11y"
 	"browser/engine"
-	"browser/internal/androidenv"
 	"browser/internal/ddgsearch"
 	"browser/internal/i18n"
 	"browser/internal/origin"
 	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
-	"browser/platform/sandbox"
 	"browser/profile"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
@@ -41,17 +39,6 @@ import (
 // -tab-process flag, Config.TabProcesses; or BROWSER_TAB_PROCESS=1).
 func remoteTabsEnabled(on bool) bool {
 	return tabProcessBuild && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
-}
-
-// tabSandboxLevel is the sandbox tab processes require: the full one,
-// but on Android, where apps get neither user namespaces nor Landlock,
-// the seccomp-only sandbox (platform/helper ModeSeccompOnly), which the
-// user chose by turning tab processes on there.
-func tabSandboxLevel() sandbox.Level {
-	if androidenv.Active() {
-		return sandbox.Reduced
-	}
-	return sandbox.Full
 }
 
 // remoteTabNames: tab processes show their site as their name (Linux;

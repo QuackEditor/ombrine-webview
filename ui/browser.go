@@ -30,6 +30,7 @@ import (
 	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
+	"browser/platform/sandbox"
 	"browser/profile"
 	"browser/tabproc/host"
 )
@@ -289,6 +290,8 @@ type Browser struct {
 	perm   permUI // permission prompt, screen picker, capture indicators (permission.go)
 	ctNext time.Time
 	sbar   *sessionBar // session infobar (sessionbar.go)
+
+	noSandboxWarned bool // tabsandbox.go: the no-sandbox bar was shown
 
 	jsui jsUIState // JavaScript buttons' tooltip and first-run hint (jsbutton.go)
 
@@ -628,6 +631,31 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 	// Not yet for private tabs and sandboxed popups (their settings are
 	// not passed to a tab process yet).
 	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
+		// tabsandbox.go: the full sandbox, else the reduced one, else
+		// this process with a warning. A refusal at start lowers the
+		// level (at most twice), then the tab is made again.
+		for range 3 {
+			level, _ := tabSandbox()
+			if level == sandbox.None {
+				b.noteTabInProcess()
+				return b.newEnginePage(t)
+			}
+			p, err := b.newRemoteTabPage(t, id)
+			if err == nil || !sandbox.Unavailable(err) {
+				return p
+			}
+			p.Close()
+			tabSandboxRefused(level, err)
+		}
+		b.noteTabInProcess()
+	}
+	return b.newEnginePage(t)
+}
+
+// newRemoteTabPage makes t's page in a tab process at the session's
+// level (tabSandboxLevel; on an error, a page that says so).
+func (b *Browser) newRemoteTabPage(t *tab, id widgetid.ID) (*remotePage, error) {
+	{
 		cfg, sw := b.tabPageConfig(t)
 		// muted from the start: syncMute only reaches it once started
 		if t.x.sessionStorage == nil || t.x.sessionStorageProfile != cfg.Profile {
@@ -637,6 +665,9 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 		p, err := newBoundRemotePageWithSession(cfg, remoteTabNames(b.cfg.TabProcessNames), b.tabMuted(t), id, t.x.sessionStorage) // on an error, a page that says so
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
+			if sandbox.Unavailable(err) {
+				return p, err // the caller lowers the level and makes the tab again
+			}
 		}
 		b.inspectPageCreated(t, p)
 		sw.remote.Store(p) // tabsession.go: its back/forward list for the session
@@ -678,9 +709,8 @@ func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
 				})
 			}()
 		}
-		return p
+		return p, err
 	}
-	return b.newEnginePage(t)
 }
 
 func (b *Browser) newEnginePage(t *tab) *engine.Page { return b.newEnginePageWith(t, nil) }

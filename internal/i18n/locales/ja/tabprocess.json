@@ -2,5 +2,9 @@
   "settings.section.tab_processes": {"en": "Tab processes", "ja": "タブのプロセス"},
   "settings.tab_processes.keywords": {"en": "sandbox isolation process security experimental", "ja": "サンドボックス 分離 プロセス セキュリティ 試験運用"},
   "settings.tab_processes.on": {"en": "Run each tab in its own sandboxed process", "ja": "各タブを専用の分離されたプロセスで実行"},
-  "settings.tab_processes.on_desc": {"en": "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet.", "ja": "試験運用中の機能です。ページはファイル、ネットワーク、ほかのタブに直接アクセスできなくなります。これ以降に開くタブに適用され、プライベートタブはそのままです。一部の機能はこうしたタブではまだ動作しません。"}
+  "settings.tab_processes.on_desc": {"en": "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet.", "ja": "試験運用中の機能です。ページはファイル、ネットワーク、ほかのタブに直接アクセスできなくなります。これ以降に開くタブに適用され、プライベートタブはそのままです。一部の機能はこうしたタブではまだ動作しません。"},
+  "settings.tab_processes.off_risk": {"en": "Without it, a flaw in a page could reach your saved passwords, cookies, files and other tabs, and a crash in one page can close the whole browser.", "ja": "オフにすると、ページの欠陥が保存したパスワード、Cookie、ファイル、ほかのタブに及ぶおそれがあり、1 つのページのクラッシュでブラウザ全体が閉じることがあります。"},
+  "settings.tab_processes.none": {"en": "This system does not allow the sandbox, so tabs run in the browser process without it ({why}).", "ja": "このシステムではサンドボックスを使えないため、タブはサンドボックスなしでブラウザのプロセス内で動作します（{why}）。"},
+  "settings.tab_processes.reduced": {"en": "This system does not allow the full sandbox, so tabs use a reduced one, without the GPU or hardware video ({why}). On Ubuntu, installing Ombrine from its .deb package allows the full sandbox.", "ja": "このシステムでは完全なサンドボックスを使えないため、タブは GPU とハードウェア動画を使わない簡易サンドボックスで動作します（{why}）。Ubuntu では .deb パッケージから Ombrine をインストールすると完全なサンドボックスを使えます。"},
+  "tabproc.no_sandbox": {"en": "Tabs are not sandboxed on this system: a flaw in a page could reach your saved passwords, cookies, files and other tabs.", "ja": "このシステムではタブがサンドボックス化されていません。ページの欠陥が保存したパスワード、Cookie、ファイル、ほかのタブに及ぶおそれがあります。"}
 }
