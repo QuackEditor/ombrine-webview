@@ -31,7 +31,6 @@ Ombrine's own row is kept current with each release.
 | Dillo | [dillo-browser.org](https://dillo-browser.org/) | C, C++ | No | 2026-12-21 | 3.3.0 · 2026-04-26 |
 | eBrowser | [github.com/embeddedos-org/eBrowser](https://github.com/embeddedos-org/eBrowser) | C11 | Stub | 2027-01-01 | 1.9.0 · 2026-05-31 |
 | ELinks | [github.com/rkd77/elinks](https://github.com/rkd77/elinks) | C, C++ | Optional | 2026-12-23 | 0.20.1.1 · 2026-12-13 |
-| Flow | [www.ekioh.com/flow-browser](https://www.ekioh.com/flow-browser/) | Not stated | SpiderMonkey | Not stated | Not stated |
 | Freedom | [github.com/grisuno/FreeDom](https://github.com/grisuno/FreeDom) | C11 | QuickJS-ng | 2026-12-27 | 0.0.86 · 2026-12-24 |
 | Gosub | [github.com/gosub-io/gosub-engine](https://github.com/gosub-io/gosub-engine) | Rust | No | 2027-01-01 | Not stated |
 | Hemoglobin | [hemoglobin.io](https://hemoglobin.io/) | Blood | Own | 2027-01-01 | 0.9.1 · 2027-01-01 |
@@ -137,14 +136,6 @@ Version 1.9.0 was released in May 2026.
 Unix systems written in C and C++. Its renderer handles frames and
 tables, and build options include CSS and JavaScript via QuickJS,
 MuJS or SpiderMonkey. The GPLv2 project released an update in December.
-
-## Flow
-
-[Ekioh's Flow](https://www.ekioh.com/flow-browser/) is an embedded HTML
-browser with multithreaded layout and SpiderMonkey for JavaScript.
-It supports flexbox, CSS variables and transforms, with SDKs for Linux,
-Android, iOS, macOS and Windows. Implementation language, license and
-maintenance dates are not stated on the product page.
 
 ## Freedom
 

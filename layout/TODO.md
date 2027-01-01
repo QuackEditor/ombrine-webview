@@ -2033,8 +2033,7 @@ to confirm with benchmarks before landing.
   gain: 1.5x–2.5x faster cold shaping and 1.4x–2.5x faster cold layout on
   4–8 cores (estimate). Effort: medium (Phase 1) / large (Phase 2). Risk:
   medium–high (data races, deterministic ordering, interrupt polling; test
-  with `-race -cpu 1,2,8`). Idea from: Blitz, Servo, Ladybird (LibWeb),
-  Ekioh Flow.
+  with `-race -cpu 1,2,8`). Idea from: Blitz, Servo, Ladybird (LibWeb).
 
 - **Display-list (`dl.items`) recycling and modest `Box` slab allocation**:
   Recycle `dl.items` slices via an explicit `Tree.Release()` into
