@@ -21,6 +21,13 @@ func TestProcessMemoryAfterExit(t *testing.T) {
 		t.Fatalf("live tab: %d %v", n, ok)
 	}
 	t.Logf("idle tab process: %d MB", n>>20)
+	// Shared memory the tab maps itself counts in full: the figure is
+	// anonymous plus shared, with nothing taken off for the frame
+	// reservation.
+	anon, shmem, sok := tab.rssStatus()
+	if !sok || n != anon+shmem {
+		t.Fatalf("ProcessMemory %d, anonymous %d + shared %d (ok %v)", n, anon, shmem, sok)
+	}
 	tab.Close()
 	<-tab.Done()
 	tab.proc.Pid = os.Getpid()
