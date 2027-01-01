@@ -46,8 +46,9 @@ Linux, Windows 11, macOS 26 and Android 17. The browser can run its tabs this wa
 experiment you turn on: `-tab-process`, `BROWSER_TAB_PROCESS=1`, or
 "Run each tab in its own sandboxed process" in about:settings (Privacy
 and security; the only way on Android), on Linux, Windows, macOS and
-Android (private windows too, each with its own private loader; individual
-private tabs in regular windows and sandboxed popups remain in-process). A tab process
+Android (private windows and private tabs too, each with its own private
+loader; a sandboxed popup gets its own process with its inherited flags,
+which the broker enforces too: `broker.Net.Popup`). A tab process
 never opens the system's audio (`platform.DisableAudioOutput`; on macOS
 CoreAudio crashed it, issue #33): its streams play in the browser
 process, which opens them under its own name, accepts at most eight per
@@ -116,8 +117,10 @@ top-level one's); one is shown at a time, at most eight a minute, and
 none after the user dismisses one with "prevent more" or by navigating
 until a new document commits. A page opens a new tab only
 right after the user's click or key press in it (the browser's record
-of the input it sent, one tab per press), never as a sandboxed popup
-(that would run in the browser process), and the new tab's first
+of the input it sent, one tab per press). A sandboxed popup gets its own
+tab process with the flags it inherits (the tab's claim can only restrict
+it); a document the browser recorded as sandboxed cannot open a popup out
+of its sandbox. The new tab's first
 request goes with the opener document's authority as the browser
 recorded it (initiator, referrer), not the browser's own. A
 `window.open` opener does not cross processes: the new tab has none,
@@ -188,8 +191,9 @@ Non-goals:
 ## Processes
 
 The bullets below record the target process model. In 1.0 each tab has
-a dedicated process. Cross-site swaps, sandboxed popups, a spare pool
-and cap-based sharing remain planned. See the implementation notes for
+a dedicated process, a spare process hides the start and a memory budget
+discards background tabs (no sharing). Cross-site swaps remain
+planned. See the implementation notes for
 policy-driven process replacement and lifecycle support.
 
 ```

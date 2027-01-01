@@ -80,19 +80,22 @@ func (p *remotePage) closedCh() <-chan struct{} {
 }
 
 func (p *remotePage) onOpenTab(r host.OpenTab) {
-	// Never a sandboxed popup: it would run in this process (host
-	// refuses them already).
-	if p.cfg.OnNewTab == nil || r.Sandboxed {
+	if p.cfg.OnNewTab == nil {
 		return
 	}
-	// The opener goes with the request; an in-process (sandboxed) popup
-	// gets its initiator URL, about:blank for an opaque opener.
+	// The opener goes with the request; an opaque opener's initiator is
+	// about:blank. A sandboxed popup gets its own tab process with the
+	// flags it inherits (host.Options.Sandbox, the broker's Popup).
 	initiator := r.From.URL()
 	if r.From.Opaque() {
 		initiator = "about:blank"
 	}
-	p.cfg.OnNewTab(engine.NewTabRequest{URL: r.URL, Initiator: initiator, ReferrerPolicy: r.ReferrerPolicy,
-		Opener: &openerRef{opener: r.From, refPolicy: r.ReferrerPolicy}})
+	req := engine.NewTabRequest{URL: r.URL, Initiator: initiator, ReferrerPolicy: r.ReferrerPolicy,
+		Opener: &openerRef{opener: r.From, refPolicy: r.ReferrerPolicy}}
+	if r.Sandboxed {
+		req.Sandbox = engine.Sandbox{On: true, Allow: r.SandboxAllow}
+	}
+	p.cfg.OnNewTab(req)
 }
 
 func (p *remotePage) onDownload(d host.Download) {

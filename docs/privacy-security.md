@@ -541,8 +541,8 @@ process.
 
 What to expect:
 
-- Private windows can use tab processes. Individual private tabs in a
-  regular window and sandboxed popups still use the in-process engine.
+- Private windows, private tabs and sandboxed popups can use tab
+  processes.
   The browser's own pages (settings, downloads, passwords, the new tab
   page) stay in its process.
 - Saved passwords, passkeys, blob downloads, reader view, spelling,

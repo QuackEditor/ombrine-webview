@@ -238,7 +238,7 @@ func (b *Browser) privateTabDownloads() *download.Manager {
 			}
 		},
 		AskTabPermission: func(page any, origin string, decide func(allow, user bool)) {
-			pg, _ := page.(*engine.Page)
+			pg, _ := page.(Page) // an engine page or a tab process (remotePage)
 			if pg == nil || b.dl.s == nil || b.dl.s.window() == nil {
 				decide(false, false)
 				return

@@ -633,10 +633,11 @@ func (b *Browser) newTabWith(u string, sb engine.Sandbox) *tab {
 func (b *Browser) newTabPage(t *tab) Page { return b.newBoundTabPage(t, "") }
 
 func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
-	// Not yet for private tabs and sandboxed popups (their settings are
-	// not passed to a tab process yet).
+	// Private tabs get their private profile and loader (tabProfile,
+	// tabLoader) as containers do; a sandboxed popup passes its flags
+	// (cfg.Sandbox: host.Options.Sandbox).
 	remote := remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs()))
-	if remote && !t.priv && !t.x.sandbox.On {
+	if remote {
 		// tabsandbox.go: the full sandbox, else the reduced one, else
 		// this process with a warning. A refusal at start lowers the
 		// level (at most twice), then the tab is made again.

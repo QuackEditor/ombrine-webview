@@ -346,8 +346,11 @@ The following describes the default single-process mode. The opt-in
 [tab-process experiment](tab-isolation.md) provides an operating-system
 boundary between tabs, including private windows, with network and
 sensitive services kept in the browser. Frames share their tab process;
-this is not isolation per site. Individual private tabs in regular
-windows and sandboxed popups remain in-process.
+this is not isolation per site. Private tabs in regular windows and
+sandboxed popups use tab processes too: a sandboxed popup's process gets
+its inherited flags, and the browser records its documents opaque
+(without allow-same-origin) and without downloads or modal dialogs
+unless allowed.
 
 Chromium and Firefox run web content in sandboxed processes that cannot
 open your files or talk to other programs. Ombrine doesn't. If an
