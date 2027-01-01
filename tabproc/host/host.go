@@ -349,15 +349,6 @@ func Start(o Options) (*Tab, error) {
 	if o.Shm == 0 {
 		o.Shm = tabproc.DefaultShm
 	}
-	stderr := o.Stderr
-	if stderr == nil {
-		w, err := stderrPipe() // pageui.go: not the browser's terminal
-		if err != nil {
-			return nil, err
-		}
-		defer w.Close() // the tab has its copy
-		stderr = w
-	}
 	req := o.Require
 	if req == sandbox.None {
 		req = testRequire
@@ -367,9 +358,22 @@ func Start(o Options) (*Tab, error) {
 	if o.StrictHardware || noHardware {
 		caps = 0
 	}
-	proc, err := tabproc.Spawn(tabproc.SpawnOptions{Caps: caps, ShmSize: o.Shm, Require: req, Exact: o.ExactLevel, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
-	if err != nil {
-		return nil, err
+	proc := takeSpare(req, o.ExactLevel, caps, o.Shm, &o) // spare.go
+	stderr := o.Stderr
+	if stderr == nil && proc == nil {
+		w, err := stderrPipe() // pageui.go: not the browser's terminal
+		if err != nil {
+			return nil, err
+		}
+		defer w.Close() // the tab has its copy
+		stderr = w
+	}
+	if proc == nil {
+		var err error
+		proc, err = tabproc.Spawn(tabproc.SpawnOptions{Caps: caps, ShmSize: o.Shm, Require: req, Exact: o.ExactLevel, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
+		if err != nil {
+			return nil, err
+		}
 	}
 	network.RetainDownloads = true
 	t := &Tab{domSession: domSessions.Add(1), caps: caps, noHardware: noHardware, o: o, proc: proc, net: network, waiting: map[uint64]frameNote{}, exitDone: make(chan struct{}), fetches: make(chan struct{}, maxFetches)}
