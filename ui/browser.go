@@ -786,7 +786,10 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 		Loader: b.tabLoader(t), Profile: prof, Fonts: b.fonts, ScriptingEnabled: b.cfg.Scripting, Clipboard: b.pageClipboard(t), // containers.go
 		Primary: b.pagePrimary(t), ForcedDark: b.cfg.ForcedDark, Sandbox: t.x.sandbox, MediaPrefs: b.a11yp.media, MaxTouchPoints: b.touchPoints(),
 		PrefersDark: b.pagesPreferDark(), // theme.go
-		Screen:      screenOf(t),         // screen.go
+		// a replaced page (internal page, web page, restarted tab process)
+		// is not activated: start it with the window's focus (pointerlock.go)
+		WindowBlurred: b.pl.unfocused,
+		Screen:        screenOf(t), // screen.go
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if t.x.pageGen.Load() != gen {
 				return // a replaced (discarded) page

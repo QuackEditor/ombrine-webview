@@ -1,10 +1,14 @@
 package ui
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"browser/engine"
 	"browser/platform"
 )
 
@@ -62,4 +66,29 @@ setInterval(() => { document.title = document.hasFocus() ? "focused" : "blurred"
 		}
 	})
 	h.waitTitle("focused")
+}
+
+// A page that replaces a tab's page without a tab switch (an internal
+// page handing off to the web, a restarted tab process) is made from
+// tabPageConfig: it starts with the window's focus too.
+func TestUIReplacedPageTakesWindowFocus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte(`<title>web</title>`))
+	}))
+	defer srv.Close()
+	h := startBrowse(t, Config{Home: srv.URL + "/"})
+	h.waitTitle("web")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for _, focused := range []bool{false, true} {
+		h.win.Inject(platform.FocusEvent{Focused: focused})
+		var p *engine.Page
+		h.call(func() { p = h.b.newEnginePage(h.b.cur()) })
+		got, err := p.AgentEval(ctx, `document.hasFocus()`, nil, 64)
+		p.Close()
+		if want := fmt.Sprint(focused); err != nil || got != want {
+			t.Fatalf("hasFocus of a page made while the window focus is %t = %s, %v", focused, got, err)
+		}
+	}
 }

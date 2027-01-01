@@ -142,3 +142,22 @@ func TestEmbeddedResizePacing(t *testing.T) {
 		t.Fatal("ordinary frames lost throttling")
 	}
 }
+
+// A page the host makes while its window is unfocused starts blurred.
+func TestWindowBlurredConfig(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	p := NewPage(Config{Width: 120, Height: 80, ScriptingEnabled: true, WindowBlurred: true})
+	defer p.Close()
+	p.Navigate("about:blank")
+	if err := p.WaitIdle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.AgentEval(ctx, `document.hasFocus()`, nil, 64); err != nil || got != "false" {
+		t.Fatalf("hasFocus in a blurred window = %s, %v", got, err)
+	}
+	p.SendInput(platform.FocusEvent{Focused: true})
+	if got, err := p.AgentEval(ctx, `document.hasFocus()`, nil, 64); err != nil || got != "true" {
+		t.Fatalf("hasFocus after the window took focus = %s, %v", got, err)
+	}
+}

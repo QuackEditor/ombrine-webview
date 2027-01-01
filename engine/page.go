@@ -153,6 +153,9 @@ type Config struct {
 	// OverlayScrollbars leaves viewport and element scrollbars to the
 	// embedder via OnScrollIndicator, keeping desktop viewport sizing.
 	OverlayScrollbars bool
+	// WindowBlurred starts the page as if the host window did not have
+	// the keyboard focus; a FocusEvent changes it later.
+	WindowBlurred bool
 	// NoScrollbars hides the viewport's scrollbars (no classic scrollbar
 	// gutter in layout and no viewport scrollbar painted), as in Chromium
 	// headless screenshots.
@@ -755,7 +758,7 @@ func NewPage(cfg Config) *Page {
 		cfg.Fonts = sharedFonts()
 	}
 	p := &Page{
-		windowBlurred: cfg.Embedded != nil, // wait for the embedding host to grant focus
+		windowBlurred: cfg.Embedded != nil || cfg.WindowBlurred, // embedded: wait for the host to grant focus
 
 		cfg:         cfg,
 		loader:      cfg.Loader,

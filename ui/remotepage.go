@@ -92,6 +92,7 @@ type remotePage struct {
 	caret    bool // caret browsing (remotepage_display.go)
 	histCur  int
 	visible  bool
+	blurred  bool // the last window focus sent to the page: every new tab process gets it
 	closed   bool
 	w, h     int
 	zoom     float64
@@ -147,7 +148,7 @@ func newBoundRemotePageWithSession(cfg engine.Config, names, muted bool, id widg
 	if session == nil {
 		session = new(host.SessionStorage)
 	}
-	p := &remotePage{sessionStorage: session, widget: id, cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
+	p := &remotePage{sessionStorage: session, widget: id, cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true, blurred: cfg.WindowBlurred}
 	p.disp = displayOf(cfg) // remotepage_display.go
 	if p.zoom == 0 {
 		p.zoom = 1
@@ -271,7 +272,7 @@ func (p *remotePage) start() error {
 		t.Command(proto.Command{Op: proto.CmdDesktopSite, N: 1})
 	}
 	p.sendScreen(t)
-	visible := p.visible
+	visible, blurred := p.visible, p.blurred
 	early := p.early
 	if early != nil && early.gen == gen {
 		p.early = nil
@@ -285,6 +286,9 @@ func (p *remotePage) start() error {
 	}
 	if !visible {
 		t.SetVisible(false)
+	}
+	if blurred {
+		t.SendInput(platform.FocusEvent{Focused: false})
 	}
 	return nil
 }
@@ -891,6 +895,11 @@ func (p *remotePage) restartWithPolicy(u string, from *openerRef, strict bool) {
 }
 
 func (p *remotePage) SendInput(ev platform.Event) {
+	if f, ok := ev.(platform.FocusEvent); ok {
+		p.mu.Lock()
+		p.blurred = !f.Focused // also while crashed: a restart replays it
+		p.mu.Unlock()
+	}
 	t := p.current()
 	if t == nil || p.isCrashed() {
 		return
