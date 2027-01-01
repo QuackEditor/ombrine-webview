@@ -279,3 +279,23 @@ func TestScrollbarShadowClip(t *testing.T) {
 		}
 	}
 }
+
+// The compositor models a viewport's custom bar (CustomVBar) except when
+// the thumb casts an outer shadow, which the bar clips at either end of
+// the track.
+func TestWebkitScrollbarCustomVBar(t *testing.T) {
+	for css, want := range map[string]bool{
+		`::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:#888;border-radius:5px}`:                          true,
+		`::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:#888;box-shadow:inset 0 0 2px #000}`:              true,
+		`::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:#888;box-shadow:0 -6px 4px #f00}`:                 false,
+		`::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:#888;box-shadow:0 -6px 4px transparent}`:          true,
+		`::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:linear-gradient(red,blue) fixed}`:                 false,
+		`::-webkit-scrollbar{width:10px;background:linear-gradient(red,blue) fixed}::-webkit-scrollbar-thumb{background:#888}`: false,
+		`::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:#888}html{scrollbar-width:none}`:                  false,
+	} {
+		_, _, tr, _ := sbPage(t, `<!doctype html><style>body{margin:0}`+css+`</style><div style="height:3000px"></div>`)
+		if _, ok := tr.CustomVBar(); ok != want {
+			t.Errorf("%s: CustomVBar ok %v, want %v", css, ok, want)
+		}
+	}
+}

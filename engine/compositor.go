@@ -273,6 +273,7 @@ func (s *compStats) noteShown(frac float64, now time.Time) {
 }
 
 func (s *compStats) decline(why string) {
+
 	if s.declined == nil {
 		s.declined = map[string]int{}
 	}
@@ -1022,8 +1023,8 @@ func (cp *compositor) mouse(e platform.MouseEvent) bool {
 		}
 		return false
 	}
-	if e.Kind != platform.MouseDown || e.Button != platform.ButtonLeft || c == nil || c.noFast != "" || !c.bar.show {
-		return false
+	if e.Kind != platform.MouseDown || e.Button != platform.ButtonLeft || c == nil || c.noFast != "" || !c.bar.show || c.bar.custom != nil {
+		return false // (a custom scrollbar's thumb is not the classic one: the loop)
 	}
 	vx, vy := float64(e.X)/c.dpr, float64(e.Y)/c.dpr
 	if vx < c.vw-scrollbarHitW || vx > c.vw || vy < 0 || vy > c.vh {
@@ -1421,7 +1422,7 @@ func (p *Page) commitCompositor(ds *docState, tree *layout.Tree, scrollOnly bool
 		// planned them for: the whole scroll range, or a few viewports)
 		c.lo, c.hi = math.Max(c.lo, tc.planLo), math.Min(c.hi, tc.planHi)
 		if !vc.ok {
-			c.noFast = "scrollbar"
+			c.noFast = "viewport layer or scrollbar mismatch"
 		}
 	}
 	if c.noFast == "" {
@@ -1951,8 +1952,7 @@ func (c *compCommit) composeCount(dst *image.RGBA, y float64, cnt *composeRows) 
 		}
 	}
 	if c.bar.show {
-		cv := gfx.NewCanvas(dst)
-		c.bar.paint(cv, c.dpr, c.sx, y)
+		c.bar.paintImg(dst, image.Point{}, c.dpr, c.sx, y)
 	}
 	if c.bar.hbar != nil { // (over the vertical bar: layout paints it after)
 		compositeOver(dst, c.bar.hbar, c.bar.hbarAt)
@@ -2122,7 +2122,10 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 		var paint *image.RGBA
 		mod, paint = stripScratch(&p.barStrips[2], strips[0])
 		tx, ty := tree.ScrollPosition(nil) // what layout painted the bar for
-		bar.paintAt(gfx.NewCanvas(paint), mod.Rect.Min, dpr, tx, ty)
+		if bar.custom != nil {
+			p.captureCustomBar(ds, tree, &bar, strips[0], dpr, tx, ty)
+		}
+		bar.paintImg(paint, mod.Rect.Min, dpr, tx, ty)
 	}
 	if hpix {
 		hb := image.NewRGBA(image.Rect(0, 0, hstrip.Dx(), hstrip.Dy()))
@@ -2174,6 +2177,14 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 		for y := dev.Min.Y; y < dev.Max.Y; y++ {
 			a := refs[0].Pix[refs[0].PixOffset(dev.Min.X, y):refs[0].PixOffset(dev.Max.X, y)]
 			b := mod.Pix[mod.PixOffset(dev.Min.X, y):mod.PixOffset(dev.Max.X, y)]
+			if bar.custom != nil {
+				// (the thumb is composited over the bar instead of painted
+				// on it: 8-bit rounding may differ a little)
+				if !nearlyEqual(a, b, customBarTolerance) {
+					return nil, image.Point{}, nil, nil, bar, false
+				}
+				continue
+			}
 			if string(a) != string(b) {
 				return nil, image.Point{}, nil, nil, bar, false
 			}
@@ -2299,6 +2310,97 @@ type compBar struct {
 	// rectangle left out; they do not depend on the vertical offset
 	hbar   *image.RGBA
 	hbarAt image.Point
+	// custom: the viewport's ::-webkit-scrollbar bar (else nil)
+	custom *customBar
+}
+
+// customBar models the viewport's custom vertical scrollbar
+// (layout.ViewportCustomVBar) as two captures of layout's painting: the
+// bar without its thumb, which does not depend on the scroll offset, and
+// the thumb alone at offset sy0, moved along the track by whole device
+// pixels for other offsets (exact at sy0, where captureViewportLayer
+// verifies it; within a fraction of a device pixel at fractional device
+// pixel ratios elsewhere, until the loop paints the offset itself).
+type customBar struct {
+	v               layout.ViewportCustomVBar
+	base, thumb     *image.RGBA // cropped captures (nil: nothing painted)
+	baseAt, thumbAt image.Point // device positions
+	sy0             float64     // offset the thumb was captured at
+}
+
+// customBarTolerance is the largest difference per channel between
+// layout's custom scrollbar and its model (compositing rounding).
+const customBarTolerance = 2
+
+// nearlyEqual reports whether a and b (same length) differ by at most
+// tol in every byte.
+func nearlyEqual(a, b []byte, tol int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if d := int(a[i]) - int(b[i]); d > tol || d < -tol {
+			return false
+		}
+	}
+	return true
+}
+
+// captureCustomBar paints the custom scrollbar parts of bar (layout's,
+// for the root scroll offset sx, sy) into strip (device pixels) and
+// keeps them in bar.custom.
+func (p *Page) captureCustomBar(ds *docState, tree *layout.Tree, bar *compBar, strip image.Rectangle, dpr, sx, sy float64) {
+	cb := bar.custom
+	m := geom.Scale(dpr, dpr)
+	var prev *customBar // (published captures are never written: shared when unchanged)
+	if pc := p.vlLast.bar.custom; pc != nil {
+		prev = pc
+	}
+	for i := 0; i < 2; i++ {
+		_, paint := stripScratch(&p.barStrips[3], strip) // ([2] holds the model)
+		c := gfx.NewCanvas(paint)
+		c.SetMipCache(ds.mipCache())
+		c.SetTransform(geom.Translate(-float64(strip.Min.X), -float64(strip.Min.Y)).Mul(m))
+		tree.PaintCustomVBar(c, i == 1, sy)
+		var pimg *image.RGBA
+		var pat image.Point
+		if prev != nil {
+			if i == 0 {
+				pimg, pat = prev.base, prev.baseAt.Sub(strip.Min)
+			} else {
+				pimg, pat = prev.thumb, prev.thumbAt.Sub(strip.Min)
+			}
+		}
+		img, at := cropAlphaReuse(paint, pimg, pat) // (paint: the strip at 0,0)
+		at = at.Add(strip.Min)
+		if i == 0 {
+			cb.base, cb.baseAt = img, at
+		} else {
+			cb.thumb, cb.thumbAt = img, at
+		}
+	}
+	cb.sy0 = sy
+}
+
+// paintImg paints the bar for root offset (sx, sy) into dst, whose pixel
+// 0,0 is device pixel org.
+func (b *compBar) paintImg(dst *image.RGBA, org image.Point, dpr, sx, sy float64) {
+	cb := b.custom
+	if cb == nil {
+		b.paintAt(gfx.NewCanvas(dst), org, dpr, sx, sy)
+		return
+	}
+	if cb.base != nil {
+		compositeOver(dst, cb.base, cb.baseAt.Sub(org))
+	}
+	if cb.thumb != nil {
+		v := &cb.v
+		off := layout.CustomThumbOffset(v.Track.H(), v.ThumbLen, v.Range, sy)
+		off0 := layout.CustomThumbOffset(v.Track.H(), v.ThumbLen, v.Range, cb.sy0)
+		at := cb.thumbAt.Sub(org)
+		at.Y += int(math.Round((off - off0) * dpr))
+		compositeOver(dst, cb.thumb, at)
+	}
 }
 
 // Overlay scrollbar width (layout/paintrepl.go scrollbarW); the bars are
@@ -2322,6 +2424,11 @@ func viewportBar(ds *docState, t *layout.Tree) compBar {
 		showY = true
 	}
 	b := compBar{vw: vp.W, vh: vp.H, cvh: cvh, docH: docH, vsb: vsb, dark: t.ViewportScrollbarDark(), ticks: t.ViewportTicks()}
+	if v, ok := t.CustomVBar(); ok && vsb > 0 {
+		// ::-webkit-scrollbar: captured by captureViewportLayer
+		b.show, b.classic, b.custom = true, true, &customBar{v: v}
+		return b
+	}
 	if vsb > 0 {
 		b.show, b.classic = true, true
 		return b

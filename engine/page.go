@@ -606,7 +606,7 @@ type Page struct {
 	paintSeq     uint64  // rendering steps that painted into frame
 	paintScrollY float64 // root offset before snapping for this paint
 	// viewport layer captures for the compositor (compositor.go)
-	barStrips           [3]*image.RGBA // scrollbar check strips (captureViewportLayer)
+	barStrips           [4]*image.RGBA // scrollbar check strips and custom bar captures (captureViewportLayer)
 	vlLast              vlCache
 	compAnim            compAnimCache // compositor-side CSS transform animation cache (companim.go)
 	lastFrame           time.Time

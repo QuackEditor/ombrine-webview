@@ -919,7 +919,7 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 			compositeOver(frame, vc.vl, at)
 		}
 		if vc.bar.show {
-			vc.bar.paint(gfx.NewCanvas(frame), dpr, ds.scrollX, ds.scrollY)
+			vc.bar.paintImg(frame, image.Point{}, dpr, ds.scrollX, ds.scrollY)
 		}
 		if vc.bar.hbar != nil {
 			compositeOver(frame, vc.bar.hbar, vc.bar.hbarAt)
