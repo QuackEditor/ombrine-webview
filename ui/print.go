@@ -856,10 +856,14 @@ func (b *Browser) printSave(t *tab) {
 	pp.saving, pp.msg = true, ""
 	dest := pp.dests[min(pp.destIdx, len(pp.dests)-1)]
 	pp.opts.Dest = dest.ID
-	// the title and URL of the previewed document (what is printed)
+	// The tab's preview names the document it previewed, which is the
+	// committed one (the print fails with ErrPrintDocumentChanged
+	// otherwise). The file name may use its title, but the mark of the
+	// web names the page's origin, so it comes from the browser's own
+	// record of the document, never from what the tab process reports.
 	rawTitle, rawURL := t.title, t.url
 	if pp.info.PreviewJob != 0 {
-		rawTitle, rawURL = clipRunes(pp.info.Title, maxTitleDisplay), pp.info.URL
+		rawTitle = clipRunes(pp.info.Title, maxTitleDisplay)
 	}
 	title := cleanDialogText(rawTitle, true)
 	name := pdfFileName(title, rawURL)
