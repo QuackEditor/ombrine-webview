@@ -1086,6 +1086,10 @@ func (b *Browser) navigateInput(t *tab, text string) {
 		if c.Kind == InputSearch {
 			u = b.searchFor(c.Text)
 		}
+		if u == terminalURL {
+			b.showTerminal(t)
+			return
+		}
 		if b.redirectToContainer(t, u) { // containers.go: a site assigned to a container
 			return
 		}
@@ -1779,6 +1783,12 @@ func (b *Browser) handleKey(e platform.KeyEvent) {
 		return
 	}
 	t := b.cur()
+	// A terminal tab receives nearly every key; only a small set of
+	// browser-level shortcuts is reserved (terminalReservedKey).
+	if t != nil && !b.addrFocus && t.dialog == nil && t.print == nil && terminalPageOf(t) != nil && !terminalReservedKey(e) {
+		t.page.SendInput(e)
+		return
+	}
 	if t != nil && t.dialog != nil && !b.addrFocus && !(e.Key == "Escape" && b.fullscreen) && b.dialogKey(t, e) {
 		return
 	}
@@ -1876,6 +1886,8 @@ func (b *Browser) shortcut(e platform.KeyEvent) bool {
 		b.focusAddress()
 	case ctrl && key == "q":
 		b.app.quitAll() // every window (windows.go)
+	case ctrl && alt && !shift && key == "t":
+		b.openTerminal() // terminal.go
 	case ctrl && key == "t":
 		b.openNewTab() // newtab.go
 	case ctrl && key == "w":

@@ -292,7 +292,7 @@ func (b *Browser) sessionSnapshot() profile.Session {
 	s := profile.Session{Tabs: make([]profile.SessionTab, 0, len(b.tabs))}
 	groups := map[*tabGroup]int{}
 	for i, t := range b.tabs {
-		if t.priv || t.htmlPreview || isNewTabURL(t.url) && (t.ai == nil || t.ai.savedID() == "") { // privatetabs.go, newtab.go
+		if t.priv || t.htmlPreview || terminalPageOf(t) != nil || isNewTabURL(t.url) && (t.ai == nil || t.ai.savedID() == "") { // privatetabs.go, newtab.go
 			continue
 		}
 		if i == b.active {

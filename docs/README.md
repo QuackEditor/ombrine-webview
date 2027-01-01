@@ -36,6 +36,7 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 |---|---|
 | [Video calls](calls.md) | WebRTC, the camera, the microphone and screen sharing. |
 | [Text mode](text-mode.md) | Browsing in a terminal, and printing pages as text. |
+| [Terminal in the browser](terminal.md) | The experimental in-browser terminal (`about:terminal`): run a shell, `ombrine -text`, `top` and other programs in a tab. |
 | [AI assistant](assistant.md) | The optional assistant panel and AI chat tabs: providers, app previews, permissions and privacy. |
 | [Apps and games](widgets.md#desktop-implementation) | App Library, AI-built apps, signed packages and catalogs, and live tiles. |
 | [MCP server](mcp.md) | Letting AI agents drive Ombrine, with the permissions you choose. |

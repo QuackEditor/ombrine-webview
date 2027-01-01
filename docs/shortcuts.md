@@ -12,6 +12,7 @@ keyboard. A web page can't take them over.
 | Action | Windows and Linux | macOS |
 |---|---|---|
 | New tab | Ctrl+T | ⌘T |
+| New terminal tab | Ctrl+Alt+T | ⌥⌘T |
 | Close the tab | Ctrl+W | ⌘W |
 | Reopen the last closed tab | Ctrl+Shift+T | ⇧⌘T |
 | Next tab | Ctrl+Tab or Ctrl+Page Down | ⌃Tab or ⌃Page Down |
