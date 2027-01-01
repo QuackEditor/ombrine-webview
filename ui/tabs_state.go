@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/platform"
 	"browser/profile"
 	"browser/tabproc/host"
 )
@@ -321,6 +322,14 @@ func (b *Browser) tabActivated(old, t *tab) {
 	}
 	if t.x.disc != nil {
 		b.restoreDiscarded(t)
+	}
+	// Window focus events reach only the active tab (handle), and each
+	// document keeps the last one it saw: give the activated tab the
+	// window's current focus (pointerlock.go tracks it for every event).
+	// Also when old == t: closeTab, detachTab, adoptTab and session
+	// restore move b.active before switchTab, so old is already t.
+	if t.page != nil {
+		t.page.SendInput(platform.FocusEvent{Focused: !b.pl.unfocused})
 	}
 	if len(b.tabs) > liveTabTarget {
 		b.trimLiveTabs(now)
