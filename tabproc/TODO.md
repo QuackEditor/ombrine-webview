@@ -100,8 +100,9 @@
   service workers through the browser,
   WebTransport. GPU and hardware video now have in-tab paths;
   the remaining parity work is listed below. Credentials: save
-  offers need a top-level POST the broker carried (GET forms, script
-  and single-page logins offer nothing; no failed-login suppression);
+  offers need a top-level form submission the broker carried (POST,
+  now also GET; script and single-page logins offer nothing; a
+  rejected login offers nothing);
   passkeys in frames fail closed (needs browser frame-policy records);
   conditional mediation opens the account panel instead of merging
   rows into the field's dropdown, and lacks the signal methods;
@@ -125,6 +126,11 @@
   the browser inflate up to 4 MiB a frame, 1024 frames a second.
 - A view-source page records no visited URL: Back to it loads its
   source with the tab's own authority (no SameSite=Strict cookies).
+- A top-level file: navigation is refused in a tab process (the
+  sandbox cannot open files; the broker's navigation tokens are
+  http/https only), so "Show in folder"'s folder listing and file:
+  downloads opened in a tab do not work there yet. The browser would
+  have to fetch the file itself and hand the tab bounded bytes.
 
 ## Page features
 

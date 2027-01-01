@@ -491,7 +491,8 @@ func TestUIBackForwardMenu(t *testing.T) {
 				}
 			}
 		})
-		return len(labels) > 0
+		// in tab-process mode the history arrives pushed, asynchronously
+		return len(labels) >= 4
 	})
 	if len(labels) < 4 || labels[0] != "Page two" || labels[1] != "Page one" || labels[len(labels)-1] != "Show full history" {
 		t.Fatalf("back menu: %q", labels)

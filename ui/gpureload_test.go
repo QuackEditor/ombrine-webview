@@ -76,7 +76,7 @@ func reloadBarClick(t *testing.T, b *Browser, win *fancyWindow, which string) {
 func typeInCurrentPageInput(t *testing.T, b *Browser, id, text string) {
 	t.Helper()
 	var p *engine.Page
-	onUI(t, b, func() { p = enginePage(b.cur().page) })
+	p = curEnginePageOrSkip(t, b)
 	// Wait until the input has a layout box, then click it (without pre-focusing
 	// via SetFocus, so engine's ds.focus wires editNode) and send real keystrokes.
 	var x, y int
@@ -150,7 +150,7 @@ func TestGPUReloadUIPaths(t *testing.T) {
 	waitUntil(t, "permission allow", func() bool { return engine.GPUPermission(prof.PermissionPrefs(), "127.0.0.1") == profile.ToggleAllow })
 	waitCountUI(t, "slow-3D Allow reload", &loads, before+1)
 	waitUntil(t, "uses webgl after reload 1", func() (ok bool) {
-		onUI(t, b, func() { ok = enginePage(b.cur().page).UsesWebGL() })
+		ok = curEnginePageOrSkip(t, b).UsesWebGL()
 		return
 	})
 
@@ -180,7 +180,7 @@ func TestGPUReloadUIPaths(t *testing.T) {
 	waitCountUI(t, "site-info Block reload", &loads, before+1)
 	onUI(t, b, func() { b.closePopup() })
 	waitUntil(t, "uses webgl before settings nav", func() (ok bool) {
-		onUI(t, b, func() { ok = enginePage(b.cur().page).UsesWebGL() })
+		ok = curEnginePageOrSkip(t, b).UsesWebGL()
 		return
 	})
 
@@ -432,7 +432,7 @@ func TestJSInfobarUnsavedState(t *testing.T) {
 func clickPageElement(t *testing.T, b *Browser, id string) {
 	t.Helper()
 	var p *engine.Page
-	onUI(t, b, func() { p = enginePage(b.cur().page) })
+	p = curEnginePageOrSkip(t, b)
 	var x, y int
 	waitUntil(t, "element layout box "+id, func() (ok bool) {
 		p.Do(context.Background(), func(d *engine.Doc) {

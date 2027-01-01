@@ -209,7 +209,7 @@ func TestLibraryPackageLaunch(t *testing.T) {
 					return len(b.tabs) == count && !b.cur().loading && b.cur().url == "about:apps" && b.cur().title == "App Library"
 				})
 				var page *engine.Page
-				h.on(func() { page = enginePage(b.cur().page) })
+				page = curEnginePageOrSkip(t, b)
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				install := false

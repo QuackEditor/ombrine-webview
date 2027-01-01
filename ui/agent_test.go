@@ -317,6 +317,9 @@ func TestAgentApprovalPrompt(t *testing.T) {
 }
 
 func TestAgentIndicatorAndStop(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	h := startTabs(t, Config{}, false)
 	aa := h.agentApp()
 	var ch0 int
@@ -439,6 +442,9 @@ func TestAgentHostTabs(t *testing.T) {
 // TestAgentHTTPEndToEnd drives the real HTTP server: approval prompt,
 // tools, the bar, Stop, and a denied client.
 func TestAgentHTTPEndToEnd(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	shortAgentTimes(t, 200*time.Millisecond, time.Minute)
 	prof := profile.OpenInMemory()
 	defer prof.Close()
@@ -557,6 +563,9 @@ func TestAgentHTTPEndToEnd(t *testing.T) {
 // TestAgentHeadedStdio runs the headed stdio mode: indicator from the
 // start, tools over the pipes, EOF on stdin quits the browser.
 func TestAgentHeadedStdio(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	h := startTabs(t, Config{AgentStdio: &AgentStdioOptions{Scopes: agent.DefaultIsolatedScopes(), In: inR, Out: outW}}, false)

@@ -205,6 +205,9 @@ func TestAssistantResizePanel(t *testing.T) {
 }
 
 func TestAssistantQuickActions(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	page := assistPageServer(t)
 	fm := &fakeModel{}
 	fm.steps = []func(string) string{
@@ -617,6 +620,9 @@ func TestMLFieldEditing(t *testing.T) {
 }
 
 func TestAssistantConfirmKeyboard(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	g := assistConfirmGuard
 	assistConfirmGuard = 50 * time.Millisecond
 	t.Cleanup(func() { assistConfirmGuard = g })
@@ -665,6 +671,9 @@ func TestAssistantConfirmKeyboard(t *testing.T) {
 // gates are skipped only in YOLO, the badge and the red agent bar show,
 // and a new chat ends it.
 func TestAssistantYoloMode(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	page := assistPageServer(t)
 	fm := &fakeModel{}
 	nav := func(string) string {

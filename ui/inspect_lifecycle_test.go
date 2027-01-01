@@ -103,7 +103,7 @@ func TestInspectDockMoveToTab(t *testing.T) {
 		}) && ok
 	}
 	waitUntil(t, "breakpoint armed", func() bool { return contains(dock.page, "Breakpoint on debugger;") })
-	enginePage(target.page).Eval("debugger; document.title = 'Resumed'")
+	enginePageOrSkip(t, target.page).Eval("debugger; document.title = 'Resumed'")
 	waitUntil(t, "paused in dock", func() bool { return contains(dock.page, "Hits 1") })
 	var x, y int
 	h.call(func() {
@@ -114,7 +114,7 @@ func TestInspectDockMoveToTab(t *testing.T) {
 	var tab *tab
 	waitUntil(t, "standalone inspector", func() bool {
 		h.call(func() { tab = h.b.cur() })
-		return tab != nil && tab != target && contains(enginePage(tab.page), "Hits 1")
+		return tab != nil && tab != target && contains(enginePageOrSkip(t, tab.page), "Hits 1")
 	})
 	if w, _, _ := target.page.ResponsivePreview(); w == 0 {
 		t.Error("opening the tab ended the phone preview")
