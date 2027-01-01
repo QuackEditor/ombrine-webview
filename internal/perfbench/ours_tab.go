@@ -107,9 +107,22 @@ func (td *tabDriver) loopCPU() time.Duration {
 // namespace, host.Tab.BenchLoopThread) to a host thread of the tab
 // process through the NSpid lines of /proc/PID/task/*/status.
 func (td *tabDriver) findLoopThread(ctx context.Context) {
-	ns, err := td.t.BenchLoopThread(ctx)
-	if err != nil || ns <= 0 {
-		return
+	// 0 until the page loop has run its first step: ask again
+	var ns int
+	for {
+		var err error
+		ns, err = td.t.BenchLoopThread(ctx)
+		if err != nil {
+			return
+		}
+		if ns > 0 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 	pid := td.t.Pid()
 	dir := fmt.Sprintf("/proc/%d/task", pid)
