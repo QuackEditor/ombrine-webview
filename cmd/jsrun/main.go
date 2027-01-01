@@ -3,6 +3,9 @@
 //	go run ./cmd/jsrun file.js [more.js...]
 //	go run ./cmd/jsrun -e 'print(1+1)'
 //	go run ./cmd/jsrun -m main.mjs   (ES module; imports resolved on disk)
+//
+// The garbage collector runs the browser's policy (internal/gctune);
+// GOGC=100 in the environment gives Go's default instead.
 package main
 
 import (
@@ -13,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"browser/internal/gctune"
 	"browser/js"
 )
 
@@ -22,6 +26,10 @@ func main() {
 	mem := flag.Int64("mem", 0, "approximate heap limit in MiB (0 = default)")
 	module := flag.Bool("m", false, "run files as ES modules")
 	flag.Parse()
+	// The browser's collector policy (as cmd/browser and tab processes
+	// run it), so timings match the browser's. GOGC in the environment
+	// turns it off (GOGC=100: Go's default).
+	gctune.Start(gctune.Config{})
 
 	rt := js.New()
 	if *timeout > 0 {
