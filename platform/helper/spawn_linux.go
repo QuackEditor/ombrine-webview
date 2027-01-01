@@ -81,6 +81,23 @@ func static() staticInfo {
 	return staticVal
 }
 
+// ReducedAvailable reports whether the reduced mode (ReducedMode) can run,
+// whether or not the full one can: a caller that saw the system refuse
+// the full sandbox at start asks for it explicitly.
+func ReducedAvailable() (Mode, string) {
+	if androidenv.Active() {
+		return Available(true)
+	}
+	st := static()
+	if st.why != "" {
+		return 0, st.why
+	}
+	if st.abi < MinLandlockABI(ModeLandlockOnly) {
+		return 0, fmt.Sprintf("Landlock ABI %d is too old for the reduced sandbox", st.abi)
+	}
+	return ModeLandlockOnly, ""
+}
+
 // ReducedMode is the mode Available returns when allowNoUserns lets it
 // do without user namespaces: ModeSeccompOnly on Android, else
 // ModeLandlockOnly.
@@ -238,9 +255,12 @@ func Spawn(o SpawnOptions) (*Process, error) {
 	if err != nil {
 		conn.Close()
 		syscall.Munmap(shm)
-		if o.Mode == ModeFull && (errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES)) {
+		if o.Mode == ModeFull && (errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES)) &&
+			syscall.Access("/proc/self/exe", 1 /* X_OK */) == nil {
 			// clone(CLONE_NEWUSER) refused: an AppArmor profile without
 			// a userns rule, or a policy the sysctl checks cannot see.
+			// (An executable that lost its execute permission fails
+			// the same way: not the sandbox's doing.)
 			return nil, fmt.Errorf("helper: start: %w: %w", ErrConfine, err)
 		}
 		return nil, fmt.Errorf("helper: start: %w", err)

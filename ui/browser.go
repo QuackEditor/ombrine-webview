@@ -291,7 +291,8 @@ type Browser struct {
 	ctNext time.Time
 	sbar   *sessionBar // session infobar (sessionbar.go)
 
-	noSandboxWarned bool // tabsandbox.go: the no-sandbox bar was shown
+	noSandboxWarned  bool // tabsandbox.go: the no-sandbox bar was shown
+	noSandboxPending bool // it waits for another bar to close
 
 	jsui jsUIState // JavaScript buttons' tooltip and first-run hint (jsbutton.go)
 

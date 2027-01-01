@@ -88,6 +88,10 @@ func (b *Browser) hideSessionBar() {
 	if b.pressBtn == "sessbar" {
 		b.pressBtn = ""
 	}
+	if b.noSandboxPending {
+		b.noteTabInProcess() // tabsandbox.go: the warning that waited
+		return
+	}
 	b.updateChromeHeight()
 	b.resizePage()
 }

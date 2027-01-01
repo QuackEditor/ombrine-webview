@@ -48,6 +48,10 @@ func reducedNoHardware(req sandbox.Level) bool {
 	return req == sandbox.Reduced && !androidenv.Active()
 }
 
+// HardwareCapsFor is the hardware policy a process for u would get at this
+// tab's sandbox level (none in the reduced Linux sandbox).
+func (t *Tab) HardwareCapsFor(u string) sandbox.Cap { return t.hardwareCaps(u) }
+
 // hardwareCaps is HardwareCaps for this tab's sandbox level.
 func (t *Tab) hardwareCaps(raw string) sandbox.Cap {
 	if t.noHardware {

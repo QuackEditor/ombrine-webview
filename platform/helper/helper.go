@@ -460,6 +460,11 @@ func encodeReady(payload any, r Ready) ([]byte, error) {
 	} else {
 		delete(obj, "err")
 	}
+	if r.Confine {
+		set("confine", true)
+	} else {
+		delete(obj, "confine")
+	}
 	b, err := json.Marshal(obj)
 	if err != nil {
 		return nil, err

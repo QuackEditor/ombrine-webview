@@ -216,8 +216,11 @@ type Options struct {
 	ProcessNames bool
 	Shm          int64 // 0: tabproc.DefaultShm
 	Require      sandbox.Level
-	Stderr       *os.File
-	Test         *helper.TestOptions // tests only
+	// ExactLevel starts the process at exactly Require (the reduced
+	// sandbox after the system refused the full one).
+	ExactLevel bool
+	Stderr     *os.File
+	Test       *helper.TestOptions // tests only
 	// Bench starts a benchmark tab (cmd/perfbench only, never the
 	// browser): Tab.BenchEval runs scripts in it (bench.go).
 	Bench bool
@@ -364,7 +367,7 @@ func Start(o Options) (*Tab, error) {
 	if o.StrictHardware || noHardware {
 		caps = 0
 	}
-	proc, err := tabproc.Spawn(tabproc.SpawnOptions{Caps: caps, ShmSize: o.Shm, Require: req, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
+	proc, err := tabproc.Spawn(tabproc.SpawnOptions{Caps: caps, ShmSize: o.Shm, Require: req, Exact: o.ExactLevel, Stderr: stderr, Test: o.Test, TestSeccompOnly: o.TestSeccompOnly})
 	if err != nil {
 		return nil, err
 	}

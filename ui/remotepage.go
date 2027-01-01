@@ -219,7 +219,7 @@ func (p *remotePage) start() error {
 		}
 	}, SiteJSTier: p.cfg.SiteJSTier, OnReloadNotice: p.cfg.OnReloadNotice, Profile: p.cfg.Profile, Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
-		ProcessNames: p.names, Require: tabSandboxLevel(),
+		ProcessNames: p.names, Require: tabSandboxLevel(), ExactLevel: true,
 		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
 		ConfirmProceed:       p.confirmProceed, // proceed.go
 		OnChooseFiles:        p.chooseFiles,    // remotepage_files.go
@@ -710,7 +710,7 @@ func (p *remotePage) navigate(u string, from *openerRef, _ string) {
 		p.internalNavigate(u)
 		return
 	}
-	if t := p.current(); t != nil && host.HardwareCaps(p.cfg.Profile, u) != t.HardwarePolicy() {
+	if t := p.current(); t != nil && t.HardwareCapsFor(u) != t.HardwarePolicy() {
 		p.mu.Lock()
 		p.policyURL = u
 		p.mu.Unlock()

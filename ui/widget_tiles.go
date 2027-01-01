@@ -51,7 +51,7 @@ func widgetTileRunner(prof *profile.Profile, l *netload.Loader) engine.WidgetTil
 		if ctx.Err() != nil {
 			return
 		}
-		tab, err := host.Start(host.Options{Widget: id, WidgetProfile: prof, Loader: l, W: w, H: h, Shm: 4 << 20, Scripting: true, Require: tabSandboxLevel(), OnFrame: func(img *image.RGBA, _ image.Rectangle) { frame(img) }})
+		tab, err := host.Start(host.Options{Widget: id, WidgetProfile: prof, Loader: l, W: w, H: h, Shm: 4 << 20, Scripting: true, Require: tabSandboxLevel(), ExactLevel: true, OnFrame: func(img *image.RGBA, _ image.Rectangle) { frame(img) }})
 		if err != nil {
 			return
 		}

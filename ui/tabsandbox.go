@@ -70,10 +70,7 @@ func probeTabSandbox() (sandbox.Level, string) {
 // reducedAvailable reports whether the reduced sandbox can run (a
 // variable for tests).
 var reducedAvailable = func() error {
-	st, err := sandbox.Available(sandbox.ReadFonts, sandbox.Reduced)
-	if err == nil && st.Level != sandbox.Reduced {
-		err = sandbox.ErrUnavailable
-	}
+	_, err := sandbox.AvailableExact(sandbox.ReadFonts, sandbox.Reduced)
 	return err
 }
 
@@ -126,7 +123,9 @@ func logTabSandbox(level sandbox.Level, why string) {
 	}
 }
 
-// tabSandboxLevel is the sandbox a new tab process requires.
+// tabSandboxLevel is the sandbox a new tab process requires: exactly
+// (host.Options.ExactLevel), as the reduced one is chosen after the
+// system refused the full one, which may still look available.
 func tabSandboxLevel() sandbox.Level {
 	if l, _ := tabSandbox(); l == sandbox.Reduced {
 		return sandbox.Reduced
@@ -152,14 +151,17 @@ func tabSandboxStatus() string {
 
 // noteTabInProcess shows, once per window, that a tab that should have
 // had a sandboxed process runs in the browser process.
+// Another bar in the way: shown when that one closes (hideSessionBar).
 func (b *Browser) noteTabInProcess() {
 	if b.noSandboxWarned {
 		return
 	}
-	b.noSandboxWarned = true
-	if b.sbar == nil {
-		b.showSessionBar(sessionBarNoSandbox, profile.SessionState{}, nil)
+	if b.sbar != nil {
+		b.noSandboxPending = true
+		return
 	}
+	b.noSandboxWarned, b.noSandboxPending = true, false
+	b.showSessionBar(sessionBarNoSandbox, profile.SessionState{}, nil)
 }
 
 // noSandboxBarText is the bar's message and button.

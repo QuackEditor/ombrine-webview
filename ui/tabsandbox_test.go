@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"browser/platform/sandbox"
+	"browser/profile"
 )
 
 // TestTabSandboxRefusedLowers: a start the system refuses lowers the
@@ -72,4 +73,50 @@ func TestSandboxWhyStripsPrefixes(t *testing.T) {
 	if got := sandboxWhy(err); got != "Landlock unavailable" {
 		t.Fatalf("got %q", got)
 	}
+}
+
+// TestTabSandboxRefusedPicksReduced: with the real check, a full start
+// the system refused lowers the session to the reduced sandbox (where
+// this system can run it), not to the browser process, even though the
+// static checks still say the full one works.
+func TestTabSandboxRefusedPicksReduced(t *testing.T) {
+	if _, err := sandbox.AvailableExact(sandbox.ReadFonts, sandbox.Reduced); err != nil {
+		t.Skip(err)
+	}
+	s := &tabSandboxState
+	s.mu.Lock()
+	done, level, why := s.done, s.level, s.why
+	s.done, s.level, s.why = true, sandbox.Full, ""
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.done, s.level, s.why = done, level, why
+		s.mu.Unlock()
+	}()
+	tabSandboxRefused(sandbox.Full, fmt.Errorf("sandbox: tab: %w: clone: permission denied", sandbox.ErrConfine))
+	if l, _ := tabSandbox(); l != sandbox.Reduced {
+		t.Fatalf("level %v after a full refusal, want reduced", l)
+	}
+}
+
+// TestNoSandboxWarningWaitsForOtherBar: the warning is not lost when
+// another session bar is shown; it appears when that one closes.
+func TestNoSandboxWarningWaitsForOtherBar(t *testing.T) {
+	h := newKbdHarness(t, "about:blank")
+	h.onUI(func(b *Browser) {
+		b.showSessionBar(sessionBarOffer, profile.SessionState{}, nil)
+		b.noteTabInProcess()
+		if b.sbar.kind != sessionBarOffer || b.noSandboxWarned {
+			t.Error("the warning replaced or hid behind the other bar")
+		}
+		b.hideSessionBar()
+		if b.sbar == nil || b.sbar.kind != sessionBarNoSandbox {
+			t.Error("the warning did not follow the other bar")
+		}
+		b.hideSessionBar()
+		b.noteTabInProcess() // once per window
+		if b.sbar != nil {
+			t.Error("the warning came back")
+		}
+	})
 }

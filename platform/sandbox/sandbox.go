@@ -128,6 +128,9 @@ type Profile struct {
 	// Test holds platform/helper's test-only flags (escape probes); nil
 	// in production.
 	Test *helper.TestOptions
+	// Exact launches exactly Require (Reduced even where the full
+	// sandbox looks available: the system refused it at start).
+	Exact bool
 	// TestReduced (tests only) uses the reduced sandbox even where the
 	// full one is available, to test it.
 	TestReduced bool
@@ -333,10 +336,37 @@ func Available(caps Cap, require Level) (Strength, error) {
 	return Strength{Level: Reduced}, nil
 }
 
+// AvailableExact is Available for exactly level: for Reduced, whether the
+// reduced sandbox can run even where the full one looks available.
+func AvailableExact(caps Cap, level Level) (Strength, error) {
+	if level != Reduced {
+		return Available(caps, level)
+	}
+	if caps&^allCaps != 0 {
+		return Strength{}, fmt.Errorf("sandbox: unknown capabilities %#x", uint8(caps&^allCaps))
+	}
+	if err := supported(caps); err != nil {
+		return Strength{}, err
+	}
+	if reducedMode < 0 {
+		return Strength{}, ErrUnsupported
+	}
+	if _, why := helper.ReducedAvailable(); why != "" {
+		return Strength{}, fmt.Errorf("%w: %s", ErrUnavailable, why)
+	}
+	return Strength{Level: Reduced}, nil
+}
+
 // Launch starts role in a sandbox granting p.Caps and waits for its Ready
 // message. payload, if not nil, receives the role's ready payload.
 func Launch(role string, p Profile, payload any) (*Process, error) {
-	st, err := Available(p.Caps, p.Require)
+	var st Strength
+	var err error
+	if p.Exact {
+		st, err = AvailableExact(p.Caps, p.Require)
+	} else {
+		st, err = Available(p.Caps, p.Require)
+	}
 	if err != nil {
 		return nil, err
 	}

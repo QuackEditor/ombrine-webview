@@ -24,6 +24,7 @@ type SpawnOptions struct {
 	ShmSize int64         // page-aligned; 0: DefaultShm
 	Caps    sandbox.Cap   // beyond fonts: GPU, video for sites allowed them
 	Require sandbox.Level // zero value: the full sandbox
+	Exact   bool          // exactly Require (sandbox.Profile.Exact)
 	Stderr  *os.File
 	Test    *helper.TestOptions // tests only
 	// TestReduced (tests only): the reduced sandbox even where the full
@@ -42,7 +43,7 @@ func Spawn(o SpawnOptions) (*Proc, error) {
 		o.ShmSize = DefaultShm
 	}
 	p, err := sandbox.Launch(Role, sandbox.Profile{
-		Caps: sandbox.ReadFonts | o.Caps, Shm: o.ShmSize, Require: o.Require,
+		Caps: sandbox.ReadFonts | o.Caps, Shm: o.ShmSize, Require: o.Require, Exact: o.Exact,
 		Stderr: o.Stderr, Test: o.Test, TestReduced: o.TestReduced, TestSeccompOnly: o.TestSeccompOnly,
 	}, nil)
 	if err != nil {
