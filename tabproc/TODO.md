@@ -3,11 +3,10 @@
 - An out-of-memory stop ends a tab process (the tab shows its crashed
   state, not the engine's out-of-memory page): the browser cannot
   check a tab's claim that it let its memory go. The tab process
-  budget (ui/tabbudget.go) measures tab processes from the OS on Linux
-  and Android only (host.Tab.ProcessMemory); Windows
-  (GetProcessMemoryInfo) and macOS (task_info) need process APIs
-  outside syscall. The memory governor still uses the tab's weight
-  report, its own word.
+  budget (ui/tabbudget.go) measures tab processes from the OS
+  (host.Tab.ProcessMemory): /proc on Linux and Android,
+  K32GetProcessMemoryInfo on Windows, and proc_pidinfo on macOS.
+  The memory governor still uses the tab's weight report, its own word.
 - Memory Saver: a page with form edits, media or custom history state
   is not discarded in a tab process (its state would need a bounded
   transport); the browser's Do sees only the discard snapshot.
@@ -101,18 +100,20 @@
   service workers through the browser,
   WebTransport. GPU and hardware video now have in-tab paths;
   the remaining parity work is listed below. Credentials: save
-  offers need a top-level POST the broker carried (GET forms, script
-  and single-page logins offer nothing; no failed-login suppression);
+  offers need a top-level form submission the broker carried (POST,
+  now also GET; script and single-page logins offer nothing; a
+  rejected login offers nothing);
   passkeys in frames fail closed (needs browser frame-policy records);
   conditional mediation opens the account panel instead of merging
   rows into the field's dropdown, and lacks the signal methods;
-  password generation and address autofill are missing. The
+  password generation and address autofill now go through the
+  browser picker, as saved-password fill does. The
   error page record (broker/failure.go) holds only the newest
   top-level navigation.
-- Accessibility now transports bounded incremental engine updates and actions.
-  Remote text geometry queries (TextQuerier.CharRects/OffsetAt) are not yet
-  transported. Accessibility exceeding the transport budget currently ends
-  the tab; a bounded engine-side projection would preserve large pages.
+- Accessibility now transports bounded incremental engine updates, actions,
+  and text geometry queries (TextQuerier.CharRects/OffsetAt). Accessibility
+  exceeding the transport budget currently ends the tab; a bounded
+  engine-side projection would preserve large pages.
 - CSP connect-src (fetch, WebSocket) is applied in the tab only; the
   broker could keep each document's policy and check it too.
 - Fetches of an opaque https document go to netload with about:blank
@@ -125,6 +126,18 @@
   the browser inflate up to 4 MiB a frame, 1024 frames a second.
 - A view-source page records no visited URL: Back to it loads its
   source with the tab's own authority (no SameSite=Strict cookies).
+- Tab-mode UI behavior still differing (each has a test that skips with
+  BROWSER_TAB_PROCESS=1): first-run network consent and list downloads,
+  memory-pressure frame trim of a background tab process, PRIMARY
+  selection from the search box, queued pointer-lock grants, back/forward
+  cache across discard, the touch scroll indicator overlay, UA-identity
+  reloads, and remotePage retention after a run ends (leak check
+  needed).
+- A top-level file: navigation is refused in a tab process (the
+  sandbox cannot open files; the broker's navigation tokens are
+  http/https only), so "Show in folder"'s folder listing and file:
+  downloads opened in a tab do not work there yet. The browser would
+  have to fetch the file itself and hand the tab bounded bytes.
 
 ## Page features
 

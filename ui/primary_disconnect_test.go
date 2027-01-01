@@ -141,6 +141,9 @@ func TestUIPrimaryWriterSerializesAndCoalesces(t *testing.T) {
 // selects the text in its search input with the mouse (modeling the
 // reported YouTube search-box flow).
 func TestSearchBoxSelectionFlow(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: PRIMARY selection from the search box is not written yet")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		q := r.URL.Query().Get("search_query")

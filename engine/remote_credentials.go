@@ -1,12 +1,51 @@
 package engine
 
 import (
+	"browser/dom"
 	"browser/internal/origin"
+	"browser/profile/vault"
 	"browser/webauthn"
 	"context"
 	"net/url"
 	"time"
 )
+
+// RemoteFillHint is the field the tab asked the browser to fill. The
+// browser treats every string as untrusted and bounds it again.
+type RemoteFillHint struct {
+	Kind      string // "login", "generate" or "address"
+	Token     string // address autocomplete token
+	Rules     string // passwordrules attribute
+	MinLength int
+	MaxLength int
+}
+
+func (ds *docState) remoteFillHint(f *dom.Node) (RemoteFillHint, bool) {
+	fm := ds.afClassify(f)
+	if f == fm.newPw || f == fm.confirm {
+		minLen, maxLen := atoiSafe(f.GetAttr("minlength")), atoiSafe(f.GetAttr("maxlength"))
+		if minLen < 0 {
+			minLen = 0
+		}
+		if maxLen < 0 {
+			maxLen = 0
+		}
+		return RemoteFillHint{
+			Kind:      "generate",
+			Rules:     f.GetAttr("passwordrules"),
+			MinLength: minLen,
+			MaxLength: maxLen,
+		}, true
+	}
+	kind, tok := afFieldKind(f)
+	if f == fm.user || kind == afPassword || kind == afUsername || pkWantsWebAuthn(f) {
+		return RemoteFillHint{Kind: "login"}, true
+	}
+	if kind == afAddress && ds.p.afAddressesEnabled() && autocompleteField(f) != "off" {
+		return RemoteFillHint{Kind: "address", Token: tok}, true
+	}
+	return RemoteFillHint{}, false
+}
 
 // FillRemotePassword applies a single browser-authorized choice to the field
 // that requested it. Document and field validity are checked again on the loop.
@@ -34,6 +73,40 @@ func (p *Page) FillRemotePassword(client, id uint64, user, password string) {
 		}
 		ds.af.filled = true
 		p.afNotifyState()
+	})
+}
+
+// FillRemoteGenerated writes a browser-generated password into the new
+// password field that asked for it, and its confirmation field.
+func (p *Page) FillRemoteGenerated(client, id uint64, password string) {
+	p.post("autofill", func() {
+		ds := p.cur
+		if ds == nil || ds.client != client || ds.af == nil || ds.af.remoteID != id || password == "" {
+			return
+		}
+		f := ds.af.remoteField
+		ds.af.remoteField = nil
+		if f == nil || ds.doc.Focused() != f || !ds.afWritable(f) || !ds.afVisibleIn(f, true) {
+			return
+		}
+		ds.afFillGenerated(&afMenu{field: f}, password)
+	})
+}
+
+// FillRemoteAddress fills the address form from one browser-chosen
+// address. The tab never sees the rest of the address book.
+func (p *Page) FillRemoteAddress(client, id uint64, a vault.Address) {
+	p.post("autofill", func() {
+		ds := p.cur
+		if ds == nil || ds.client != client || ds.af == nil || ds.af.remoteID != id {
+			return
+		}
+		f := ds.af.remoteField
+		ds.af.remoteField = nil
+		if f == nil || ds.doc.Focused() != f || !ds.afWritable(f) || !ds.afVisibleIn(f, true) {
+			return
+		}
+		ds.afFillAddress(f, a)
 	})
 }
 

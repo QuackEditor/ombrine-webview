@@ -1098,15 +1098,15 @@ func (ds *docState) afOpenMenu(f *dom.Node) bool {
 		return false
 	}
 	if ds.p.cfg.RemotePasswords {
-		fm := ds.afClassify(f)
-		if len(fm.passwords) == 0 && !pkWantsWebAuthn(f) {
+		hint, ok := ds.remoteFillHint(f)
+		if !ok {
 			return false
 		}
 		a := ds.afState()
 		a.remoteID++
 		a.remoteField = f
 		if ds.p.cfg.OnPasswordChoose != nil {
-			ds.p.cfg.OnPasswordChoose(ds.client, a.remoteID)
+			ds.p.cfg.OnPasswordChoose(ds.client, a.remoteID, hint)
 		}
 		return true
 	}

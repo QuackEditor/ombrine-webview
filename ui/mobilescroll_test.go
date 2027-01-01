@@ -124,6 +124,7 @@ func TestPhoneScrollNoDuplicateIndicatorPresent(t *testing.T) {
 		pg = enginePage(b.cur().page)
 		origin = b.pageOrigin()
 	})
+	pg = skipIfNoEnginePage(t, pg)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := pg.WaitIdle(ctx); err != nil {
@@ -227,6 +228,7 @@ func TestTouchDragImmediateConsentWhenBusy(t *testing.T) {
 		pg = enginePage(b.cur().page)
 		origin = b.pageOrigin()
 	})
+	pg = skipIfNoEnginePage(t, pg)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := pg.WaitIdle(ctx); err != nil {

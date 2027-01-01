@@ -31,6 +31,9 @@ func startInspectDock(t *testing.T) (*uiHarness, *tab, *inspectDock) {
 }
 
 func TestInspectDockSelectionKeepsPreview(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	h, target, dock := startInspectDock(t)
 	h.clickInspectButton(dock, "responsive")
 	h.clickInspectButton(dock, "phone")
@@ -83,6 +86,9 @@ func TestInspectDockKeptAtTabLimit(t *testing.T) {
 }
 
 func TestInspectDockMoveToTab(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	h, target, dock := startInspectDock(t)
 	h.clickInspectButton(dock, "responsive")
 	h.clickInspectButton(dock, "phone")
@@ -103,7 +109,7 @@ func TestInspectDockMoveToTab(t *testing.T) {
 		}) && ok
 	}
 	waitUntil(t, "breakpoint armed", func() bool { return contains(dock.page, "Breakpoint on debugger;") })
-	enginePage(target.page).Eval("debugger; document.title = 'Resumed'")
+	enginePageOrSkip(t, target.page).Eval("debugger; document.title = 'Resumed'")
 	waitUntil(t, "paused in dock", func() bool { return contains(dock.page, "Hits 1") })
 	var x, y int
 	h.call(func() {
@@ -114,7 +120,7 @@ func TestInspectDockMoveToTab(t *testing.T) {
 	var tab *tab
 	waitUntil(t, "standalone inspector", func() bool {
 		h.call(func() { tab = h.b.cur() })
-		return tab != nil && tab != target && contains(enginePage(tab.page), "Hits 1")
+		return tab != nil && tab != target && contains(enginePageOrSkip(t, tab.page), "Hits 1")
 	})
 	if w, _, _ := target.page.ResponsivePreview(); w == 0 {
 		t.Error("opening the tab ended the phone preview")
@@ -128,6 +134,9 @@ func TestInspectDockMoveToTab(t *testing.T) {
 }
 
 func TestInspectDockAccessibilityLifecycle(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	h, _, dock := startInspectDock(t)
 	hub := h.b.Hub()
 	root := hub.Root()

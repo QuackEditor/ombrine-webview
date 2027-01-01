@@ -38,7 +38,7 @@ func (p *remotePage) SessionHistory(fn func(entries []engine.SessionEntry, curre
 		}
 		es := make([]engine.SessionEntry, len(rs))
 		for i, e := range rs {
-			es[i] = engine.SessionEntry{URL: e.URL, Title: e.Title}
+			es[i] = engine.SessionEntry{URL: e.URL, Title: e.Title, Post: e.Post}
 		}
 		p.mu.Lock()
 		p.hist, p.histCur = es, cur

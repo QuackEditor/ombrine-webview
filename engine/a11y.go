@@ -534,6 +534,16 @@ func isFocusableForA11y(n *dom.Node) bool {
 	return false
 }
 
+// CharRects returns accessibility text bounds for the current tree.
+func (p *Page) CharRects(id a11y.NodeID, start, end int) []geom.Rect {
+	return (&a11yQuerier{p: p}).CharRects(id, start, end)
+}
+
+// OffsetAt returns the accessibility text offset nearest to a point.
+func (p *Page) OffsetAt(id a11y.NodeID, x, y float64) int {
+	return (&a11yQuerier{p: p}).OffsetAt(id, x, y)
+}
+
 // a11yQuerier answers text geometry queries synchronously (bounded wait).
 type a11yQuerier struct {
 	p   *Page
@@ -551,7 +561,7 @@ func (q *a11yQuerier) CharRects(id a11y.NodeID, start, end int) []geom.Rect {
 	defer cancel()
 	q.p.Do(ctx, func(_ *Doc) {
 		p := q.p
-		if p.ax.gen != q.gen || p.ax.tree == nil {
+		if (q.gen != 0 && p.ax.gen != q.gen) || p.ax.tree == nil {
 			return
 		}
 		n := p.ax.tree.DOMNode(id)
@@ -607,7 +617,7 @@ func (q *a11yQuerier) OffsetAt(id a11y.NodeID, x, y float64) int {
 	defer cancel()
 	q.p.Do(ctx, func(_ *Doc) {
 		p := q.p
-		if p.ax.gen != q.gen || p.ax.tree == nil {
+		if (q.gen != 0 && p.ax.gen != q.gen) || p.ax.tree == nil {
 			return
 		}
 		n := p.ax.tree.DOMNode(id)

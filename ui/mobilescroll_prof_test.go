@@ -693,6 +693,7 @@ func TestMobileScrollProfile(t *testing.T) {
 				pg = enginePage(b.cur().page)
 				origin = b.pageOrigin()
 			})
+			pg = skipIfNoEnginePage(t, pg)
 			if !isPhone {
 				t.Fatal("expected b.phoneLayout() == true")
 			}

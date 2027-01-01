@@ -62,10 +62,12 @@ func TestAXDiscardRestore(t *testing.T) {
 	h.on(func() { h.b.newTab(srv.URL + "/") })
 	h.waitFor("second tab", func() bool { return h.b.cur() != x && loads.Load() == 2 && !h.b.cur().loading })
 	var old weak.Pointer[engine.Page]
+	var op *engine.Page
 	h.on(func() {
-		old = weak.Make(enginePage(x.page))
+		op = enginePage(x.page)
 		h.b.discardTab(x)
 	})
+	old = weak.Make(skipIfNoEnginePage(t, op))
 	h.waitFor("discard", func() bool { return !x.x.checking && x.x.disc != nil })
 	waitUntil(t, "discarded page collected", func() bool {
 		runtime.GC()

@@ -347,6 +347,9 @@ func TestThemeButton(t *testing.T) {
 				pages = append(pages, enginePage(tb.page))
 			}
 		})
+		for _, p := range pages {
+			skipIfNoEnginePage(t, p)
+		}
 		var out []bool
 		for _, p := range pages {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

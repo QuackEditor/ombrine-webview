@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"browser/netload"
 	"browser/tabproc/proto"
@@ -60,19 +61,33 @@ func TestTabSessionHistory(t *testing.T) {
 	}))
 	defer srv.Close()
 	w := newWatcher()
-	tab, err := Start(Options{W: 100, H: 100, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState})
+	pushed := make(chan struct{}, 1)
+	tab, err := Start(Options{W: 100, H: 100, Loader: netload.NewLoader(), OnFrame: w.onFrame, OnState: w.onState,
+		OnSessionHistory: func(es []proto.RestoreEntry, cur int) {
+			if len(es) == 3 && cur == 2 && es[cur].Title == "page c" {
+				select {
+				case pushed <- struct{}{}:
+				default:
+				}
+			}
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tab.Close()
-	for _, p := range []string{"a", "b"} {
+	for _, p := range []string{"a", "b", "c"} {
 		if err := tab.Navigate(srv.URL + "/" + p); err != nil {
 			t.Fatal(err)
 		}
 		w.until(t, "page "+p, func(s proto.State, _ *image.RGBA) bool { return s.Title == "page "+p })
 	}
+	select {
+	case <-pushed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing pushed history after navigation with unchanged back/forward state")
+	}
 	es, cur, ok := tab.SessionHistory(context.Background())
-	if !ok || len(es) != 2 || cur != 1 || es[0].URL != srv.URL+"/a" || es[1].Title != "page b" {
+	if !ok || len(es) != 3 || cur != 2 || es[0].URL != srv.URL+"/a" || es[1].Title != "page b" {
 		t.Fatalf("history %+v current %d ok %v", es, cur, ok)
 	}
 }

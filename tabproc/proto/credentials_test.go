@@ -20,4 +20,13 @@ func TestCredentialBounds(t *testing.T) {
 	if DecodeCredentials(EncodeCredentials(q), &got) != nil || got.Doc != q.Doc || got.Request != q.Request {
 		t.Fatal("roundtrip")
 	}
+	bad := Credentials{Op: "choose", FillKind: "vault", Rules: "x"}
+	if DecodeCredentials(EncodeCredentials(bad), &got) == nil {
+		t.Fatal("accepted unknown fill kind")
+	}
+	long := CredentialResult{Address: &FillAddress{ID: "a", Street: string(bytes.Repeat([]byte("x"), 1025))}}
+	var res CredentialResult
+	if DecodeCredentials(EncodeCredentials(long), &res) == nil {
+		t.Fatal("accepted oversize address")
+	}
 }

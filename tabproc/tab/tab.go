@@ -140,8 +140,10 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.benchMessage(m, r) // bench.go
 	case proto.KBenchLoop:
 		t.benchLoopMessage(r)
-	case proto.KAccessibility, proto.KAccessibilityAction:
-		t.accessibility(m)
+	case proto.KAccessibility, proto.KAccessibilityAction, proto.KAccessibilityText:
+		t.accessibility(m, r)
+	case proto.KPrint:
+		t.printMessage(m, r)
 	case proto.KLifecycle, proto.KConfirmClose, proto.KStopScript, proto.KStopOOM, proto.KDiscard:
 		t.lifecycle(m, r)
 	case proto.KDragText:
@@ -257,7 +259,7 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		p.SessionHistory(func(es []engine.SessionEntry, cur int) {
 			rs := proto.Restore{Current: cur}
 			for _, e := range es {
-				rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title})
+				rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title, Post: e.Post})
 			}
 			if b := rs.Encode(); b != nil {
 				r.Reply(proto.KSessionHistory, b)
@@ -505,6 +507,10 @@ func (t *tab) start(in proto.Init) error {
 		BlobURLs:         t.blobFor, BlobDocument: t.blobDocument, LocalDocumentClient: t.localDocumentClient,
 		RemotePasswords: true, OnPasswordChoose: t.passwordChoose, OnRemotePasswordOffer: t.passwordOffer, OnPasswordState: t.passwordState, PasskeyProxy: t.credentialFor,
 		OnTouchSelection: t.touchSelection, // menu.go
+		OnPrint: func() {
+			t.mux.Notify(proto.KPrint, nil)
+		},
+		OnFavicon: t.favicon, // favicon.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
@@ -537,8 +543,9 @@ func (t *tab) start(in proto.Init) error {
 		OnHistoryTitle: func(client uint64, title string) {
 			t.setState(func(st *proto.State) { st.Title, st.HistoryClient = title, client })
 		},
-		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
-		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnURL:            func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
+		OnLoading:        func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnSessionHistory: t.pushHistory,
 		OnHistory: func(back, fwd bool) {
 			t.setState(func(st *proto.State) { st.CanBack, st.CanForward = back, fwd })
 		},

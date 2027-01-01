@@ -22,9 +22,13 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - With tab processes on, private tabs in regular windows and sandboxed
   popups run in tab processes too, and tabs in processes record
   browsing history.
-- On Linux and Android, when tab processes together use more than half
-  of the memory (a quarter on Android), the least recently used
-  background tab is put to sleep as Memory Saver does.
+- When tab processes together use more than half of the memory (a
+  quarter on Android), the least recently used background tab is put
+  to sleep as Memory Saver does. The browser measures each tab process
+  from the OS on Linux, Android, Windows and macOS.
+- With tab processes on, a new-password field can offer a generated
+  password, and address fields can fill a saved address. The vault
+  stays in the browser; the tab receives only the choice the user made.
 
 ### Developer
 

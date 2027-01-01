@@ -235,16 +235,16 @@ policy-driven process replacement and lifecycle support.
   browser measures every tab process from the OS (Linux and Android:
   anonymous plus shared memory past the frame slots, from
   `/proc/PID/status`, read only while the process is not reaped, so a
-  reused PID never counts; `host.Tab.ProcessMemory`). When all tab processes
+  reused PID never counts; `host.Tab.ProcessMemory`). Windows uses
+  `K32GetProcessMemoryInfo` and macOS uses `proc_pidinfo`, with the
+  same live-process check. When all tab processes
   together pass half of physical memory (a quarter on Android; at
   least 1 GiB), the least recently used background tab of any window
   is discarded with the Memory Saver's protections, at most one every
   10 s; it keeps its snapshot and reloads when shown. Processes are
   never shared between tabs (owner decision 2027-01-01: the earlier
   plan shared one between tabs of the same site past the cap). The
-  per-window target of 32 resident pages still applies. Windows and
-  macOS have no OS measurement yet, so there only the target and the
-  memory governor apply.
+  per-window target of 32 resident pages still applies.
 - **Crash:** the tab shows a "this tab crashed" page with Reload; other
   tabs keep running. Repeated crashes use `helper.Backoff`.
 - **Hidden tabs** free their frame buffers as today (engine/framemem.go);

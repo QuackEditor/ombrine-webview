@@ -45,6 +45,7 @@
   "platform/darwin/draw_darwin.go",
   "platform/darwin/keychain_darwin.go",
   "platform/darwin/objc_darwin.go",
+  "platform/darwin/procmem_darwin.go",
   "platform/darwin/seatbelt/seatbelt_darwin.go",
   "platform/darwin/shell_darwin.go",
   "platform/darwin/vt/decoder_darwin.go",
@@ -119,6 +120,7 @@
   "platform/x11/shm_sysv.go",
   "profile/diskspace_windows.go",
   "profile/lock_windows.go",
+  "tabproc/host/procmem_windows.go",
   "tabproc/tab/procname_linux.go",
   "terminal/pty_linux.go"
 ]

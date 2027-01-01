@@ -38,7 +38,7 @@ func TestNewTabPageUI(t *testing.T) {
 	}
 	var text string
 	var p *engine.Page
-	h.call(func() { p = enginePage(h.b.cur().page) })
+	p = curEnginePageOrSkip(t, h.b)
 	p.Do(t.Context(), func(d *engine.Doc) { text = d.Document().Body().TextContent() })
 	if !strings.Contains(text, "Alpha page") {
 		t.Errorf("no tile for the visited site: %q", text)

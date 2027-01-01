@@ -6,9 +6,45 @@ import (
 	"browser/tabproc/wire"
 )
 
+func (t *tab) accessibilityText(m wire.Msg, r wire.Responder) {
+	q, err := proto.DecodeAXText(m.Payload)
+	if err != nil || m.ID == 0 {
+		r.Error("invalid accessibility text query")
+		return
+	}
+	t.mu.Lock()
+	p := t.page
+	session, epoch := t.axSession, uint64(0)
+	if t.axMirror != nil {
+		epoch = t.axMirror.Doc().Epoch
+	}
+	t.mu.Unlock()
+	if p == nil || q.Session != session || q.Epoch != epoch || epoch == 0 {
+		r.Error("stale accessibility text query")
+		return
+	}
+	var res proto.AXTextResult
+	if q.Op == "rects" {
+		res.Rects = p.CharRects(q.Node, q.Start, q.End)
+		res.Offset = -1
+	} else {
+		res.Offset = p.OffsetAt(q.Node, q.X, q.Y)
+	}
+	b := res.Encode()
+	if b == nil {
+		r.Error("accessibility text result refused")
+		return
+	}
+	r.Reply(proto.KAccessibilityText, b)
+}
+
 // IPC worker owns axMirror and axSession; the observer captures immutable
 // subscription data and runs only on the engine loop.
-func (t *tab) accessibility(m wire.Msg) {
+func (t *tab) accessibility(m wire.Msg, r wire.Responder) {
+	if m.Kind == proto.KAccessibilityText {
+		t.accessibilityText(m, r)
+		return
+	}
 	a, err := proto.DecodeAX(m.Payload)
 	if err != nil {
 		return

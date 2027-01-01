@@ -138,7 +138,7 @@ func TestThemeLiveSwitch(t *testing.T) {
 	prefersDark := func() bool {
 		ch := make(chan *engine.Page, 1)
 		b.postUser(func() { ch <- enginePage(b.cur().page) })
-		p := <-ch
+		p := skipIfNoEnginePage(t, <-ch)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		var dark bool

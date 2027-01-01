@@ -8,6 +8,9 @@ import (
 )
 
 func TestUIInspectResponsive(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<!doctype html><title>Preview</title><script>
     window.addEventListener('touchstart', () => window.tappedWidth = innerWidth)
@@ -34,7 +37,7 @@ func TestUIInspectResponsive(t *testing.T) {
 	waitUntil(t, "simulated touch", func() bool { _, _, touch := target.page.ResponsivePreview(); return touch })
 	// A listener installed at load and an IDL handler installed in the
 	// preview should receive the same simulated tap, in registration order.
-	enginePage(target.page).Eval(`window.ontouchstart=()=>document.title="Tapped "+window.tappedWidth; document.title="Touch ready"`)
+	enginePageOrSkip(t, target.page).Eval(`window.ontouchstart=()=>document.title="Tapped "+window.tappedWidth; document.title="Touch ready"`)
 	h.waitTitle("Touch ready")
 	h.clickAt(25, top+30)
 	h.waitTitle("Tapped 390")

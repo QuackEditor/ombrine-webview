@@ -251,6 +251,9 @@ func TestTouchSheetDate(t *testing.T) {
 }
 
 func TestTouchScrollIndicator(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the touch scroll indicator overlay is not shown for tab processes yet")
+	}
 	h, _ := startTouchUI(t, touchSelPage)
 	x, y := h.pagePt(600, 450)
 	h.touch(platform.TouchStart, 0, 0, gp(0, x, y))

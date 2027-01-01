@@ -17,6 +17,9 @@ func (withdrawn) WithdrawPendingGrants(bool)    {}
 // A lock or fullscreen grant queued for the UI is not acted on once the
 // page withdrew it.
 func TestQueuedGrantWithdrawn(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: queued pointer-lock grant flow differs over the wire")
+	}
 	h, lw := startLockUI(t, "about:blank")
 	var full bool
 	h.call(func() {

@@ -64,7 +64,7 @@ type Config struct {
 	RemoteHardwarePolicy func(client uint64) (gpu, decode, encode bool)
 	// Credential services for isolated tabs; the vault remains in the browser.
 	RemotePasswords       bool
-	OnPasswordChoose      func(client, request uint64)
+	OnPasswordChoose      func(client, request uint64, hint RemoteFillHint)
 	OnRemotePasswordOffer func(client uint64, offer PasswordOffer)
 	PasskeyProxy          func(client uint64) webapi.PasskeyHost
 
@@ -244,6 +244,9 @@ type Config struct {
 	OnSecurity func(url string, s PageSecurity)
 	// OnHistory reports whether Back/Forward are possible.
 	OnHistory func(canBack, canForward bool)
+	// OnSessionHistory runs on the page loop after a changed snapshot is published.
+	// The entries are read-only.
+	OnSessionHistory func(entries []SessionEntry, current int)
 	// OnOpenTab handles target=_blank links and middle clicks. nil opens
 	// the link in this page.
 	OnOpenTab func(url string)

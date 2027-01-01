@@ -237,7 +237,9 @@ func TestPrivacyReloadNotice(t *testing.T) {
 	skipUnavailable(t)
 	var loads atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		loads.Add(1)
+		if r.URL.Path != "/favicon.ico" { // the tab fetches it now that OnFavicon is wired
+			loads.Add(1)
+		}
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte(`<title>draft</title><body style="margin:0"><input style="width:180px;height:40px" autofocus>`))
 	}))
