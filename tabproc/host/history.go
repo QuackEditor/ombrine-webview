@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"time"
 
+	"browser/tabproc/broker"
 	"browser/tabproc/proto"
 )
 
@@ -16,12 +17,13 @@ import (
 // does in one process.
 
 type historyState struct {
+	doc   broker.DocID
 	url   string // the URL of the last recorded visit ("" none)
 	title string // its title as recorded
 }
 
 // recordVisit adds a visit to the profile's history (broker OnVisit).
-func (t *Tab) recordVisit(requested, final *url.URL) {
+func (t *Tab) recordVisit(id broker.DocID, requested, final *url.URL) {
 	if t.o.Profile == nil || t.o.Widget != "" || final == nil {
 		return
 	}
@@ -40,9 +42,9 @@ func (t *Tab) recordVisit(requested, final *url.URL) {
 		src = f.String()
 	}
 	u := final.String()
-	t.o.Profile.History().AddRedirected(src, u, "", time.Now())
 	t.histMu.Lock()
-	t.hist = historyState{url: u}
+	t.o.Profile.History().AddRedirected(src, u, "", time.Now())
+	t.hist = historyState{doc: id, url: u}
 	t.histMu.Unlock()
 }
 
@@ -52,15 +54,17 @@ func (t *Tab) historyTitle(st proto.State) {
 		return
 	}
 	t.histMu.Lock()
-	h := t.hist
-	ok := h.url != "" && noFragment(st.URL) == noFragment(h.url) && st.Title != h.title
-	if ok {
-		t.hist.title = st.Title
+	defer t.histMu.Unlock()
+	h := &t.hist
+	if h.doc == 0 || noFragment(st.URL) != noFragment(h.url) || st.Title == h.title {
+		return
 	}
-	t.histMu.Unlock()
-	if ok {
-		t.o.Profile.History().SetTitle(h.url, st.Title)
+	top, ok := t.net.Docs.Top()
+	if !ok || top.ID != h.doc {
+		return
 	}
+	h.title = st.Title
+	t.o.Profile.History().SetTitle(h.url, st.Title)
 }
 
 func noFragment(s string) string {

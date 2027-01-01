@@ -118,9 +118,9 @@ none after the user dismisses one with "prevent more" or by navigating
 until a new document commits. A page opens a new tab only
 right after the user's click or key press in it (the browser's record
 of the input it sent, one tab per press). A sandboxed popup gets its own
-tab process with the flags it inherits (the tab's claim can only restrict
-it); a document the browser recorded as sandboxed cannot open a popup out
-of its sandbox. The new tab's first
+tab process. The broker intersects the tab's reported allowances with
+the opener's recorded policy, including sandboxed documents that retain
+their origin. Escape claims are refused. The new tab's first
 request goes with the opener document's authority as the browser
 recorded it (initiator, referrer), not the browser's own. A
 `window.open` opener does not cross processes: the new tab has none,

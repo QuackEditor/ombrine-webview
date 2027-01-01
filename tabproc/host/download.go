@@ -102,7 +102,7 @@ func (t *Tab) networkDownload(q broker.NetRequest, from broker.Doc, known bool, 
 			t.life.mu.Unlock()
 		})
 	}
-	if t.o.OnDownload == nil || known && from.DownloadsBlocked {
+	if t.o.OnDownload == nil || t.net.Popup.BlocksDownloads() || known && from.DownloadsBlocked {
 		abort()
 		return
 	}

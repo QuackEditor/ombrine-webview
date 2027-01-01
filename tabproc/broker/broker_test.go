@@ -404,11 +404,35 @@ func TestCSPSandboxDownloadAndModalFlags(t *testing.T) {
 		{"", false, false}, {"sandbox allow-same-origin allow-scripts", true, true}, {"sandbox allow-downloads", false, true}, {"sandbox allow-modals", true, false}, {"sandbox allow-downloads allow-modals", false, false}, {"sandbox allow-downloads; sandbox", false, true}, {"sandbox allow-downloads, sandbox", true, true},
 	} {
 		h := http.Header{"Content-Security-Policy": {tc.policy}}
-		if got := cspBlocksDownloads(h); got != tc.download {
+		if got := cspSandboxPolicy(h).blocks("allow-downloads"); got != tc.download {
 			t.Errorf("%q downloads %v", tc.policy, got)
 		}
-		if got := cspSandboxBlocks(h, "allow-modals"); got != tc.modal {
+		if got := cspSandboxPolicy(h).blocks("allow-modals"); got != tc.modal {
 			t.Errorf("%q modals %v", tc.policy, got)
 		}
+	}
+}
+
+func TestPopupSandboxInheritance(t *testing.T) {
+	docs := NewDocs()
+	top := Doc{Origin: "https://example.test"}
+	top.applySandbox(cspSandboxPolicy(http.Header{
+		"Content-Security-Policy": {"sandbox allow-popups allow-same-origin allow-scripts"},
+	}))
+	id, err := docs.add(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frameID, err := docs.add(Doc{Parent: id, Origin: "https://frame.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, _ := docs.Get(frameID)
+	if frame.Origin == "" || !frame.DownloadsBlocked || !frame.ModalsBlocked {
+		t.Fatalf("frame lost the parent's sandbox policy: %+v", frame)
+	}
+	allow, ok := frame.PopupAllow(true, "allow-scripts allow-same-origin")
+	if !ok || allow != "allow-scripts allow-same-origin" {
+		t.Fatalf("inherited popup allowances = %q, allowed = %v", allow, ok)
 	}
 }

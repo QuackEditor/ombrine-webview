@@ -47,7 +47,8 @@ type Doc struct {
 	Origin            string
 	Top               DocID
 	Parent            DocID
-	Sandbox           bool
+	Sandbox           bool // the sandbox forces an opaque origin
+	sandboxPolicy     PopupSandbox
 	DownloadsBlocked  bool
 	ModalsBlocked     bool
 	// Embedder is the document's Cross-Origin-Embedder-Policy (secure
@@ -167,6 +168,9 @@ func (d *Docs) makeOpaque(id DocID, sandbox bool) error {
 	}
 	d.signalRemoved()
 	v.Origin = ""
+	if sandbox && !v.Sandbox {
+		v.sandboxPolicy = PopupSandbox{On: true}
+	}
 	v.Sandbox = v.Sandbox || sandbox
 	v.DownloadsBlocked = v.DownloadsBlocked || sandbox
 	v.ModalsBlocked = v.ModalsBlocked || sandbox
@@ -180,6 +184,7 @@ func (d *Docs) makeOpaque(id DocID, sandbox bool) error {
 		for k, c := range d.docs {
 			if !done[k] && done[c.Parent] {
 				c.Origin, c.Sandbox = "", true
+				c.sandboxPolicy = c.sandboxPolicy.restrict(v.sandboxPolicy)
 				c.DownloadsBlocked = true
 				c.ModalsBlocked = true
 				d.docs[k] = c
@@ -227,6 +232,7 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 		v.JSTier = p.JSTier
 		v.BlockPage = p.BlockPage
 		v.Sandbox = v.Sandbox || p.Sandbox
+		v.sandboxPolicy = v.sandboxPolicy.restrict(p.sandboxPolicy)
 		v.DownloadsBlocked = v.DownloadsBlocked || p.DownloadsBlocked
 		v.ModalsBlocked = v.ModalsBlocked || p.ModalsBlocked
 	}
@@ -246,35 +252,6 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 		d.blobDocs++
 	}
 	return v.ID, nil
-}
-
-// PopupSandbox is the sandbox of a sandboxed popup (Net.Popup): the
-// allow-* tokens that relax it.
-type PopupSandbox struct {
-	On, SameOrigin, Downloads, Modals bool
-}
-
-// ParsePopupSandbox reads a sandbox attribute's allow-* tokens (at most
-// 64, as the engine reads them).
-func ParsePopupSandbox(on bool, allow string) PopupSandbox {
-	s := PopupSandbox{On: on}
-	if !on {
-		return s
-	}
-	for i, tok := range strings.Fields(strings.ToLower(allow)) {
-		if i >= 64 {
-			break
-		}
-		switch tok {
-		case "allow-same-origin":
-			s.SameOrigin = true
-		case "allow-downloads":
-			s.Downloads = true
-		case "allow-modals":
-			s.Modals = true
-		}
-	}
-	return s
 }
 
 type NetRequest struct {
@@ -353,9 +330,9 @@ type Net struct {
 	// OnVisit, if set, is called after a top-level document from the
 	// network commits, unless it is a source view or the user's history
 	// step or reload: requested is the URL asked for, final the one
-	// committed (after server redirects). The browsing history records it
-	// (host), as the engine does in one process (engine recordVisit).
-	OnVisit func(requested, final *url.URL)
+	// committed (after server redirects). Called in commit order under the
+	// navigation lock. The callback must not reenter Net.
+	OnVisit func(id DocID, requested, final *url.URL)
 	// OnCommit, if set, is called after each new top-level document is
 	// recorded (outside the broker's locks): the browser's UI follows the
 	// committed document even if the tab reports nothing.
@@ -472,32 +449,6 @@ func committingStatus(resp *netload.Response) bool {
 	return !(resp.Status >= 300 && resp.Status < 400 || resp.Status == 204 || resp.Status == 205)
 }
 
-// cspSandboxed reports whether a response's CSP sandboxes its document
-// without allow-same-origin (an opaque origin): each header value may
-// hold several policies, comma-separated (CSP3; header lines combine
-// with commas too), and the first sandbox directive of each counts.
-func cspSandboxed(h http.Header) bool {
-	for _, value := range h.Values("Content-Security-Policy") {
-		for _, policy := range strings.Split(value, ",") {
-			for _, directive := range strings.Split(policy, ";") {
-				fields := strings.Fields(strings.ToLower(directive))
-				if len(fields) == 0 || fields[0] != "sandbox" {
-					continue
-				}
-				allowed := false
-				for _, f := range fields[1:] {
-					allowed = allowed || f == "allow-same-origin"
-				}
-				if !allowed {
-					return true
-				}
-				break // the policy's first sandbox directive
-			}
-		}
-	}
-	return false
-}
-
 // maxDocURL bounds the URL a document record keeps (as request URLs).
 const maxDocURL = 16384
 
@@ -577,10 +528,7 @@ func (n *Net) commitLocal(gen uint64) (DocID, error) {
 	// Opaque by its Origin, not by Sandbox: the frames it hosts keep
 	// their own origins and credentials (a sandbox would pass down).
 	local := Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}}
-	if p := n.Popup; p.On { // a sandboxed popup's local document
-		local.Sandbox = !p.SameOrigin
-		local.DownloadsBlocked, local.ModalsBlocked = !p.Downloads, !p.Modals
-	}
+	local.applySandbox(n.Popup)
 	id, err := n.Docs.replaceAll(local)
 	n.mu.Unlock()
 	if err == nil && n.OnCommit != nil {
@@ -1143,16 +1091,12 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		}
 		// Opaque: a CSP sandbox, a view-source page, or a top-level book
 		// (the engine's archive sandbox).
-		v.DownloadsBlocked = cspBlocksDownloads(resp.Header)
-		v.ModalsBlocked = cspSandboxBlocks(resp.Header, "allow-modals")
-		v.Sandbox = cspSandboxed(resp.Header) || viewSource ||
-			r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
-		if r.Dest == netload.DestDocument && n.Popup.On {
-			// a sandboxed popup's documents (frames inherit from them)
-			v.Sandbox = v.Sandbox || !n.Popup.SameOrigin
-			v.DownloadsBlocked = v.DownloadsBlocked || !n.Popup.Downloads
-			v.ModalsBlocked = v.ModalsBlocked || !n.Popup.Modals
+		policy := cspSandboxPolicy(resp.Header)
+		if r.Dest == netload.DestDocument {
+			policy = policy.restrict(n.Popup)
 		}
+		v.Sandbox = viewSource || r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
+		v.applySandbox(policy)
 		v.ViewSource = viewSource
 		policyURL := resp.URL
 		if viewSource {
@@ -1199,11 +1143,11 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 				if viewSource {
 					n.sourceView = []string{withoutFragment(q.URL), withoutFragment(resp.URL)}
 				}
+				if e == nil && !viewSource && !grant.history && n.OnVisit != nil {
+					n.OnVisit(id, copyURL(q.URL), copyURL(resp.URL))
+				}
 			}
 			n.mu.Unlock()
-			if e == nil && !viewSource && !grant.history && n.OnVisit != nil {
-				n.OnVisit(copyURL(q.URL), copyURL(resp.URL))
-			}
 			if e == nil && n.OnCommit != nil {
 				n.OnCommit()
 			}
@@ -1255,7 +1199,9 @@ func (n *Net) OpaqueClient(parent, id DocID, sandbox bool, claimed string) (DocI
 			u = c
 		}
 	}
-	return n.Docs.add(Doc{URL: u, Parent: parent, Sandbox: sandbox})
+	doc := Doc{URL: u, Parent: parent}
+	doc.applySandbox(PopupSandbox{On: sandbox})
+	return n.Docs.add(doc)
 }
 
 // docSpace is the address space of an opaque document's requests: that
@@ -1295,29 +1241,6 @@ func (n *Net) RevokeFrame(id DocID) {
 	if d, ok := n.Docs.Get(id); ok && d.Parent != 0 {
 		n.Docs.Remove(id)
 	}
-}
-
-func cspBlocksDownloads(h http.Header) bool { return cspSandboxBlocks(h, "allow-downloads") }
-func cspSandboxBlocks(h http.Header, token string) bool {
-	for _, value := range h.Values("Content-Security-Policy") {
-		for _, policy := range strings.Split(value, ",") {
-			for _, directive := range strings.Split(policy, ";") {
-				fields := strings.Fields(strings.ToLower(directive))
-				if len(fields) == 0 || fields[0] != "sandbox" {
-					continue
-				}
-				allowed := false
-				for _, f := range fields[1:] {
-					allowed = allowed || f == token
-				}
-				if !allowed {
-					return true
-				}
-				break
-			}
-		}
-	}
-	return false
 }
 
 // BlobDocument gives an engine document a distinct lifetime even when an

@@ -356,19 +356,14 @@ func (t *Tab) openTab(m wire.Msg) {
 			return
 		}
 	}
-	// A sandboxed popup (the tab's claim: it only restricts the new tab
-	// compared with a plain popup) gets its own tab process with those
-	// flags (Options.Sandbox). A document the browser recorded as
-	// sandboxed may not open an unsandboxed one: the claim that its
-	// flags let popups escape the sandbox is refused, so a tab cannot
-	// move a page out of its sandbox.
-	if from.Sandbox && !o.Sandboxed {
+	allow, ok := from.PopupAllow(o.Sandboxed, o.SandboxAllow)
+	if !ok {
 		return
 	}
 	t.stateMu.Lock()
 	defer t.stateMu.Unlock()
 	if !t.closed {
-		t.o.OnOpenTab(OpenTab{URL: u.String(), From: t.withContext(from), ReferrerPolicy: o.ReferrerPolicy, Sandboxed: o.Sandboxed, SandboxAllow: o.SandboxAllow})
+		t.o.OnOpenTab(OpenTab{URL: u.String(), From: t.withContext(from), ReferrerPolicy: o.ReferrerPolicy, Sandboxed: o.Sandboxed, SandboxAllow: allow})
 	}
 }
 
