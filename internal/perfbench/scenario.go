@@ -212,6 +212,12 @@ type RunResult struct {
 	// SettledRSSKB is ours' resident size settleWait after the last step
 	// (steady state of a quiet page: what the GC policy gives back)
 	SettledRSSKB int64 `json:"settled_rss_kb,omitempty"`
+	// Tab: ours ran in a sandboxed tab process (Config.Tab, ours_tab.go);
+	// Sandbox is its sandbox, TabPeakRSSKB the tab process's peak
+	// (included in PeakRSSKB).
+	Tab          bool   `json:"tab,omitempty"`
+	Sandbox      string `json:"sandbox,omitempty"`
+	TabPeakRSSKB int64  `json:"tab_peak_rss_kb,omitempty"`
 	// MaxSTWms is ours' longest stop-the-world pause of the run (upper
 	// bound of its runtime/metrics histogram bucket)
 	MaxSTWms   float64 `json:"max_stw_ms,omitempty"`

@@ -218,6 +218,9 @@ type Options struct {
 	Require      sandbox.Level
 	Stderr       *os.File
 	Test         *helper.TestOptions // tests only
+	// Bench starts a benchmark tab (cmd/perfbench only, never the
+	// browser): Tab.BenchEval runs scripts in it (bench.go).
+	Bench bool
 	// TestSeccompOnly (tests only, Linux): the Android sandbox.
 	TestSeccompOnly bool
 }
@@ -500,7 +503,7 @@ func Start(o Options) (*Tab, error) {
 	}
 	in := proto.Init{UserAgent: fixedUA, Widget: string(o.Widget), Online: info.Online, Servers: strings.Join(info.Servers, "\n"), W: o.W, H: o.H, DPR: o.DPR, Scripting: o.Scripting, Layout: l, Zone: zoneName(), MaxTouchPoints: o.MaxTouchPoints,
 		MobileViewport: o.MobileViewport, PhoneUI: o.PhoneUI, Display: o.Display,
-		Sheets: o.OnSelectSheet != nil || o.OnPickerSheet != nil}
+		Sheets: o.OnSelectSheet != nil || o.OnPickerSheet != nil, Bench: o.Bench}
 	if _, err := t.mux.Call(ctx, proto.KInit, in.Encode()); err != nil {
 		t.Close()
 		return nil, fmt.Errorf("host: start page: %w", err)

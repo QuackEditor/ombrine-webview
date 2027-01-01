@@ -123,6 +123,7 @@ const (
 	KRTC        // browser-owned ICE service
 	KInspectDOM // call: bounded read-only DOM snapshot, selector or context menu ref
 	KMarkDOM    // notify: highlight or clear a DOM node
+	KBenchEval  // call (parent to tab): a benchmark script, answered with its result; only in a tab started with Init.Bench (bench.go)
 )
 
 // Command ops (KCommand).
@@ -306,6 +307,10 @@ type Init struct {
 	Sheets bool
 	// Display: the display and accessibility preferences (display.go).
 	Display Display
+	// Bench: a benchmark tab (cmd/perfbench, never the browser): it
+	// answers KBenchEval and runs with the benchmark's engine settings
+	// (no smooth wheel scrolling, long script time limit).
+	Bench bool
 }
 
 // MaxZone bounds a time zone name.
@@ -330,6 +335,7 @@ func (m Init) Encode() []byte {
 	w.Bool(m.Online)
 	w.Str(m.Servers)
 	w.Str(clip(m.UserAgent, 4096))
+	w.Bool(m.Bench)
 	m.Display.encode(&w)
 	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
@@ -342,6 +348,7 @@ func DecodeInit(b []byte, shm int64) (Init, error) {
 	m.MobileViewport, m.PhoneUI, m.Sheets = r.Bool(), r.Bool(), r.Bool()
 	m.Widget, m.Online, m.Servers = r.Str(33), r.Bool(), r.Str(8*270)
 	m.UserAgent = r.Str(4096)
+	m.Bench = r.Bool()
 	d, dok := decodeDisplay(r)
 	m.Display = d
 	l, err := frames.DecodeLayout(r, shm)

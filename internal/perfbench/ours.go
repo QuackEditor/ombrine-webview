@@ -54,6 +54,7 @@ type childConfig struct {
 	Opts         runOpts  `json:"opts"`
 	UA           string   `json:"ua"`
 	Direct       bool     `json:"direct"`
+	Tab          bool     `json:"tab,omitempty"` // run in a tab process (ours_tab.go)
 }
 
 // countingTransport counts requests in flight and the last network
@@ -477,6 +478,10 @@ func childRun(cfg childConfig) (res RunResult) {
 	if ua == "" {
 		ua = RecordUA
 	}
+	if cfg.Tab {
+		tabRun(cfg, &res, loader, ct, ua) // ours_tab.go
+		return res
+	}
 	od.p = engine.NewPage(engine.Config{
 		Width: cfg.Opts.Width, Height: cfg.Opts.Height, DPR: 1,
 		Loader:           loader,
@@ -590,12 +595,13 @@ type oursRunConfig struct {
 	OutDir       string
 	Opts         runOpts
 	Env          []string
+	Tab          bool // in a sandboxed tab process (ours_tab.go)
 }
 
 // runOurs runs sc once in a fresh child process.
 func runOurs(ctx context.Context, cfg oursRunConfig, sc Scenario, run int) (res RunResult) {
 	res = RunResult{Browser: "ours", Scenario: sc.Name, Run: run, Instrumented: cfg.Instrumented}
-	cc := childConfig{Scenario: sc, Run: run, Instrumented: cfg.Instrumented, OutDir: cfg.OutDir, Opts: cfg.Opts}
+	cc := childConfig{Scenario: sc, Run: run, Instrumented: cfg.Instrumented, OutDir: cfg.OutDir, Opts: cfg.Opts, Tab: cfg.Tab}
 	if cfg.Server != nil {
 		cc.TLSAddr, cc.HTTPAddr, cc.CAPEM = cfg.Server.TLSAddr(), cfg.Server.HTTPAddr(), cfg.CA.CertPEM
 	} else {

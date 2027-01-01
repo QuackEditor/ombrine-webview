@@ -6,7 +6,7 @@
 //
 //	perfbench record [-filter RE] [-scenario NAME] [-force]   record archives from the live sites
 //	perfbench report -out DIR [-baseline DIR]                re-render DIR/scoreboard.md from DIR/results.json
-//	perfbench run [-filter RE] [-scenario NAME] [-runs N] [-browsers ours,chromium] [-baseline DIR] [-bench sp3,js,mm]
+//	perfbench run [-filter RE] [-scenario NAME] [-runs N] [-browsers ours,chromium] [-baseline DIR] [-bench sp3,js,mm] [-tab]
 //	perfbench list                                            list scenarios and archives
 //
 // Data lives under ~/.cache/perfbench (archives/, runs/<date>/,
@@ -26,9 +26,12 @@ import (
 
 	"browser/internal/oracle"
 	"browser/internal/perfbench"
+	"browser/platform/sandbox"
+	_ "browser/tabproc/tab" // the tab process role (-tab)
 )
 
 func main() {
+	sandbox.RunIfChild() // a tab process of a -tab run never returns from it
 	if len(os.Args) > 1 && os.Args[1] == perfbench.ChildFlag {
 		os.Exit(perfbench.ChildMain())
 	}
@@ -53,6 +56,7 @@ func main() {
 	force := fs.Bool("force", false, "record: replace existing archives")
 	resume := fs.Bool("resume", false, "run: reuse scenarios whose runs are all already in the -out dir")
 	maxLoad := fs.Float64("max-load", 0, "run: wait before each browser run while the 1-min load average is above this (0: 2 + cores/4, -1: never)")
+	tab := fs.Bool("tab", false, "run: run ours in a sandboxed tab process, as the browser with tab processes on (compare with an in-process run through -baseline)")
 	noLock := fs.Bool("no-lock", false, "run: do not take the host-wide perfbench lock (runs on one host are serialised by default)")
 	fs.Parse(args)
 
@@ -69,6 +73,7 @@ func main() {
 		Resume:     *resume,
 		MaxLoad:    *maxLoad,
 		NoLock:     *noLock,
+		Tab:        *tab,
 		NoPages:    *noPages,
 		BenchDir:   filepath.Join(*root, "bench"),
 		Log: func(format string, a ...any) {

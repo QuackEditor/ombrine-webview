@@ -64,7 +64,7 @@ func benchRun(ctx context.Context, c *Config, browser string, sc Scenario, outDi
 	var rr RunResult
 	switch browser {
 	case "ours":
-		rr = runOurs(ctx, oursRunConfig{Exe: c.Exe, OutDir: outDir, Opts: o}, sc, 0)
+		rr = runOurs(ctx, oursRunConfig{Exe: c.Exe, OutDir: outDir, Opts: o, Tab: c.Tab}, sc, 0)
 	default:
 		rr = runChrome(ctx, chromeRunConfig{Exe: c.Chrome, TmpRoot: filepath.Join(c.Root, "tmp"), OutDir: outDir, Opts: o}, sc, 0)
 	}

@@ -117,6 +117,7 @@ type tab struct {
 
 	mu         sync.Mutex
 	page       *engine.Page
+	bench      *benchEval // Init.Bench only (bench.go)
 	producer   *frames.Producer
 	epoch      uint32
 	dirty      bool       // a frame since the last publication
@@ -135,6 +136,8 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 	switch m.Kind {
 	case proto.KMisc:
 		t.miscMessage(m, r)
+	case proto.KBenchEval:
+		t.benchMessage(m, r) // bench.go
 	case proto.KAccessibility, proto.KAccessibilityAction:
 		t.accessibility(m)
 	case proto.KLifecycle, proto.KConfirmClose, proto.KStopScript, proto.KStopOOM, proto.KDiscard:
@@ -468,7 +471,14 @@ func (t *tab) start(in proto.Init) error {
 		}
 		area = func(client uint64) engine.StorageArea { return widgetStorage{t, client} }
 	}
-	t.page = engine.NewPage(engine.Config{RTCEnvironment: t.rtcEnvironment, RemoteHardwarePolicy: t.hardwarePolicy, RemoteBucket: t.storageBucket, LocalStorage: t.localStorage, SessionStorage: t.sessionStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
+	onConsole := func(string, string) {}
+	var scriptLimit time.Duration
+	if in.Bench { // bench.go: cmd/perfbench only
+		t.bench = newBenchEval()
+		onConsole = t.bench.console
+		scriptLimit = 15 * time.Minute // as perfbench's in-process driver
+	}
+	t.page = engine.NewPage(engine.Config{ScriptTimeLimit: scriptLimit, NoSmoothScroll: in.Bench, RTCEnvironment: t.rtcEnvironment, RemoteHardwarePolicy: t.hardwarePolicy, RemoteBucket: t.storageBucket, LocalStorage: t.localStorage, SessionStorage: t.sessionStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
 		Width: in.W, Height: in.H, DPR: in.DPR, UserAgent: in.UserAgent,
 		Spell: remoteSpell{t}, Screen: t.screenInfo, OnExternalDrop: t.dropFiles,
 		PrefersDark: in.Display.PrefersDark, ForcedDark: in.Display.ForcedDark, MediaPrefs: mediaPrefs(in.Display), // display.go
@@ -533,7 +543,7 @@ func (t *tab) start(in proto.Init) error {
 		OnFind: func(r engine.FindResult) {
 			t.mux.Notify(proto.KFind, proto.EncodeFind(proto.FindResult{Query: r.Query, Active: int32(min(r.Active, 1<<20)), Total: int32(min(r.Total, 1<<20)), Final: r.Final, Capped: r.Capped}))
 		},
-		OnConsole: func(string, string) {},
+		OnConsole: onConsole,
 		Clipboard: clipboard{t}, // the browser's (clipboard.go)
 		// perm.go: the browser decides
 		OnPermissionRequest: t.permRequest,

@@ -41,6 +41,18 @@
   its own view before the tab draws (never the tab alone: an
   uncommitted page read by the browser would fault).
 
+## Before the default flips (2027-01-01)
+
+- amazon.fr in tab mode (`perfbench -tab`, docs/tab-isolation.md):
+  hovering the results takes 140 to 240 ms to the next frame against 6
+  to 13 ms in one process; typing and scrolling are on par. Find why
+  (hover is the step that changes the status text and the cursor:
+  KState on every move?). Then rerun with Chromium for the ratios.
+- perfbench's tab mode measures the whole tab process's CPU as "main
+  CPU": report the page loop's own time from the tab (a bounded
+  counter in the lifecycle snapshot) so quiet detection matches the
+  in-process driver.
+
 ## Capture
 
 - Frames go over the connection in 64 KiB credit steps: fine for a
