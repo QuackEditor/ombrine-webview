@@ -16,7 +16,12 @@ const (
 	MaxPrintPreview = 500       // ui.printMaxPages
 	MaxPreviewBytes = 192 << 20 // engine.maxPreviewBytes
 	MaxPrintPixels  = 8 << 20
-	MaxPrintJSON    = 16 << 10
+	// MaxPrintJSON bounds the JSON head of a print, preview or save
+	// stream. It has to hold what an honest document produces: a save of
+	// 1,500 resources with 255-byte names (about 450 KiB), and a print's
+	// Selected list with every page index of a long document (about 7 bytes
+	// a page).
+	MaxPrintJSON = 1 << 20
 )
 
 // PrintReq is a browser print or save request. The tab treats it as untrusted.
