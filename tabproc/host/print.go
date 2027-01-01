@@ -109,7 +109,11 @@ func (t *Tab) PrintPreview(ctx context.Context, s engine.PrintSettings, scale fl
 }
 
 func (t *Tab) SavePage(ctx context.Context, opts engine.SaveOptions) (*engine.SavedPage, error) {
-	if opts.MaxBytes == 0 || opts.MaxBytes > proto.MaxPrintSave {
+	// The caller's limit stands when it is below the protocol's.
+	maxBytes := int64(proto.MaxPrintSave)
+	if opts.MaxBytes > 0 && int64(opts.MaxBytes) < maxBytes {
+		maxBytes = int64(opts.MaxBytes)
+	} else {
 		opts.MaxBytes = proto.MaxPrintSave
 	}
 	body, err := t.printStream(ctx, proto.PrintReq{Op: "save", Save: opts})
@@ -118,27 +122,28 @@ func (t *Tab) SavePage(ctx context.Context, opts engine.SaveOptions) (*engine.Sa
 	}
 	defer body.Close()
 	var meta struct {
-		Title, URL     string
+		Title, URL string
 		Saved, Skipped int
-		DataSize       int
-		Files          []struct {
+		// Sizes are decoded as 64-bit and checked before any use as int,
+		// so a total cannot wrap on a 32-bit build.
+		DataSize int64
+		Files    []struct {
 			Name string
-			Size int
+			Size int64
 		}
 	}
 	if err := readPrintHead(body, &meta); err != nil {
 		return nil, printErr(err)
 	}
-	if len(meta.Files) > 1500 || len(meta.Title) > 1024 || len(meta.URL) > 4096 || meta.DataSize < 0 || meta.DataSize > proto.MaxPrintSave {
+	if len(meta.Files) > 1500 || len(meta.Title) > 1024 || len(meta.URL) > 4096 || meta.DataSize < 0 || meta.DataSize > maxBytes {
 		return nil, errPrint
 	}
 	total := meta.DataSize
 	for _, f := range meta.Files {
-		if f.Size < 0 || f.Size > proto.MaxPrintSave || len(f.Name) == 0 || len(f.Name) > 255 {
+		if f.Size < 0 || f.Size > maxBytes || len(f.Name) == 0 || len(f.Name) > 255 {
 			return nil, errPrint
 		}
-		total += f.Size
-		if total > proto.MaxPrintSave {
+		if total += f.Size; total < 0 || total > maxBytes {
 			return nil, errPrint
 		}
 	}
