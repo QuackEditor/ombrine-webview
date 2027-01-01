@@ -189,6 +189,25 @@ func TestChooseGeneratedPassword(t *testing.T) {
 	}
 }
 
+// TestChooseGeneratedPasswordRefused: with nothing to save it to (a
+// private profile's vault), the browser offers no generated password,
+// as the in-process rows do not.
+func TestChooseGeneratedPasswordRefused(t *testing.T) {
+	v := vault.OpenMemory(vault.Options{NoSave: true})
+	defer v.Close()
+	asked := false
+	cfg := engine.Config{Vault: v, OnPasskeyRequest: func(r engine.PasskeyRequest, done func(engine.PasskeyDecision)) {
+		asked = true
+		approveCredential(r, done)
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	got := (&Tab{}).choosePassword(ctx, broker.Doc{Origin: "https://example.test"}, cfg, proto.Credentials{FillKind: "generate"})
+	if got.Generated != "" || asked {
+		t.Fatalf("generated password offered with saving disabled: %+v (asked %v)", got, asked)
+	}
+}
+
 func TestTabCredentialsGenerateAndAddress(t *testing.T) {
 	skipUnavailable(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

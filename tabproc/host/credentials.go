@@ -205,6 +205,15 @@ func (t *Tab) choosePassword(ctx context.Context, d broker.Doc, cfg engine.Confi
 		}
 	}
 	if q.FillKind == "generate" {
+		// As the in-process rows (engine afRows): no generator when saving
+		// passwords is off, or in a private profile or a broken vault. The
+		// tab asks for its page; the browser decides.
+		if cfg.Profile != nil && !cfg.Profile.Prefs().Get().OfferSavePasswords {
+			return proto.CredentialResult{}
+		}
+		if st, _ := v.State(); st == vault.StateDisabled || st == vault.StateBroken {
+			return proto.CredentialResult{}
+		}
 		pw := vault.GeneratePassword(vault.GenerateOptions{Rules: q.Rules, MinLength: q.MinLength, MaxLength: q.MaxLength})
 		if pw == "" || len(pw) > vault.MaxPasswordLen {
 			return proto.CredentialResult{}
