@@ -1807,6 +1807,40 @@ outer:
 				sp++
 				pc += 2
 				continue
+			case opFUpdLocal, opFUpdArg:
+				// ++r, --r, r++ or r-- used as a value, on a Number
+				r := f.lb + insns[pc+1]
+				if op == opFUpdArg {
+					r = f.base + insns[pc+1]
+				}
+				if v := stack[r]; v.kind == KindNumber {
+					d := 1.0
+					if insns[pc+2] == opToNumeric {
+						// [getlocal r][tonumeric][dup][inc|dec][putlocal r]:
+						// the old value is the result
+						if insns[pc+4] == opDec {
+							d = -1
+						}
+						stack[r].num = v.num + d // a Number: no pointer to clear
+						stack[sp] = v
+						sp++
+						pc += 7
+						continue
+					}
+					// [getlocal r][inc|dec][dup][putlocal r]
+					if insns[pc+2] == opDec {
+						d = -1
+					}
+					stack[r].num = v.num + d
+					stack[sp] = Value{kind: KindNumber, num: v.num + d}
+					sp++
+					pc += 6
+					continue
+				}
+				stack[sp] = stack[r]
+				sp++
+				pc += 2
+				continue
 			case opFIncLocal, opFDecLocal:
 				r := f.lb + insns[pc+1]
 				v := stack[r]
@@ -3905,8 +3939,11 @@ redispatch:
 			op = opGetLocal
 		}
 		goto redispatch
-	case opFLocalFold, opFLocalGetElem, opFLocalLtLocalJumpF, opFLocalLeLocalJumpF, opFLocalIntLtJumpF, opFIncLocal, opFDecLocal:
+	case opFLocalFold, opFLocalGetElem, opFLocalLtLocalJumpF, opFLocalLeLocalJumpF, opFLocalIntLtJumpF, opFIncLocal, opFDecLocal, opFUpdLocal:
 		op = opGetLocal
+		goto redispatch
+	case opFUpdArg:
+		op = opGetArg
 		goto redispatch
 	case opFLocalLocal:
 		vm.stack[vm.sp] = vm.stack[f.lb+insns[pc+1]]

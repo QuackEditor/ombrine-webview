@@ -125,6 +125,8 @@ const (
 	opFLocalIntLtJumpF   // [getlocal a][int imm][lt][jumpiffalse t]
 	opFIncLocal          // [getlocal r][inc][putlocal r]
 	opFDecLocal          // [getlocal r][dec][putlocal r]
+	opFUpdLocal          // ++r, --r: [getlocal r][inc|dec][dup][putlocal r]; r++, r--: [getlocal r][tonumeric][dup][inc|dec][putlocal r]
+	opFUpdArg            // as opFUpdLocal with getarg and putarg
 
 	// --- Cold/slow opcodes (handled in vm.runSlow) ---
 	opNop
@@ -369,6 +371,8 @@ var opInfo = [numOps]opDesc{
 	opFIncLocal:          {"f:inc+local", 1},
 	opObjectLit:          {"objectlit", 3},
 	opFDecLocal:          {"f:dec+local", 1},
+	opFUpdLocal:          {"f:update+local", 1},
+	opFUpdArg:            {"f:update+arg", 1},
 }
 
 // fusedOps maps an instruction pair to its superinstruction.
@@ -398,11 +402,23 @@ type fusePair struct{ second, fused int32 }
 // superinstruction sequence (leaving operands and subsequent instructions
 // intact so mid-sequence jumps and fallbacks remain valid).
 func multiFuse(code []int32, p int) (int32, bool) {
-	if p >= len(code) || code[p] != opGetLocal {
+	if p >= len(code) {
+		return 0, false
+	}
+	if code[p] == opGetArg {
+		if updateFuse(code, p, opPutArg) {
+			return opFUpdArg, true
+		}
+		return 0, false
+	}
+	if code[p] != opGetLocal {
 		return 0, false
 	}
 	if numberFold(code[p:]) {
 		return opFLocalFold, true
+	}
+	if updateFuse(code, p, opPutLocal) {
+		return opFUpdLocal, true
 	}
 	q := p + 2
 	if q >= len(code) {
@@ -438,6 +454,24 @@ func multiFuse(code []int32, p int) (int32, bool) {
 		}
 	}
 	return 0, false
+}
+
+// updateFuse reports whether code[p:], a load of variable r (local or
+// argument: put stores it), is ++r, --r, r++ or r-- used as a value (see
+// opFUpdLocal).
+func updateFuse(code []int32, p int, put int32) bool {
+	q := p + 2
+	if q+4 >= len(code) {
+		return false
+	}
+	r := code[p+1]
+	switch code[q] {
+	case opInc, opDec:
+		return code[q+1] == opDup && code[q+2] == put && code[q+3] == r
+	case opToNumeric:
+		return code[q+1] == opDup && (code[q+2] == opInc || code[q+2] == opDec) && code[q+3] == put && code[q+4] == r
+	}
+	return false
 }
 
 // fuse rewrites common instruction sequences into superinstructions (see
