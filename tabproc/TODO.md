@@ -3,11 +3,10 @@
 - An out-of-memory stop ends a tab process (the tab shows its crashed
   state, not the engine's out-of-memory page): the browser cannot
   check a tab's claim that it let its memory go. The tab process
-  budget (ui/tabbudget.go) measures tab processes from the OS on Linux
-  and Android only (host.Tab.ProcessMemory); Windows
-  (GetProcessMemoryInfo) and macOS (task_info) need process APIs
-  outside syscall. The memory governor still uses the tab's weight
-  report, its own word.
+  budget (ui/tabbudget.go) measures tab processes from the OS
+  (host.Tab.ProcessMemory): /proc on Linux and Android,
+  K32GetProcessMemoryInfo on Windows, and proc_pidinfo on macOS.
+  The memory governor still uses the tab's weight report, its own word.
 - Memory Saver: a page with form edits, media or custom history state
   is not discarded in a tab process (its state would need a bounded
   transport); the browser's Do sees only the discard snapshot.
@@ -106,13 +105,14 @@
   passkeys in frames fail closed (needs browser frame-policy records);
   conditional mediation opens the account panel instead of merging
   rows into the field's dropdown, and lacks the signal methods;
-  password generation and address autofill are missing. The
+  password generation and address autofill now go through the
+  browser picker, as saved-password fill does. The
   error page record (broker/failure.go) holds only the newest
   top-level navigation.
-- Accessibility now transports bounded incremental engine updates and actions.
-  Remote text geometry queries (TextQuerier.CharRects/OffsetAt) are not yet
-  transported. Accessibility exceeding the transport budget currently ends
-  the tab; a bounded engine-side projection would preserve large pages.
+- Accessibility now transports bounded incremental engine updates, actions,
+  and text geometry queries (TextQuerier.CharRects/OffsetAt). Accessibility
+  exceeding the transport budget currently ends the tab; a bounded
+  engine-side projection would preserve large pages.
 - CSP connect-src (fetch, WebSocket) is applied in the tab only; the
   broker could keep each document's policy and check it too.
 - Fetches of an opaque https document go to netload with about:blank
