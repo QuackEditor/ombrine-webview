@@ -22,9 +22,9 @@ import (
 // total and their oldest candidate to a shared table; the window holding
 // the oldest candidate acts.
 //
-// Where the OS gives no measurement (Windows, macOS for now), the budget
-// does nothing; the per-window live tab target (liveTabTarget) and the
-// memory governor still apply.
+// Where the OS gives no measurement, the budget does nothing; the
+// per-window live tab target (liveTabTarget) and the memory governor
+// still apply.
 
 var (
 	tabBudgetEvery    = 5 * time.Second
