@@ -175,17 +175,20 @@ func (t *Tab) accessibilityLoop(q <-chan []byte) {
 				continue
 			}
 			s.stale = 0
-			if !a.Enabled {
+			if a.Action != nil || (a.Update == nil && a.Enabled) {
+				s.mu.Unlock()
+				t.fail(errors.New("host: invalid accessibility update"))
+				return
+			}
+			if a.Update == nil {
 				// The tab ended its publication (an update its transport
-				// could not carry): drop the subscription's tree, keep the tab.
+				// could not carry): drop the subscription's tree, keep the
+				// tab. A publication is one whatever Enabled says: the
+				// flag belongs to the browser's subscription message,
+				// and the tab never sets it on an update.
 				s.mu.Unlock()
 				t.stopAccessibility()
 				continue
-			}
-			if a.Update == nil || a.Action != nil {
-				s.mu.Unlock()
-				t.fail(errors.New("host: invalid accessibility update rate"))
-				return
 			}
 			u, nodes, root, e := validateAX(a, s.nodes, s.root, s.epoch, t.viewport())
 			if e == nil {
