@@ -776,12 +776,17 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 			q.NoReferrer = true
 		}
 		// History API changes may alter the path without a network
-		// commit. A same-origin reload may skip a new visit while
-		// retaining the document's ordinary fetch authority.
+		// commit. The tab's reload bit is its own word: it sets the cache
+		// mode, but only a reload of the document's own URL skips a new
+		// visit (that URL is already the history entry). One to another
+		// URL of the origin is a navigation the tab could be hiding from
+		// the user's history, so it is recorded like any other.
 		if r.Reload && d.Parent == 0 && d.URL != nil &&
 			(withoutFragment(u) == withoutFragment(d.URL) || d.Origin != "" && origin.FromURL(u).Serialize() == d.Origin) {
 			q.Cache = netload.CacheNoCache
-			grant.history = true
+			if withoutFragment(u) == withoutFragment(d.URL) {
+				grant.history = true
+			}
 		}
 		if (r.Method == "" || strings.EqualFold(r.Method, "GET")) && len(r.Body) == 0 && n.historyStep(u) {
 			q.Initiator, q.Referrer, q.NoReferrer = nil, nil, true // the user's history step
