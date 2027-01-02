@@ -7,11 +7,13 @@ import (
 	"image"
 	"image/png"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"browser/internal/i18n"
 	"browser/profile"
+	"browser/profile/widgets"
 )
 
 // The new tab page (about:newtab), Chromium's NTP without the network:
@@ -35,10 +37,12 @@ const (
 )
 
 type ntpTile struct {
-	Link   htmltemplate.URL
-	Title  string
-	Icon   htmltemplate.URL // data:image/png;base64,... ("" : letter)
-	Letter string
+	ID, Size string
+	Link     htmltemplate.URL
+	Title    string
+	Icon     htmltemplate.URL // data:image/png;base64,... ("" : letter)
+	Letter   string
+	Badge    string // widgets: Offline / Online: n servers
 }
 
 type ntpField struct{ Name, Value string }
@@ -47,6 +51,7 @@ type ntpData struct {
 	Private      bool
 	SharedBM     bool // a private window of a regular run: bookmarks and passwords are the regular profile's (profile.ShareBookmarks)
 	Tiles        []ntpTile
+	Widgets      []ntpTile        // the user's widgets and games (docs/widgets.md), opened in this tab
 	Action       htmltemplate.URL // search form
 	Field        string           // query parameter
 	Hidden       []ntpField
@@ -97,12 +102,55 @@ func (p *Page) newTabPage(u *url.URL) (string, bool) {
 			d.Tiles = append(d.Tiles, t)
 		}
 		d.HistoryEmpty = len(d.Tiles) == 0
+		d.Widgets = ntpWidgets(prof)
+		if p.cfg.RunWidgetTile == nil || p.cfg.PhoneUI {
+			for i := range d.Widgets {
+				d.Widgets[i].Size = ""
+			}
+		}
 	}
 	var buf bytes.Buffer
 	if err := ntpTemplate.Execute(&buf, d); err != nil {
 		return errorPageHTML("about:newtab", err), true
 	}
 	return buf.String(), true
+}
+
+// ntpWidgets returns tiles for the profile's first widgets and games;
+// the badge (Offline or Online) is drawn by the browser in the title.
+func ntpWidgets(prof *profile.Profile) []ntpTile {
+	s, err := prof.Widgets()
+	if err != nil || s == nil {
+		return nil
+	}
+	var out []ntpTile
+	list := s.List()
+	slices.SortStableFunc(list, func(a, b widgets.Widget) int {
+		if (a.Tile == "") == (b.Tile == "") {
+			return 0
+		}
+		if a.Tile != "" {
+			return -1
+		}
+		return 1
+	})
+	for _, w := range list {
+		if len(out) == ntpTiles {
+			break
+		}
+		badge := i18n.T("internalpages_widgets.badge_offline", "Offline")
+		if w.Kind == widgets.Online {
+			badge = i18n.T("internalpages_widgets.badge_online", "Online: {n, plural, one {# server} other {# servers}}", "n", len(w.Servers))
+		}
+		r, _ := utf8.DecodeRuneInString(w.Name)
+		size := w.Tile
+		if size != "" && !slices.Contains(widgetSizes(s, w.ID), size) {
+			size = ""
+		}
+		out = append(out, ntpTile{Icon: ntpIconURL(w.Icon), ID: string(w.ID), Size: size, Link: htmltemplate.URL(w.ID.Origin() + "/"), Title: ntpClip(w.Name, ntpTitleLen),
+			Letter: strings.ToUpper(string(r)), Badge: badge})
+	}
+	return out
 }
 
 // ntpSearchForm returns the GET form searching with the profile's engine:
@@ -202,6 +250,18 @@ form.search input[type=search]:focus{border-color:#1a73e8;box-shadow:0 1px 6px r
 .tile .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:13px;line-height:1.23077;padding:0 8px;overflow:hidden;overflow-wrap:anywhere}
 .tile:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
 .hint{color:#5f6368;font-size:14px}
+.widgets{max-width:100%;margin-bottom:20px;gap:12px}
+.live{width:280px;max-width:100%;border:1px solid #dadce0;border-radius:10px;overflow:hidden}
+.live.wide,.live.large{width:576px}
+.live canvas{display:block;width:100%;height:auto;background:#eee}
+.live a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;font-size:14px;color:inherit;text-decoration:none}
+.live a:hover{text-decoration:underline}
+.live .bd{font-size:12px}
+.live canvas:focus{outline:2px solid #1a73e8;outline-offset:-2px}
+.tile .bd{display:block;font-size:11px;color:#5f6368;margin-top:2px}
+.more{margin-top:28px;font-size:14px}
+.more a{color:#1a73e8;text-decoration:none}
+.more a:hover{text-decoration:underline}
 @media (prefers-color-scheme: dark){
 body{background:#202124;color:#e8eaed}
 form.search input[type=search]{background:#303134;border-color:#5f6368;color:#e8eaed}
@@ -209,7 +269,9 @@ form.search input[type=search]:focus{border-color:#8ab4f8;box-shadow:none}
 .tile{color:#e8eaed}
 .tile:hover{background:#303134}
 .tile .ic,.tile:hover .ic{background:#3c4043}
-.tile .lt,.hint{color:#bdc1c6}
+.tile .lt,.hint,.tile .bd{color:#bdc1c6}
+.widgets{border-top-color:#3c4043}
+.more a{color:#8ab4f8}
 .tile:focus-visible,a:focus-visible,button:focus-visible{outline-color:#8ab4f8}
 }
 html.private{color-scheme:dark}
@@ -237,7 +299,9 @@ var ntpTemplate = lazyTemplate(func() *htmltemplate.Template {
 <div class="cols"><div><h2>{{T "newtabpage.wont_save" "The browser won't save"}}</h2><ul><li>{{T "newtabpage.wont_save_history" "Your browsing history"}}</li><li>{{T "newtabpage.wont_save_cookies" "Cookies and site data"}}</li><li>{{T "newtabpage.wont_save_forms" "Information entered in forms"}}</li></ul></div>
 <div><h2>{{T "newtabpage.visible_to" "Your activity might still be visible to"}}</h2><ul><li>{{T "newtabpage.visible_sites" "Websites you visit"}}</li><li>{{T "newtabpage.visible_employer" "Your employer or school"}}</li><li>{{T "newtabpage.visible_isp" "Your internet service provider"}}</li></ul></div></div>
 {{else}}<form class="search" action="{{.Action}}" method="get" role="search">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<input type="search" name="{{.Field}}" maxlength="` + "2048" + `" placeholder="{{T "newtabpage.search_ph" "Search {engine}" "engine" .EngineName}}" aria-label="{{T "newtabpage.search_ph" "Search {engine}" "engine" .EngineName}}"></form>
+{{if .Widgets}}<nav class="tiles widgets" aria-label="{{T "newtabpage.your_widgets" "Your apps and games"}}">{{range .Widgets}}{{if .Size}}<div class="live {{.Size}}"><canvas tabindex="-1" data-widget="{{.ID}}" aria-label="{{.Title}}" width="{{if eq .Size "small"}}280{{else}}576{{end}}" height="{{if eq .Size "large"}}480{{else}}240{{end}}"></canvas><a href="{{.Link}}"><span>{{.Title}} ↗</span><span class="bd">{{.Badge}}</span></a></div>{{else}}<a class="tile" href="{{.Link}}" title="{{.Title}} ({{.Badge}})"><span class="ic">{{if .Icon}}<img src="{{.Icon}}" alt="">{{else}}<span class="lt">{{.Letter}}</span>{{end}}</span><span class="t">{{.Title}}</span><span class="bd">{{.Badge}}</span></a>{{end}}{{end}}</nav>{{end}}
 {{if .Tiles}}<nav class="tiles" aria-label="{{T "newtabpage.shortcuts" "Shortcuts"}}">{{range .Tiles}}<a class="tile" href="{{.Link}}" title="{{.Title}}"><span class="ic">{{if .Icon}}<img src="{{.Icon}}" alt="">{{else}}<span class="lt">{{.Letter}}</span>{{end}}</span><span class="t">{{.Title}}</span></a>{{end}}</nav>
 {{else if .HistoryEmpty}}<p class="hint">{{T "newtabpage.hint" "Sites you visit often will appear here."}}</p>{{end}}
+<p class="more"><a href="about:apps">{{T "newtabpage.widgets" "App Library"}}</a></p>
 {{end}}</main></body></html>`))
 })

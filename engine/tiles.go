@@ -40,7 +40,8 @@ import (
 //     items patched since its last scan (layout bandmemo.go);
 //   - selection changes: the old and new selection rectangles;
 //   - animated images: their boxes (animRect); background animations and
-//     subresource arrivals (ds.loadGen) drop the whole cache;
+//     subresource arrivals (ds.loadGen) drop the whole cache, except
+//     images of inline SVG where svgtiles.go allows less;
 //   - content that painting reads outside the layout tree (canvas
 //     bitmaps, frame documents, form control values, inline SVG):
 //     layout.Tree.VolatileItems, on every content change and new tree
@@ -107,7 +108,7 @@ func (tc *tileCache) own(b *tileBand, full bool, cp *compositor) {
 	}
 	old := b.img
 	if old.Rect.Empty() { // (emptyBand)
-		b.img, b.shared = image.NewRGBA(image.Rect(0, 0, tc.w, tileBandDev)), false
+		b.img, b.shared = tc.bandImage(), false
 		return
 	}
 	b.img = tc.takeRetired(old.Rect, cp)
@@ -183,7 +184,7 @@ type tileCache struct {
 	speed   float64
 	speedAt time.Time
 	ptree   *layout.Tree // tree of the last tiled frame
-	loadGen uint64
+	loadGen uint64       // ds.loadGen-ds.svgLoads
 	bands   map[int]*tileBand
 	bytes   int
 	clock   uint64
@@ -298,6 +299,12 @@ func (tc *tileCache) recycle() {
 // newBand returns a new invalid band of the cache's width, reusing a
 // recycled image (cleared) when one fits.
 func (tc *tileCache) newBand() *tileBand {
+	return &tileBand{img: tc.bandImage()}
+}
+
+// bandImage returns a transparent band image of the cache's width: a
+// free or retired one if there is one (dropBand), else a new one.
+func (tc *tileCache) bandImage() *image.RGBA {
 	r := image.Rect(0, 0, tc.w, tileBandDev)
 	for len(tc.free) > 0 {
 		img := tc.free[len(tc.free)-1]
@@ -305,10 +312,47 @@ func (tc *tileCache) newBand() *tileBand {
 		tc.free = tc.free[:len(tc.free)-1]
 		if img.Rect == r && img.Stride == 4*tc.w {
 			clear(img.Pix)
-			return &tileBand{img: img}
+			return img
 		}
 	}
-	return &tileBand{img: image.NewRGBA(r)}
+	if img := tc.takeRetired(r, tc.comp()); img != nil {
+		clear(img.Pix)
+		return img
+	}
+	return image.NewRGBA(r)
+}
+
+// comp returns the page's compositor (nil without a page).
+func (tc *tileCache) comp() *compositor {
+	if tc.ds == nil || tc.ds.p == nil {
+		return nil
+	}
+	return &tc.ds.p.comp
+}
+
+// dropBand keeps the image of band b, being dropped from the cache, for
+// reuse by newBand and own: a published one once the compositor can no
+// longer read it (retired). Scrolling a long page evicts a band for each
+// band it paints, and each used to be a fresh megabyte-sized allocation.
+func (tc *tileCache) dropBand(b *tileBand) {
+	img := b.img
+	if img == nil || img.Rect.Empty() { // (emptyBand)
+		return
+	}
+	if !b.shared {
+		if len(tc.free) < maxFreeBands {
+			tc.free = append(tc.free, img)
+		}
+		return
+	}
+	cp := tc.comp()
+	if cp == nil || len(tc.retired) >= maxRetired {
+		return
+	}
+	cp.mu.Lock()
+	gen := cp.gen
+	cp.mu.Unlock()
+	tc.retired = append(tc.retired, retiredBand{img, gen})
 }
 
 // bandLayerShift places the scrolling layer of a band in its key (the
@@ -484,6 +528,15 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 			if why == "" {
 				why = "no layer split"
 			}
+		} else {
+			// A viewport capture replays its video clears over lower layers.
+			// Upper scrolling bands still use ordinary source-over.
+			for _, v := range p.vlayers.holes {
+				if i := tree.VideoPaintLayer(v); i < 0 || (i > 0 && !layers[i].Viewport) {
+					why = "video in upper scrolling layer"
+					break
+				}
+			}
 		}
 	}
 	if why != "" {
@@ -497,9 +550,9 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 		return false
 	}
 	sxDev, syDev := int(sxf), int(syf)
-	if tc.ds != ds || tc.w != w || tc.dpr != dpr || tc.sxDev != sxDev || tc.loadGen != ds.loadGen || animFull || tc.bands == nil {
+	if tc.ds != ds || tc.w != w || tc.dpr != dpr || tc.sxDev != sxDev || tc.loadGen != ds.loadGen-ds.svgLoads || animFull || tc.bands == nil {
 		tc.recycle()
-		tc.ds, tc.w, tc.dpr, tc.sxDev, tc.loadGen = ds, w, dpr, sxDev, ds.loadGen
+		tc.ds, tc.w, tc.dpr, tc.sxDev, tc.loadGen = ds, w, dpr, sxDev, ds.loadGen-ds.svgLoads
 		tc.bands = map[int]*tileBand{}
 	}
 	tc.planLo, tc.planHi = planLo, planHi
@@ -517,6 +570,7 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 			for key, b := range tc.bands {
 				if sl, _ := bandOf(key); sl >= nS {
 					tc.bytes -= len(b.img.Pix) + bandItemBytes(b.items)
+					tc.dropBand(b)
 					delete(tc.bands, key)
 				} else {
 					b.tree = nil
@@ -734,12 +788,13 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 				// an upper layer's band without items has no pixels
 				if len(items) == 0 {
 					tc.bytes -= len(b.img.Pix) + bandItemBytes(b.items)
+					tc.dropBand(b)
 					b.img, b.shared, b.valid, b.dirty = emptyBand, true, true, b.dirty[:0]
 					b.hash, b.tree, b.scrollGen, b.items = h, tree, ds.elemScrollGen, nil
 					continue
 				}
 				if b.img == emptyBand {
-					b.img, b.shared, b.valid = image.NewRGBA(image.Rect(0, 0, tc.w, tileBandDev)), false, false
+					b.img, b.shared, b.valid = tc.bandImage(), false, false
 					tc.bytes += len(b.img.Pix)
 				}
 			}
@@ -855,6 +910,7 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 		ds.scrollY >= vc.lo && ds.scrollY <= vc.hi {
 		// reuse the cached viewport layer bitmap (and modelled scrollbar)
 		// instead of re-rasterizing sticky/fixed text on every scroll step
+		clearVideos(frame, vc.clears, 0)
 		if vc.vl != nil {
 			at := vc.at
 			if vc.sticky.on {
@@ -863,7 +919,7 @@ func (p *Page) paintTiled(ds *docState, tree *layout.Tree, content bool, animRec
 			compositeOver(frame, vc.vl, at)
 		}
 		if vc.bar.show {
-			vc.bar.paint(gfx.NewCanvas(frame), dpr, ds.scrollX, ds.scrollY)
+			vc.bar.paintImg(frame, image.Point{}, dpr, ds.scrollX, ds.scrollY)
 		}
 		if vc.bar.hbar != nil {
 			compositeOver(frame, vc.bar.hbar, vc.bar.hbarAt)
@@ -934,17 +990,18 @@ func (tc *tileCache) ensureAll(ds *docState, tree *layout.Tree, first, last int,
 		for hi < len(jobs) && jobs[hi].sl == jobs[lo].sl {
 			hi++
 		}
-		batch := jobs[lo:hi]
-		switch {
-		case len(batch) == 1 || !batchBandPaints || !fitsScratch(batch):
-			for _, j := range batch {
-				if !tc.paintBand(ds, tree, j.sl, j.i, j.b, j.r, rasterWorkers()) {
-					failed = append(failed, j)
+		for _, batch := range regionClusters(jobs[lo:hi]) {
+			switch {
+			case len(batch) == 1 || !batchBandPaints || !fitsScratch(batch):
+				for _, j := range batch {
+					if !tc.paintBand(ds, tree, j.sl, j.i, j.b, j.r, rasterWorkers()) {
+						failed = append(failed, j)
+					}
 				}
-			}
-		default:
-			if !tc.paintRegions(ds, tree, batch) {
-				failed = append(failed, batch...)
+			default:
+				if !tc.paintRegions(ds, tree, batch) {
+					failed = append(failed, batch...)
+				}
 			}
 		}
 		lo = hi
@@ -986,6 +1043,53 @@ type bandRegion struct {
 	b     *tileBand
 	r     image.Rectangle
 }
+
+// regionClusters splits the regions of one scrolling layer (in band
+// order) into batches that paintRegions paints in one pass each: a
+// region joins a batch when the bounding box of the batch stays close to
+// the area of its regions. One pass paints the whole bounding box (the
+// scratch image, the clip to the regions and every item over the box),
+// so a few small far-apart regions, such as status dots pulsing in
+// different parts of the page, are cheaper painted apart.
+func regionClusters(jobs []bandRegion) [][]bandRegion {
+	if len(jobs) <= 1 {
+		return [][]bandRegion{jobs}
+	}
+	type cluster struct {
+		jobs []bandRegion
+		box  image.Rectangle // band-0 device coordinates
+		area int
+	}
+	var cs []*cluster
+	for _, j := range jobs {
+		r := j.bounds(0)
+		a := r.Dx() * r.Dy()
+		var best *cluster
+		for _, c := range cs {
+			u := c.box.Union(r)
+			if ua := u.Dx() * u.Dy(); ua <= 2*(c.area+a)+clusterSlack {
+				best = c
+				break
+			}
+		}
+		if best == nil {
+			cs = append(cs, &cluster{jobs: []bandRegion{j}, box: r, area: a})
+			continue
+		}
+		best.jobs = append(best.jobs, j)
+		best.box = best.box.Union(r)
+		best.area += a
+	}
+	out := make([][]bandRegion, len(cs))
+	for i, c := range cs {
+		out[i] = c.jobs
+	}
+	return out
+}
+
+// clusterSlack is the device pixels a batch's bounding box may exceed
+// twice the area of its regions (regionClusters).
+const clusterSlack = 64 * 64
 
 // Sparse batches can span large gaps. Paint those bands separately
 // without triggering the retry reserved for raster failures.
@@ -1287,6 +1391,7 @@ func (tc *tileCache) evict(first, last int) {
 			return
 		}
 		tc.bytes -= len(tc.bands[victim].img.Pix) + bandItemBytes(tc.bands[victim].items)
+		tc.dropBand(tc.bands[victim])
 		delete(tc.bands, victim)
 	}
 }

@@ -226,6 +226,15 @@ func (h *host) Storage(session bool) storageArea {
 			return nil
 		}
 		memKey = mk
+		if !embeddedBuild && session && p.cfg.SessionStorage != nil && h.ds.org.Scheme() != "app" && key.TopSite != "" {
+			return p.cfg.SessionStorage(h.ds.client)
+		}
+		if !embeddedBuild && !session && p.cfg.LocalStorage != nil && h.ds.org.Scheme() != "app" && key.TopSite != "" {
+			return p.cfg.LocalStorage(h.ds.client)
+		}
+		if !embeddedBuild && !session && p.cfg.WidgetStorage != nil && h.ds.org.Scheme() == "app" && key.FirstParty() {
+			return p.cfg.WidgetStorage(h.ds.client)
+		}
 		if !embeddedBuild && !session && p.cfg.Profile != nil && key.TopSite != "" {
 			if s := p.cfg.Profile.LocalStorageFor(key); s != nil {
 				return s // never a typed nil in the interface
@@ -300,9 +309,11 @@ func (p *Page) consoleMessage(ds *docState, level, msg string, args []js.Value) 
 // Verbose makes pages without OnConsole print console output to stderr.
 var Verbose = false
 
-// storageArea is a Web Storage area (method set of webapi.Storage): a
+type storageArea = StorageArea
+
+// StorageArea is a Web Storage area (method set of webapi.Storage): a
 // *profile.Storage, from the profile or page memory (memStorage).
-type storageArea interface {
+type StorageArea interface {
 	Len() int
 	Key(i int) (string, bool)
 	Get(key string) (string, bool)

@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "de": "{n, plural, one {# Tab} other {# Tabs}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "de": "Fenster: {title} ({n, plural, one {# Tab} other {# Tabs}})"},
   "closedtabs.new_tab": {"en": "New tab", "de": "Neuer Tab"},
+  "menu.terminal": {"en": "New terminal", "de": "Neues Terminal"},
+  "terminal.title": {"en": "Terminal", "de": "Terminal"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "de": "Geschlossenen Tab wieder öffnen"},
   "closedtabs.recently_closed": {"en": "Recently closed", "de": "Kürzlich geschlossen"},
   "closedtabs.none": {"en": "No recently closed tabs", "de": "Keine kürzlich geschlossenen Tabs"},
@@ -385,5 +387,12 @@
   "csd.maximize": {"en": "Maximize", "de": "Maximieren"},
   "csd.restore": {"en": "Restore", "de": "Wiederherstellen"},
   "a11y.switch_tabs": {"en": "Switch tabs ({n})", "de": "Tabs wechseln ({n})"},
-  "phone_layout.js_state_n": {"en": "{state} ({n})", "de": "{state} ({n})"}
+  "phone_layout.js_state_n": {"en": "{state} ({n})", "de": "{state} ({n})"},
+  "proceed.http_title": {"en": "Continue to an insecure site?", "de": "Zu einer unsicheren Website wechseln?"},
+  "proceed.http_message": {"en": "{site} does not support a secure connection. HTTPS-Only mode will stop protecting this site; others on the network could see or change what you send and receive.", "de": "{site} unterstützt keine sichere Verbindung. Der Nur-HTTPS-Modus schützt diese Website dann nicht mehr; andere im Netzwerk könnten sehen oder ändern, was Sie senden und empfangen."},
+  "proceed.threat_title": {"en": "Open a dangerous site?", "de": "Gefährliche Website öffnen?"},
+  "proceed.threat_message": {"en": "{site} is on a list of deceptive or harmful sites. It may try to steal your information or install malicious software.", "de": "{site} steht auf einer Liste betrügerischer oder schädlicher Websites. Sie könnte versuchen, Ihre Daten zu stehlen oder Schadsoftware zu installieren."},
+  "proceed.blocked_title": {"en": "Open a blocked page?", "de": "Blockierte Seite öffnen?"},
+  "proceed.blocked_message": {"en": "A filter list blocks pages from {site}. Opening it allows them for this session.", "de": "Eine Filterliste blockiert Seiten von {site}. Wenn Sie sie öffnen, werden sie für diese Sitzung erlaubt."},
+  "proceed.continue": {"en": "Continue", "de": "Weiter"}
 }

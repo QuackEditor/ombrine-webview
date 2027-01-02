@@ -3,6 +3,7 @@
 package android
 
 import (
+	"bytes"
 	"math"
 	"slices"
 
@@ -20,15 +21,51 @@ const (
 	mediaFocus     = 100
 	maxMediaMillis = math.MaxUint32 - 1
 	maxMediaText   = 1024 // bytes the shell gets of a title, artist or album
+	// maxMediaArt bounds the artwork PNG (the browser's are at most
+	// osmedia.MaxArtworkPNG).
+	maxMediaArt = 768 << 10
+)
+
+// MEDIA_SESSION artwork modes: the artwork is sent only when it changes.
+const (
+	mediaArtSame = iota
+	mediaArtNone
+	mediaArtNew
 )
 
 var _ osmedia.Controls = (*Window)(nil)
 
 // SetMediaSession implements osmedia.Controls.
-func (w *Window) SetMediaSession(s osmedia.Session) { w.c.send(gMediaSession, mediaSessionPayload(s)) }
+func (w *Window) SetMediaSession(s osmedia.Session) {
+	art := s.Artwork
+	if len(art) > maxMediaArt {
+		art = nil
+	}
+	w.c.send(gMediaSession, mediaSessionPayload(s, w.mediaArtMode(art, s.State), art))
+}
 
-// mediaSessionPayload is s as a MEDIA_SESSION.
-func mediaSessionPayload(s osmedia.Session) []byte {
+// mediaArtMode is how a MEDIA_SESSION carries art: unchanged, none, or
+// the new PNG (the shell keeps the last one while it shows a session).
+func (w *Window) mediaArtMode(art []byte, state string) int {
+	w.notifMu.Lock()
+	defer w.notifMu.Unlock()
+	if state == "none" {
+		w.mediaArt, w.mediaArtSent = nil, false // the shell drops the session and its artwork
+		return mediaArtNone
+	}
+	if w.mediaArtSent && bytes.Equal(art, w.mediaArt) {
+		return mediaArtSame
+	}
+	w.mediaArt, w.mediaArtSent = art, true
+	if art == nil {
+		return mediaArtNone
+	}
+	return mediaArtNew
+}
+
+// mediaSessionPayload is s as a MEDIA_SESSION, with the artwork PNG art
+// when mode is mediaArtNew.
+func mediaSessionPayload(s osmedia.Session, mode int, art []byte) []byte {
 	state := uint32(0)
 	switch s.State {
 	case "paused":
@@ -53,8 +90,13 @@ func mediaSessionPayload(s osmedia.Session) []byte {
 		rate = 0
 	}
 	rate = math.Max(-16, math.Min(16, rate))
-	return (new(enc).u32(state).u32(bits).bool(s.HasPosition).u32(ms(s.Duration)).u32(ms(s.Position)).
-		i32(int(rate * 1000)).str(clipUTF8(s.Title, maxMediaText)).str(clipUTF8(s.Artist, maxMediaText)).str(clipUTF8(s.Album, maxMediaText))).b
+	e := new(enc).u32(state).u32(bits).bool(s.HasPosition).u32(ms(s.Duration)).u32(ms(s.Position)).
+		i32(int(rate * 1000)).str(clipUTF8(s.Title, maxMediaText)).str(clipUTF8(s.Artist, maxMediaText)).str(clipUTF8(s.Album, maxMediaText))
+	e.u32(uint32(mode))
+	if mode == mediaArtNew {
+		e.bytes(art)
+	}
+	return e.b
 }
 
 // SetMediaActionHandler implements osmedia.Controls.
@@ -75,7 +117,7 @@ func (w *Window) mediaAction(p []byte) {
 	switch {
 	case code == mediaFocus:
 		action = "focus"
-	case int(code) < len(mediaActions):
+	case code < uint32(len(mediaActions)): // not int: negative on 32-bit
 		action = mediaActions[code]
 	default:
 		return

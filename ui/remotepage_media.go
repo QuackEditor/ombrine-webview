@@ -18,7 +18,7 @@ func (p *remotePage) mediaSession(gen uint64, s host.MediaSession) {
 		return
 	}
 	p.cfg.OnMediaSession(engine.MediaSession{Title: s.Title, Artist: s.Artist, Album: s.Album, State: s.State, Actions: s.Actions,
-		Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition, Origin: s.Origin})
+		Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition, Origin: s.Origin, ArtworkImage: s.Artwork})
 }
 
 // MediaAction runs an action of the OS media controls in the tab

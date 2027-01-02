@@ -57,12 +57,12 @@ func isStreamUnix(fd int) bool {
 }
 
 // isShmFile checks the shared memory descriptor: a POSIX shared memory
-// object of the announced size that is already sized (a second ftruncate
-// fails with EINVAL, so nobody can resize it). A regular file, pipe or
-// socket fails the check.
+// object of the announced size (in whole pages) that is already sized
+// (a second ftruncate fails with EINVAL, so nobody can resize it). A
+// regular file, pipe or socket fails the check.
 func isShmFile(fd int, size int64) bool {
 	var st syscall.Stat_t
-	if syscall.Fstat(fd, &st) != nil || st.Size != size {
+	if syscall.Fstat(fd, &st) != nil || size <= 0 || st.Size != pageRound(size) {
 		return false
 	}
 	switch st.Mode & syscall.S_IFMT {
@@ -70,6 +70,17 @@ func isShmFile(fd int, size int64) bool {
 		return false
 	}
 	return syscall.Ftruncate(fd, size) == syscall.EINVAL
+}
+
+// pageRound rounds size up to the page size: macOS reports a POSIX shared
+// memory object's size in whole pages (16 KiB on Apple silicon, so a
+// 4096-byte object reads back as 16384).
+func pageRound(size int64) int64 {
+	ps := int64(os.Getpagesize())
+	if r := size % ps; r != 0 {
+		size += ps - r
+	}
+	return size
 }
 
 func fcntl(fd, cmd, arg int) (int, error) {

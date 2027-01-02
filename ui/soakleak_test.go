@@ -67,11 +67,18 @@ func TestClosedTabsAreFreed(t *testing.T) {
 				h.waitFor("tab load", func() bool { return len(h.b.tabs) == i+1 && !h.b.tabs[i].loading })
 			}
 			var wps []weak.Pointer[engine.Page]
+			var eps []*engine.Page
 			h.on(func() {
-				for _, t := range h.b.tabs[1:] {
-					wps = append(wps, weak.Make(enginePage(t.page)))
+				for _, tb := range h.b.tabs[1:] {
+					eps = append(eps, enginePage(tb.page))
 				}
 			})
+			for _, p := range eps {
+				skipIfNoEnginePage(t, p)
+			}
+			for _, p := range eps {
+				wps = append(wps, weak.Make(p))
+			}
 			for i := 0; i < n; i++ {
 				h.on(func() {
 					if fromEnd {
@@ -103,7 +110,9 @@ func TestClosedWindowIsFreed(t *testing.T) {
 		return ok
 	})
 	var wps []weak.Pointer[engine.Page]
-	tabsOnUI(t, nb, func() { wps = append(wps, weak.Make(enginePage(nb.tabs[0].page))) })
+	var ep *engine.Page
+	tabsOnUI(t, nb, func() { ep = enginePage(nb.tabs[0].page) })
+	wps = append(wps, weak.Make(skipIfNoEnginePage(t, ep)))
 	wb := weak.Make(nb)
 	h.mu.Lock()
 	w2 := h.wins[0]

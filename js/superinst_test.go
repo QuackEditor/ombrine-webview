@@ -33,7 +33,7 @@ func TestOpcodeAndStructLayout(t *testing.T) {
 		opFSeqJumpF, opFSneJumpF, opFSeqJumpT, opFSneJumpT,
 		opFEnvPrivate, opFEnvJumpTK, opFEnvBitXor, opFEnvChkBitXor,
 		opFLocalGetElem, opFLocalLtLocalJumpF, opFLocalLeLocalJumpF,
-		opFLocalIntLtJumpF, opFIncLocal, opFDecLocal,
+		opFLocalIntLtJumpF, opFIncLocal, opFDecLocal, opFUpdLocal, opFUpdArg,
 	}
 	if len(fastOps) != int(numFastOps) {
 		t.Errorf("fastOps list has %d entries, numFastOps = %d", len(fastOps), numFastOps)

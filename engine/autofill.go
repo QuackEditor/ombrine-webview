@@ -100,9 +100,11 @@ const (
 
 // afDoc is the autofill state of one document.
 type afDoc struct {
-	cand   *afCandidate
-	filled bool
-	form   bool // a password field was seen
+	remoteField *dom.Node
+	remoteID    uint64
+	cand        *afCandidate
+	filled      bool
+	form        bool // a password field was seen
 	// typed holds, per text field, the value the user's own edits (and
 	// the browser's fills) produced; afTyped. Candidates are built from
 	// it, never from values script wrote.
@@ -200,7 +202,7 @@ func (ds *docState) afState() *afDoc {
 // afOrigin returns the vault origin of ds, or "" if the document may not
 // use saved passwords.
 func (ds *docState) afOrigin() string {
-	if ds == nil || ds.unloaded || ds.parent != nil || ds.p.cfg.Vault == nil || ds.viewSource {
+	if ds == nil || ds.unloaded || ds.parent != nil || (ds.p.cfg.Vault == nil && !ds.p.cfg.RemotePasswords) || ds.viewSource {
 		return ""
 	}
 	if ds.pdf != nil {
@@ -228,6 +230,9 @@ func (p *Page) afSaveEnabled() bool {
 
 	if p.cfg.Profile != nil && !p.cfg.Profile.Prefs().Get().OfferSavePasswords {
 		return false
+	}
+	if p.cfg.RemotePasswords {
+		return true
 	}
 	st, _ := p.cfg.Vault.State()
 	return st != vault.StateDisabled && st != vault.StateBroken
@@ -859,6 +864,12 @@ func (ds *docState) afSubmit(waitForLoad bool) {
 		}
 	}
 	offer := PasswordOffer{Origin: origin, Username: user, Password: c.password, Generated: c.generated}
+	if ds.p.cfg.RemotePasswords {
+		if ds.p.cfg.OnRemotePasswordOffer != nil {
+			ds.p.cfg.OnRemotePasswordOffer(ds.client, offer)
+		}
+		return
+	}
 	kind, old := v.Classify(origin, user, c.password)
 	if c.newPassword && c.current != "" {
 		// change-password form: update the login with the current password
@@ -993,8 +1004,10 @@ func (p *Page) afNotifyState() {
 		if o := ds.afOrigin(); o != "" {
 			st.Origin = o
 			v := p.cfg.Vault
-			st.Saved = v.CountFor(o)
-			st.Blocked = v.IsNever(o)
+			if v != nil {
+				st.Saved = v.CountFor(o)
+				st.Blocked = v.IsNever(o)
+			}
 			if ds.af != nil {
 				st.Form, st.Filled = ds.af.form, ds.af.filled
 			}
@@ -1099,6 +1112,19 @@ func (ds *docState) afOpenMenu(f *dom.Node) bool {
 	}
 	if !ds.doc.HasFocus() || ds.p.hidden {
 		return false
+	}
+	if ds.p.cfg.RemotePasswords {
+		hint, ok := ds.remoteFillHint(f)
+		if !ok {
+			return false
+		}
+		a := ds.afState()
+		a.remoteID++
+		a.remoteField = f
+		if ds.p.cfg.OnPasswordChoose != nil {
+			ds.p.cfg.OnPasswordChoose(ds.client, a.remoteID, hint)
+		}
+		return true
 	}
 	rows := ds.afRows(f, origin)
 	if len(rows) == 0 {
@@ -1543,7 +1569,14 @@ func (ds *docState) afFillGenerated(m *afMenu, pw string) {
 	// offers "Update password?" instead (Chromium presaves under an empty
 	// user name then; the vault keys logins by user name, so nothing is
 	// presaved here).
-	if ds.p.afSaveEnabled() && !ds.p.cfg.Vault.IsNever(m.origin) && !afHasLogin(ds.p.cfg.Vault, m.origin, user) {
+	switch {
+	case ds.p.cfg.Vault == nil:
+		// An isolated tab holds no vault: the browser keeps the presave
+		// and decides, as it does for the generator.
+		if ds.p.cfg.OnRemotePasswordPresave != nil {
+			ds.p.cfg.OnRemotePasswordPresave(ds.client, PasswordOffer{Username: user, Password: pw, Generated: true})
+		}
+	case ds.p.afSaveEnabled() && !ds.p.cfg.Vault.IsNever(m.origin) && !afHasLogin(ds.p.cfg.Vault, m.origin, user):
 		ds.p.afPresave(m.origin, user, pw)
 	}
 }

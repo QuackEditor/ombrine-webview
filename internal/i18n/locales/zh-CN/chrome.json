@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "zh-CN": "{n, plural, other {#个标签页}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "zh-CN": "窗口：{title}（{n, plural, other {#个标签页}}）"},
   "closedtabs.new_tab": {"en": "New tab", "zh-CN": "新标签页"},
+  "menu.terminal": {"en": "New terminal", "zh-CN": "新建终端"},
+  "terminal.title": {"en": "Terminal", "zh-CN": "终端"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "zh-CN": "重新打开已关闭的标签页"},
   "closedtabs.recently_closed": {"en": "Recently closed", "zh-CN": "最近关闭"},
   "closedtabs.none": {"en": "No recently closed tabs", "zh-CN": "没有最近关闭的标签页"},
@@ -385,5 +387,12 @@
   "csd.maximize": {"en": "Maximize", "zh-CN": "最大化"},
   "csd.restore": {"en": "Restore", "zh-CN": "还原"},
   "a11y.switch_tabs": {"en": "Switch tabs ({n})", "zh-CN": "切换标签页 ({n})"},
-  "phone_layout.js_state_n": {"en": "{state} ({n})", "zh-CN": "{state} ({n})"}
+  "phone_layout.js_state_n": {"en": "{state} ({n})", "zh-CN": "{state} ({n})"},
+  "proceed.http_title": {"en": "Continue to an insecure site?", "zh-CN": "要继续访问不安全的网站吗？"},
+  "proceed.http_message": {"en": "{site} does not support a secure connection. HTTPS-Only mode will stop protecting this site; others on the network could see or change what you send and receive.", "zh-CN": "{site} 不支持安全连接。纯 HTTPS 模式将不再保护此网站；网络上的其他人可能会看到或篡改你发送和接收的内容。"},
+  "proceed.threat_title": {"en": "Open a dangerous site?", "zh-CN": "要打开危险网站吗？"},
+  "proceed.threat_message": {"en": "{site} is on a list of deceptive or harmful sites. It may try to steal your information or install malicious software.", "zh-CN": "{site} 在欺诈或有害网站列表中。它可能会试图窃取你的信息或安装恶意软件。"},
+  "proceed.blocked_title": {"en": "Open a blocked page?", "zh-CN": "要打开已拦截的页面吗？"},
+  "proceed.blocked_message": {"en": "A filter list blocks pages from {site}. Opening it allows them for this session.", "zh-CN": "某个过滤列表拦截了来自 {site} 的页面。打开后，本次会话将允许这些页面。"},
+  "proceed.continue": {"en": "Continue", "zh-CN": "继续"}
 }

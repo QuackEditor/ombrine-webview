@@ -2,7 +2,6 @@ package host
 
 import (
 	"sync"
-	"time"
 
 	"browser/platform"
 	"browser/tabproc/proto"
@@ -126,8 +125,9 @@ func (t *Tab) HoldTouchScroll() func() {
 
 // activated records a user activation (as a mouse press does).
 func (t *Tab) activated() {
+	t.unloadActive.Store(true)
 	t.act.mu.Lock()
-	t.act.last, t.act.consumed = time.Now(), false
+	t.noteActivationLocked()
 	t.act.mu.Unlock()
 }
 

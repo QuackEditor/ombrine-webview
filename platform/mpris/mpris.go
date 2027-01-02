@@ -71,6 +71,7 @@ type Player struct {
 
 	wake chan struct{} // the worker has state to publish
 	done chan struct{} // closed by Close
+	art  artFile       // artwork.go
 
 	// Worker-only state.
 	conn     *dbus.Conn
@@ -140,6 +141,7 @@ func (p *Player) Close() error {
 	if !p.closed {
 		p.closed = true
 		close(p.done)
+		p.removeArt() // artwork.go
 	}
 	return nil
 }
@@ -353,6 +355,9 @@ func (p *Player) playerProps(s osmedia.Session, at time.Time) map[string]dbus.Va
 	}
 	if s.HasPosition && s.Duration > 0 {
 		meta["mpris:length"] = dbus.Variant{Sig: "x", Value: micros(s.Duration)}
+	}
+	if u := p.artURL(s.Artwork); u != "" { // artwork.go
+		meta["mpris:artUrl"] = dbus.Variant{Sig: "s", Value: u}
 	}
 	return map[string]dbus.Variant{
 		"PlaybackStatus": {Sig: "s", Value: status},

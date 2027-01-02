@@ -405,7 +405,7 @@
   "downloads.recent": {"en": "Recent downloads", "de": "Aktuelle Downloads"},
   "downloads.auto_site": {"en": "{site} wants to download files automatically", "de": "{site} möchte Dateien automatisch herunterladen"},
   "downloads.auto_page": {"en": "This page wants to download files automatically", "de": "Diese Seite möchte Dateien automatisch herunterladen"},
-  "downloads.harmful": {"en": "This type of file can harm your computer.", "de": "Dieser Dateityp kann Ihrem Computer schaden."},
+  "downloads.harmful": {"en": "This type of file can harm your device.", "de": "Dieser Dateityp kann Ihrem Gerät schaden."},
   "downloads.none": {"en": "No recent downloads", "de": "Keine aktuellen Downloads"},
   "downloads.no_file_manager": {"en": "No file manager could be opened, so the folder is shown in a new tab.", "de": "Es konnte kein Dateimanager geöffnet werden; der Ordner wird daher in einem neuen Tab angezeigt."},
   "downloads.save_file": {"en": "Save file", "de": "Datei speichern"},

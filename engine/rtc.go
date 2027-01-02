@@ -5,7 +5,6 @@ package engine
 import (
 	htmltemplate "html/template"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -114,10 +113,19 @@ func (h webHost) RTCEnv() *pc.Env {
 	// webapi asks while the window is created, before the document is
 	// installed as current (Page.install), so only unloaded documents
 	// are refused here.
-	if ds == nil || ds.unloaded || ds.org.IsOpaque() || ds.ipage != nil || ds.viewSource || ds.pdf != nil {
-		return nil
+	if ds == nil || ds.unloaded || ds.org.IsOpaque() || ds.ipage != nil || ds.viewSource || ds.pdf != nil || ds.inWidget() {
+		return nil // widgets never get WebRTC, even with AllowInsecureContexts (widget.go)
 	}
 	p := ds.p
+	if p.cfg.RTCEnvironment != nil {
+		e := p.cfg.RTCEnvironment(ds.client)
+		if e != nil {
+			e.Budget = p.capt.rtcBudget()
+			e.Audio = rtcAudioEngine()
+			e.Codecs, e.NoPlatformVideo = ds.hwvRTCProbe()
+		}
+		return e
+	}
 	prefs := p.rtcPrefs()
 	if !prefs.Enabled {
 		return nil
@@ -153,9 +161,8 @@ func (h webHost) RTCEnv() *pc.Env {
 		restricted := BlockLocalDevices(ps, initiator) || (top != initiator && BlockLocalDevices(ps, top))
 		pol.AllowLoopback = !restricted && docSpace == netload.AddressLoopback
 		pol.DisableMDNS = restricted
-		proxyOnly := pol.IPHandling == rtc.ProxiedOnly
 		pol.Block = func(host string, port uint16, kind string) bool {
-			return rtcBlocked(docSpace, host, port, kind, restricted, proxyOnly)
+			return rtcBlocked(docSpace, host, port, kind, restricted)
 		}
 		return pol
 	}
@@ -200,8 +207,9 @@ func proxied(u *url.URL) bool {
 // (design b' "Network policy"): port 0, Fetch bad ports for servers, cloud
 // metadata addresses, and private or loopback servers named by a public
 // document are refused; loopback candidates only for loopback documents.
-// Host names are checked again on the resolved address by rtc/ice.
-func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string, restricted, proxyOnly bool) bool {
+// All server hostnames, including proxied TURN, are resolved locally and
+// checked again by rtc/ice; proxy CONNECT targets the checked IP.
+func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string, restricted bool) bool {
 	if port == 0 {
 		return true
 	}
@@ -210,17 +218,20 @@ func rtcBlocked(doc netload.AddressSpace, host string, port uint16, kind string,
 		return true
 	}
 	h := strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
-	ip, err := netip.ParseAddr(h)
+	ip, isIP, err := netload.ParseHostIP(h)
 	if err != nil {
+		return true
+	}
+	if !isIP {
 		name := strings.TrimSuffix(strings.ToLower(h), ".")
-		// Proxy-only TURN names are resolved beyond our address checks.
-		if restricted && (strings.HasSuffix(name, ".local") || (proxyOnly && kind == "turn")) {
+		// Local names are refused before resolution when local devices are blocked.
+		if restricted && strings.HasSuffix(name, ".local") {
 			return true
 		}
 		if name == "localhost" || strings.HasSuffix(name, ".localhost") {
 			return restricted || doc != netload.AddressLoopback
 		}
-		return false // names: checked on the resolved address
+		return false // checked on the resolved address before any dial
 	}
 	if netload.IsCloudMetadataIP(ip) {
 		return true
@@ -399,4 +410,54 @@ func init() {
 		Render: renderMediaSettings, Action: mediaSettingsAction})
 }
 
+// BrowserRTCEnv constructs the network environment using browser-owned
+// document and permission records. No renderer-supplied policy is accepted.
+func BrowserRTCEnv(prof *profile.Profile, u *url.URL, origin, top string, space netload.AddressSpace, granted func() bool) *pc.Env {
+	rtcGlobal.mu.Lock()
+	n, prefs, override := rtcGlobal.net, rtcGlobal.defaults, rtcGlobal.override
+	rtcGlobal.mu.Unlock()
+	if prof != nil {
+		prefs = rtc.ParsePrefs(prof.Prefs().Extra(rtc.PrefsKey))
+	}
+	if override != nil {
+		prefs.Enabled = *override
+	}
+	if n == nil || !prefs.Enabled || u == nil || origin == "" {
+		return nil
+	}
+	originURL, err := url.Parse(origin)
+	if err != nil {
+		return nil
+	}
+	if !prefs.AllowInsecureContexts && !netload.IsPotentiallyTrustworthy(originURL) {
+		return nil
+	}
+	topURL, _ := url.Parse(top)
+	policy := func() rtc.Policy {
+		// Read preferences again when gathering/restarting ICE.
+		r := prefs
+		if prof != nil {
+			r = rtc.ParsePrefs(prof.Prefs().Extra(rtc.PrefsKey))
+		}
+		hasGrant := granted != nil && granted()
+		pol := r.BasePolicy(hasGrant, proxied(topURL))
+		restricted := false
+		if prof != nil {
+			store := prof.PermissionPrefs()
+			restricted = BlockLocalDevices(store, origin) || BlockLocalDevices(store, top)
+			cap := MediaPermission(store, top, PermissionCamera) == profile.ToggleAllow || MediaPermission(store, top, PermissionMicrophone) == profile.ToggleAllow
+			pol = r.BasePolicy(hasGrant || cap, proxied(topURL))
+		}
+		pol.AllowLoopback = !restricted && space == netload.AddressLoopback
+		pol.DisableMDNS = restricted
+		pol.Block = func(host string, port uint16, kind string) bool {
+			return rtcBlocked(space, host, port, kind, restricted)
+		}
+		return pol
+	}
+	return &pc.Env{Net: n, Clock: rtc.SystemClock, Policy: policy, Limits: rtc.DefaultLimits(), MDNS: rtcMDNS(n), Budget: rtc.NewBudget(processRTCBudget(), rtc.PageCaps(rtc.DefaultLimits()))}
+}
+
 func (p *Page) rtcEnabled() bool { return p.rtcPrefs().Enabled }
+
+type rtcEnvironment = pc.Env

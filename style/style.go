@@ -129,6 +129,12 @@ type Resolver struct {
 	// implements it (CSS animations and transitions).
 	Override func(n *dom.Node, cs *css.ComputedStyle) *css.ComputedStyle
 
+	// TransformBase, if set, returns the base (un-animated) style of an
+	// element whose transform a running animation or transition drives
+	// (anim.Timeline.LiveTransformBase): layout counts the element in
+	// scrollable overflow with its base transform.
+	TransformBase func(n *dom.Node) (*css.ComputedStyle, bool)
+
 	// StyleOpen, if set, reports whether a <style> element is still open
 	// in the HTML parser. Its text is neither read nor parsed until the
 	// parser pops it (HTML "update a style block"; Chromium processes a

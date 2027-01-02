@@ -15,6 +15,7 @@ type Settings struct {
 	// DefaultProvider/DefaultModel are used for new chats.
 	DefaultProvider string `json:"defaultProvider,omitempty"`
 	DefaultModel    string `json:"defaultModel,omitempty"`
+	ChatGPTEffort   string `json:"chatgptEffort,omitempty"`
 	// Scopes are the agent scopes the assistant's browser tools get (the
 	// MCP scope names). nil: DefaultScopes; empty (not nil): none. Never
 	// omitted when empty: "scopes":[] (every permission turned off) must
@@ -131,7 +132,7 @@ func (s *Settings) normalize() {
 	seen := map[string]bool{}
 	for _, p := range s.Providers {
 		pre := PresetByID(p.Preset)
-		if pre == nil || p.ID == "" || len(p.ID) > 64 || seen[p.ID] || len(ps) >= MaxProviders {
+		if pre == nil || p.ID == "" || (len(p.ID) > 64 && p.Preset != ChatGPTPreset || p.Preset == ChatGPTPreset && !chatIDValid(p.ID)) || seen[p.ID] || len(ps) >= MaxProviders {
 			continue
 		}
 		seen[p.ID] = true
@@ -164,6 +165,7 @@ func (s *Settings) normalize() {
 		}
 	}
 	s.DefaultModel = cleanModelID(s.DefaultModel)
+	s.ChatGPTEffort = ChatGPTEffort(s.ChatGPTEffort)
 	if s.Scopes != nil {
 		s.SetScopes(s.AgentScopes())
 	}

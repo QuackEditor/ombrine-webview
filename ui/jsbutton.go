@@ -173,6 +173,8 @@ func (b *Browser) jsButtonRect(name string) geom.Rect {
 		return b.toolbarItemRect(tbJS)
 	case "sitecontrols":
 		return b.toolbarItemRect(tbControls)
+	case "apps":
+		return b.toolbarItemRect(tbApps)
 	case "theme":
 		return b.toolbarItemRect(tbTheme)
 	}
@@ -184,9 +186,9 @@ func (b *Browser) jsButtonAt(pt geom.Point) string {
 	if !b.chromeShown() {
 		return ""
 	}
-	names := []string{"theme"}
+	names := []string{"apps", "theme"}
 	if b.jsButtonWanted() {
-		names = []string{"js", "theme"}
+		names = []string{"js", "apps", "theme"}
 	}
 	for _, n := range names {
 		if b.jsButtonRect(n).Contains(pt) {
@@ -306,6 +308,17 @@ func (b *Browser) jsName(name string) string {
 func (b *Browser) paintJSButtons(p *painter) {
 	if !b.chromeShown() {
 		return
+	}
+	if r := b.toolbarItemRect(tbApps); !r.Empty() {
+		if b.hoverBtn == "apps" {
+			p.round(r.Inset(1, 1, 1, 1), 14, colHover)
+		}
+		cx, cy := r.Min.X+r.W()/2, r.Min.Y+r.H()/2
+		for _, dx := range []float64{-7, 1} {
+			for _, dy := range []float64{-7, 1} {
+				p.round(geom.RectXYWH(cx+dx, cy+dy, 6, 6), 1.5, colIcon)
+			}
+		}
 	}
 	b.paintThemeButton(p) // themebutton.go
 	if !b.jsButtonWanted() {
@@ -687,6 +700,9 @@ func (b *Browser) jsAX(btn func(id a11y.NodeID, item, name string, enabled bool,
 			out = append(out, n)
 		}
 	}
+	if r := b.toolbarItemRect(tbApps); !r.Empty() {
+		out = append(out, btn(axApps, "apps", b.toolbarTooltip("apps"), true, r))
+	}
 	if b.jsButtonRect("theme").Empty() {
 		return out // hidden or collapsed into the menu
 	}
@@ -707,4 +723,5 @@ const (
 	axJS           a11y.NodeID = 24
 	axSiteControls a11y.NodeID = 25
 	axTheme        a11y.NodeID = 26
+	axApps         a11y.NodeID = 37
 )

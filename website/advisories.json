@@ -1,6 +1,18 @@
 {
-  "minimumSafe": "0.2.0",
+  "minimumSafe": "1.0.0",
   "releases": [
+    {"version": "1.0.0", "advisories": [
+      {"id":"OM-2027-001","severity":"moderate","affectedFrom":"0.2.0","text":"With a proxy set, a page could make the proxy connect to this computer or the local network through a call's relay server."},
+      {"id":"OM-2027-002","severity":"low","affectedFrom":"0.1.0","text":"One IndexedDB write could make the browser run out of memory."}
+    ]},
+    {"version": "0.6.0", "advisories": [
+      {"id":"OM-2026-006","severity":"low","affectedFrom":"0.1.0","text":"A page could stop a scrolled text box from painting."},
+      {"id":"OM-2026-007","severity":"moderate","affectedFrom":"0.1.0","text":"A site could make a request that left it and was redirected back look same-site, sending cookies meant only for same-site requests."},
+      {"id":"OM-2026-008","severity":"moderate","affectedFrom":"0.1.0","text":"Modules fetched ahead of time could be loaded over plain HTTP on pages that asked for HTTPS."},
+      {"id":"OM-2026-009","severity":"low","affectedFrom":"0.1.0","text":"A very long text box could keep a page busy on every keystroke."},
+      {"id":"OM-2026-010","severity":"low","affectedFrom":"0.5.0","text":"A huge string shown in the developer tools Console could keep the browser busy."},
+      {"id":"OM-2026-011","severity":"low","affectedFrom":"0.1.0","text":"A service worker record planted in the profile could run another site's script as the site's worker."}
+    ]},
     {"version": "0.5.0", "advisories": []},
     {"version": "0.4.0", "advisories": []},
     {"version": "0.3.0", "advisories": []},

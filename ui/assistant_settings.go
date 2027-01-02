@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	htmltemplate "html/template"
 	"net/url"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,12 +38,14 @@ func init() {
 var assistSettingsTmpl = htmltemplate.Must(htmltemplate.New("assistant").Funcs(i18n.Funcs()).Parse(`<p class="desc">{{T "settings.assistant.intro" "The assistant in the side panel (toolbar button, {shortcut}) answers questions and can read and operate your tabs with your permission. It uses the model provider you choose below: your messages, and the content of the pages it reads, are sent to that provider. It is off until you add a provider, and nothing is sent anywhere before that." "shortcut" .Shortcut}}</p>
 <div class="opt"><span class="lab">{{T "settings.assistant.key_storage" "Key storage"}}<div class="desc" id="assist-keys">{{.KeyStatus}}</div></span>{{if .KeyPlainOffer}}<form action="about:settings" method="get" style="margin:0">{{.C.Hidden}}<button type="submit" name="op" value="plainkeys">{{T "settings.assistant.plain_keys" "Store keys without the keyring"}}</button></form>{{end}}{{if .KeyBroken}}<form action="about:settings" method="get" style="margin:0">{{.C.Hidden}}<button type="submit" name="op" value="resetkeys" data-guard>{{T "settings.assistant.forget_keys" "Forget saved keys"}}</button></form>{{end}}</div>
 <h4>{{T "settings.assistant.providers" "Model providers"}}</h4>
+{{if .ChatAvailable}}<div class="opt"><span class="lab">ChatGPT<div class="desc">{{T "settings.chatgpt.tools_desc" "Use your ChatGPT plan for eligible models and enabled browser tools. Sensitive actions still ask in YOLO. This is separate from OpenAI API-key billing."}} {{if .ChatSessionOnly}}{{T "settings.chatgpt.memory" "No protected keyring is available; closing Ombrine forgets this session."}}{{end}}</div>{{if .ChatStatus}}<div role="status">{{.ChatStatus}}</div>{{end}}</span>
+<form action="about:settings" method="get">{{.C.Hidden}}{{if .ChatBusy}}<button type="submit" name="op" value="chatcancel">{{T "settings.chatgpt.cancel" "Cancel sign-in"}}</button>{{else}}{{if .ChatInApp}}<button type="submit" name="op" value="chatinapp">{{T "settings.chatgpt.in_app" "Continue with ChatGPT in Ombrine (experimental)"}}</button> <button type="submit" name="op" value="chatin">{{T "settings.chatgpt.external" "Continue with ChatGPT in another browser"}}</button>{{else}}<button type="submit" name="op" value="chatin">{{T "settings.chatgpt.continue" "Continue with ChatGPT"}}</button>{{end}}{{end}}</form></div>{{end}}
 {{if .Providers}}<table class="sites" style="width:100%" id="assist-providers"><tr><th>{{T "settings.assistant.provider" "Provider"}}</th><th>{{T "settings.assistant.endpoint" "Endpoint"}}</th><th>{{T "settings.assistant.api_key" "API key"}}</th><th>{{T "settings.assistant.models" "Models"}}</th><th></th></tr>
 {{range .Providers}}<tr><td>{{.Name}}</td><td style="word-break:break-all"><code>{{.Base}}</code> <span class="desc">({{.API}})</span></td><td>{{.Key}}</td><td>{{.Models}}</td>
-<td><form action="about:settings" method="get" style="margin:0;display:inline">{{$.C.Hidden}}<input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="refresh">{{T "settings.assistant.refresh_models" "Refresh models"}}</button> <button type="submit" name="op" value="remove">{{T "common.remove" "Remove"}}</button></form></td></tr>
-<tr><td colspan="5"><form action="about:settings" method="get" style="margin:0;display:inline">{{$.C.Hidden}}<input type="hidden" name="op" value="setkey"><input type="hidden" name="id" value="{{.ID}}"><input type="password" name="key" size="28" autocomplete="off" placeholder="{{if .HasKey}}{{T "settings.assistant.replace_key" "Replace the API key"}}{{else}}{{T "settings.assistant.api_key" "API key"}}{{end}}" aria-label="{{T "settings.assistant.api_key_for" "API key for {name}" "name" .Name}}"> <button type="submit">{{T "settings.assistant.save_key" "Save key"}}</button></form>
+<td><form action="about:settings" method="get" style="margin:0;display:inline">{{$.C.Hidden}}<input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="refresh">{{T "settings.assistant.refresh_models" "Refresh models"}}</button> {{if .Chat}}{{if $.ChatAvailable}}{{if .HasKey}}<button type="submit" name="op" value="chatout">{{T "settings.chatgpt.sign_out" "Sign out"}}</button>{{else}}{{if $.ChatInApp}}<button type="submit" name="op" value="chatagainapp">{{T "settings.chatgpt.again_app" "Sign in again in Ombrine"}}</button> {{end}}<button type="submit" name="op" value="chatagain">{{T "settings.chatgpt.sign_in_again" "Sign in again"}}</button>{{end}}{{end}}{{else}}<button type="submit" name="op" value="remove">{{T "common.remove" "Remove"}}</button>{{end}}</form></td></tr>
+{{if not .Chat}}<tr><td colspan="5"><form action="about:settings" method="get" style="margin:0;display:inline">{{$.C.Hidden}}<input type="hidden" name="op" value="setkey"><input type="hidden" name="id" value="{{.ID}}"><input type="password" name="key" size="28" autocomplete="off" placeholder="{{if .HasKey}}{{T "settings.assistant.replace_key" "Replace the API key"}}{{else}}{{T "settings.assistant.api_key" "API key"}}{{end}}" aria-label="{{T "settings.assistant.api_key_for" "API key for {name}" "name" .Name}}"> <button type="submit">{{T "settings.assistant.save_key" "Save key"}}</button></form>
 <form action="about:settings" method="get" style="margin:0;display:inline">{{$.C.Hidden}}<input type="hidden" name="op" value="addmodel"><input type="hidden" name="id" value="{{.ID}}"><input type="text" name="model" size="22" placeholder="{{T "settings.assistant.add_model_id" "Add a model ID"}}" aria-label="{{T "settings.assistant.add_model_to" "Add a model to {name}" "name" .Name}}"> <button type="submit">{{T "settings.assistant.add_model" "Add model"}}</button></form>
-{{if .Custom}}<form action="about:settings" method="get" style="margin:6px 0 0">{{$.C.Hidden}}<input type="hidden" name="op" value="setheaders"><input type="hidden" name="id" value="{{.ID}}"><span class="desc">{{if .Headers}}{{T "settings.assistant.headers_list" "Extra headers: {names}" "names" .Headers}}{{else}}{{T "settings.assistant.headers_none" "Extra headers: none"}}{{end}}</span><br><textarea name="headers" rows="2" cols="40" placeholder="{{T "settings.assistant.headers_ph" "Name: value (one per line; empty removes them)"}}" aria-label="{{T "settings.assistant.headers_for" "Extra headers for {name}" "name" .Name}}"></textarea> <label><input type="checkbox" name="secret" value="on"> {{T "settings.assistant.secret_values" "secret values"}}</label> <button type="submit">{{T "settings.assistant.save_headers" "Save headers"}}</button></form>{{end}}</td></tr>
+{{if .Custom}}<form action="about:settings" method="get" style="margin:6px 0 0">{{$.C.Hidden}}<input type="hidden" name="op" value="setheaders"><input type="hidden" name="id" value="{{.ID}}"><span class="desc">{{if .Headers}}{{T "settings.assistant.headers_list" "Extra headers: {names}" "names" .Headers}}{{else}}{{T "settings.assistant.headers_none" "Extra headers: none"}}{{end}}</span><br><textarea name="headers" rows="2" cols="40" placeholder="{{T "settings.assistant.headers_ph" "Name: value (one per line; empty removes them)"}}" aria-label="{{T "settings.assistant.headers_for" "Extra headers for {name}" "name" .Name}}"></textarea> <label><input type="checkbox" name="secret" value="on"> {{T "settings.assistant.secret_values" "secret values"}}</label> <button type="submit">{{T "settings.assistant.save_headers" "Save headers"}}</button></form>{{end}}</td></tr>{{end}}
 {{end}}</table>{{else}}<p class="note">{{T "settings.assistant.no_provider" "No provider yet: add one below."}}</p>{{end}}
 <form action="about:settings" method="get">{{.C.Hidden}}<input type="hidden" name="op" value="add">
 <div class="opt"><span class="lab">{{T "settings.assistant.add_provider_title" "Add a provider"}}<div class="desc">{{range .Hints}}{{.}}<br>{{end}}</div></span></div>
@@ -53,6 +56,9 @@ var assistSettingsTmpl = htmltemplate.Must(htmltemplate.New("assistant").Funcs(i
 <div class="opt"><span class="lab">{{T "settings.assistant.name_api" "Name and API (custom servers)"}}</span><input type="text" name="name" size="16" placeholder="{{T "settings.assistant.my_server" "My server"}}" aria-label="{{T "settings.assistant.name" "Name"}}"> <select name="api" aria-label="API">{{range .APIs}}<option value="{{.V}}">{{.L}}</option>{{end}}</select></div>
 <div class="btns"><button type="submit">{{T "settings.assistant.add_provider" "Add provider"}}</button></div>
 </form>
+{{if .ChatAvailable}}<form action="about:settings" method="get">{{.C.Hidden}}<input type="hidden" name="op" value="chateffort">
+<div class="opt"><label class="lab" for="chatgpt-effort">{{T "settings.chatgpt.effort" "ChatGPT reasoning effort"}}<div class="desc">{{T "settings.chatgpt.effort_desc" "Applies to new ChatGPT requests. If a model rejects an explicit effort, switch back to Model default."}}</div></label>
+<select id="chatgpt-effort" name="effort">{{range .ChatEfforts}}<option value="{{.V}}"{{if .Sel}} selected{{end}}>{{.L}}</option>{{end}}</select> <button type="submit">{{T "settings.chatgpt.save_effort" "Save effort"}}</button></div></form>{{end}}
 {{if .Choices}}<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}<input type="hidden" name="op" value="default">
 <div class="opt"><span class="lab">{{T "settings.assistant.default_model" "Model for new chats"}}</span><select name="choice" aria-label="{{T "settings.assistant.default_model" "Model for new chats"}}">{{range .Choices}}<option value="{{.V}}"{{if .Sel}} selected{{end}}>{{.L}}</option>{{end}}</select></div>
 </form>{{end}}
@@ -95,6 +101,7 @@ var assistSettingsTmpl = htmltemplate.Must(htmltemplate.New("assistant").Funcs(i
 {{if .Private}}<p class="desc">{{T "settings.assistant.in_memory" "This profile is in memory: these settings and keys are forgotten when the browser closes."}}</p>{{end}}`))
 
 type assistProviderView struct {
+	Chat                             bool
 	ID, Name, Base, API, Key, Models string
 	HasKey                           bool
 	Custom                           bool
@@ -122,6 +129,18 @@ func renderAssistSettings(c *engine.SettingsContext) htmltemplate.HTML {
 	s := readAssistSettings(c.Prefs)
 	data := map[string]any{"C": c, "S": s, "Shortcut": assistShortcut(), "Ask": s.AskBeforeActing(),
 		"Private": c.Profile == nil || c.Profile.InMemory()}
+	data["ChatInApp"] = runtime.GOOS == "android"
+	data["ChatAvailable"] = chatGPTAvailable() && !c.PrivateWindow && !c.Profile.InMemory()
+	if a := x.chatAccounts(); a != nil {
+		data["ChatSessionOnly"] = a.Mode() == assistant.KeyModeSession
+	}
+	data["ChatBusy"], data["ChatStatus"] = x.chatState()
+	data["ChatEfforts"] = []assistOption{
+		{V: "", L: i18n.T("settings.chatgpt.effort_default", "Model default"), Sel: s.ChatGPTEffort == ""},
+		{V: "low", L: i18n.T("settings.chatgpt.effort_low", "Low"), Sel: s.ChatGPTEffort == "low"},
+		{V: "medium", L: i18n.T("settings.chatgpt.effort_medium", "Medium"), Sel: s.ChatGPTEffort == "medium"},
+		{V: "high", L: i18n.T("settings.chatgpt.effort_high", "High"), Sel: s.ChatGPTEffort == "high"},
+	}
 	switch {
 	case ks == nil:
 		data["KeyStatus"] = i18n.T("settings.assistant.keys_opening", "Opening the key store… (your system may ask to unlock its keyring)")
@@ -156,6 +175,19 @@ func renderAssistSettings(c *engine.SettingsContext) htmltemplate.HTML {
 		default:
 			v.Key = i18n.T("settings.assistant.key_missing", "missing")
 		}
+		if p.Preset == assistant.ChatGPTPreset {
+			v.Chat = true
+			v.HasKey = false
+			if !c.PrivateWindow {
+				if a := x.chatAccounts(); a != nil {
+					_, v.HasKey = a.Account(p.ID)
+				}
+			}
+			v.Key = i18n.T("settings.chatgpt.not_connected", "signed out")
+			if v.HasKey {
+				v.Key = i18n.T("settings.chatgpt.authorized", "connected")
+			}
+		}
 		v.Models = strconv.Itoa(len(p.ModelList()))
 		if pre != nil && pre.Custom {
 			v.Custom = true
@@ -177,6 +209,9 @@ func renderAssistSettings(c *engine.SettingsContext) htmltemplate.HTML {
 	var presets []assistOption // assistant_names.go
 	var hints []string
 	for _, p := range assistant.Presets {
+		if p.ID == assistant.ChatGPTPreset {
+			continue
+		}
 		presets = append(presets, assistOption{V: p.ID, L: assistPresetName(p)})
 		if p.KeyHint != "" {
 			hints = append(hints, assistPresetName(p)+": "+assistKeyHint(p))
@@ -284,9 +319,38 @@ func assistSettingsAction(c *engine.SettingsContext, f url.Values) string {
 		return ""
 	}
 	switch f.Get("op") {
+	case "chateffort":
+		if c.PrivateWindow || c.Profile.InMemory() || !chatGPTAvailable() {
+			return ""
+		}
+		s.ChatGPTEffort = assistant.ChatGPTEffort(f.Get("effort"))
+		return save(i18n.T("settings.chatgpt.effort_saved", "ChatGPT reasoning effort saved."))
+	case "chatin", "chatagain", "chatinapp", "chatagainapp", "chatout", "chatcancel":
+		if c.PrivateWindow || c.Profile.InMemory() || !chatGPTAvailable() {
+			return ""
+		}
+		op, id := f.Get("op"), f.Get("id")
+		if op == "chatcancel" {
+			return x.cancelChatSignIn()
+		}
+		if (op == "chatinapp" || op == "chatagainapp") && runtime.GOOS != "android" {
+			return ""
+		}
+		if op == "chatagain" || op == "chatagainapp" || op == "chatout" {
+			pc, ok := s.Provider(id)
+			if !ok || pc.Preset != assistant.ChatGPTPreset {
+				return ""
+			}
+		} else {
+			id = ""
+			if len(s.Providers) >= assistant.MaxProviders {
+				return i18n.T("settings.assistant.too_many_providers", "Too many providers.")
+			}
+		}
+		return x.chatAction(op, id)
 	case "add":
 		pre := assistant.PresetByID(f.Get("preset"))
-		if pre == nil {
+		if pre == nil || pre.ID == assistant.ChatGPTPreset {
 			return i18n.T("settings.assistant.choose_provider", "Choose a provider.")
 		}
 		if len(s.Providers) >= assistant.MaxProviders {
@@ -369,7 +433,7 @@ func assistSettingsAction(c *engine.SettingsContext, f url.Values) string {
 		return save(i18n.T("settings.assistant.headers_saved", "Headers saved."))
 	case "setkey":
 		id := f.Get("id")
-		if _, ok := s.Provider(id); !ok {
+		if pc, ok := s.Provider(id); !ok || pc.Preset == assistant.ChatGPTPreset {
 			return ""
 		}
 		if strings.TrimSpace(f.Get("key")) == "" {
@@ -382,6 +446,9 @@ func assistSettingsAction(c *engine.SettingsContext, f url.Values) string {
 		return i18n.T("settings.assistant.key_saved_msg", "Key saved.")
 	case "remove":
 		id := f.Get("id")
+		if p, ok := s.Provider(id); ok && p.Preset == assistant.ChatGPTPreset {
+			return ""
+		}
 		var keep []assistant.ProviderConfig
 		for _, p := range s.Providers {
 			if p.ID != id {
@@ -398,6 +465,9 @@ func assistSettingsAction(c *engine.SettingsContext, f url.Values) string {
 		}
 		return save(i18n.T("settings.assistant.provider_removed", "Provider removed."))
 	case "refresh":
+		if p, ok := s.Provider(f.Get("id")); ok && p.Preset == assistant.ChatGPTPreset && c.PrivateWindow {
+			return ""
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		n, err := x.refreshModels(ctx, f.Get("id"))

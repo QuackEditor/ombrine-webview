@@ -148,7 +148,10 @@ func (s *Store) readValue(e *entry) ([]byte, error) {
 }
 
 // Get returns a copy of key's value.
-func (s *Store) Get(key []byte) (val []byte, ok bool, err error) {
+func (s *Store) Get(key []byte) (val []byte, ok bool, err error) { return s.GetBounded(key, 0) }
+
+// GetBounded refuses oversized values before reading or copying them.
+func (s *Store) GetBounded(key []byte, limit int) (val []byte, ok bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -157,6 +160,9 @@ func (s *Store) Get(key []byte) (val []byte, ok bool, err error) {
 	e := s.t.get(key)
 	if e == nil {
 		return nil, false, nil
+	}
+	if limit > 0 && (int64(e.n) > int64(limit) || len(e.val) > limit) {
+		return nil, false, ErrValueTooLarge
 	}
 	v, err := s.readValue(e)
 	if err != nil {

@@ -158,3 +158,48 @@ func TestAccessibilityOffWhenDetached(t *testing.T) {
 		}
 	})
 }
+
+// A detached source's pending timer must neither suppress the first refresh
+// of its replacement nor clear the replacement's pending timer.
+func TestAccessibilityReattachPendingTimer(t *testing.T) {
+	tp := loadPage(t, `<h1>Reattached</h1>`)
+	hub := a11y.NewHub()
+	first, second := hub.NewTree(), hub.NewTree()
+	tp.SetAccessibility(first)
+	a11yWait(t, "initial accessibility tree", func() bool { return first.Len() > 0 })
+	tp.do(func(d *Doc) {
+		p := d.ds.p
+		p.ax.last = time.Now()
+		p.ax.timerSet = false
+		p.a11ySchedule(5 * time.Millisecond)
+		p.setAccessibility(nil)
+		p.setAccessibility(second)
+	})
+	a11yWait(t, "replacement accessibility tree", func() bool { return second.Len() > 0 })
+}
+
+// An action read in another tree epoch (a document replaced since, whose
+// tree reuses node IDs) is dropped on the loop.
+func TestAccessibilityActionEpoch(t *testing.T) {
+	t.Parallel()
+	tp := loadPage(t, `<button id=b style="width:80px;height:30px">Press</button>
+<script>b.addEventListener("click",function(){log("click")});</script>`)
+	hub := a11y.NewHub()
+	hub.SetActive(true)
+	m := hub.NewTree()
+	tp.SetAccessibility(m)
+	defer tp.SetAccessibility(nil)
+	var btn a11y.Node
+	a11yWait(t, "tree", func() bool {
+		n, ok := findNode(m, func(n *a11y.Node) bool { return n.Role == a11y.RoleButton })
+		btn = n
+		return ok
+	})
+	ep := m.Doc().Epoch
+	m.Do(a11y.Action{Kind: a11y.DoDefault, Node: btn.ID, Epoch: ep + 1})
+	m.Do(a11y.Action{Kind: a11y.DoDefault, Node: btn.ID, Epoch: ep})
+	a11yWait(t, "click", func() bool { return evalJS(tp, "L.join()") != `""` })
+	if got := evalJS(tp, "L.join()"); got != `"click"` {
+		t.Fatalf("clicks %s: the stale action ran", got)
+	}
+}

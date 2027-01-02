@@ -1022,6 +1022,12 @@ func (p *Page) bfThaw(be *bfEntry) {
 	}
 	vpChanged := top.viewport() != be.vp
 	for _, d := range docs {
+		// FocusEvent skips cached documents (allDocs): take the host's
+		// focus now, so hasFocus(), :focus and the caret match it.
+		if d.doc.HasFocus() == p.windowBlurred {
+			d.doc.SetWindowFocused(!p.windowBlurred)
+			d.in.blinkStart = time.Now()
+		}
 		if d.res != nil && (d.res.ForcedDark != p.dark || be.prefersDark != p.prefersDarkScheme() ||
 			d.res.ForcedColors != p.mediaPrefs.ForcedColors || d.res.ForcedPalette != p.mediaPrefs.Palette ||
 			d.res.Engine.Media() != d.mediaEnv()) {

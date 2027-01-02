@@ -3,6 +3,8 @@ package whatwgurl
 import (
 	"strings"
 	"testing"
+
+	"browser/internal/widgetid"
 )
 
 // FuzzParse: parsing never panics, and parse -> serialize -> parse is
@@ -12,6 +14,7 @@ func FuzzParse(f *testing.F) {
 		"http://a/b?c#d", "file:///C:/x", "http://[::1.2.3.4]:80/", "sc:/.//p", "web+demo:/path/..//not-a-host/",
 		"https://xn--a.ß/", "http://0x7f.1/", "blob:https://a/b", "non-special:opaque  ?hi", "file://localhost/C|/x",
 		"https://user:pa:ss@h/%zz", "sc://ñ/x?y#z", "http://faß.ExAmPlE/", "\\\\server\\share",
+		"app://k3vqm7xdprtuwyzbcefghjn4a5/a/b.js?x#y", "APP://K3VQM7XDPRTUWYZBCEFGHJN4A5/%41(1)",
 	} {
 		f.Add(s, "http://example.org/foo/bar", "x")
 	}
@@ -37,6 +40,13 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("%s: %q host/port/scheme changed on reparse", what, s)
 			}
 			_ = u.Origin()
+			if u.Scheme == widgetid.Scheme {
+				// every layer reads a widget URL the same way
+				n := u.NetURL()
+				if n.Opaque != "" || n.Host != u.Host || u.Origin() != "app://"+u.Host {
+					t.Fatalf("%s: widget URL %q: net/url opaque %q host %q, origin %q", what, s, n.Opaque, n.Host, u.Origin())
+				}
+			}
 		}
 		check("parse", u)
 		setters := []struct {

@@ -63,10 +63,27 @@ func (b *Browser) syncAssistSession() {
 		}
 		want = b.privTabs.as
 	}
+	if t := b.cur(); t != nil && t.ai != nil {
+		want = t.ai
+	}
 	if b.as == want {
 		return
 	}
 	b.as = want
+	if b.as.restoreChat {
+		b.as.restoreChat = false
+		id := b.as.savedID()
+		if x := b.assistApp(); x != nil {
+			x.openKeys()
+			if c, ok := x.chatStore().Get(id); ok {
+				b.assistOpenSaved(c)
+			} else {
+				b.as.mu.Lock()
+				b.as.chatID = ""
+				b.as.mu.Unlock()
+			}
+		}
+	}
 	if b.as.confirm != nil && !b.as.open {
 		b.as.open = true
 	}
@@ -208,6 +225,7 @@ func (b *Browser) privateTabDownloads() *download.Manager {
 	if d, err := profile.DefaultCacheDir(); err == nil {
 		protected = append(protected, d)
 	}
+	syncInstallable()
 	m := newDownloadManager(download.Config{
 		Loader:         l,
 		Dir:            func() string { return p.Prefs().Get().DownloadDir },
@@ -220,7 +238,7 @@ func (b *Browser) privateTabDownloads() *download.Manager {
 			}
 		},
 		AskTabPermission: func(page any, origin string, decide func(allow, user bool)) {
-			pg, _ := page.(*engine.Page)
+			pg, _ := page.(Page) // an engine page or a tab process (remotePage)
 			if pg == nil || b.dl.s == nil || b.dl.s.window() == nil {
 				decide(false, false)
 				return

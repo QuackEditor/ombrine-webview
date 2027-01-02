@@ -48,3 +48,5 @@ type AutoplayMode string
 func (*Page) tabCaptured() bool                                                { return false }
 func (*Page) locationBlocked() bool                                            { return true }
 func mediaPermChanged(*profile.PrefStore, string, [numPermFeatures]bool, bool) {}
+
+type rtcEnvironment struct{}

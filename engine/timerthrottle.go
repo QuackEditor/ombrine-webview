@@ -19,15 +19,7 @@ const throttleRecentAudio = 30 * time.Second
 
 // lastAudible is when the page last produced sound (zero: never; now
 // while it is audible). Goroutine-safe.
-func (p *Page) lastAudible() time.Time {
-	if p.audio.audible.Load() {
-		return time.Now()
-	}
-	if ns := p.audio.lastLoud.Load(); ns != 0 {
-		return time.Unix(0, ns)
-	}
-	return time.Time{}
-}
+func (p *Page) lastAudible() time.Time { return p.audio.LastLoud() }
 
 // throttleOptOut reports whether the page opted out of aggressive
 // throttling: a document holds a live WebRTC connection

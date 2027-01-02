@@ -21,18 +21,30 @@ import (
 // Responses is the Responses API adapter.
 type Responses struct {
 	Endpoint
-	NoImages bool
+	NoImages    bool
+	ChatGPTPlan bool
 }
 
 func (o *Responses) API() API { return APIResponses }
 
 func (o *Responses) auth(h http.Header) { o.setAuth(h, AuthBearer) }
 
+const planNamespace = "ombrine"
+const planReplay API = "chatgpt-plan-responses"
+
+func (o *Responses) replayAPI() API {
+	if o.ChatGPTPlan {
+		return planReplay
+	}
+	return APIResponses
+}
+
 type respTool struct {
+	Tools       []respTool      `json:"tools,omitempty"`
 	Type        string          `json:"type"`
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
-	Parameters  json.RawMessage `json:"parameters"`
+	Parameters  json.RawMessage `json:"parameters,omitempty"`
 }
 
 type respReq struct {
@@ -80,6 +92,9 @@ func (o *Responses) build(req *Request) respReq {
 	for _, t := range req.Tools {
 		r.Tools = append(r.Tools, respTool{Type: "function", Name: t.Name, Description: t.Description, Parameters: schemaOrEmpty(t.Schema)})
 	}
+	if o.ChatGPTPlan && len(r.Tools) > 0 {
+		r.Tools = []respTool{{Type: "namespace", Name: planNamespace, Description: "Tools provided by Ombrine", Tools: r.Tools}}
+	}
 	add := func(v any) {
 		if b, err := json.Marshal(v); err == nil {
 			r.Input = append(r.Input, b)
@@ -90,7 +105,7 @@ func (o *Responses) build(req *Request) respReq {
 			replay := false
 			if m.Model == req.Model {
 				for _, p := range m.Parts {
-					if p.Kind == PartOpaque && p.API == APIResponses && json.Valid(p.Raw) {
+					if p.Kind == PartOpaque && p.API == o.replayAPI() && json.Valid(p.Raw) {
 						r.Input = append(r.Input, p.Raw)
 						replay = true
 					}
@@ -110,7 +125,11 @@ func (o *Responses) build(req *Request) respReq {
 							add(map[string]string{"role": "assistant", "content": text.String()})
 							text.Reset()
 						}
-						add(map[string]string{"type": "function_call", "call_id": p.Call.ID, "name": p.Call.Name, "arguments": string(argsObject(p.Call.Args))})
+						call := map[string]string{"type": "function_call", "call_id": p.Call.ID, "name": p.Call.Name, "arguments": string(argsObject(p.Call.Args))}
+						if o.ChatGPTPlan {
+							call["namespace"] = planNamespace
+						}
+						add(call)
 					}
 				}
 			}
@@ -173,6 +192,7 @@ func (o *Responses) Stream(ctx context.Context, req *Request, emit func(Event)) 
 }
 
 type respItem struct {
+	Namespace string `json:"namespace"`
 	Type      string `json:"type"`
 	CallID    string `json:"call_id"`
 	Name      string `json:"name"`
@@ -267,6 +287,9 @@ func (o *Responses) parse(resp *http.Response, emit func(Event)) (*Response, err
 				}
 				as.breakText()
 			case "function_call":
+				if o.ChatGPTPlan && it.Namespace != "" && it.Namespace != planNamespace {
+					return false, ErrMalformed
+				}
 				pc, err := as.startCall(it.CallID, it.Name)
 				if err != nil {
 					return false, err
@@ -278,8 +301,8 @@ func (o *Responses) parse(resp *http.Response, emit func(Event)) (*Response, err
 				as.finishCall(pc)
 			}
 			if it.Type == "message" || it.Type == "function_call" {
-				as.addReplay(APIResponses, e.Item) // its text and arguments were counted
-			} else if err := as.addOpaque(APIResponses, e.Item); err != nil {
+				as.addReplay(o.replayAPI(), e.Item) // its text and arguments were counted
+			} else if err := as.addOpaque(o.replayAPI(), e.Item); err != nil {
 				return false, err // reasoning and unknown items: bounded here
 			}
 		case "response.completed", "response.incomplete", "response.failed":

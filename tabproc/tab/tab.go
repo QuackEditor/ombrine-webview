@@ -13,13 +13,16 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"browser/a11y"
 	"browser/download"
 	"browser/engine"
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/sandbox"
+	"browser/profile/idb"
 	"browser/tabproc"
 	"browser/tabproc/broker"
 	"browser/tabproc/frames"
@@ -43,7 +46,9 @@ func Main(c *sandbox.Child) {
 	t := &tab{shm: c.Shm, kick: make(chan struct{}, 1), stop: make(chan struct{}), muxReady: make(chan struct{}), names: make(chan string, 1)}
 	// One worker: navigations and input events must keep their order,
 	// and every handler here returns at once.
-	t.mux = wire.NewMux(wire.NewMsgConn(c.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024})
+	// MaxStreams as the host's (tabproc/host/host.go): the streams of this
+	// tab's calls are counted on both sides, and the host refuses past it.
+	t.mux = wire.NewMux(wire.NewMsgConn(c.Conn), t.handle, wire.MuxOptions{Workers: 1, Queue: 1024, MaxStreams: 512})
 	// Cameras, microphones and screens are the browser's (capture.go).
 	t.capture = &remoteCapture{t: t}
 	platform.SetCaptureBackend(t.capture)
@@ -84,17 +89,35 @@ type navToken struct {
 const maxNavTokens = 16
 
 type tab struct {
-	shm      []byte
-	mux      *wire.Mux
-	muxReady chan struct{} // closed once mux is set (handle waits for it)
-	kick     chan struct{}
-	stop     chan struct{}
-	names    chan string    // KProcName, for the main goroutine
-	perm     perms          // perm.go
-	capture  *remoteCapture // capture.go
+	hardware     hardwareCache
+	axMirror     *a11y.Mirror
+	axSession    uint64
+	credentialMu sync.Mutex
+	conditional  map[uint64]*conditionalCredential
+	downloadsMu  sync.Mutex
+	downloads    map[uint64]*downloadTransfer
+
+	webStorageMu sync.Mutex
+	webStorage   map[uint64]*remoteStorage
+	artwork      image.Image // the media session's, last sent (page goroutine; artwork.go)
+	shm          []byte
+	mux          *wire.Mux
+	muxReady     chan struct{} // closed once mux is set (handle waits for it)
+	kick         chan struct{}
+	stop         chan struct{}
+	names        chan string    // KProcName, for the main goroutine
+	perm         perms          // perm.go
+	capture      *remoteCapture // capture.go
+	spellGen     atomic.Uint64
+	featureMu    sync.Mutex
+	dragText     []byte
+	screen       platform.ScreenInfo
+	screenOK     bool
+	storageMu    sync.Mutex // The host assembles one app storage request at a time across all documents.
 
 	mu         sync.Mutex
 	page       *engine.Page
+	bench      *benchEval // Init.Bench only (bench.go)
 	producer   *frames.Producer
 	epoch      uint32
 	dirty      bool       // a frame since the last publication
@@ -111,6 +134,35 @@ type tab struct {
 func (t *tab) handle(m wire.Msg, r wire.Responder) {
 	<-t.muxReady // t.mux is set (the mux may deliver before NewMux returns)
 	switch m.Kind {
+	case proto.KMisc:
+		t.miscMessage(m, r)
+	case proto.KBenchEval:
+		t.benchMessage(m, r) // bench.go
+	case proto.KBenchLoop:
+		t.benchLoopMessage(r)
+	case proto.KAccessibility, proto.KAccessibilityAction, proto.KAccessibilityText:
+		t.accessibility(m, r)
+	case proto.KPrint:
+		t.printMessage(m, r)
+	case proto.KLifecycle, proto.KConfirmClose, proto.KStopScript, proto.KStopOOM, proto.KDiscard:
+		t.lifecycle(m, r)
+	case proto.KDragText:
+		t.featureMu.Lock()
+		if len(m.Payload) > 0 && len(m.Payload) <= 65537 {
+			if m.Payload[0] == 1 {
+				t.dragText = nil
+			}
+			if len(t.dragText)+len(m.Payload)-1 <= 1<<20 {
+				t.dragText = append(t.dragText, m.Payload[1:]...)
+			}
+		}
+		t.featureMu.Unlock()
+	case proto.KScreen:
+		t.screenMessage(m.Payload)
+	case proto.KDrag:
+		t.dragMessage(m.Payload)
+	case proto.KDownloadBody:
+		t.downloadBody(m, r)
 	case proto.KInit:
 		in, err := proto.DecodeInit(m.Payload, int64(len(t.shm)))
 		if err != nil {
@@ -157,6 +209,64 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		if err == nil && p != nil {
 			p.Navigate(nv.URL)
 		}
+	case proto.KRestore:
+		rs, err := proto.DecodeRestore(m.Payload)
+		if err != nil {
+			break
+		}
+		t.mu.Lock()
+		p := t.page
+		if rs.Token != 0 {
+			if len(t.navTokens) == maxNavTokens {
+				t.navTokens = t.navTokens[1:]
+			}
+			t.navTokens = append(t.navTokens, navToken{rs.Entries[rs.Current].URL, rs.Token})
+		}
+		t.mu.Unlock()
+		if p != nil {
+			es := make([]engine.SessionEntry, len(rs.Entries))
+			for i, e := range rs.Entries {
+				es[i] = engine.SessionEntry{URL: e.URL, Title: e.Title}
+			}
+			p.RestoreHistoryAt(es, rs.Current, rs.ScrollX, rs.ScrollY)
+		}
+	case proto.KRefreshPrivacy:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if p != nil && len(m.Payload) == 0 {
+			p.RefreshDocumentRules()
+		}
+	case proto.KPrivacyState, proto.KPick:
+		t.privacyCommand(m, r)
+	case proto.KDisplay:
+		d, err := proto.DecodeDisplay(m.Payload)
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if err == nil && p != nil {
+			applyDisplay(p, d)
+		}
+	case proto.KSessionHistory:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		if p == nil || m.ID == 0 {
+			r.Error("no page")
+			return
+		}
+		// answered from the page's loop: the one mux worker goes on
+		p.SessionHistory(func(es []engine.SessionEntry, cur int) {
+			rs := proto.Restore{Current: cur}
+			for _, e := range es {
+				rs.Entries = append(rs.Entries, proto.RestoreEntry{URL: e.URL, Title: e.Title, Post: e.Post})
+			}
+			if b := rs.Encode(); b != nil {
+				r.Reply(proto.KSessionHistory, b)
+			} else {
+				r.Error("no history")
+			}
+		})
 	case proto.KInput:
 		t.mu.Lock()
 		p := t.page
@@ -178,6 +288,7 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.mu.Unlock()
 		if err == nil && p != nil {
 			p.SetVisible(v)
+			t.reportFeatures(p)
 		}
 	case proto.KMediaAction:
 		if a, err := proto.DecodeMediaAction(m.Payload); err == nil {
@@ -199,14 +310,29 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			break
 		}
 		switch c.Op {
+		case proto.CmdSavePDF:
+			p.SavePDFViewer()
+		case proto.CmdDesktopSite:
+			p.SetDesktopSite(c.N != 0)
+		case proto.CmdReader:
+			p.ToggleReader()
+		case proto.CmdPDFZoom:
+			p.PDFZoomStep(int(c.N))
+		case proto.CmdRecheckSpelling:
+			t.spellGen.Add(1)
+			p.RecheckSpelling()
 		case proto.CmdBack:
 			p.Back()
 		case proto.CmdForward:
 			p.Forward()
 		case proto.CmdGoTo:
 			p.GoToOffset(int(c.N))
+		case proto.CmdReloadSetting:
+			p.ReloadForSetting(engine.ReloadNoticeReason(c.Str))
 		case proto.CmdReload:
 			p.Reload()
+		case proto.CmdRefreshPassword:
+			p.RefreshPasswordState()
 		case proto.CmdStop:
 			p.Stop()
 		case proto.CmdFind:
@@ -215,11 +341,24 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 			p.StopFind(c.Flags&proto.FindSelect != 0)
 		case proto.CmdZoom:
 			p.SetZoom(c.F)
+		case proto.CmdRevealEditable:
+			p.RevealFocusedEditable()
+		case proto.CmdAllowSelection:
+			p.AllowSelection()
+		case proto.CmdCaretBrowsing:
+			p.SetCaretBrowsing(c.N != 0)
 		}
 	case proto.KAudioOutState:
 		t.audioState(m.Payload) // audio.go
+	case proto.KInspectDOM, proto.KMarkDOM:
+		t.inspectDOM(m, r)
 	case proto.KContextImage:
 		t.contextImage(m.Payload, r) // menu.go
+	case proto.KSheetDone:
+		t.mu.Lock()
+		p := t.page
+		t.mu.Unlock()
+		t.sheetDone(p, m.Payload) // sheet.go
 	case proto.KTrim:
 		images, err := proto.DecodeFlag(m.Payload)
 		t.mu.Lock()
@@ -245,6 +384,7 @@ func (t *tab) handle(m wire.Msg, r wire.Responder) {
 		t.mu.Unlock()
 		t.poke()
 	case proto.KPermState:
+		t.clearHardwarePolicy()
 		s, err := proto.DecodePermState(m.Payload)
 		if err != nil {
 			r.Error("bad permission state")
@@ -308,16 +448,69 @@ func (t *tab) start(in proto.Init) error {
 	setZone(in.Zone) // zone.go: before the page's first Date
 	t.producer = frames.NewProducer(t.shm, in.Layout)
 	loader := &netload.Loader{Remote: &remote{t: t}}
-	t.page = engine.NewPage(engine.Config{
-		Width: in.W, Height: in.H, DPR: in.DPR,
-		Loader: loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
+	if in.Widget != "" {
+		info := netload.WidgetInfo{Online: in.Online, Servers: strings.Split(in.Servers, "\n")}
+		loader.Widgets = func(o string) (netload.WidgetInfo, bool) { return info, o == "app://"+in.Widget }
+	}
+	var area func(uint64) engine.StorageArea
+	var db func(uint64) *idb.Factory
+	if in.Widget != "" {
+		db = func(client uint64) *idb.Factory {
+			if in.Online {
+				return nil
+			}
+			a := widgetStorage{t, client}
+			data, ok := a.call(proto.StorageSnapshot, "", "")
+			if !ok {
+				return nil
+			}
+			return idb.NewReplica([]byte(data), func(name string, batch []byte) bool {
+				op := byte(proto.StorageCommit)
+				if batch == nil {
+					op = proto.StorageDeleteDB
+				}
+				_, ok := a.call(op, name, string(batch))
+				return ok
+			})
+		}
+		area = func(client uint64) engine.StorageArea { return widgetStorage{t, client} }
+	}
+	onConsole := func(string, string) {}
+	var scriptLimit time.Duration
+	var tracer engine.Tracer
+	if in.Bench { // bench.go: cmd/perfbench only
+		t.bench = newBenchEval()
+		onConsole = t.bench.console
+		scriptLimit = 15 * time.Minute // as perfbench's in-process driver
+		tracer = benchTracer{t.bench}
+	}
+	t.page = engine.NewPage(engine.Config{Tracer: tracer, Sandbox: engine.Sandbox{On: in.Sandbox, Allow: in.SandboxAllow}, ScriptTimeLimit: scriptLimit, NoSmoothScroll: in.Bench, RTCEnvironment: t.rtcEnvironment, RemoteHardwarePolicy: t.hardwarePolicy, RemoteBucket: t.storageBucket, LocalStorage: t.localStorage, SessionStorage: t.sessionStorage, Coordination: t.coordination, WidgetStorage: area, WidgetDatabase: db,
+		Width: in.W, Height: in.H, DPR: in.DPR, UserAgent: in.UserAgent,
+		Spell: remoteSpell{t}, Screen: t.screenInfo, OnExternalDrop: t.dropFiles,
+		PrefersDark: in.Display.PrefersDark, ForcedDark: in.Display.ForcedDark, MediaPrefs: mediaPrefs(in.Display), // display.go
+		DisplayScale:   in.Display.DisplayScale,
+		DocumentRules:  t.documentRules,
+		SiteJSTier:     t.siteTier,
+		OnReloadNotice: func(n engine.ReloadNotice) { t.mux.Notify(proto.KReloadNotice, proto.EncodePrivacy(n)) },
+		Loader:         loader, ScriptingEnabled: in.Scripting, MaxTouchPoints: in.MaxTouchPoints,
 		MobileViewport: in.MobileViewport, PhoneUI: in.PhoneUI,
 		Fonts: fonts, // files.go: nil but in the Android sandbox
 		OnPointerLock: func(on bool, origin string) {
 			t.mux.Notify(proto.KPointerLock, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
-		OnContextMenu:    t.contextMenu,    // menu.go
+		OnContextMenu:    t.contextMenu,              // menu.go
+		OnChooseFiles:    t.chooseFiles,              // filechooser.go
+		OnTextInputState: t.textInput,                // textinput.go
+		OnCaretRect:      t.caretRect,                // textinput.go
+		OnSelectSheet:    t.selectSheetFn(in.Sheets), // sheet.go
+		OnPickerSheet:    t.pickerSheetFn(in.Sheets),
+		BlobURLs:         t.blobFor, BlobDocument: t.blobDocument, LocalDocumentClient: t.localDocumentClient,
+		RemotePasswords: true, OnPasswordChoose: t.passwordChoose, OnRemotePasswordOffer: t.passwordOffer, OnRemotePasswordPresave: t.passwordPresave, OnPasswordState: t.passwordState, PasskeyProxy: t.credentialFor,
 		OnTouchSelection: t.touchSelection, // menu.go
+		OnPrint: func() {
+			t.mux.Notify(proto.KPrint, nil)
+		},
+		OnDocFavicon: t.favicon, // favicon.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
@@ -331,13 +524,28 @@ func (t *tab) start(in proto.Init) error {
 		OnFrameGone:  func(id uint64) { t.mux.Notify(proto.KFrameGone, proto.EncodeFrameGone(id)) },
 		OpaqueClient: t.opaqueClient,
 		SearchFetch:  t.searchFetch, // search.go
+		Proceed:      t.proceed,     // proceed.go
 		OnMediaSession: func(s engine.MediaSession) { // the OS media controls
+			if s.ArtworkImage != t.artwork { // artwork.go; before the session it goes with
+				t.artwork = s.ArtworkImage
+				t.mux.Notify(proto.KMediaArtwork, artworkPNG(s.ArtworkImage))
+			}
 			t.mux.Notify(proto.KMediaSession, proto.MediaSession{Title: s.Title, Artist: s.Artist, Album: s.Album, State: s.State,
 				Actions: s.Actions, Duration: s.Duration, Position: s.Position, Rate: s.Rate, HasPosition: s.HasPosition}.Fit().Encode())
 		},
-		OnTitle:   func(s string) { t.setState(func(st *proto.State) { st.Title = s }) },
-		OnURL:     func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
-		OnLoading: func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnReader: func(s engine.ReaderState) {
+			t.setState(func(st *proto.State) { st.ReaderAvailable, st.ReaderActive = s.Available, s.Active })
+		},
+		OnPDFZoom: func(z float64, on bool) { t.setState(func(st *proto.State) { st.PDFZoom, st.PDF = z, on }) },
+		OnTitle: func(s string) {
+			t.setState(func(st *proto.State) { st.Title, st.HistoryClient = s, 0 })
+		},
+		OnHistoryTitle: func(client uint64, title string) {
+			t.setState(func(st *proto.State) { st.Title, st.HistoryClient = title, client })
+		},
+		OnURL:            func(s string) { t.setState(func(st *proto.State) { st.URL = s }) },
+		OnLoading:        func(b bool) { t.setState(func(st *proto.State) { st.Loading = b }) },
+		OnSessionHistory: t.pushHistory,
 		OnHistory: func(back, fwd bool) {
 			t.setState(func(st *proto.State) { st.CanBack, st.CanForward = back, fwd })
 		},
@@ -351,7 +559,7 @@ func (t *tab) start(in proto.Init) error {
 		OnFind: func(r engine.FindResult) {
 			t.mux.Notify(proto.KFind, proto.EncodeFind(proto.FindResult{Query: r.Query, Active: int32(min(r.Active, 1<<20)), Total: int32(min(r.Total, 1<<20)), Final: r.Final, Capped: r.Capped}))
 		},
-		OnConsole: func(string, string) {},
+		OnConsole: onConsole,
 		Clipboard: clipboard{t}, // the browser's (clipboard.go)
 		// perm.go: the browser decides
 		OnPermissionRequest: t.permRequest,
@@ -361,6 +569,9 @@ func (t *tab) start(in proto.Init) error {
 		OnNewTab:            t.openTab,
 		Downloads:           download.NewManager(download.Config{Forward: t.download}),
 	})
+	if !in.Display.SmoothScroll {
+		t.page.SetSmoothScroll(false) // the profile's preference (no profile here)
+	}
 	return nil
 }
 
@@ -416,6 +627,7 @@ func (t *tab) publish() {
 			return
 		}
 		t.reportScale(p) // touch.go
+		t.reportFeatures(p)
 	}
 }
 
@@ -455,6 +667,9 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		q.Mode = m
 	}
 	q.TaintedOrigin = req.Header.Get("Origin") == "null"
+	// CSP upgrade-insecure-requests (the engine's UpgradeHTTP: a func,
+	// which cannot cross). HTTPS-Only for navigations is the browser's.
+	q.UpgradeInsecure = req.UpgradeHTTP != nil
 	if q.Client == 0 && req.Dest != netload.DestDocument {
 		// A document with no ID of its own (opaque: data:,
 		// about:blank) under a local top-level document: that
@@ -468,6 +683,8 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 	switch req.Dest {
 	case netload.DestDocument:
 		q.Mode = "navigate"
+		q.Reload = req.Cache == netload.CacheNoCache
+		q.FormSubmit = req.FormSubmit
 		n.t.mu.Lock()
 		if req.Initiator == nil {
 			// The browser's navigation: its token is for this exact URL
@@ -499,6 +716,13 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 		q.Mode, q.FrameParent = "navigate", q.Client
 		q.Replaces = broker.DocID(netload.ReplacesFrom(ctx))
 	}
+	if len(q.Body) > proto.InlineBody {
+		id, err := n.t.sendBody(ctx, q.Body) // upload.go
+		if err != nil {
+			return nil, nil, err
+		}
+		q.Body, q.Upload = nil, id
+	}
 	payload := proto.EncodeRequest(q)
 	if payload == nil {
 		return nil, nil, broker.ErrDenied
@@ -517,7 +741,7 @@ func (n *remote) FetchStream(ctx context.Context, req *netload.Request) (*netloa
 	if _, err := io.ReadFull(body, h[:]); err != nil {
 		body.Close()
 		cancel()
-		return nil, nil, err
+		return nil, nil, proto.DecodeNetError(err) // its kind picks the error page
 	}
 	hl := binary.LittleEndian.Uint32(h[:])
 	withPerms := hl&proto.HeadWithPerms != 0

@@ -128,6 +128,9 @@ type Profile struct {
 	// Test holds platform/helper's test-only flags (escape probes); nil
 	// in production.
 	Test *helper.TestOptions
+	// Exact launches exactly Require (Reduced even where the full
+	// sandbox looks available: the system refused it at start).
+	Exact bool
 	// TestReduced (tests only) uses the reduced sandbox even where the
 	// full one is available, to test it.
 	TestReduced bool
@@ -143,7 +146,22 @@ var (
 	ErrCapUnsupported = errors.New("sandbox: capability not supported on this system")
 	// ErrWeak: the sandbox available here is weaker than required.
 	ErrWeak = errors.New("sandbox: only a weaker sandbox is available")
+	// ErrConfine wraps a Launch failure where the system refused the
+	// sandbox itself (see Unavailable).
+	ErrConfine = helper.ErrConfine
+	// ErrUnavailable: no sandbox of any accepted level on this system.
+	ErrUnavailable = errors.New("sandbox: unavailable")
 )
+
+// Unavailable reports whether err (from Available or Launch) means this
+// system cannot give the sandbox at all, for every process asking the
+// same level: no backend, a weaker sandbox than required, or the system
+// refusing it at start (ErrConfine). Other Launch errors (a role's
+// start-up, a crash, a timeout) may not recur.
+func Unavailable(err error) bool {
+	return errors.Is(err, ErrUnsupported) || errors.Is(err, ErrWeak) ||
+		errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConfine)
+}
 
 // MsgConn carries whole messages between the browser and a sandboxed
 // process: SOCK_SEQPACKET on Linux, a stream with a 4-byte little-endian
@@ -235,6 +253,7 @@ func runChild(r Role, s *helper.Stage2) {
 		s.Fail(err)
 	}
 	defer conn.Close()
+	caps = childHardwareCaps(caps)
 	c := &Child{Caps: caps, Conn: conn, Shm: s.Shm, NoFiles: s.Flags.Mode == helper.ModeSeccompOnly, s: s}
 	if v, ok := os.LookupEnv(envFontDirs); ok && caps&ReadFonts != 0 {
 		c.FontDirs = childFontDirs(v)
@@ -312,7 +331,28 @@ func Available(caps Cap, require Level) (Strength, error) {
 		return Strength{}, ErrWeak
 	}
 	if _, why := helper.Available(true); why != "" {
-		return Strength{}, fmt.Errorf("sandbox: unavailable: %s", why)
+		return Strength{}, fmt.Errorf("%w: %s", ErrUnavailable, why)
+	}
+	return Strength{Level: Reduced}, nil
+}
+
+// AvailableExact is Available for exactly level: for Reduced, whether the
+// reduced sandbox can run even where the full one looks available.
+func AvailableExact(caps Cap, level Level) (Strength, error) {
+	if level != Reduced {
+		return Available(caps, level)
+	}
+	if caps&^allCaps != 0 {
+		return Strength{}, fmt.Errorf("sandbox: unknown capabilities %#x", uint8(caps&^allCaps))
+	}
+	if err := supported(caps); err != nil {
+		return Strength{}, err
+	}
+	if reducedMode < 0 {
+		return Strength{}, ErrUnsupported
+	}
+	if _, why := helper.ReducedAvailable(); why != "" {
+		return Strength{}, fmt.Errorf("%w: %s", ErrUnavailable, why)
 	}
 	return Strength{Level: Reduced}, nil
 }
@@ -320,7 +360,13 @@ func Available(caps Cap, require Level) (Strength, error) {
 // Launch starts role in a sandbox granting p.Caps and waits for its Ready
 // message. payload, if not nil, receives the role's ready payload.
 func Launch(role string, p Profile, payload any) (*Process, error) {
-	st, err := Available(p.Caps, p.Require)
+	var st Strength
+	var err error
+	if p.Exact {
+		st, err = AvailableExact(p.Caps, p.Require)
+	} else {
+		st, err = Available(p.Caps, p.Require)
+	}
 	if err != nil {
 		return nil, err
 	}

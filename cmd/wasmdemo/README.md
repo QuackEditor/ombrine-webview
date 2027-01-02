@@ -17,6 +17,45 @@ The profile is in memory (nothing is saved). Developer tools here:
   `platform/web.Proxy`). HTTP, HTTP/2 and TLS all run inside the module,
   end to end: for https the relay only sees ciphertext.
 
+## Chromium extension
+
+Build with `scripts/release.sh chromium` from a release checkout. The ZIP
+contains an unpacked Manifest V3 extension for Chrome and Chromium.
+
+1. Extract `ombrine-V-chromium.zip` to a directory you can keep.
+2. Open `chrome://extensions`, enable **Developer mode**, click
+   **Load unpacked** and select the directory containing `manifest.json`.
+3. Click **Ombrine** in the extensions menu. Enter an HTTPS URL and
+   choose **Open**, or explore the offline demo without granting access.
+
+The launcher asks for the entered host and, where applicable, its
+`www` address. Chrome can retain those grants across tabs and sessions.
+Review or revoke them under **Extensions → Ombrine → Details → Site access**.
+The extension reads permitted sites through the host browser without a
+relay or login cookies. It runs in its own tab and injects no content
+scripts into other tabs.
+
+For the initial address the launcher tries a HEAD request to resolve
+redirects before starting Ombrine. Later redirects remain blocked.
+Open the extension again to grant another site access. Resources on
+other hosts, such as images or fonts, may still be blocked by CORS.
+
+## Standalone page
+
+The standard release ships the Chromium extension. For an offline demo,
+run `scripts/release.sh wasm` separately from a release checkout. Open
+`ombrine-V-wasm.html` from disk in a browser with WebAssembly and gzip
+`DecompressionStream` support. The file embeds the Go runtime, compressed
+module and demo pages. No server or relay is needed.
+
+The built-in pages work offline. For external HTTP(S) pages and their
+resources, the host browser handles TLS and Fetch. Each response must
+allow cross-origin reads from the file (for example with
+`Access-Control-Allow-Origin: *`). Requests omit cookies and authorization.
+Redirects fail because Fetch hides the redirect target from Ombrine.
+Use the final URL directly. The server packages below remain available
+for sites requiring a relay.
+
 ## Build
 
 ```sh

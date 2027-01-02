@@ -260,7 +260,7 @@ func (ds *docState) linkDownload(n *dom.Node, href, name string, force bool) boo
 		// read the body now: the page may revoke the blob URL right after
 		// the click
 		ctx, cancel := context.WithTimeout(ds.ctx, 10*time.Second)
-		resp, err := ds.p.loader.Fetch(ctx, netload.Request{URL: u, Dest: netload.DestEmpty, Initiator: ds.url,
+		resp, err := ds.p.loader.Fetch(netload.WithClient(ctx, ds.client), netload.Request{URL: u, Dest: netload.DestEmpty, Initiator: ds.url,
 			TopLevel: top.url, CrossSiteAncestor: ds.crossSiteAncestor()}) // the blob's storage partition
 		cancel()
 		if err != nil || resp == nil {

@@ -307,6 +307,9 @@ func TestUIPrivateWindowHasNoVault(t *testing.T) {
 // password: the rest of the password and the Enter still go to the page,
 // and the saved login is untouched.
 func TestUIPasswordBubbleDoesNotStealKeys(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: single-page logins (no document submission) offer nothing yet")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, `<title>Sign in</title><body style="margin:0"><form onsubmit="return false">

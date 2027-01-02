@@ -14,9 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"browser/contentblock"
 	"browser/internal/coi"
 	"browser/internal/origin"
+	"browser/internal/widgetid"
 	"browser/netload"
+	"browser/profile"
 )
 
 const MaxDocs = 4096
@@ -29,20 +32,34 @@ var ErrSuperseded = errors.New("broker: navigation superseded")
 
 type DocID uint64
 type Doc struct {
-	ID      DocID
-	URL     *url.URL
-	Origin  string
-	Top     DocID
-	Parent  DocID
-	Sandbox bool
+	ViewSource bool
+	// AddressSpace is the committed response space, immutable across DNS changes.
+	AddressSpace  netload.AddressSpace
+	BlobAuthority DocID  // auxiliary blob lifetime record; authority is its browser parent
+	BlobPartition string // browser-only opener snapshot
+
+	// PermissionsPolicy is retained from the browser-fetched response.
+	PermissionsPolicy []string
+	JSTier            profile.JSTier
+	BlockPage         *contentblock.Page
+	ID                DocID
+	URL               *url.URL
+	Origin            string
+	Top               DocID
+	Parent            DocID
+	Sandbox           bool // the sandbox forces an opaque origin
+	sandboxPolicy     PopupSandbox
+	DownloadsBlocked  bool
+	ModalsBlocked     bool
 	// Embedder is the document's Cross-Origin-Embedder-Policy (secure
 	// contexts only), for the CORP check of its no-cors requests.
 	Embedder coi.EmbedderPolicyValue
 }
 type Docs struct {
-	mu      sync.Mutex
-	docs    map[DocID]Doc
-	changed chan struct{} // closed (and replaced) when a document is removed
+	blobDocs int
+	mu       sync.Mutex
+	docs     map[DocID]Doc
+	changed  chan struct{} // closed (and replaced) when a document is removed
 }
 
 // removedSignal returns a channel closed at the next removal (Watch).
@@ -100,6 +117,9 @@ func (d *Docs) Find(match func(Doc) bool) (Doc, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, v := range d.docs {
+		if v.BlobAuthority != 0 {
+			continue
+		}
 		if match(v) {
 			v.URL = copyURL(v.URL) // as Get: the record stays the broker's
 			return v, true
@@ -111,7 +131,7 @@ func (d *Docs) Find(match func(Doc) bool) (Doc, bool) {
 func (d *Docs) Len() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return len(d.docs)
+	return len(d.docs) - d.blobDocs
 }
 
 func (d *Docs) Remove(id DocID) {
@@ -124,6 +144,9 @@ func (d *Docs) Remove(id DocID) {
 			if removed[k] || removed[v.Parent] {
 				removed[k] = true
 				delete(d.docs, k)
+				if v.BlobAuthority != 0 {
+					d.blobDocs--
+				}
 				changed = true
 				d.signalRemoved()
 			}
@@ -143,8 +166,14 @@ func (d *Docs) makeOpaque(id DocID, sandbox bool) error {
 	if !ok {
 		return ErrDenied
 	}
+	d.signalRemoved()
 	v.Origin = ""
+	if sandbox && !v.Sandbox {
+		v.sandboxPolicy = PopupSandbox{On: true}
+	}
 	v.Sandbox = v.Sandbox || sandbox
+	v.DownloadsBlocked = v.DownloadsBlocked || sandbox
+	v.ModalsBlocked = v.ModalsBlocked || sandbox
 	d.docs[id] = v
 	if !v.Sandbox {
 		return nil
@@ -155,6 +184,9 @@ func (d *Docs) makeOpaque(id DocID, sandbox bool) error {
 		for k, c := range d.docs {
 			if !done[k] && done[c.Parent] {
 				c.Origin, c.Sandbox = "", true
+				c.sandboxPolicy = c.sandboxPolicy.restrict(v.sandboxPolicy)
+				c.DownloadsBlocked = true
+				c.ModalsBlocked = true
 				d.docs[k] = c
 				done[k] = true
 				changed = true
@@ -176,6 +208,7 @@ func (d *Docs) replaceAll(v Doc) (DocID, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	clear(d.docs)
+	d.blobDocs = 0
 	d.signalRemoved()
 	return d.addLocked(v) // never an empty table in between
 }
@@ -196,7 +229,12 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 			return 0, ErrDenied
 		}
 		v.Top = p.Top
+		v.JSTier = p.JSTier
+		v.BlockPage = p.BlockPage
 		v.Sandbox = v.Sandbox || p.Sandbox
+		v.sandboxPolicy = v.sandboxPolicy.restrict(p.sandboxPolicy)
+		v.DownloadsBlocked = v.DownloadsBlocked || p.DownloadsBlocked
+		v.ModalsBlocked = v.ModalsBlocked || p.ModalsBlocked
 	}
 	v.ID = DocID(ids.Add(1))
 	if v.ID == 0 {
@@ -210,10 +248,17 @@ func (d *Docs) addLocked(v Doc) (DocID, error) {
 	}
 	v.URL = copyURL(v.URL)
 	d.docs[v.ID] = v
+	if v.BlobAuthority != 0 {
+		d.blobDocs++
+	}
 	return v.ID, nil
 }
 
 type NetRequest struct {
+	// wsTarget: set by WebSocketRequest only (a tab cannot), the ws(s)
+	// URL whose handshake URL is the request's; an app's server policy
+	// applies to it rather than to the http(s) URL.
+	wsTarget    *url.URL
 	Client      DocID
 	URL         string
 	Method      string
@@ -233,17 +278,43 @@ type NetRequest struct {
 	// now: revoked (with its frames) when the new one commits. Only a
 	// child of FrameParent is.
 	Replaces DocID
+	// UpgradeInsecure: the document asks for http URLs to be fetched
+	// over https (CSP upgrade-insecure-requests). It can only make the
+	// request more secure.
+	UpgradeInsecure bool
+	// Reload affects cache and history for a document's reload of its own URL.
+	Reload     bool
+	FormSubmit bool // tab hint for matching GET submissions, grants no authority
+	// Upload names a body the tab sent ahead in pieces (too large for one
+	// message: tabproc/host upload.go), which the host puts in Body.
+	Upload uint64
 }
 type Net struct {
-	Docs   *Docs
-	Loader *netload.Loader
-	mu     sync.Mutex
-	tokens map[uint64]navGrant
+	BlobFetch  func(netload.Request, *Doc) (*netload.Response, error)
+	SiteJSTier func(*url.URL) profile.JSTier
+	// RetainDownloads hands attachment bodies to the trusted browser caller.
+	// They must never be serialized to a tab. Default false for other callers.
+	RetainDownloads bool
+
+	wsOpen int // browser-owned WebSockets, including handshakes
+	// An app process is dedicated to one installation for its lifetime.
+	// nil is an ordinary web process and cannot receive app files.
+	app         *url.URL
+	invalidated <-chan struct{}
+	Docs        *Docs
+	Loader      *netload.Loader
+	mu          sync.Mutex
+	tokens      map[uint64]navGrant
 	// The top-level URLs this tab committed (without fragments, newest
 	// last), and until when the user's last back, forward or reload
 	// lets one of them be fetched as the browser's navigation.
-	visited   []string
-	histUntil time.Time
+	visited []string
+	// histOrigins: origins of the top-level documents the tab committed
+	// with their own (not opaque) origin, newest last, at most
+	// maxVisited: a session history entry the tab reports may name any
+	// URL of these (VisitedOrigin).
+	histOrigins []string
+	histUntil   time.Time
 	// sourceView: the URLs (requested, final) of the top-level source
 	// view on screen, whose reload stays a source view.
 	sourceView []string
@@ -253,10 +324,35 @@ type Net struct {
 	// moves.
 	navGen     uint64
 	navChanged chan struct{}
+	// Popup, when On, is the sandbox a sandboxed popup's tab inherited
+	// from its opener (set once by the host before the first
+	// navigation): every top-level document of the tab is opaque unless
+	// SameOrigin, and may not download or open modal dialogs unless
+	// allowed, whatever the tab claims.
+	Popup PopupSandbox
+	// OnHistoryCommit binds a top-level network document to its history
+	// URL. addVisit is false for reloads and history loads. Called in
+	// commit order under the navigation lock; the callback must not reenter Net.
+	OnHistoryCommit func(id DocID, requested, final *url.URL, addVisit bool)
 	// OnCommit, if set, is called after each new top-level document is
 	// recorded (outside the broker's locks): the browser's UI follows the
 	// committed document even if the tab reports nothing.
 	OnCommit func()
+	// AcceptNavigation checks the final URL and browser-owned opaque status
+	// before committing. Source views retain their view-source: wrapper.
+	AcceptNavigation func(*url.URL, *Doc, bool) bool
+	// AcceptFrame checks a frame's browser-fetched final URL against the
+	// process policy: a frame runs in its parent's process, so a site
+	// without the process's GPU or hardware video permission is refused
+	// there (no process of its own for a frame yet).
+	AcceptFrame func(*url.URL) bool
+	// UpgradeHTTP, if set, is HTTPS-Only mode for the tab's top-level
+	// navigations (netload.Request.UpgradeHTTP: the browser's profile
+	// decides, never the tab).
+	UpgradeHTTP func(*url.URL) bool
+	// failure is the last top-level navigation that failed with an error
+	// the engine shows an interstitial for (TakeFailure).
+	failure Failure
 	// Auth, if set, asks the user for HTTP authentication credentials
 	// for the tab's requests (auth.go: only while the request's document
 	// and navigation are current).
@@ -268,6 +364,61 @@ func NewNet(d *Docs, l *netload.Loader) *Net {
 		d = NewDocs()
 	}
 	return &Net{Docs: d, Loader: l, tokens: make(map[uint64]navGrant)}
+}
+
+// NewWidgetNet binds a fresh broker to an installed app. There is no
+// operation to convert an existing web process to an app, or vice versa.
+func NewWidgetNet(l *netload.Loader, id widgetid.ID) (*Net, netload.WidgetInfo, error) {
+	if !id.Valid() || l == nil || l.Widgets == nil {
+		return nil, netload.WidgetInfo{}, ErrDenied
+	}
+	info, ok := l.Widgets(id.Origin())
+	if !ok {
+		return nil, netload.WidgetInfo{}, ErrDenied
+	}
+	n := NewNet(nil, l)
+	n.app = &url.URL{Scheme: widgetid.Scheme, Host: string(id), Path: "/"}
+	n.invalidated = info.Invalidated
+	return n, info, nil
+}
+
+func (n *Net) allows(u *url.URL, dest netload.Destination) bool {
+	if n.app == nil {
+		if u != nil && u.Scheme == "blob" && n.BlobFetch != nil {
+			return true
+		}
+		return validURL(u)
+	}
+	select {
+	case <-n.invalidated:
+		return false
+	default:
+	}
+	if u == nil || n.Loader.CheckWidget(n.app, u, dest) != nil {
+		return false
+	}
+	if u.Scheme == "blob" && n.BlobFetch != nil {
+		return true
+	}
+	if u.Scheme == widgetid.Scheme {
+		parsed, err := netload.ParseURL(u.String())
+		return err == nil && parsed.String() == u.String() && u.Host == n.app.Host
+	}
+	return validURL(u)
+}
+
+// allowsWebSocket is allows for a WebSocket handshake to target (u its
+// http(s) form): an app's policy for WebSockets applies to the target.
+func (n *Net) allowsWebSocket(u, target *url.URL) bool {
+	if n.app == nil {
+		return validURL(u)
+	}
+	select {
+	case <-n.invalidated:
+		return false
+	default:
+	}
+	return n.Loader.CheckWidgetWebSocket(n.app, target) == nil && validURL(u)
 }
 
 // FormContentType reports whether ct is a Content-Type an HTML form
@@ -299,32 +450,6 @@ func committingStatus(resp *netload.Response) bool {
 	return !(resp.Status >= 300 && resp.Status < 400 || resp.Status == 204 || resp.Status == 205)
 }
 
-// cspSandboxed reports whether a response's CSP sandboxes its document
-// without allow-same-origin (an opaque origin): each header value may
-// hold several policies, comma-separated (CSP3; header lines combine
-// with commas too), and the first sandbox directive of each counts.
-func cspSandboxed(h http.Header) bool {
-	for _, value := range h.Values("Content-Security-Policy") {
-		for _, policy := range strings.Split(value, ",") {
-			for _, directive := range strings.Split(policy, ";") {
-				fields := strings.Fields(strings.ToLower(directive))
-				if len(fields) == 0 || fields[0] != "sandbox" {
-					continue
-				}
-				allowed := false
-				for _, f := range fields[1:] {
-					allowed = allowed || f == "allow-same-origin"
-				}
-				if !allowed {
-					return true
-				}
-				break // the policy's first sandbox directive
-			}
-		}
-	}
-	return false
-}
-
 // maxDocURL bounds the URL a document record keeps (as request URLs).
 const maxDocURL = 16384
 
@@ -341,9 +466,15 @@ type navGrant struct {
 	refPolicy string
 	gen       uint64 // the navigation generation it was issued in
 	opaque    bool   // the document is shown opaque (view-source)
+	history   bool   // the user's history step or reload (no new visit)
 }
 
 func (n *Net) IssueNavToken(u *url.URL) uint64 { return n.issue(u, navGrant{}) }
+
+// IssueRestoreToken loads a browser-restored entry without adding a visit.
+func (n *Net) IssueRestoreToken(u *url.URL) uint64 {
+	return n.issue(u, navGrant{history: true})
+}
 
 // IssueViewSourceToken is IssueNavToken for view-source: of u: the
 // document is recorded opaque (it shows u's source, runs nothing of it).
@@ -385,8 +516,15 @@ func (n *Net) CommitLocalAt(gen uint64) (DocID, error) {
 }
 
 func (n *Net) commitLocal(gen uint64) (DocID, error) {
+	if n.app != nil {
+		return 0, ErrDenied
+	}
 	n.mu.Lock()
 	if gen != 0 && gen != n.navGen {
+		n.mu.Unlock()
+		return 0, ErrDenied
+	}
+	if n.AcceptNavigation != nil && !n.AcceptNavigation(&url.URL{Scheme: "about", Opaque: "blank"}, nil, true) {
 		n.mu.Unlock()
 		return 0, ErrDenied
 	}
@@ -395,7 +533,9 @@ func (n *Net) commitLocal(gen uint64) (DocID, error) {
 	n.histUntil, n.sourceView = time.Time{}, nil // a history grant ends here too
 	// Opaque by its Origin, not by Sandbox: the frames it hosts keep
 	// their own origins and credentials (a sandbox would pass down).
-	id, err := n.Docs.replaceAll(Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}})
+	local := Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}}
+	local.applySandbox(n.Popup)
+	id, err := n.Docs.replaceAll(local)
 	n.mu.Unlock()
 	if err == nil && n.OnCommit != nil {
 		n.OnCommit() // the UI follows, as for any commit
@@ -430,6 +570,53 @@ func (n *Net) visit(u *url.URL) {
 	}
 }
 
+// VisitedOrigin reports whether the tab may name u in the session
+// history it reports: a URL it committed or the browser restored in it
+// (exactly), or any URL of an origin it committed a top-level document of
+// with that origin (a page's pushState stays on its own origin, whose
+// authority the tab had). Restoring the list later loads its entries as
+// the browser's navigations, so an opaque document (CSP sandbox,
+// view-source, a book) or a restored entry vouches for its own URL only.
+func (n *Net) VisitedOrigin(u *url.URL) bool {
+	if u == nil || u.Host == "" {
+		return false
+	}
+	o := origin.FromURL(u)
+	if o.IsOpaque() {
+		return false
+	}
+	s, os := withoutFragment(u), o.String()
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Contains(n.visited, s) || slices.Contains(n.histOrigins, os)
+}
+
+// visitOrigin records the origin of a top-level document committed with
+// its own origin; n.mu is held.
+func (n *Net) visitOrigin(u *url.URL) {
+	o := origin.FromURL(u)
+	if o.IsOpaque() {
+		return
+	}
+	s := o.String()
+	n.histOrigins = slices.DeleteFunc(n.histOrigins, func(v string) bool { return v == s })
+	n.histOrigins = append(n.histOrigins, s)
+	if len(n.histOrigins) > maxVisited {
+		n.histOrigins = slices.Delete(n.histOrigins, 0, len(n.histOrigins)-maxVisited)
+	}
+}
+
+// Restored records the URLs of a session history the browser restores in
+// the tab (its own list, from the saved session), as committed ones: the
+// user's back and forward to them are history steps, as in one process.
+func (n *Net) Restored(us []*url.URL) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, u := range us {
+		n.visit(u)
+	}
+}
+
 // historyStep reports (and uses up) the user's grant for a history step
 // to u.
 func (n *Net) historyStep(u *url.URL) bool {
@@ -461,7 +648,7 @@ func (n *Net) IssueNavTokenFrom(u *url.URL, from Doc, refPolicy string) uint64 {
 }
 
 func (n *Net) issue(u *url.URL, g navGrant) uint64 {
-	if !validURL(u) || len(u.String()) > 16384 {
+	if !n.allows(u, netload.DestDocument) || n.app != nil && (g.from != nil || g.opaque) || len(u.String()) > 16384 {
 		return 0
 	}
 	n.mu.Lock()
@@ -529,7 +716,7 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 		return deny()
 	}
 	u, err := url.Parse(r.URL)
-	if err != nil || !validURL(u) {
+	if err != nil || r.wsTarget == nil && !n.allows(u, r.Dest) || r.wsTarget != nil && !n.allowsWebSocket(u, r.wsTarget) {
 		return deny()
 	}
 	q.URL = u
@@ -561,6 +748,14 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 	}
 	q.Dest = r.Dest
 	q.Redirect = r.Redirect
+	if r.Dest == netload.DestDocument {
+		q.UpgradeHTTP = n.UpgradeHTTP
+	}
+	if r.UpgradeInsecure {
+		// the page's upgrade-insecure-requests: every http URL, also
+		// one the user allowed over http (it only adds upgrades)
+		q.UpgradeHTTP = func(*url.URL) bool { return true }
+	}
 	docNav := r.Dest == netload.DestDocument || r.Dest == netload.DestIframe
 	if docNav != (r.Mode == "navigate") {
 		return deny()
@@ -580,8 +775,22 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 			q.Initiator = &url.URL{Scheme: "about", Opaque: "blank"}
 			q.NoReferrer = true
 		}
+		// History API changes may alter the path without a network
+		// commit. The tab's reload bit is its own word: it sets the cache
+		// mode, but only a reload of the document's own URL skips a new
+		// visit (that URL is already the history entry). One to another
+		// URL of the origin is a navigation the tab could be hiding from
+		// the user's history, so it is recorded like any other.
+		if r.Reload && d.Parent == 0 && d.URL != nil &&
+			(withoutFragment(u) == withoutFragment(d.URL) || d.Origin != "" && origin.FromURL(u).Serialize() == d.Origin) {
+			q.Cache = netload.CacheNoCache
+			if withoutFragment(u) == withoutFragment(d.URL) {
+				grant.history = true
+			}
+		}
 		if (r.Method == "" || strings.EqualFold(r.Method, "GET")) && len(r.Body) == 0 && n.historyStep(u) {
 			q.Initiator, q.Referrer, q.NoReferrer = nil, nil, true // the user's history step
+			grant.history = true
 		}
 	} else if r.Dest == netload.DestDocument {
 		if r.Client != 0 || r.FrameParent != 0 {
@@ -711,6 +920,13 @@ func (n *Net) buildGrant(r NetRequest, grant *navGrant) (netload.Request, error)
 			}
 		}
 	}
+	if n.app != nil {
+		// Keep the process identity on every hop, even for opaque documents.
+		q.TopLevel = copyURL(n.app)
+		q.Credentials = netload.CredentialsOmit
+		q.Referrer = nil
+		q.NoReferrer = true
+	}
 	return q, nil
 }
 func (n *Net) Do(ctx context.Context, r NetRequest) (*netload.Response, *netload.Stream, error) {
@@ -726,10 +942,33 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 	if n.Loader == nil || n.Loader.Remote != nil {
 		return nil, nil, ErrDenied
 	}
+	var blobResp *netload.Response
+	if q.URL.Scheme == "blob" {
+		if n.BlobFetch == nil {
+			return nil, nil, ErrDenied
+		}
+		var src *Doc
+		if r.NavToken != 0 {
+			src = grant.from
+		} else if d, ok := n.Docs.Get(r.Client); ok {
+			src = &d
+		} else {
+			return nil, nil, ErrDenied
+		}
+		var err error
+		blobResp, err = n.BlobFetch(q, src)
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.Dest != netload.DestDocument && r.Dest != netload.DestIframe {
+			return blobResp, nil, nil
+		}
+	}
 	if r.Dest != netload.DestDocument && r.Dest != netload.DestIframe {
 		return n.doSubresource(n.withAuth(ctx, r, 0), r, q) // auth.go
 	}
 	var gen uint64
+	var from *Doc // a navigation's authority, for its failure record (nil: the browser's)
 	if r.Dest == netload.DestDocument {
 		n.mu.Lock()
 		// A page navigation carries its document's authority, checked
@@ -737,9 +976,13 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		// since. Checked again under the lock commits take, so a
 		// revoked document can never get a generation.
 		if r.NavToken == 0 {
-			if _, ok := n.Docs.Get(r.Client); !ok {
+			d, ok := n.Docs.Get(r.Client)
+			if !ok {
 				n.mu.Unlock()
 				return nil, nil, ErrDenied
+			}
+			if q.Initiator != nil { // else the user's history step (Build)
+				from = &d
 			}
 		} else if grant.gen != n.navGen {
 			// The browser issued a newer token since this one.
@@ -763,8 +1006,36 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			return nil
 		}
 	}
+	var pg *contentblock.Page
+	if r.Dest == netload.DestDocument {
+		if svc, ok := n.Loader.Blocker.(*contentblock.Service); ok {
+			pg = svc.NewPage(q.URL, nil)
+		}
+	} else if d, ok := n.Docs.Get(r.Client); ok {
+		pg = d.BlockPage
+	}
+	if pg != nil {
+		ctx = contentblock.WithPage(ctx, pg)
+	}
 	ctx = n.withAuth(ctx, r, gen) // auth.go
-	resp, s, err := n.Loader.FetchStream(ctx, q)
+	var resp *netload.Response
+	var s *netload.Stream
+	var err error
+	if blobResp != nil {
+		resp = blobResp
+	} else {
+		resp, s, err = n.Loader.FetchStream(ctx, q)
+	}
+	if err != nil && r.Dest == netload.DestDocument {
+		// The authority it went with, taken before the fetch (a revoked
+		// document never becomes the browser's own).
+		if r.NavToken != 0 && grant.from != nil {
+			d := *grant.from
+			from = &d
+		}
+		browser := r.NavToken != 0 && grant.from == nil && !grant.opaque || r.NavToken == 0 && from == nil
+		n.noteFailure(gen, q.URL, from, browser, err)
+	}
 	if err != nil || resp == nil {
 		return resp, s, err
 	}
@@ -778,6 +1049,15 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			}
 			return nil, nil, ErrDenied
 		}
+		// A page's navigation cannot fetch a script its JavaScript tier
+		// refuses by claiming a frame or document (doSubresource's gate);
+		// the user's own navigations still show one as text.
+		if !(r.NavToken != 0 && grant.from == nil) && n.navScriptRefused(r, resp) {
+			if s != nil {
+				s.Close()
+			}
+			return nil, nil, netload.ErrBlockedByClient
+		}
 		// A source view: the browser's view-source: navigation, or the
 		// reload of the source view on screen (the engine keeps showing
 		// source). Recorded opaque, and never a download.
@@ -788,6 +1068,9 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			n.mu.Unlock()
 		}
 		if !viewSource && !committing(resp, r.Dest == netload.DestDocument) || viewSource && !committingStatus(resp) {
+			if n.RetainDownloads && isDownload(resp, r.Dest == netload.DestDocument) {
+				return resp, s, nil
+			}
 			// No document, so no record (a record would give the tab
 			// that origin's authority); an attachment's bytes stay here.
 			if s != nil {
@@ -806,7 +1089,19 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 			return nil, nil, ErrBlocked
 		}
 		org := origin.FromURL(resp.URL)
-		v := Doc{URL: resp.URL, Parent: r.FrameParent}
+		v := Doc{URL: resp.URL, Parent: r.FrameParent, JSTier: n.Tier(resp.URL), AddressSpace: resp.AddressSpace}
+		pp := resp.Header.Values("Permissions-Policy")
+		ppSize := 0
+		for _, line := range pp {
+			ppSize += len(line) + 2
+		}
+		if ppSize <= 32<<10 {
+			v.PermissionsPolicy = append([]string(nil), pp...)
+		} else {
+			// over the parser's bound: kept oversized so the engine's
+			// parser ignores it, as it does in the browser process
+			v.PermissionsPolicy = []string{strings.Repeat(" ", (32<<10)+1)}
+		}
 		if !org.IsOpaque() {
 			v.Origin = org.Serialize()
 		}
@@ -815,35 +1110,68 @@ func (n *Net) do(ctx context.Context, r NetRequest, q netload.Request, grant nav
 		}
 		// Opaque: a CSP sandbox, a view-source page, or a top-level book
 		// (the engine's archive sandbox).
-		v.Sandbox = cspSandboxed(resp.Header) || viewSource ||
-			r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
+		policy := cspSandboxPolicy(resp.Header)
+		if r.Dest == netload.DestDocument {
+			policy = policy.restrict(n.Popup)
+		}
+		v.Sandbox = viewSource || r.Dest == netload.DestDocument && bookFile(resp, strings.ToLower(strings.TrimSpace(resp.ContentType)))
+		v.applySandbox(policy)
+		v.ViewSource = viewSource
+		policyURL := resp.URL
+		if viewSource {
+			policyURL = &url.URL{Scheme: "view-source", Opaque: resp.URL.String()}
+		}
 		var id DocID
 		var e error
 		if r.Dest == netload.DestDocument {
 			// Under n.mu: a newer navigation cannot start between the
 			// check and the replacement.
 			n.mu.Lock()
+			client, live := n.Docs.Get(r.Client)
+			policyFrom := grant.from
+			if r.NavToken == 0 {
+				policyFrom = &client
+			}
 			if gen != n.navGen {
 				e = ErrSuperseded
-			} else if _, ok := n.Docs.Get(r.Client); r.NavToken == 0 && !ok {
+			} else if r.NavToken == 0 && !live {
 				// Started by a document revoked since (a frame its
 				// parent navigated): it commits nothing. Frame
 				// revocation takes n.mu too, so this cannot change
 				// before the replacement.
 				e = ErrDenied
+			} else if n.AcceptNavigation != nil && !n.AcceptNavigation(policyURL, policyFrom, v.Sandbox) {
+				e = ErrDenied
 			} else {
+				if old, ok := n.Docs.Top(); ok && old.BlockPage != nil {
+					old.BlockPage.Close()
+				}
+				v.BlockPage = pg
 				id, e = n.Docs.replaceAll(v)
 				clear(n.tokens) // a new page: no earlier navigation is pending
-				n.visit(resp.URL)
+				// A source view records nothing: its plain URL would
+				// load as a document of the page's origin (Back, a
+				// restored entry), an authority the view never had.
+				if !viewSource {
+					n.visit(resp.URL)
+				}
+				if v.Origin != "" && !v.Sandbox && !viewSource {
+					n.visitOrigin(resp.URL)
+				}
 				n.sourceView = nil
 				if viewSource {
 					n.sourceView = []string{withoutFragment(q.URL), withoutFragment(resp.URL)}
+				}
+				if e == nil && !viewSource && n.OnHistoryCommit != nil {
+					n.OnHistoryCommit(id, copyURL(q.URL), copyURL(resp.URL), !grant.history)
 				}
 			}
 			n.mu.Unlock()
 			if e == nil && n.OnCommit != nil {
 				n.OnCommit()
 			}
+		} else if n.AcceptFrame != nil && !n.AcceptFrame(resp.URL) {
+			e = ErrDenied
 		} else {
 			// A frame of a revoked document has no parent any more.
 			id, e = n.Docs.add(v)
@@ -890,7 +1218,9 @@ func (n *Net) OpaqueClient(parent, id DocID, sandbox bool, claimed string) (DocI
 			u = c
 		}
 	}
-	return n.Docs.add(Doc{URL: u, Parent: parent, Sandbox: sandbox})
+	doc := Doc{URL: u, Parent: parent}
+	doc.applySandbox(PopupSandbox{On: sandbox})
+	return n.Docs.add(doc)
 }
 
 // docSpace is the address space of an opaque document's requests: that
@@ -930,4 +1260,51 @@ func (n *Net) RevokeFrame(id DocID) {
 	if d, ok := n.Docs.Get(id); ok && d.Parent != 0 {
 		n.Docs.Remove(id)
 	}
+}
+
+// BlobDocument gives an engine document a distinct lifetime even when an
+// inherited blank document keeps its creator's network client. It grants no
+// authority beyond the parent already held by this tab.
+func (n *Net) BlobDocument(parent DocID) (DocID, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	p, ok := n.Docs.Get(parent)
+	if !ok || p.BlobAuthority != 0 {
+		return 0, ErrDenied
+	}
+	return n.Docs.add(Doc{URL: &url.URL{Scheme: "about", Opaque: "blank"}, Parent: parent, Origin: p.Origin, BlobAuthority: parent})
+}
+
+// RecordCount includes auxiliary lifetime records for resource admission.
+func (d *Docs) RecordCount() int { d.mu.Lock(); defer d.mu.Unlock(); return len(d.docs) }
+
+// DocumentAddressSpace uses only committed browser records.
+func (n *Net) DocumentAddressSpace(d Doc) netload.AddressSpace {
+	for i := 0; i < 64; i++ {
+		if d.AddressSpace != netload.AddressUnknown {
+			return d.AddressSpace
+		}
+		// Unknown network responses (notably proxy responses) carry no
+		// authority to inherit a more private creator's address space.
+		if d.URL == nil {
+			break
+		}
+		switch strings.ToLower(d.URL.Scheme) {
+		case "about", "blob", "data":
+			// Only local records inherit their creator's space.
+		case "file":
+			return netload.AddressLoopback
+		default:
+			return netload.AddressPublic
+		}
+		if d.Parent == 0 {
+			break
+		}
+		var ok bool
+		d, ok = n.Docs.Get(d.Parent)
+		if !ok {
+			break
+		}
+	}
+	return netload.AddressPublic
 }

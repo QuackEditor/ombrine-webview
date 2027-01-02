@@ -5,6 +5,7 @@ import (
 
 	"browser/css"
 	"browser/dom"
+	"browser/gfx"
 	"browser/internal/geom"
 	"browser/layout/fc"
 )
@@ -240,6 +241,21 @@ func (p *painter) customBar(b *Box, sp *sbParts, bar geom.Rect, vertical bool, c
 	defer p.c.Restore()
 	p.c.ClipRect(bar)
 	p.paintPart(b, sp.bar, bar)
+	track := customTrack(sp, bar, vertical)
+	if ts := sp.track; ts != nil {
+		if track.Empty() {
+			return
+		}
+		p.paintPart(b, ts, track)
+	}
+	if r, ok := customThumb(sp, track, vertical, client, total, pos); ok {
+		p.paintPart(b, sp.thumb, r)
+	}
+}
+
+// customTrack returns the track rectangle of a custom scrollbar in bar
+// (the track style's margins along the bar taken off).
+func customTrack(sp *sbParts, bar geom.Rect, vertical bool) geom.Rect {
 	track := bar
 	if ts := sp.track; ts != nil {
 		if vertical {
@@ -249,14 +265,16 @@ func (p *painter) customBar(b *Box, sp *sbParts, bar geom.Rect, vertical bool, c
 			track.Min.X += math.Max(0, fc.LengthOr(ts.MarginLeft, bar.W(), 0))
 			track.Max.X -= math.Max(0, fc.LengthOr(ts.MarginRight, bar.W(), 0))
 		}
-		if track.Empty() {
-			return
-		}
-		p.paintPart(b, ts, track)
 	}
+	return track
+}
+
+// customThumb returns the thumb rectangle of a custom scrollbar with
+// track track at scroll position pos (ok false: no thumb).
+func customThumb(sp *sbParts, track geom.Rect, vertical bool, client, total, pos float64) (geom.Rect, bool) {
 	th := sp.thumb
-	if th == nil || !(total > client+0.5) || !(client > 0) {
-		return // nothing to scroll: no thumb
+	if th == nil || track.Empty() || !(total > client+0.5) || !(client > 0) {
+		return geom.Rect{}, false // nothing to scroll: no thumb
 	}
 	length := track.H()
 	minLen := fc.LengthOr(th.MinHeight, 0, 0)
@@ -266,19 +284,97 @@ func (p *painter) customBar(b *Box, sp *sbParts, bar geom.Rect, vertical bool, c
 	}
 	tl := math.Max(math.Round(length*client/total), minLen)
 	if !(tl <= length) || !(tl > 0) {
+		return geom.Rect{}, false
+	}
+	off := CustomThumbOffset(length, tl, total-client, pos)
+	if vertical {
+		return geom.RectXYWH(track.Min.X, track.Min.Y+off, track.W(), tl), true
+	}
+	return geom.RectXYWH(track.Min.X+off, track.Min.Y, tl, track.H()), true
+}
+
+// CustomThumbOffset is the offset along its track of a custom scrollbar
+// thumb of length tl in a track of length length, for scroll position pos
+// of scroll range mx (CSS px, whole numbers as Chromium rounds them).
+func CustomThumbOffset(length, tl, mx, pos float64) float64 {
+	if !(mx > 0) {
+		return 0
+	}
+	return math.Round((length - tl) * math.Max(0, math.Min(1, pos/mx)))
+}
+
+// ViewportCustomVBar is the viewport's custom vertical scrollbar
+// (::-webkit-scrollbar in a gutter) as an embedder that moves its thumb
+// itself (the compositor) models it: the thumb is ThumbLen long at
+// offset CustomThumbOffset(Track.H(), ThumbLen, Range, scrollY) from the
+// top of Track; everything else in Bar does not depend on the offset.
+type ViewportCustomVBar struct {
+	Bar, Track geom.Rect // viewport coordinates
+	ThumbLen   float64   // 0: no thumb
+	Range      float64   // vertical scroll range
+}
+
+// CustomVBar returns the viewport's custom vertical scrollbar (ok false:
+// the viewport has no custom scrollbar in a gutter). Valid after the
+// display list is built.
+func (t *Tree) CustomVBar() (ViewportCustomVBar, bool) {
+	if t == nil || t.Root == nil || t.vsbp == nil || t.vsb <= 0 {
+		return ViewportCustomVBar{}, false
+	}
+	cs := t.Root.Style
+	if cs == nil || cs.ScrollbarWidth == css.ScrollbarWidthNone || t.vp.NoScrollbars {
+		return ViewportCustomVBar{}, false
+	}
+	sp := t.vsbp
+	for _, ps := range [...]*css.ComputedStyle{sp.bar, sp.track, sp.thumb} {
+		if styleHasFixedBackground(ps) {
+			// (painted for the scroll offset: not a sprite)
+			return ViewportCustomVBar{}, false
+		}
+	}
+	if sp.thumb != nil {
+		for _, sh := range sp.thumb.BoxShadow {
+			if !sh.Inset && !sh.Color.IsTransparent() {
+				// (painted outside the thumb: clipped off at one end of
+				// the track, shown when it moves)
+				return ViewportCustomVBar{}, false
+			}
+		}
+	}
+	_, cvh := t.clientVP()
+	bar := geom.Rect{Min: geom.Pt(t.vp.W-t.vsb, 0), Max: geom.Pt(t.vp.W, t.vp.H)}
+	v := ViewportCustomVBar{Bar: bar, Track: customTrack(sp, bar, true), Range: math.Max(0, t.docH-cvh)}
+	if r, ok := customThumb(sp, v.Track, true, cvh, t.docH, 0); ok {
+		v.ThumbLen = r.H()
+	}
+	return v, true
+}
+
+// PaintCustomVBar paints the viewport's custom vertical scrollbar (see
+// CustomVBar) in viewport coordinates: without its thumb (thumb false),
+// or its thumb alone where it is for the root scroll offset sy (thumb
+// true). Nothing is painted when the viewport has no custom scrollbar.
+func (t *Tree) PaintCustomVBar(c *gfx.Canvas, thumb bool, sy float64) {
+	v, ok := t.CustomVBar()
+	if !ok || c == nil {
 		return
 	}
-	off := 0.0
-	if mx := total - client; mx > 0 {
-		off = math.Round((length - tl) * math.Max(0, math.Min(1, pos/mx)))
+	sp := t.vsbp
+	p := &painter{c: c, t: t}
+	c.Save()
+	defer c.Restore()
+	c.ClipRect(v.Bar)
+	if thumb {
+		if v.ThumbLen > 0 {
+			off := CustomThumbOffset(v.Track.H(), v.ThumbLen, v.Range, sy)
+			p.paintPart(t.Root, sp.thumb, geom.RectXYWH(v.Track.Min.X, v.Track.Min.Y+off, v.Track.W(), v.ThumbLen))
+		}
+		return
 	}
-	var r geom.Rect
-	if vertical {
-		r = geom.RectXYWH(track.Min.X, track.Min.Y+off, track.W(), tl)
-	} else {
-		r = geom.RectXYWH(track.Min.X+off, track.Min.Y, tl, track.H())
+	p.paintPart(t.Root, sp.bar, v.Bar)
+	if sp.track != nil && !v.Track.Empty() {
+		p.paintPart(t.Root, sp.track, v.Track)
 	}
-	p.paintPart(b, th, r)
 }
 
 // paintPart paints a scrollbar or slider part styled ps in r.

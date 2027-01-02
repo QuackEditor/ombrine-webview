@@ -174,7 +174,7 @@ type captureSession struct {
 // interface; requested in webapi/TODO.md).
 func (h webHost) CaptureAvailable() bool {
 	ds := h.ds
-	if ds == nil || ds.org.IsOpaque() || !ds.secureContextChain() || ds.ipage != nil || ds.viewSource {
+	if ds == nil || ds.org.IsOpaque() || !ds.secureContextChain() || ds.ipage != nil || ds.viewSource || ds.inWidget() {
 		return false
 	}
 	return ds.p.rtcPrefs().Enabled

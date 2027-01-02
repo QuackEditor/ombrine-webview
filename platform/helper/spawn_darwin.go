@@ -34,6 +34,9 @@ func Available(allowNoUserns bool) (Mode, string) {
 	return ModeFull, ""
 }
 
+// ReducedAvailable: macOS has no reduced mode.
+func ReducedAvailable() (Mode, string) { return 0, "no reduced sandbox on macOS" }
+
 // TestOptions are test-only spawn flags.
 type TestOptions struct {
 	Trap       bool   // ignored on macOS

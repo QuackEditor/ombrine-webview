@@ -52,8 +52,9 @@ overrides it, and without a tag the script stops). `-h` lists the
 options. It needs the Go version of `go.mod` (it sets `GOTOOLCHAIN` to
 it and checks), git, GNU tar, gzip and sha256sum. The `windows-amd64` target needs
 NSIS 3.11 or later (`makensis`, package `nsis` on Debian), and
-`deb-amd64` needs `dpkg-buildpackage` (package `dpkg-dev`). For the
-Android targets you also need zip and the SDK and JDK of
+`deb-amd64` needs `dpkg-buildpackage` (package `dpkg-dev`). The `wasm` and
+`chromium` targets need Python 3. For the Android targets you also need
+zip and the SDK and JDK of
 [building.md](building.md#android). It checks them all before building.
 
 | target | file in OUTDIR |
@@ -64,12 +65,14 @@ Android targets you also need zip and the SDK and JDK of
 | `windows-arm64` | `ombrine-V-windows-arm64.zip` |
 | `macos-universal` | `ombrine-V-macos.zip` (one universal `Ombrine.app`) |
 | `macos-arm64`, `macos-amd64` | `ombrine-V-macos-ARCH.zip` (single-architecture app; not part of `all`) |
+| `chromium` | `ombrine-V-chromium.zip` (unpack to [load in Chrome or Chromium](../cmd/wasmdemo/README.md#chromium-extension)) |
+| `wasm` | `ombrine-V-wasm.html` (optional standalone [WebAssembly demo](../cmd/wasmdemo/README.md#standalone-page)) |
 | `web` | `ombrine-V-web-linux-amd64.tar.gz`, `ombrine-V-web-linux-arm64.tar.gz`, `ombrine-V-web-macos.zip` (universal tools) and `ombrine-V-web-windows-amd64.zip` (`browser.wasm.gz`, `wasmdemo`, `wsproxy`, `README.txt`) |
 | `android-unsigned` | `unsigned/ombrine-V-android-unsigned.apk` (to sign with `sign-apk`) |
 | `android` | `ombrine-V-android.apk`, signed with `-keystore FILE` on this machine; with `-debug-key`, `debug/ombrine-V-android-debug.apk` |
 | `ios` | `ombrine-V-ios-unsigned.ipa` (`ios/arm64`, unsigned; runs only on macOS with Xcode; not part of `all`) |
 | `desktop` | the five desktop targets: Linux and Windows on both architectures, universal macOS |
-| `all` | `desktop` and `android-unsigned` (`ios` runs separately on macOS with Xcode; `web` is separate) |
+| `all` | `desktop`, `chromium` and `android-unsigned` (`ios` runs separately on macOS with Xcode; `wasm` and `web` are separate) |
 
 - **Upload the top level of OUTDIR**, and nothing else: the archives,
   the signed APK, the unsigned iOS IPA, `BUILDINFO.txt` and `SHA256SUMS`.
@@ -115,6 +118,57 @@ Android targets you also need zip and the SDK and JDK of
   Python 3 for ZIPs). It compares `SHA256SUMS` and `BUILDINFO.txt` byte
   for byte. Compare before signing the APK and adding the Xcode build.
   The unsigned APK's hash is in `BUILDINFO.txt`.
+
+### Test builds
+
+To try the release files of a commit before tagging it, build them from
+a fresh clone. The clone is clean even when your working tree isn't, and
+the binaries then don't record `vcs.modified`:
+
+```sh
+git clone -q . /path/to/reltest/src       # clones the commit HEAD names
+cd /path/to/reltest/src
+scripts/release.sh -o /path/to/reltest/out all
+# on a Mac with Xcode, in a clone of the same commit, into its own OUTDIR:
+scripts/release.sh -v VERSION -o /path/to/reltest/ios ios
+```
+
+Give the Mac build the version the first build printed (`-v`): a clone
+made from a bundle or a shallow copy may lack the tag, and `git
+describe` then fails or names another version. Then add the IPA to the
+Linux output: copy it in, append the Mac's `BUILDINFO.txt` from its
+`== scripts/release.sh` line on (the header above it must match), and
+refresh the checksums and check the result:
+
+```sh
+cd /path/to/reltest/out
+find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\n' |
+    LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+/path/to/reltest/src/scripts/release.sh verify .
+```
+
+`scripts/release.sh -f -v VERSION -o OUTDIR ios` on a copy of the whole
+Linux OUTDIR does the same in one step.
+
+Without a tag on the commit, the version is what `git describe` gives,
+such as `1.0.0-34-g00119b3b9`: about:version shows it, and the file
+names carry it. The Android versionCode and iOS build number come from
+the `1.0.0` part, the same as the last release, so the test APK installs
+over the released app only when it carries the same signature. Two ways
+to install it:
+
+- Sign it with the release key (`sign-apk`, as below). It then updates
+  the released app in place and keeps its data. Publish nothing from the
+  test directory: a published APK with that version would confuse
+  users.
+- Sign it with the development key: run
+  `scripts/release.sh -f -o /path/to/reltest/out -debug-key android` in
+  the same clone, which writes `debug/ombrine-V-android-debug.apk`. It
+  installs only on a device without the released app (otherwise
+  uninstall first, which deletes its data).
+
+Test files are for testing only: don't run `update-manifest` on them,
+and don't upload them.
 
 ### The APK: build unsigned, sign on your own machine
 
@@ -367,8 +421,8 @@ checksum file:
 
 ```sh
 V=0.2.0
-# 1. on the build machine: every archive, BUILDINFO.txt, SHA256SUMS and the
-#    unsigned APK
+# 1. Build the desktop packages, Chromium extension,
+#    unsigned APK, BUILDINFO.txt and SHA256SUMS.
 scripts/release.sh -o ~/ombrine-release/$V all
 # 2. on a Mac with Xcode (same release tag): add the unsigned iOS IPA
 scripts/release.sh -f -o ~/ombrine-release/$V ios
@@ -376,11 +430,11 @@ scripts/release.sh -f -o ~/ombrine-release/$V ios
 #    SHA256SUMS again
 scripts/release.sh sign-apk -keystore ombrine-release.p12 -alias ombrine \
     ~/ombrine-release/$V/unsigned/ombrine-$V-android-unsigned.apk
-# 4. check the published files, checksums and archive notices
+# 4. Check the files, checksums, archive notices and Chromium ZIP layout.
 scripts/release.sh verify ~/ombrine-release/$V
 ```
 
-For a release without an APK, build `desktop` instead of `all` and skip
+For a release without an APK, build `desktop chromium` and skip
 step 3; without an iOS IPA, skip step 2. Upload only the files at the top
 of the directory, never `unsigned/` or `debug/`.
 
@@ -426,8 +480,12 @@ for equal counters).
 
 ### Publishing
 
-Upload to the GitHub Release: the archives, the APK, the unsigned iOS IPA
-and `BUILDINFO.txt`, then `SHA256SUMS`. In the release notes, say plainly whether the release
+Upload the desktop packages, `ombrine-V-chromium.zip`,
+the APK, the unsigned iOS IPA and `BUILDINFO.txt` to the GitHub Release,
+then upload `SHA256SUMS`. Link the
+[Chromium installation instructions](../cmd/wasmdemo/README.md#chromium-extension)
+in the release notes. The extension ships as a ZIP for **Load unpacked**.
+In the release notes, say plainly whether the release
 fixes security problems,
 give the APK's certificate fingerprint, and, if you like, paste the
 contents of `SHA256SUMS`. Users who want to hear about releases use
@@ -442,6 +500,56 @@ published IPA with `ios/update-altstore.py`, then commit and publish the
 source through the website workflow. It must name the exact IPA version,
 build, size, minimum OS and permissions. See
 [AltStore source maintenance](../website/README.md#altstore-classic-and-sidestore).
+
+## App catalogues
+
+An app catalogue (the signed list of reviewed offline apps that
+**Discover** shows) is signed with the same release keystore as the APK
+and the manifest, under its own domain string, so neither signature can
+pass for the other. The library's apps live in `github.com/ombrine/apps`
+(`apps/<slug>/`: `app.json`, a 32x32 `icon.png` and the app's `files/`);
+`sign-catalog -apps` packs each of them into a signed package first:
+
+```sh
+# once, kept offline with the keystore: the app signing seed
+go run ./cmd/appcatalog seed -out ombrine-app-seed.key
+scripts/release.sh sign-catalog -keystore ombrine-release.p12 -alias ombrine \
+    -apps ../apps/apps -seed ombrine-app-seed.key -prev ../apps/catalog/catalog.json \
+    -out ./catalog-N -base https://apps.ombrine.org/catalog/ -sequence N
+```
+
+Every package release is signed with a P-384 key of its own app (ECDSA,
+SHA-384, package format 3), and a later release must carry the same
+key, so each app's key is derived from the seed and the app's short name: back the seed up like the
+keystore (losing it means existing apps can't be updated, only
+republished under new names). `-prev` (the last published catalogue,
+left out the first time) makes packing refuse a release number that goes
+back, is reused for changed content, or comes with another key. Raise
+`release` in an app's `app.json` whenever its files, name or icon change.
+`-in DIR` instead takes packages already built (`<slug>.ombrine` and
+`listings.json`).
+
+`cmd/appcatalog pack` writes the packages into `catalog-N.reviewed`;
+`cmd/appcatalog build` writes them and `catalog.json` into
+`catalog-N.partial` and the bytes to sign into `catalog-N.sign`. OpenSSL
+signs `Ombrine Library catalog v1\n` followed by the exact JSON with
+RSA-4096 PSS, SHA-384 and 48 bytes of salt, the private key passing only
+through pipes. `cmd/appcatalog finish` verifies the signature with the
+keystore certificate's key and renames the directory to `catalog-N`,
+which holds `catalog.json`, `catalog.json.sig`, the digest-named
+packages and `trust.json` (the base URL and public key a browser is
+started with: `-app-catalog trust.json`). Nothing is deleted:
+`catalog-N.sign` holds only public data.
+
+Publish the files of `catalog-N` at the base URL exactly, with no
+redirects: copy them into `catalog/` of the apps repository, whose
+GitHub Pages site (apps.ombrine.org) serves them and checks the signature
+before deploying. GitHub Release downloads redirect, so packages are
+served from the site itself. Increase the sequence with each publication: browsers
+reject an older one, or different content at the same one. A catalogue
+expires after 90 days: sign and publish a new one before then. A trust
+configuration may also pin an ML-DSA-87 key, which then makes an ML-DSA
+signature mandatory; ours doesn't.
 
 ## Icons
 

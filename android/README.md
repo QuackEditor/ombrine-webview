@@ -41,8 +41,9 @@ How to install is in [docs/getting-started.md](../docs/getting-started.md#androi
 
 | path | what |
 |---|---|
-| `build.sh` | builds the APK with the SDK's command-line tools (no Gradle) |
+| `build.sh` | builds the APK with the SDK's command-line tools (no Gradle), or in Termux on the phone itself |
 | `test.sh` | runs the Java shell host tests and the API-guard checker |
+| `platform.py`, `platform.lock` | fetches the pinned `android.jar` when no SDK provides it (Termux); zipalign is then [`cmd/zipalign`](../cmd/zipalign) |
 | `check-api.py` | verifies compiled shell bytecode and source guard every API > `minSdkVersion` against `api-versions.xml` |
 | `PROTOCOL.md` | the shell ↔ browser protocol, version 1 |
 | `shell/AndroidManifest.xml` | package, permissions (INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, CAMERA and RECORD_AUDIO requested at runtime only on use after Ombrine's own prompt, FOREGROUND_SERVICE and FOREGROUND_SERVICE_MEDIA_PLAYBACK for background media playback), intent filters (launcher, http/https VIEW for the default-browser role, SEND text, WEB_SEARCH) |

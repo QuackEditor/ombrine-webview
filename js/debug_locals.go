@@ -14,6 +14,9 @@ type debugBinding struct {
 }
 
 func (c *compiler) debugBindings(s *scope) {
+	if !debuggerEnabled {
+		return
+	}
 	s.debugStart = len(c.fc.debugNames)
 	for b := range s.bindingsInSlotOrder {
 		if len(c.fc.debugNames) >= 64 {

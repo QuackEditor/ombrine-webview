@@ -14,6 +14,7 @@
 package engine
 
 import (
+	"browser/contentblock"
 	"context"
 	"errors"
 	"fmt"
@@ -28,12 +29,17 @@ import (
 	"browser/dom"
 	"browser/download"
 	"browser/gfx/text"
+	"browser/internal/appcatalog"
+	"browser/internal/audible"
 	"browser/internal/csp"
+	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/location"
 	"browser/profile"
+	"browser/profile/idb"
 	"browser/profile/vault"
+	"browser/webapi"
 )
 
 // Sandbox is a sandboxing flag set for a top-level browsing context
@@ -47,6 +53,42 @@ type Sandbox struct {
 // page's event-loop goroutine; they must not block for long and must not
 // call back into the Page synchronously (posting is fine).
 type Config struct {
+	// RTCEnvironment supplies browser-authorized WebRTC in an isolated tab.
+	RTCEnvironment      func(client uint64) *rtcEnvironment
+	BlobURLs            func(uint64) webapi.BlobURLs
+	BlobDocument        func(uint64) uint64
+	LocalDocumentClient func() uint64
+	// RemoteHardwarePolicy asks the browser for the current broker document's
+	// GPU, native decode and native encode permissions in an isolated tab.
+	RemoteHardwarePolicy func(client uint64) (gpu, decode, encode bool)
+	// Credential services for isolated tabs; the vault remains in the browser.
+	RemotePasswords       bool
+	OnPasswordChoose      func(client, request uint64, hint RemoteFillHint)
+	OnRemotePasswordOffer func(client uint64, offer PasswordOffer)
+	// OnRemotePasswordPresave asks for the presave of a generated password
+	// the user just filled in document client (afPresave's counterpart
+	// where the page holds no Vault). The browser decides whether to keep it.
+	OnRemotePasswordPresave func(client uint64, offer PasswordOffer)
+	PasskeyProxy            func(client uint64) webapi.PasskeyHost
+
+	AppCatalog *appcatalog.Source
+	// OpenAppEditor opens the AI tab from a confirmed library action. Empty ID creates an app.
+	OpenAppEditor func(widgetid.ID)
+	// TakeAppPackage consumes a single OS launch request, never a URL parameter.
+	TakeAppPackage func() string
+	PickAppFile    func(icon bool, reply func(string))
+	RunWidgetTile  WidgetTileRunner // desktop new-tab app processes
+	// LocalStorage, SessionStorage and Coordination connect documents in a sandboxed
+	// tab to browser-owned state. The browser authorizes the client ID.
+	RemoteBucket   func(client uint64) webapi.StorageBucket
+	LocalStorage   func(client uint64) StorageArea
+	SessionStorage func(client uint64) StorageArea
+	Coordination   func(client uint64) webapi.Coordination
+	// WidgetStorage connects a sandboxed app document to its profile area.
+	WidgetStorage  func(client uint64) StorageArea
+	WidgetDatabase func(client uint64) *idb.Factory
+	// InlinePreviewURL locks a preview page to a single browser-supplied data URL.
+	InlinePreviewURL string
 	// Embedded loads an in-memory document instead of the initial blank
 	// page. The caller must separately restrict subresource loads and I/O.
 	Embedded *EmbeddedDocument
@@ -114,6 +156,9 @@ type Config struct {
 	// OverlayScrollbars leaves viewport and element scrollbars to the
 	// embedder via OnScrollIndicator, keeping desktop viewport sizing.
 	OverlayScrollbars bool
+	// WindowBlurred starts the page as if the host window did not have
+	// the keyboard focus; a FocusEvent changes it later.
+	WindowBlurred bool
 	// NoScrollbars hides the viewport's scrollbars (no classic scrollbar
 	// gutter in layout and no viewport scrollbar painted), as in Chromium
 	// headless screenshots.
@@ -156,7 +201,9 @@ type Config struct {
 	// geometry changes (from the loop or compositor goroutine).
 	OnVideoLayers func(layers []VideoLayer)
 	OnTitle       func(title string)
-	OnURL         func(url string)
+	// OnHistoryTitle binds a title to the broker's document that produced it.
+	OnHistoryTitle func(client uint64, title string)
+	OnURL          func(url string)
 	// WebNavigation, if set, is offered each top-level navigation to a
 	// URL that is not an internal page or a file (http, https, data,
 	// view-source, blob...), or to about:search (its results come from
@@ -186,6 +233,13 @@ type Config struct {
 	// process has no network of its own. The page still parses the
 	// response and builds the results page itself.
 	SearchFetch func(ctx context.Context, q, offset string) (*netload.Response, error)
+	// Proceed, for a page in a tab process (tabproc/tab), which has no
+	// content blocker and no profile of its own, asks the browser to let
+	// a navigation past an interstitial: kind "httpsonly" with the http
+	// URL HTTPS-Only upgraded, or "blocked" with the URL the content
+	// blocker refused. True if the browser did (it records the user's
+	// choice itself). nil in one process.
+	Proceed func(kind string, u *url.URL) bool
 	// OnSecurity, called right before every OnURL with the same URL,
 	// reports the security state of what the address bar shows: an
 	// error page instead of the site's document (no padlock), a TLS or
@@ -193,6 +247,9 @@ type Config struct {
 	OnSecurity func(url string, s PageSecurity)
 	// OnHistory reports whether Back/Forward are possible.
 	OnHistory func(canBack, canForward bool)
+	// OnSessionHistory runs on the page loop after a changed snapshot is published.
+	// The entries are read-only.
+	OnSessionHistory func(entries []SessionEntry, current int)
 	// OnOpenTab handles target=_blank links and middle clicks. nil opens
 	// the link in this page.
 	OnOpenTab func(url string)
@@ -271,6 +328,16 @@ type Config struct {
 	// OnFavicon receives the decoded favicon (at most 64x64) of the
 	// top-level document, nil when a new document has none (yet).
 	OnFavicon func(img image.Image)
+	// OnDocFavicon is OnFavicon with the client of the top-level document
+	// the icon belongs to. When set it replaces OnFavicon: a browser in
+	// another process can then bind the icon to its own record of that
+	// document.
+	OnDocFavicon func(client uint64, img image.Image)
+	// OnRemoteFavicon receives the favicon of a page in another process
+	// with the URL of its top-level document as the browser recorded it
+	// (the tab's own claim is not trusted for it); nil clears the icon.
+	// A browser sets it together with OnDocFavicon for its tab pages.
+	OnRemoteFavicon func(docURL string, img image.Image)
 
 	// Spell checks editable fields (spellcheck.go); nil: no checking.
 	Spell SpellChecker
@@ -302,6 +369,9 @@ type Config struct {
 	// OnPDFZoom reports when the top-level document enters or leaves the
 	// built-in PDF viewer, or when the viewer's zoom changes (pdfzoom.go).
 	OnPDFZoom func(zoom float64, active bool)
+	// OnExternalDrop resolves browser-issued drop handles, outside the page loop.
+	// A sandboxed embedder supplies it instead of reading paths locally.
+	OnExternalDrop func([]string) []ChosenFile
 	// OnFind receives find-in-page results (Page.Find, find.go).
 	OnFind   func(FindResult)
 	Location location.Provider
@@ -383,6 +453,9 @@ type Config struct {
 	// goroutines (the profile's registry asks before running a worker,
 	// serviceworker.go), so it must be goroutine-safe; must not block.
 	SiteJavaScript func(top *url.URL) (allow, ok bool)
+	// DocumentRules supplies browser-matched rules for sandboxed documents.
+	// It runs on the page loop before parsing; nil keeps the local blocker path.
+	DocumentRules func(u, parent *url.URL) *contentblock.DocumentRules
 	// SiteJSTier is SiteJavaScript with the trust tiers (blocked,
 	// first-party only, allowed: profile.JSTier); it wins over
 	// SiteJavaScript when both answer. Goroutine-safe, like
@@ -444,7 +517,7 @@ type Page struct {
 	// audioWarned: the "no audio output" console warning was given
 	// (media.go)
 	audioWarned bool
-	audio       pageAudio // audible state and tab mute (media_audio.go)
+	audio       audible.Monitor // audible state and tab mute (media_audio.go)
 	vlayers     pageVideoLayers
 	// printDoc is the document of the open print session (BeginPrint;
 	// printjob.go), nil when none: the session stays bound to it
@@ -554,7 +627,7 @@ type Page struct {
 	paintSeq     uint64  // rendering steps that painted into frame
 	paintScrollY float64 // root offset before snapping for this paint
 	// viewport layer captures for the compositor (compositor.go)
-	barStrips           [3]*image.RGBA // scrollbar check strips (captureViewportLayer)
+	barStrips           [4]*image.RGBA // scrollbar check strips and custom bar captures (captureViewportLayer)
 	vlLast              vlCache
 	compAnim            compAnimCache // compositor-side CSS transform animation cache (companim.go)
 	lastFrame           time.Time
@@ -708,7 +781,7 @@ func NewPage(cfg Config) *Page {
 		cfg.Fonts = sharedFonts()
 	}
 	p := &Page{
-		windowBlurred: cfg.Embedded != nil, // wait for the embedding host to grant focus
+		windowBlurred: cfg.Embedded != nil || cfg.WindowBlurred, // embedded: wait for the host to grant focus
 
 		cfg:         cfg,
 		loader:      cfg.Loader,
@@ -862,6 +935,9 @@ func (p *Page) SetVisible(visible bool) {
 			return
 		}
 		p.hidden = !visible
+		if !visible && p.cur != nil {
+			p.cur.stopWidgetTiles()
+		}
 		if !visible {
 			p.unlockPointer(true) // pointerlock.go: a hidden page keeps no lock
 		}
@@ -1241,7 +1317,7 @@ func (p *Page) signalClose(deadline time.Time, exit bool) {
 func (p *Page) postClose() {
 	p.postCloseOnce.Do(func() {
 		p.domBudget.Close()           // membudget.go: out of the process total
-		p.audio.stop(p.cfg.OnAudible) // media_audio.go
+		p.audio.Stop(p.cfg.OnAudible) // media_audio.go
 		p.emitVideoLayers(nil)        // videolayer.go
 		p.captureClose()              // capture.go
 		p.cbClose()                   // contentblock.go: its engine-change listener

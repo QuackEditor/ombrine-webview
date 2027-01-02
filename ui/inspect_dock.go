@@ -92,6 +92,9 @@ func (b *Browser) openInspectDock(t *tab, id, ref string, generation uint64) {
 		return
 	}
 	u := inspectURL(id, ref)
+	if _, ok := t.page.(*remotePage); ok && ref == "" {
+		u += "&view=element"
+	}
 	d := &inspectDock{url: u, height: max(260, float64(b.h-b.ch)*0.4/b.scale), scale: b.cfg.DPR}
 	t.dock = d
 	r := b.dockBody()

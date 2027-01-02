@@ -74,13 +74,24 @@ func TestSecOpenFileRefusesInstallersAndFIFO(t *testing.T) {
 	dir := t.TempDir()
 	// Use a Window with nil conn: refused paths must fail before touching the socket.
 	o := opener{w: &Window{}}
-	for _, name := range []string{"app.apk", "APP.APK", "bundle.aab", "pack.xapk", "split.apks", "classes.dex"} {
+	for _, name := range []string{"bundle.aab", "pack.xapk", "split.apks", "classes.dex", "libx.so", "x.jar"} {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, []byte("PK\x03\x04"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := o.OpenFile(p); err == nil {
 			t.Errorf("OpenFile(%q) unexpectedly succeeded", name)
+		}
+	}
+
+	// A .apk goes to the installer only when it is a zip.
+	for _, body := range []string{"\x7fELF\x02\x01\x01", "", "PK"} {
+		p := filepath.Join(dir, "app.apk")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := o.OpenFile(p); err == nil {
+			t.Errorf("OpenFile(app.apk = %q) unexpectedly succeeded", body)
 		}
 	}
 

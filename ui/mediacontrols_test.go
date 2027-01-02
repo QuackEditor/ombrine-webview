@@ -1,7 +1,11 @@
 package ui
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"math"
+	"math/rand/v2"
 	"sync"
 	"testing"
 	"time"
@@ -120,5 +124,58 @@ func TestMediaControlsChoice(t *testing.T) {
 	})
 	if s := mw.shown(); s.State != "none" {
 		t.Errorf("after discard: %+v", s)
+	}
+}
+
+// The controls get the artwork as the browser's own PNG, encoded once
+// per image within what every backend takes; a private tab's never.
+func TestMediaControlsArtwork(t *testing.T) {
+	h := &kbdHarness{t: t, win: headless.New(900, 600), done: make(chan error, 1)}
+	mw := &mediaWin{Window: h.win}
+	got := make(chan *Browser, 1)
+	go func() {
+		h.done <- run(Config{Window: mw, Home: "about:blank", Width: 900, Height: 530, Quiet: true}, func(b *Browser) { got <- b })
+	}()
+	select {
+	case h.b = <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("browser did not start")
+	}
+	t.Cleanup(h.close)
+	var a *tab
+	h.onUI(func(br *Browser) { a = br.cur() })
+	report := func(s engine.MediaSession) {
+		h.onUI(func(br *Browser) { br.mediaSessionChanged(a, a.x.pageGen.Load(), s) })
+	}
+	art := image.NewRGBA(image.Rect(0, 0, 64, 32))
+	report(engine.MediaSession{Title: "A", State: "playing", Origin: "https://a.example", ArtworkImage: art})
+	first := mw.shown().Artwork
+	cfg, err := png.DecodeConfig(bytes.NewReader(first))
+	if err != nil || cfg.Width != 64 || cfg.Height != 32 {
+		t.Fatalf("artwork %v %dx%d", err, cfg.Width, cfg.Height)
+	}
+	report(engine.MediaSession{Title: "A", State: "paused", Origin: "https://a.example", ArtworkImage: art})
+	if s := mw.shown(); s.State != "paused" || len(s.Artwork) == 0 || &s.Artwork[0] != &first[0] {
+		t.Error("the same image encoded again")
+	}
+	// Any image fits what every backend takes: noise is scaled down.
+	noise := image.NewRGBA(image.Rect(0, 0, 600, 600))
+	rnd := rand.New(rand.NewPCG(3, 4))
+	for i := range noise.Pix {
+		noise.Pix[i] = byte(rnd.Uint32())
+	}
+	report(engine.MediaSession{Title: "A", State: "playing", Origin: "https://a.example", ArtworkImage: noise})
+	if s := mw.shown(); len(s.Artwork) == 0 || len(s.Artwork) > osmedia.MaxArtworkPNG {
+		t.Errorf("noise artwork: %d bytes", len(s.Artwork))
+	} else if cfg, err := png.DecodeConfig(bytes.NewReader(s.Artwork)); err != nil || cfg.Width > osmedia.MaxArtworkSide {
+		t.Errorf("noise artwork: %v %dx%d", err, cfg.Width, cfg.Height)
+	}
+	report(engine.MediaSession{Title: "A", State: "playing", Origin: "https://a.example", ArtworkImage: art})
+	h.onUI(func(br *Browser) {
+		a.priv = true
+		br.publishMedia()
+	})
+	if s := mw.shown(); s.Title != "Private tab" || s.Artwork != nil {
+		t.Errorf("private: %q with %d bytes of artwork", s.Title, len(s.Artwork))
 	}
 }

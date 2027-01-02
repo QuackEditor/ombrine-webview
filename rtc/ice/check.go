@@ -68,7 +68,7 @@ func (a *Agent) handleItem(now time.Time, it *inItem) {
 		a.dialed(now, it)
 	case itemResolved:
 		delete(a.resolving, it.name)
-		if it.err == nil {
+		if it.err == nil && len(it.addrs) > 0 {
 			addrs := make([]netip.Addr, 0, len(it.addrs))
 			for _, ad := range it.addrs {
 				addrs = append(addrs, ad.Unmap())
@@ -77,6 +77,11 @@ func (a *Agent) handleItem(now time.Time, it *inItem) {
 		} else {
 			a.resolved[it.name] = []netip.Addr{}
 			a.warn("ice: resolving a server name failed")
+			for _, u := range a.urls {
+				if u.host == it.name {
+					a.emit(Event{Kind: EventServerError, URL: u.raw, Message: "ICE server name resolution failed"})
+				}
+			}
 		}
 		a.startSTUN(now)
 		a.startTURN(now)

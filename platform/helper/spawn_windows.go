@@ -39,6 +39,15 @@ func Available(allowReduced bool) (Mode, string) {
 	return 0, "AppContainer tokens unavailable (Windows 8 or later needed)"
 }
 
+// ReducedAvailable reports whether the reduced mode (no AppContainer) can
+// run, whether or not the full one can.
+func ReducedAvailable() (Mode, string) {
+	if _, why := Available(true); why != "" {
+		return 0, why
+	}
+	return ModeLandlockOnly, ""
+}
+
 // TestOptions are test-only spawn flags.
 type TestOptions struct {
 	Home       string // escape probes: a directory only the user may read (the helper reads, lists and writes there)

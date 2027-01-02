@@ -47,6 +47,9 @@ var settingsSubReg struct {
 // RegisterSettingsSubPage adds (or replaces) a sub-page. Goroutine-safe;
 // usually called from init.
 func RegisterSettingsSubPage(sp SettingsSubPage) {
+	if embeddedBuild {
+		return
+	}
 	if !validSectionID(sp.ID) || !validSectionID(sp.Section) || sp.Render == nil {
 		return
 	}

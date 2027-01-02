@@ -31,6 +31,7 @@ import (
 
 // inspTab is the console state of a tab.
 type inspTab struct {
+	remote    *remotePage
 	id        string
 	rec       *agent.Recorder
 	prof      *profile.Profile
@@ -106,14 +107,20 @@ func (b *Browser) inspectConfigure(t *tab, cfg *engine.Config) {
 
 // inspectPageCreated re-attaches an inspected tab's recorder to its new
 // page (a discarded tab coming back).
-func (b *Browser) inspectPageCreated(t *tab, p *engine.Page) {
+func (b *Browser) inspectPageCreated(t *tab, page Page) {
+	p := enginePage(page)
 	inspReg.mu.Lock()
 	e := inspReg.tabs[t]
 	on := e != nil && e.on
+	if on {
+		e.remote, _ = page.(*remotePage)
+	}
 	inspReg.mu.Unlock()
 	if on && e.rec.AttachedPage() != p {
 		e.rec.Detach()
-		e.rec.Attach(p)
+		if p != nil {
+			e.rec.Attach(p)
+		}
 	}
 }
 
@@ -161,7 +168,26 @@ func (h inspectHost) InspectTab(id string) engine.InspectTarget {
 	if e == nil || !e.on || e.prof != h.prof {
 		return nil
 	}
+	if e.remote != nil {
+		return remoteInspectTarget{e.rec.Inspect(), e.remote}
+	}
 	return e.rec.Inspect()
+}
+
+type remoteInspectTarget struct {
+	engine.InspectTarget
+	remote *remotePage
+}
+
+func (t remoteInspectTarget) Page() *engine.Page { return nil }
+func (t remoteInspectTarget) RemoteDOM() engine.DOMInspector {
+	p := t.remote
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.crashed != nil || p.tab == nil {
+		return nil
+	}
+	return p.tab
 }
 
 // inspectorOf returns the inspected tab when t shows a console, else nil.
@@ -254,6 +280,9 @@ func (b *Browser) showInspectorAt(t *tab, ref string, dock bool, generation uint
 	}
 	e, id, insp := b.attachInspector(t)
 	u := inspectURL(id, ref)
+	if _, ok := t.page.(*remotePage); ok && ref == "" {
+		u += "&view=element"
+	}
 	if insp != nil {
 		if i := b.tabIndex(insp); i >= 0 && strings.HasPrefix(insp.url, "about:inspect") {
 			b.switchTab(i)
@@ -370,6 +399,7 @@ func (b *Browser) attachInspector(t *tab) (*inspTab, string, *tab) {
 	e := inspEntryLocked(t)
 	attach := !e.on
 	e.on = true
+	e.remote, _ = t.page.(*remotePage)
 	e.prof = prof
 	insp := e.inspector
 	id := e.id

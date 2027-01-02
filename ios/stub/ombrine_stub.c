@@ -347,7 +347,9 @@ static void render_and_present(stub_state_t *st) {
 static int realloc_buffers(stub_state_t *st, int w, int h) {
     if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return -1;
     int stride = w * 4;
-    size_t frame_bytes = (size_t)h * (size_t)stride;
+    // Whole pages, as the browser's: Metal takes no other mapping.
+    size_t page = (size_t)getpagesize();
+    size_t frame_bytes = ((size_t)h * (size_t)stride + page - 1) / page * page;
     if (frame_bytes == 0 || frame_bytes > (256u << 20)) return -1;
 
     buffer_gen_t next;

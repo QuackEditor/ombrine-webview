@@ -516,6 +516,24 @@ func (w *Window) canvasBitmapOf(n *dom.Node) *image.RGBA {
 	return b
 }
 
+// CanvasState returns a non-zero value that changes whenever the bitmap
+// CanvasBitmap returns for canvas element n may have changed (drawing,
+// resizing), for a canvas with a 2D context; 0 when that is not known
+// (WebGL, ImageBitmapRenderingContext, the placeholder of a transferred
+// OffscreenCanvas, no context). The engine keeps the pixels it painted
+// for the canvas while the value stays the same. Reading it counts as
+// the engine having seen the bitmap: the next drawing requests a render
+// again (markDirty coalesces requests until then).
+func (w *Window) CanvasState(n *dom.Node) uint64 {
+	s := w.surfaceOf(n, false)
+	if s == nil || s.ctx == nil || s.gl != nil || s.bmr != nil || s.phLink != nil || s.link != nil {
+		return 0
+	}
+	s.syncSize()
+	s.renderPending = false
+	return s.gen<<1 | 1
+}
+
 // CanvasBitmap returns the current bitmap of a <canvas> element (nil if
 // it has no 2D context). The engine paints it as the canvas content. The
 // returned image is the live backing store (premultiplied RGBA): the

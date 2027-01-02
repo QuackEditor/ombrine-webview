@@ -212,6 +212,12 @@ type RunResult struct {
 	// SettledRSSKB is ours' resident size settleWait after the last step
 	// (steady state of a quiet page: what the GC policy gives back)
 	SettledRSSKB int64 `json:"settled_rss_kb,omitempty"`
+	// Tab: ours ran in a sandboxed tab process (Config.Tab, ours_tab.go);
+	// Sandbox is its sandbox, TabPeakRSSKB the tab process's peak
+	// (included in PeakRSSKB).
+	Tab          bool   `json:"tab,omitempty"`
+	Sandbox      string `json:"sandbox,omitempty"`
+	TabPeakRSSKB int64  `json:"tab_peak_rss_kb,omitempty"`
 	// MaxSTWms is ours' longest stop-the-world pause of the run (upper
 	// bound of its runtime/metrics histogram bucket)
 	MaxSTWms   float64 `json:"max_stw_ms,omitempty"`
@@ -618,8 +624,10 @@ func doWheel(ctx context.Context, d Driver, st Step) ([]float64, error) {
 // targetsJS returns up to n visible targets as [x,y] viewport centres:
 // elements matching one of sels (first selector with results wins), or
 // with text label txt, or (sels empty, txt empty, mode "links"/"text")
-// generic picks. Elements outside the viewport are skipped unless
-// scroll is set, in which case the first match is scrolled into view.
+// generic picks. Elements outside the viewport, or covered at their
+// centre by another element (a cookie banner: the pointer would hover
+// the banner, not the target), are skipped unless scroll is set, in
+// which case the first match is scrolled into view.
 func targetsJS(sels []string, txt, mode string, n int, scroll bool) string {
 	if sels == nil {
 		sels = []string{}
@@ -631,7 +639,8 @@ var W=innerWidth,H=innerHeight;
 function vis(e){var r=e.getBoundingClientRect();if(r.width<4||r.height<4)return null;
  var x=r.left+Math.min(r.width/2,r.width-2),y=r.top+Math.min(r.height/2,r.height-2);
  if(x<1||y<1||x>W-2||y>H-2)return null;var s=getComputedStyle(e);if(s.visibility==='hidden'||s.display==='none'||+s.opacity===0)return null;
- return [Math.round(x),Math.round(y)];}
+ x=Math.round(x);y=Math.round(y);var h=document.elementFromPoint(x,y);if(!h||h!==e&&!e.contains(h))return null;
+ return [x,y];}
 function pick(list){for(var i=0;i<list.length&&out.length<n;i++){var p=vis(list[i]);
  if(!p&&scroll&&out.length===0){list[i].scrollIntoView({block:'center'});p=vis(list[i]);}
  if(p)out.push(p);}}

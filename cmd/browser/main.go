@@ -27,15 +27,16 @@ import (
 	"image/png"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"browser/contentblock"
 	"browser/engine"
 	"browser/gfx/text"
 	"browser/html"
+	"browser/internal/appcatalog"
 	"browser/internal/brand"
 	"browser/internal/gctune"
 	"browser/netload"
@@ -49,6 +50,8 @@ import (
 	_ "browser/tabproc/tab" // the tab process role
 	"browser/ui"
 )
+
+var standaloneWeb bool // set at startup in web_js.go
 
 func main() {
 	// The sandboxed GPU helper role (exact argv and fd layout set up by
@@ -78,6 +81,8 @@ func main() {
 	dark := flag.Bool("dark", false, "force dark on pages (toggle in the GUI with Ctrl+Shift+D)")
 	textMode := flag.Bool("text", false, "text-mode browser in the terminal (like links/w3m); prints the page like -dump when not on a terminal")
 	textCols := flag.Int("cols", 80, "-dump width in cells (default: the terminal width, else 80)")
+	bundledApps := flag.Bool("bundled-apps", false, "load the trusted local app catalogue at startup and open its offline apps on first use")
+	catalogPath := flag.String("app-catalog", "", "trusted app catalogue configuration file (default: the official catalogue; \"off\" for none)")
 	profileDir := flag.String("profile", "", "profile directory (cookies, history, bookmarks, cache, localStorage); default "+defaultProfileHelp())
 	private := flag.Bool("private", false, "private browsing: in-memory profile, nothing is written to disk; starts with the profile's settings, or in the Strict privacy posture when no profile was set up yet")
 	lang := flag.String("lang", "", "preferred languages as navigator.languages / Accept-Language, comma-separated (e.g. fr-FR,fr); \"os\" = the OS locale; default: the OS locale in the GUI, en-US headless")
@@ -104,8 +109,19 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	target := strings.Join(flag.Args(), " ")
+	targets := splitTargets(flag.Args()) // targets.go: several URLs open one tab each
+	target, moreTargets := "", []string(nil)
+	if len(targets) > 0 {
+		target, moreTargets = targets[0], targets[1:]
+	}
 	gui := !*textMode && !*dumpMode && !*headless && *out == "" && !*dumpDOM && *printPDFOut == "" && !headlessSave()
+	if len(moreTargets) > 0 && (!gui || *mcpMode || wantAutoText()) {
+		warn("one URL at a time in this mode; ignoring", strings.Join(moreTargets, " "))
+		moreTargets = nil
+	}
+	for i, t := range moreTargets {
+		moreTargets[i] = targetURL(t) // (files: as a hand-off carries them)
+	}
 	// The real network for peer connections; documents see
 	// RTCPeerConnection while the WebRTC switch is on (the default),
 	// unless -no-webrtc; -webrtc forces it on.
@@ -215,15 +231,33 @@ func main() {
 			sizeGiven = true
 		}
 	})
-	if !*private && handOffToRunning(*profileDir, target) { // instance.go: a browser already has this profile
+	if !*private && handOffToRunning(*profileDir, targets) { // instance.go: a browser already has this profile
 		os.Exit(0)
 	}
 	prof := openProfile(*profileDir, *private)
+	var catalog *appcatalog.Source
+	if *catalogPath != "off" && !prof.Private() {
+		var err error
+		if *catalogPath == "" {
+			catalog, err = appcatalog.OpenOfficial(prof.Dir())
+		} else {
+			openCatalog := appcatalog.Open
+			if *bundledApps {
+				openCatalog = appcatalog.OpenBundle
+			}
+			catalog, err = openCatalog(*catalogPath, prof.Dir())
+		}
+		if err != nil {
+			catalog = nil
+			warn("-app-catalog:", err)
+		}
+	}
 	wpCtrl := initWebProfileSession(target, *private)
 	home := target
 	if wpCtrl != nil {
 		wpCtrl.SetManagedLoop(prof)
 		home = webProfileURL // open about:webprofile until unlocked or user picks temporary session
+		moreTargets = nil    // (nothing loads before that)
 	}
 	applyPersonPosture(prof, *profileDir, *private, *noFirstRun) // posture.go
 	// the UI language: -ui-lang, the profile's setting or the OS (uilang.go)
@@ -259,8 +293,9 @@ func main() {
 				firstRun = false // do not open about:welcome over the unlock page
 			}
 			cfg := ui.Config{
-				Width: *width, Height: *height, DPR: uiDPR, Scripting: *scripting, SearchURL: uiSearch,
-				Home: home, Quiet: *quiet, ForcedDark: *dark, Profile: prof, Private: *private || prof.Private(), // private: also a locked profile with "Always open private windows"
+				AppCatalog: catalog,
+				Width:      *width, Height: *height, DPR: uiDPR, Scripting: *scripting, SearchURL: uiSearch,
+				Home: home, MoreTabs: moreTargets, Quiet: *quiet, ForcedDark: *dark, Profile: prof, Private: *private || prof.Private(), // private: also a locked profile with "Always open private windows"
 				FirstRun:        firstRun,   // ui/firstrun.go: about:welcome once per profile
 				RestoreGeometry: !sizeGiven, // ui/sessionrestore.go: the restored session's window size
 				TabProcesses:    *tabProcess,
@@ -279,6 +314,13 @@ func main() {
 				inst = listenInstance(prof.Dir(), ui.OpenExternal) // later launches hand their URLs over (instance.go)
 			}
 			stopSig := quitOnSignal(prof) // kill or Ctrl+C: windows closed as by Ctrl+Q, the profile saved (profilerun.go)
+			// A standalone file should start offline. Use the embedded
+			// blocker rules without downloading filter lists on each open.
+			if standaloneWeb {
+				var unsubscribe func()
+				cfg.ContentBlock, unsubscribe = contentblock.NewForProfile(prof, nil)
+				defer unsubscribe()
+			}
 			runErr = ui.Run(cfg)
 			sig = stopSig()
 			inst.close()
@@ -338,11 +380,11 @@ const retryLockWait = 3 * time.Second
 // by another instance (the run then uses a temporary private profile).
 var lockedProfileDir string
 
-// handOffToRunning gives target (or, without one, a request for a new
+// handOffToRunning gives targets (or, without any, a request for a new
 // window) to a browser already running on the profile in dir ("": the
-// default profile) and reports whether it took it (instance.go). File
+// default profile) and reports whether it took them (instance.go). File
 // paths are resolved here, against this process's directory.
-func handOffToRunning(dir, target string) bool {
+func handOffToRunning(dir string, targets []string) bool {
 	if !handoffSupported() {
 		return false
 	}
@@ -354,14 +396,10 @@ func handOffToRunning(dir, target string) bool {
 		dir = d
 	}
 	var urls []string
-	if target != "" {
-		u := target
-		if fi, err := os.Stat(target); err == nil && fi.Mode().IsRegular() {
-			if abs, err := filepath.Abs(target); err == nil {
-				u = netload.FilePathToURL(abs)
-			}
+	for _, target := range targets {
+		if target != "" {
+			urls = append(urls, targetURL(target))
 		}
-		urls = []string{u}
 	}
 	return handOff(dir, urls)
 }

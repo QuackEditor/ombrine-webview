@@ -224,10 +224,6 @@ func sdnsTrunc(s string, n int) string {
 }
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	RegisterSettingsSection(SettingsSection{ID: "secure-dns", Title: "Secure DNS", TitleMsg: i18n.M("settings.section.secure_dns", "Secure DNS"), Group: "Privacy and security", Order: 240,
 		Render: renderSecureDNSSettings, Action: secureDNSSettingsAction})
 }

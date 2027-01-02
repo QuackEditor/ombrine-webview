@@ -164,10 +164,7 @@ func TestStationaryFramesKeepCompositorCapture(t *testing.T) {
 	if vl0 == nil {
 		t.Fatal("no viewport layer capture")
 	}
-	time.Sleep(200 * time.Millisecond)
-	if f := frames(); f-f0 < 3 {
-		t.Fatalf("the animation rendered %d frames", f-f0)
-	}
+	tp.waitFor0("three animation frames", func() bool { return frames()-f0 >= 3 })
 	if capture() != vl0 {
 		t.Error("an offscreen animation captured the viewport layer again")
 	}

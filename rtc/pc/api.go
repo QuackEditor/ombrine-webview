@@ -14,8 +14,10 @@ import (
 // Env is what the embedder (engine) provides to every peer connection of a
 // page.
 type Env struct {
-	Net   rtc.Net
-	Clock rtc.Clock
+	// NewICE delegates ICE to a browser-owned agent for isolated tabs.
+	NewICE func(ice.Config) (ICEAgent, error)
+	Net    rtc.Net
+	Clock  rtc.Clock
 	// Policy is re-read at gathering time (a permission grant may have
 	// changed it).
 	Policy func() rtc.Policy
@@ -239,3 +241,20 @@ func newErr(name, msg string) *Error { return &Error{Name: name, Message: msg} }
 
 func errState(msg string) *Error { return newErr("InvalidStateError", msg) }
 func errOp(msg string) *Error    { return newErr("OperationError", msg) }
+
+// ICEAgent is the socket-owning portion of a peer connection. Calls are
+// serialized on the transport loop; implementations may marshal to a broker.
+type ICEAgent interface {
+	Gather()
+	SetRemote(string, string, bool)
+	AddRemoteCandidate(ice.Candidate) error
+	RemoteCandidatesDone()
+	Restart(string, string)
+	UpdateConfig([]ice.Server, rtc.Policy)
+	Poll(time.Time) time.Time
+	Events() []ice.Event
+	Receive() (*rtc.Buffer, bool)
+	Send([]byte) error
+	Stats() ice.Stats
+	Close()
+}

@@ -156,14 +156,15 @@ type pkRP struct {
 
 // pkCeremony is one modal ceremony.
 type pkCeremony struct {
-	p      *Page
-	ds     *docState
-	rp     pkRP
-	create *webauthn.CreationOptions
-	get    *webauthn.RequestOptions
-	alg    int64
-	doneC  func(webauthn.CreateResult, *webauthn.Error)
-	doneG  func(webauthn.GetResult, *webauthn.Error)
+	dispatch func(func())
+	p        *Page
+	ds       *docState
+	rp       pkRP
+	create   *webauthn.CreationOptions
+	get      *webauthn.RequestOptions
+	alg      int64
+	doneC    func(webauthn.CreateResult, *webauthn.Error)
+	doneG    func(webauthn.GetResult, *webauthn.Error)
 
 	cancel    chan struct{} // closed when the ceremony ends
 	over      bool
@@ -185,6 +186,9 @@ type pkCeremony struct {
 // PasskeyAvailability implements webapi.PasskeyHost.
 func (h webHost) PasskeyAvailability() (uvpa, conditional bool) {
 	p := h.ds.p
+	if p.cfg.PasskeyProxy != nil {
+		return p.cfg.PasskeyProxy(h.ds.client).PasskeyAvailability()
+	}
 	v := p.cfg.Vault
 	if v == nil || p.cfg.OnPasskeyRequest == nil {
 		return false, false
@@ -199,6 +203,9 @@ func (h webHost) PasskeyAvailability() (uvpa, conditional bool) {
 // PasskeyCreate implements webapi.PasskeyHost.
 func (h webHost) PasskeyCreate(opts webauthn.CreationOptions, done func(webauthn.CreateResult, *webauthn.Error)) func() {
 	ds := h.ds
+	if ds.p.cfg.PasskeyProxy != nil {
+		return ds.p.cfg.PasskeyProxy(ds.client).PasskeyCreate(opts, done)
+	}
 	fail := func(e *webauthn.Error) func() { done(webauthn.CreateResult{}, e); return nil }
 	rp, e := ds.pkCaller(opts.RP.ID, opts.RP.IDSet, featPKCreate, true)
 	if e != nil {
@@ -230,6 +237,9 @@ func (h webHost) PasskeyCreate(opts webauthn.CreationOptions, done func(webauthn
 // PasskeyGet implements webapi.PasskeyHost.
 func (h webHost) PasskeyGet(opts webauthn.RequestOptions, conditional bool, done func(webauthn.GetResult, *webauthn.Error)) func() {
 	ds := h.ds
+	if ds.p.cfg.PasskeyProxy != nil {
+		return ds.p.cfg.PasskeyProxy(ds.client).PasskeyGet(opts, conditional, done)
+	}
 	fail := func(e *webauthn.Error) func() { done(webauthn.GetResult{}, e); return nil }
 	rp, e := ds.pkCaller(opts.RPID, opts.RPIDSet, featPKGet, false)
 	if e != nil {
@@ -356,7 +366,7 @@ const pkNoUVText = "This site requires you to verify your identity, and the brow
 // pkCaller checks the calling document and returns its RP ID.
 func (ds *docState) pkCaller(rpID string, rpSet bool, feat permFeature, create bool) (pkRP, *webauthn.Error) {
 	notAllowed := webauthn.Errorf("NotAllowedError", webauthn.MsgNotAllowed)
-	if ds == nil || !ds.current() || ds.unloading || ds.ipage != nil || ds.viewSource || ds.pdf != nil {
+	if ds == nil || !ds.current() || ds.unloading || ds.ipage != nil || ds.viewSource || ds.pdf != nil || ds.inWidget() {
 		return pkRP{}, notAllowed
 	}
 	if ds.org.IsOpaque() || !ds.secureContextChain() {
@@ -457,6 +467,10 @@ func (ce *pkCeremony) abort() { ce.end() }
 // would otherwise wait for an unrelated task of the frame). When the
 // document is gone the task is dropped; the watcher ends the ceremony.
 func (ce *pkCeremony) post(fn func()) {
+	if ce.dispatch != nil {
+		ce.dispatch(fn)
+		return
+	}
 	if !ce.ds.post("passkey", fn) {
 		ce.p.post("passkey", fn)
 	}

@@ -1,0 +1,13 @@
+body { margin: 0; color: #eff8fa; background: #102b40; font: 16px/1.5 system-ui,sans-serif; }
+canvas, main { position: fixed; inset: 0; width: 100%; height: 100%; }
+main { display: grid; place-items: center; overflow: auto; background: #102b40; }
+[hidden] { display: none; }
+section { width: min(32rem, 86vw); padding: 2rem 0; }
+h1 { margin: .6rem 0 1.4rem; letter-spacing: -.03em; }
+div { display: flex; gap: .6rem; margin-top: .4rem; }
+button, input { font: inherit; padding: .8rem 1rem; border: 0; border-radius: .6rem; }
+input { flex: 1; min-width: 0; }
+button { color: #102b40; background: #85e6d0; cursor: pointer; font-weight: 650; }
+#demo { background: transparent; padding-left: 0; color: #85e6d0; }
+p { color: #c3d7e3; overflow-wrap: anywhere; }
+[role=status] { color: #ffb577; }

@@ -240,6 +240,47 @@ The server fuzz target checks processing after hostile input but also allows
 transport closure; it does not prove service availability after every payload.
 Real driver integration and OS confinement remain separate native evidence.
 
+## EXEC-10 — Sandboxed tab processes: browser-side authority (P1)
+
+Attacker input: everything a compromised tab process sends (it runs page
+code, so it is assumed hostile): requests through the broker, navigation
+tokens and document IDs, notifications, audio samples, media metadata and
+artwork, and the timing of all of these. Code: `tabproc/broker`,
+`tabproc/proto`, `tabproc/host`. Tab processes are an opt-in experiment;
+the browser must hold every authority itself (docs/tab-isolation.md).
+
+Core (no sandbox needed):
+
+- Broker (`tabproc/broker`): navigation tokens are random, single-use and
+  superseded (`TestNavTokensRandom`, `TestNavTokenSuperseded`,
+  `TestIssuedTokenSupersedesInflight`, `TestTokenCheckedBeforeSupersession`);
+  a commit revokes older documents and frames (`TestNavigationRevokes`,
+  `TestRevokeFrame`, `TestHistoryStep`, `TestCommitLocal`); CORS, no-cors,
+  CORP/COEP, frame policy and opaque-response filtering run in the browser
+  (`TestCORSInParent`, `TestNoCORSInParent`, `TestCOEPInParent`,
+  `TestCORPRedirectHops`, `TestFramePolicyInParent`,
+  `TestOpaqueReviewBypasses`, `TestNoCORSReviewCases`, `TestCORSResponseView`);
+  requests keep their shape (`TestNavigationRequestShape`) and no response
+  carries cookies (`TestResponseCookiesStayInBrowser`).
+- Protocol (`tabproc/proto`): malformed audio, menu and touch messages are
+  rejected; media metadata is bounded (`TestMediaSessionFit`).
+- Host (`tabproc/host`): artwork is decoded only within its limits and an
+  oversized message ends the tab (`TestDecodeArtwork`, `TestMediaArtworkMsg`);
+  a commit drops the previous document's pending media report
+  (`TestMediaCommitDropsPending`); the autoplay gate, menus, downloads,
+  privileged schemes and pointer lock act on browser-recorded state only.
+
+Native (real sandboxed tab processes, Linux, macOS, Windows; suite
+`native`): `tabproc/hostiletest` drives a tab that sends forged requests for
+the clipboard, permissions, capture, audio output, autoplay, search and
+fullscreen (`TestClipboardGates` … `TestFullscreenRelabelledTop`);
+`TestTabMediaArtwork` and `TestTabAudioMuteAndAudible` cover artwork and the
+browser-side mute end to end.
+
+Not covered: a compromised tab acting as any frame it hosts (an accepted
+limit, docs/tab-isolation.md); the OS sandbox itself, which has its own
+escape probes per platform.
+
 ## Evidence and remaining work
 
 The new regressions add architectural drift detection, exhaustive short atomic

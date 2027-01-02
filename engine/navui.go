@@ -166,6 +166,7 @@ func (p *Page) navigateFromRef(r NewTabRequest) {
 
 // NewTabRequest is a new tab requested by a page (Config.OnNewTab).
 type NewTabRequest struct {
+	Client    uint64  // isolated opener authority; the browser validates this record
 	OpenImage bool    // set only by the browser's image context menu
 	URL       string  // absolute URL that passed the top-level navigation policy
 	Initiator string  // URL of the opener document (pass to Page.NavigateFrom)
@@ -288,6 +289,7 @@ func (p *Page) resubmitAction(req navRequest, u *url.URL) {
 // (Config.OnJSDialog). The handler runs on the page's event loop, which
 // stays blocked (as in browsers) until it returns.
 type DialogRequest struct {
+	Client uint64 // broker document requesting the dialog
 	// Kind is "alert", "confirm", "prompt" or "beforeunload" (the
 	// browser's "Leave site?" prompt, beforeunload.go: no page text; OK
 	// leaves, Cancel stays).
@@ -366,7 +368,7 @@ func (p *Page) jsDialog(ds *docState, kind, msg, def string) (string, bool) {
 	}
 	p.exitFullscreen(true) // never a dialog over a fullscreen page
 	p.sec.dlgCount++
-	req := DialogRequest{Kind: kind, Message: msg, Default: def, Origin: ds.org.Serialize(),
+	req := DialogRequest{Client: ds.client, Kind: kind, Message: msg, Default: def, Origin: ds.org.Serialize(),
 		OfferSuppress: p.sec.dlgCount > 1, Closed: p.quit}
 	start := time.Now()
 	stops, intrs := p.sec.stops.Load(), p.sec.intrs.Load()

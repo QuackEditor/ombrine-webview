@@ -103,6 +103,9 @@ func (p *Page) publishHist() {
 	sn.mu.Lock()
 	sn.entries, sn.cur = out, p.histIdx
 	sn.mu.Unlock()
+	if p.cfg.OnSessionHistory != nil {
+		p.cfg.OnSessionHistory(out, p.histIdx)
+	}
 }
 
 // GoToOffset traverses the session history by delta entries (the user

@@ -12,7 +12,7 @@ import (
 
 // simdExec runs code (SIMD instructions only) on a frame of n v128 slots.
 func simdExec(code []instr, pool []uint32, r, h []uint64, mem []byte) error {
-	fc := &fastCtx{brTable: pool}
+	fc := &fastCtx{cf: &compiledFunc{brTable: pool}}
 	code = append(code, instr{op: opReturn})
 	pc := simdRun(fc, code, 0, r, h, mem)
 	if fc.err != nil {

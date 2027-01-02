@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/internal/i18n"
 	"browser/platform"
 	"browser/profile"
 )
@@ -20,6 +21,12 @@ import (
 // s.Groups; idx maps the groups already added to their 1-based index.
 func (b *Browser) sessionTab(s *profile.Session, idx map[*tabGroup]int, t *tab) profile.SessionTab {
 	st := profile.SessionTab{URL: t.url, Title: t.title, Pinned: t.x.pinned, Container: t.ctr.id}
+	if t.ai != nil {
+		st.URL = "about:blank"
+		st.AIChatID = t.ai.savedID()
+		st.Title = i18n.T("assistant_tab.title", "AI chat")
+		return st
+	}
 	if t.x.disc != nil {
 		st.URL, st.Title = t.x.disc.url, t.x.disc.title
 	}
@@ -182,19 +189,27 @@ type sessWatch struct {
 	t           *tab
 	gen         uint64 // tab.x.pageGen of the page
 	page        atomic.Pointer[engine.Page]
+	remote      atomic.Pointer[remotePage] // or a page in a tab process (remotepage_hist.go)
 	busy, dirty atomic.Bool
 }
 
 // changed runs on the page's event loop (engine callbacks).
 func (w *sessWatch) changed() {
-	p := w.page.Load()
-	if p == nil || !w.busy.CompareAndSwap(false, true) {
+	var src interface {
+		SessionHistory(func([]engine.SessionEntry, int))
+	}
+	if p := w.page.Load(); p != nil {
+		src = p
+	} else if r := w.remote.Load(); r != nil {
+		src = r
+	}
+	if src == nil || !w.busy.CompareAndSwap(false, true) {
 		w.dirty.Store(true)
 		return
 	}
-	p.SessionHistory(func(es []engine.SessionEntry, cur int) {
+	src.SessionHistory(func(es []engine.SessionEntry, cur int) {
 		w.t.postUser(func(b *Browser) {
-			if w.t.x.pageGen.Load() == w.gen {
+			if w.t.x.pageGen.Load() == w.gen && cur >= 0 { // -1: unknown (remotepage_hist.go)
 				w.t.x.sess, w.t.x.sessIdx = es, cur
 			}
 		})

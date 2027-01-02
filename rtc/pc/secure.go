@@ -19,7 +19,7 @@ type secureTransport struct {
 	tc *transportController
 	p  *PeerConnection
 
-	agent       *ice.Agent
+	agent       ICEAgent
 	gathering   bool
 	remoteUfrag string
 	remotePwd   string
@@ -80,7 +80,7 @@ func (st *secureTransport) syncICE() {
 	cfg := p.config
 	p.mu.Unlock()
 	if st.agent == nil {
-		if p.env.Net == nil {
+		if p.env.Net == nil && p.env.NewICE == nil {
 			st.fail()
 			return
 		}
@@ -97,7 +97,11 @@ func (st *secureTransport) syncICE() {
 				controlling = true
 			}
 		}
-		a, err := ice.NewAgent(ice.Config{Controlling: controlling, Ufrag: ufrag, Pwd: pwd, Servers: cfg.ICEServers,
+		newAgent := p.env.NewICE
+		if newAgent == nil {
+			newAgent = func(c ice.Config) (ICEAgent, error) { return ice.NewAgent(c) }
+		}
+		a, err := newAgent(ice.Config{Controlling: controlling, Ufrag: ufrag, Pwd: pwd, Servers: cfg.ICEServers,
 			Policy: pol, Net: p.env.Net, Clock: p.env.Clock, Limits: p.limits, Budget: p.budget, MDNS: p.env.MDNS,
 			Wake: st.wake})
 		if err != nil {
@@ -373,6 +377,8 @@ func (st *secureTransport) handleEvents() {
 	p := st.p
 	for _, ev := range st.agent.Events() {
 		switch ev.Kind {
+		case ice.EventServerError:
+			p.emit([]event{func(o Observer) { o.OnICECandidateError("", 0, ev.URL, 701, ev.Message) }})
 		case ice.EventLocalCandidate:
 			st.localCandidate(ev.Candidate)
 		case ice.EventGatheringState:

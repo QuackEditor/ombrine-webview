@@ -107,6 +107,10 @@ func (ds *docState) jsoffInit() {
 		ps = ds.p.cfg.Profile.Prefs()
 	}
 	pr := ReadJSOffPrefs(ps)
+	if ds.cb.remote != nil && ds.cb.remote.Fixups != nil {
+		pr.LazyImages = ds.cb.remote.Fixups.LazyImages
+		pr.EmptyShell = ds.cb.remote.Fixups.EmptyShell
+	}
 	ds.jsoff.lazy = pr.LazyImages
 	ds.jsoff.shell = pr.EmptyShell && ds.parent == nil
 }
@@ -235,10 +239,6 @@ var jsoffSettingsTmpl = lazyTemplate(func() *htmltemplate.Template {
 })
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	RegisterSettingsSection(SettingsSection{ID: "jsoff", Title: "Pages with JavaScript blocked", TitleMsg: i18n.M("settings.section.jsoff", "Pages with JavaScript blocked"), Group: "Privacy and security", Order: 210,
 		Render: func(c *SettingsContext) htmltemplate.HTML {
 			var buf bytes.Buffer

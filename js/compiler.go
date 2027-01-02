@@ -140,7 +140,7 @@ func stackEffect(op int32, args []int32) int {
 		return -2
 	case opAddPrivMethod:
 		return -2
-	case opCall, opCallEval:
+	case opCall, opCallEval, opRunFields:
 		return -int(args[0]) - 1
 	case opNew, opSuperCall, opPackSpread:
 		return -int(args[0])

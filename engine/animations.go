@@ -33,6 +33,11 @@ func (ds *docState) updateAnimations() bool {
 	ds.resGen++
 	// styles only: the layout tree is reused (render.go)
 	ds.animGen++
+	if ds.anim.TakeTransformSettled() {
+		// a relayout (resGen alone): scrollable overflow counted the
+		// base transform while the animation ran (layout ovTransform)
+		ds.resGen++
+	}
 	return true
 }
 
@@ -49,6 +54,7 @@ func (ds *docState) installTimeline() {
 	tl.SetResolver(ds.res)
 	ds.anim = tl
 	ds.res.Override = tl.Apply
+	ds.res.TransformBase = tl.LiveTransformBase
 	// styles computed before the hook existed never reached the
 	// timeline: recompute them (and relayout) once
 	ds.res.InvalidateStyles()

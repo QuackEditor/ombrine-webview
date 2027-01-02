@@ -85,7 +85,7 @@ async function round(i, init, seg) {
 				return ms.HeapAlloc, runtime.NumGoroutine()
 			}
 			heap0, gr0 := measure()
-			tp := newTestPage(t, false, func(c *Config) { c.ScriptingEnabled = true })
+			tp := newTestPage(t, false, func(c *Config) { c.ScriptingEnabled = true; c.Profile = standardAutoplayProfile(t) })
 			tp.load(srv.URL)
 			attr := func(k string) string {
 				var s string

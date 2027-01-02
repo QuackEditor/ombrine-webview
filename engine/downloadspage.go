@@ -189,7 +189,7 @@ func DownloadWarning(it download.Item) string {
 	}
 	switch it.Warning {
 	case download.WarnDangerous:
-		return i18n.T("downloadspage.warn_dangerous", "This type of file can harm your computer. Keep it only if you trust {source}.", "source", hostOf(it.URL))
+		return i18n.T("downloadspage.warn_dangerous", "This type of file can harm your device. Keep it only if you trust {source}.", "source", hostOf(it.URL))
 	case download.WarnInsecure:
 		return i18n.T("downloadspage.warn_insecure", "Insecure download: this file was sent over an unencrypted connection from a secure page and could have been tampered with.")
 	}
@@ -407,7 +407,7 @@ func (p *Page) downloadAction(dm *download.Manager, do string, q url.Values) (ms
 		}
 		switch err := dm.Open(id, false); {
 		case errors.Is(err, download.ErrNeedsConfirm) && do == "open":
-			return "", i18n.T("downloadspage.confirm_open", "{name}: this type of file can harm your computer. Open it with its default application?", "name", it.Name), true
+			return "", i18n.T("downloadspage.confirm_open", "{name}: this type of file can harm your device. Open it with its default application?", "name", it.Name), true
 		case errors.Is(err, download.ErrExecutable):
 			return "", it.Name + ": " + err.Error() + ".", false
 		case errors.Is(err, download.ErrNeedsConfirm):

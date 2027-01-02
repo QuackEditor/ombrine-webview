@@ -10,6 +10,7 @@ import (
 
 	gpusandbox "browser/platform/gpu/sandbox"
 	"browser/platform/helper"
+	"browser/platform/mediahelper"
 )
 
 // reducedMode is the helper mode behind Reduced: Landlock without
@@ -20,7 +21,7 @@ func supported(caps Cap) error {
 	if helper.ReducedMode() == helper.ModeSeccompOnly && caps&GPU != 0 {
 		return fmt.Errorf("%w: %v on Android", ErrCapUnsupported, GPU)
 	}
-	if caps&(VideoDecode|VideoEncode) != 0 {
+	if helper.ReducedMode() == helper.ModeSeccompOnly && caps&(VideoDecode|VideoEncode) != 0 {
 		return fmt.Errorf("%w: %v", ErrCapUnsupported, caps&(VideoDecode|VideoEncode))
 	}
 	return nil
@@ -36,7 +37,7 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 	}
 	// Pure Go makes no code at run time; GPU drivers do (shader
 	// compilers, NVIDIA's JIT).
-	p := &helper.Policy{Env: []string{"TZ=UTC", "LANG=C.UTF-8"}, NoExec: caps&GPU == 0}
+	p := &helper.Policy{Env: []string{"TZ=UTC", "LANG=C.UTF-8"}, NoExec: true}
 	if caps&ReadFonts != 0 {
 		dirs := fontDirs()
 		p.ReadOnly = append(p.ReadOnly, dirs...)
@@ -45,19 +46,20 @@ func policyFor(caps Cap) (*helper.Policy, error) {
 		}
 		p.Env = append(p.Env, fontDirsEnv(dirs))
 	}
-	if caps&GPU != 0 {
-		d, err := gpusandbox.Detect("")
-		if err != nil {
-			return nil, fmt.Errorf("sandbox: detect GPU: %w", err)
-		}
-		g := gpusandbox.Policy(d)
-		p.DevNodes = append(p.DevNodes, g.DevNodes...)
-		p.ReadOnly = append(p.ReadOnly, g.ReadOnly...)
-		p.ListDirs = append(p.ListDirs, g.ListDirs...)
-		p.SysDirs = append(p.SysDirs, g.SysDirs...)
-		p.Env = append(p.Env, g.Env...)
-		p.Seccomp = append(p.Seccomp, g.Seccomp...)
+	effective, policies := hardwarePolicies(caps)
+	for _, h := range policies {
+		p.NoExec = false
+		p.DevNodes = append(p.DevNodes, h.DevNodes...)
+		p.ReadOnly = append(p.ReadOnly, h.ReadOnly...)
+		p.ListDirs = append(p.ListDirs, h.ListDirs...)
+		p.SysDirs = append(p.SysDirs, h.SysDirs...)
+		p.Env = append(p.Env, h.Env...)
+		p.Seccomp = append(p.Seccomp, h.Seccomp...)
 	}
+	// Pass the realized policy to stage 2: it must not initialize a driver
+	// that stage 1 could not grant. This value only intersects launch caps.
+	p.Env = append(p.Env, tabHardwareEnv+"="+effective.String())
+
 	return p, nil
 }
 
@@ -126,3 +128,54 @@ func (c packetConn) ReadMsg(p []byte) (int, error) {
 func (c packetConn) Close() error { return c.c.Close() }
 
 const msgTrunc = 0x20 // MSG_TRUNC
+
+const tabHardwareEnv = "BROWSER_TAB_HARDWARE_CAPS"
+
+var detectTabGPU = func() (*helper.Policy, error) {
+	d, err := gpusandbox.Detect("")
+	if err != nil {
+		return nil, err
+	}
+	return gpusandbox.Policy(d), nil
+}
+var detectTabMedia = mediahelper.TabPolicy
+
+func hardwarePolicies(caps Cap) (Cap, []*helper.Policy) {
+	effective := caps &^ (GPU | VideoDecode | VideoEncode)
+	var policies []*helper.Policy
+	if !tabHardwareBuilt || helper.ReducedMode() == helper.ModeSeccompOnly {
+		return effective, nil
+	}
+	for _, item := range []struct {
+		cap    Cap
+		detect func() (*helper.Policy, error)
+	}{
+		{GPU, detectTabGPU}, {VideoDecode | VideoEncode, detectTabMedia},
+	} {
+		if caps&item.cap == 0 {
+			continue
+		}
+		p, err := item.detect()
+		if err != nil || p == nil || len(p.DevNodes) == 0 {
+			continue
+		}
+		effective |= caps & item.cap
+		policies = append(policies, p)
+	}
+	return effective, policies
+}
+
+// AvailableHardwareCaps removes hardware authority without a usable backend.
+// The browser uses the same detector as the stage-1 policy builder.
+func AvailableHardwareCaps(caps Cap) Cap {
+	effective, _ := hardwarePolicies(caps)
+	return effective
+}
+
+func childHardwareCaps(caps Cap) Cap {
+	effective, err := parseCaps(os.Getenv(tabHardwareEnv))
+	if err != nil {
+		return caps &^ (GPU | VideoDecode | VideoEncode)
+	}
+	return caps & (effective | ReadFonts)
+}

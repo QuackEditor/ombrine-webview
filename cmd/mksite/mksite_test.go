@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"html"
 	"image/png"
 	"math"
 	"net/url"
@@ -190,10 +191,11 @@ func TestSecurityTxtExpires(t *testing.T) {
 
 // Raw backstops, independent of the tag scanner.
 var (
-	reScript  = regexp.MustCompile(`(?i)<\s*script`)
-	reHandler = regexp.MustCompile(`(?i)<[a-z][^>]*\son[a-z]+\s*=`)
-	reJSURL   = regexp.MustCompile(`(?i)(href|src|action)\s*=\s*["']?\s*(javascript|data|vbscript):`)
-	reURL     = regexp.MustCompile(`(?i)(?:href|src|srcset|action|poster)\s*=\s*"([^"]*)"`)
+	reScript     = regexp.MustCompile(`(?i)<\s*script`)
+	reHandler    = regexp.MustCompile(`(?i)<[a-z][^>]*\son[a-z]+\s*=`)
+	reJSURL      = regexp.MustCompile(`(?i)(href|src|action)\s*=\s*["']?\s*(javascript|data|vbscript):`)
+	reAnchorHref = regexp.MustCompile(`(?i)<a\s[^>]*?\bhref\s*=\s*"([^"]*)"`)
+	reURL        = regexp.MustCompile(`(?i)(?:href|src|srcset|action|poster)\s*=\s*"([^"]*)"`)
 )
 
 func TestNoScriptsOrHandlers(t *testing.T) {
@@ -210,16 +212,28 @@ func TestNoScriptsOrHandlers(t *testing.T) {
 	}
 }
 
+// Links (<a href>) may go to other sites over https; nothing a page
+// loads (images, styles, frames) comes from elsewhere.
 func TestOnlyAllowedExternalURLs(t *testing.T) {
+	links := 0
 	for name, page := range sitePages(t, buildTestSite(t)) {
-		for _, m := range reURL.FindAllStringSubmatch(page, -1) {
-			u := m[1]
-			if strings.Contains(u, "://") || strings.HasPrefix(u, "//") {
-				if !strings.HasPrefix(u, "https://github.com/ombrine/") {
-					t.Errorf("%s: external URL %s", name, u)
+		for _, m := range reAnchorHref.FindAllStringSubmatch(page, -1) {
+			if u := html.UnescapeString(m[1]); strings.Contains(u, "://") || strings.HasPrefix(u, "//") {
+				if !externalAllowed(u) {
+					t.Errorf("%s: link to %s", name, u)
 				}
+				links++
 			}
 		}
+		page = reAnchorHref.ReplaceAllString(page, "<a ")
+		for _, m := range reURL.FindAllStringSubmatch(page, -1) {
+			if u := m[1]; strings.Contains(u, "://") || strings.HasPrefix(u, "//") {
+				t.Errorf("%s: external URL %s", name, u)
+			}
+		}
+	}
+	if links == 0 {
+		t.Error("no external link on the site")
 	}
 }
 
@@ -236,7 +250,7 @@ func TestCheckerFindsProblems(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "style.css"), []byte("body{}"), 0o644)
 	write("a.html", `<h2 id="x">x</h2><a href="b.html#x">ok</a><a href="#x">ok</a><img src="i.png" alt="">`)
 	write("b/c.html", `<a href="../a.html#x">ok</a><a href="/a.html">ok</a>`)
-	write("bad.html", `<script>1</script><p onclick="x()">x</p><a href="https://example.com/">x</a>`+
+	write("bad.html", `<script>1</script><p onclick="x()">x</p><a href="https://example.com/">ok</a><a href="http://example.com/">x</a><img src="https://example.com/i.png" alt="">`+
 		`<a href="missing.html">x</a><a href="a.html#nope">x</a><img src="i.png"><p style="color:red">x</p>`)
 	os.WriteFile(filepath.Join(dir, "b.html"), []byte(head+`<p id="x"></p></main></body></html>`), 0o644)
 	os.WriteFile(filepath.Join(dir, "i.png"), []byte("png"), 0o644)
@@ -401,8 +415,8 @@ func TestSiteUSEnglishAndReleaseContent(t *testing.T) {
 
 	home := strings.Join(strings.Fields(pages["index.html"]), " ")
 	for _, want := range []string{
-		"early public release (0.5.0)",
-		"developer tools", "Permissive", "Remember for",
+		"the current release is 1.0.0",
+		"sandboxed tab processes", "Permissive", "Remember for",
 		`"Verify you are human" check doesn't`,
 	} {
 		if !strings.Contains(home, want) {
@@ -437,7 +451,7 @@ func TestSiteUSEnglishAndReleaseContent(t *testing.T) {
 func TestReleaseDownloads(t *testing.T) {
 	page := sitePages(t, buildTestSite(t))["download.html"]
 	for _, want := range []string{
-		"Ombrine 0.5.0", "December 28, 2026", "Sign the <code>.ipa</code> yourself",
+		"Ombrine 1.0.0", "January 1, 2027", "Sign the <code>.ipa</code> yourself",
 		"ombrine-VERSION-windows-amd64-setup.exe", "ombrine-VERSION-windows-amd64.zip",
 		"ombrine-VERSION-windows-arm64.zip",
 		"ombrine-VERSION-android.apk", "ombrine-VERSION-ios-unsigned.ipa", "get-task-allow",

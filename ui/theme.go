@@ -87,6 +87,22 @@ type Theme struct {
 
 func rgba(r, g, b, a uint8) gfx.Solid { return gfx.SolidRGBA(r, g, b, a) }
 
+// Terminal palette (about:terminal). A terminal has its own fixed colours
+// rather than the browser chrome theme's: dark background, light text and
+// the standard xterm 16-colour palette.
+var (
+	termDefaultBG   = rgb(12, 12, 12)
+	termDefaultFG   = rgb(230, 230, 230)
+	termSelectionBG = rgb(38, 79, 120)
+	termANSI16      = [16]gfx.Solid{
+		rgb(0, 0, 0), rgb(205, 0, 0), rgb(0, 205, 0), rgb(205, 205, 0),
+		rgb(0, 0, 238), rgb(205, 0, 205), rgb(0, 205, 205), rgb(229, 229, 229),
+		rgb(127, 127, 127), rgb(255, 0, 0), rgb(0, 255, 0), rgb(255, 255, 0),
+		rgb(92, 92, 255), rgb(255, 0, 255), rgb(0, 255, 255), rgb(255, 255, 255),
+	}
+	termCubeLevels = [6]uint8{0, 95, 135, 175, 215, 255}
+)
+
 // The palettes follow Chrome's (Material) light and dark browser themes;
 // text and icons meet WCAG AA against the surfaces they are drawn on
 // (theme_test.go).

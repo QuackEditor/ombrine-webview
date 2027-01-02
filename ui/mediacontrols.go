@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"bytes"
+	"image"
 	"io"
 	"math"
 	"net/url"
@@ -32,6 +34,9 @@ type mediaControls struct {
 	handler  bool             // the window's action handler is set
 	ctl      osmedia.Controls // platform.MediaControls(b.win), once looked up
 	looked   bool
+	// artImg is the artwork image last encoded, artPNG its PNG.
+	artImg image.Image
+	artPNG []byte
 }
 
 // mediaHooks adds the media session callback of t's page.
@@ -53,7 +58,7 @@ func (b *Browser) mediaSessionChanged(t *tab, gen uint64, s engine.MediaSession)
 	switch {
 	case s.State == "none" || gen != t.x.pageGen.Load():
 		if i >= 0 && (s.State == "none" && mc.sessions[i].gen == gen) {
-			mc.sessions = append(mc.sessions[:i], mc.sessions[i+1:]...)
+			mc.sessions = slices.Delete(mc.sessions, i, i+1) // clears the vacated slot
 		}
 	case i >= 0:
 		e := &mc.sessions[i]
@@ -133,6 +138,7 @@ func (b *Browser) mediaShown(t *tab, s engine.MediaSession) osmedia.Session {
 		m.Title, m.Artist, m.Album = i18n.T("mediacontrols.private_title", "Private tab"), "", ""
 		return m
 	}
+	m.Artwork = b.mediaArtworkPNG(s.ArtworkImage)
 	if m.Title == "" {
 		m.Title = t.title
 	}
@@ -149,8 +155,21 @@ func (b *Browser) mediaShown(t *tab, s engine.MediaSession) osmedia.Session {
 	return m
 }
 
+// mediaArtworkPNG is the PNG the OS controls get for img (nil: none):
+// encoded here from the decoded image, once per image.
+func (b *Browser) mediaArtworkPNG(img image.Image) []byte {
+	mc := &b.mediaCtl
+	if img == nil {
+		return nil
+	}
+	if img != mc.artImg {
+		mc.artImg, mc.artPNG = img, osmedia.ArtworkPNG(img)
+	}
+	return mc.artPNG
+}
+
 func sameShownMedia(a, b osmedia.Session) bool {
-	return slices.Equal(a.Actions, b.Actions) && a.Title == b.Title && a.Artist == b.Artist && a.Album == b.Album &&
+	return bytes.Equal(a.Artwork, b.Artwork) && slices.Equal(a.Actions, b.Actions) && a.Title == b.Title && a.Artist == b.Artist && a.Album == b.Album &&
 		a.State == b.State && a.Duration == b.Duration && a.Position == b.Position && a.Rate == b.Rate && a.HasPosition == b.HasPosition
 }
 

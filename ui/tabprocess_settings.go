@@ -46,7 +46,7 @@ func init() {
 }
 
 var tabProcSettingsTmpl = htmltemplate.Must(htmltemplate.New("tab-processes").Funcs(i18n.Funcs()).Parse(`<form action="about:settings" method="get" data-apply="change">{{.C.Hidden}}
-<div class="opt"><span class="lab">{{T "settings.tab_processes.on" "Run each tab in its own sandboxed process"}}<div class="desc">{{T "settings.tab_processes.on_desc" "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet."}}</div></span><input type="checkbox" name="on" aria-label="{{T "settings.tab_processes.on" "Run each tab in its own sandboxed process"}}"{{if .P.On}} checked{{end}}></div>
+<div class="opt"><span class="lab">{{T "settings.tab_processes.on" "Run each tab in its own sandboxed process"}}<div class="desc">{{T "settings.tab_processes.on_desc" "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet."}}</div><div class="desc">{{T "settings.tab_processes.off_risk" "Without it, a flaw in a page could reach your saved passwords, cookies, files and other tabs, and a crash in one page can close the whole browser."}}</div>{{if .S}}<div class="desc" role="status">{{.S}}</div>{{end}}</span><input type="checkbox" name="on" aria-label="{{T "settings.tab_processes.on" "Run each tab in its own sandboxed process"}}"{{if .P.On}} checked{{end}}></div>
 </form>`))
 
 func renderTabProcSettings(c *engine.SettingsContext) htmltemplate.HTML {
@@ -54,7 +54,12 @@ func renderTabProcSettings(c *engine.SettingsContext) htmltemplate.HTML {
 		return ""
 	}
 	var sb strings.Builder
-	_ = tabProcSettingsTmpl.Execute(&sb, map[string]any{"C": c, "P": parseTabProcPrefs(c.Prefs.Extra(tabProcPrefsKey))})
+	p := parseTabProcPrefs(c.Prefs.Extra(tabProcPrefsKey))
+	status := ""
+	if remoteTabsEnabled(p.On) {
+		status = tabSandboxStatus() // tabsandbox.go: reduced or no sandbox here
+	}
+	_ = tabProcSettingsTmpl.Execute(&sb, map[string]any{"C": c, "P": p, "S": status})
 	return htmltemplate.HTML(sb.String())
 }
 

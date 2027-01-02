@@ -19,6 +19,8 @@ HTTPS-Only mode in new profiles, and sends no telemetry.
 
 ![Ombrine showing an article, with tabs and the bookmarks bar](docs/images/browsing.png)
 
+Ombrine **1.0.0**, January 1, 2027.
+
 ## Features
 
 - **Privacy by default:** a built-in content blocker, third-party cookies
@@ -29,6 +31,12 @@ HTTPS-Only mode in new profiles, and sends no telemetry.
   First-party only or Allowed.
 - **JSON modules:** static and dynamic imports with
   `with { type: "json" }`, including in module workers.
+- **Apps and games:** App Library, signed packages and catalogs, live
+  tiles and AI chat tabs that build and test offline app previews.
+  See [Apps and games](docs/widgets.md#desktop-implementation).
+- **Tab isolation:** an opt-in sandboxed process per tab on Linux,
+  Windows, macOS and Android. See [the limits](docs/tab-isolation.md).
+- **CSS text wrapping:** `text-wrap: pretty` and `text-wrap: balance`.
 - **Tabs your way:** pinned tabs, tab groups, vertical tabs, tab search,
   session restore and Memory Saver.
 - **Private windows and containers** to keep sites apart.
@@ -54,7 +62,8 @@ HTTPS-Only mode in new profiles, and sends no telemetry.
   order, simulate a phone, sample JavaScript call stacks, inspect storage
   and compare memory snapshots. The [Engine tools](docs/internals.md#engine-tools)
   show layout boxes, paint commands, JavaScript bytecode, garbage
-  collection, resource budgets and rendering diagnostics.
+  collection, resource budgets and rendering diagnostics. Tab processes
+  currently offer only the read-only Element inspector.
   Headless mode supports screenshots, PDF and saving.
 - **Accessibility:** screen reader support on Linux, Windows and macOS,
   keyboard access to the toolbar, tabs and menus, and caret browsing.
@@ -74,7 +83,9 @@ HTTPS-Only mode in new profiles, and sends no telemetry.
 | Windows | 10 and later, amd64 and arm64 | |
 | macOS | 12 and later, Apple silicon and Intel | One universal `Ombrine.app`, not notarized (allow it once with Open Anyway). |
 
-From source, Ombrine also builds for other architectures.
+From source, Ombrine also builds for other architectures, and for
+FreeBSD, NetBSD and OpenBSD, where [Superarch's orz](https://superarch.org/packages/ombrine)
+packages it (see [Getting started](docs/getting-started.md#freebsd-netbsd-and-openbsd)).
 Android is an early preview: an APK you install yourself (see
 [Getting started](docs/getting-started.md#android)).
 iPhone and iPad have a native preview too: [sign and install the IPA
@@ -91,10 +102,28 @@ you to confirm the first time: [Getting started](docs/getting-started.md)
 shows how, and [Updating Ombrine](docs/updates.md#verify-the-download) how
 to check a download against `SHA256SUMS`.
 
+Terminal installers are available too. On Linux and macOS:
+
+```sh
+curl -fsSL https://ombrine.org/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://ombrine.org/install.ps1 | iex
+```
+
+They check the download's size and SHA-256 against the website's release
+list. Review the script before running it. Run it again to update; close
+Ombrine first. In Termux, the shell installer builds from source and
+copies a development-signed APK to Downloads. It cannot update the
+official APK in place because the signing keys differ.
+
 ### Build from source
 
 For a desktop build, you need Go 1.27.5 or later, without a C compiler.
-Android packaging also needs the Android SDK and JDK; iOS needs a Mac
+Android packaging needs a JDK and, outside Termux, the Android SDK; iOS needs a Mac
 with Xcode. For a desktop build:
 
 ```sh
@@ -125,14 +154,18 @@ keys in [Keyboard shortcuts](docs/shortcuts.md).
 
 ## Status and limitations
 
-Ombrine is young: it is an early public release (0.5.0), and many
+Ombrine is young: the current release is 1.0.0, and many
 everyday sites work well. Please know its limits before you rely on it:
 
-- **Web pages share one process, without an operating-system sandbox.**
+- **Web pages share one process by default, without an operating-system sandbox.**
   Their safety comes from memory-safe parsing and strict limits, not from
   isolating pages in separate processes. Desktop video codecs and GPU
-  drivers run in sandboxed helper processes. Android uses a separate
-  media process; iOS video decoding runs in the app process. See the
+  drivers run in sandboxed helper processes in single-process mode; with
+  tab processes, approved drivers and codecs run inside the tab. Android uses a separate
+  media process; iOS video decoding runs in the app process. Running
+  each tab in its own sandboxed process is an experiment,
+  off by default (see
+  [tab isolation](docs/tab-isolation.md)). See the
   [security model](docs/security-model.md).
 - **Slower on heavy web apps.** JavaScript and WebAssembly run in
   interpreters, without a JIT compiler.
@@ -150,6 +183,11 @@ everyday sites work well. Please know its limits before you rely on it:
   Ombrine checks for security updates weekly by default. You can turn
   checks off in Settings › About. You [verify and install releases
   yourself](docs/updates.md).
+
+## Used by
+
+- [Quack](https://quackeditor.com/), a small, fast code editor written
+  in Go, draws its extension panels with Ombrine's engine.
 
 ## Documentation
 

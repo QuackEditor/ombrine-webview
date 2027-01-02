@@ -46,6 +46,7 @@ func revokeMediaSourceURL(string)                               {}
 func revokeMediaSourceURLFor(string, blobClient) bool           { return false }
 func (*Window) registerMediaSourceURL(*mediaSource) string      { return "" }
 func (*Window) noPlatformVideo() bool                           { return true }
+func (*Window) noPlatformVideoEncoding() bool                   { return true }
 
 type CaptureAvailability interface{ CaptureAvailable() bool }
 

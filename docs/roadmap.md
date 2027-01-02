@@ -147,13 +147,32 @@ changelog for the complete list.
 
 ## 0.6
 
+This section records the original plan for 0.6. See the changelog for
+what shipped; tab processes remain an opt-in experiment.
+
 - Sound, camera and microphone on iOS.
 - Trusted Types and smoother video on older phones.
 - Pointer Lock, for games that steer with the mouse.
+- One sandboxed process per tab ([tab-isolation.md](tab-isolation.md)).
+- Other fixes.
+
+## 1.0
+
+The apps release is 1.0, dated January 1, 2027.
+
+- Apps and games kept in the browser, with AI chat tabs that build and
+  test offline previews. Save a preview to App Library, then revise it
+  with the assistant.
+- Import and export of signed app packages, version history and
+  configured signed catalogs. See [Apps and games](widgets.md#desktop-implementation)
+  for shipped features and the remaining library plans.
+- More tab-process features: accessibility, translation, blob URLs,
+  storage and calls through the browser, plus browser-selected GPU
+  and media policies. Isolation remains off by default.
+- CSS `text-wrap: pretty` and `text-wrap: balance`, terminal installers,
+  APK installation from downloads and iOS refresh-rate pacing.
 
 ## Later
 
-- Local apps the assistant can build, and an app store on ombrine.org
-  ([local-apps.md](local-apps.md)).
 - Remaining items in the packages' TODO files.
 - Ideas from the community: open an issue.

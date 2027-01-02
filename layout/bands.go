@@ -15,6 +15,7 @@ import (
 	"browser/internal/geom"
 	"browser/internal/scratch"
 	"browser/layout/fc"
+	"browser/svg"
 )
 
 // Support for tiled paint caches in the embedder.
@@ -1118,6 +1119,19 @@ func docInk(it *ditem, wm geom.Matrix) geom.Rect {
 		if b := it.box; b != nil && b.repl != nil && b.repl.kind == replVideo {
 			return everything // the poster is not clipped to the box (object-fit)
 		}
+	case dScrollbars:
+		// a box's scrollbars paint their edge strips only: a scroll
+		// container spanning the page whose bars come and go (its
+		// overflow changing with an animation) must not dirty all of it
+		if it.box != nil {
+			var parts [4]geom.Rect
+			switch scrollbarParts(it, &parts) {
+			case 0:
+				return xformRect(wm, geom.Rect{Min: r.Min, Max: r.Min})
+			case 1:
+				r = parts[0]
+			}
+		}
 	case dTableBorders:
 		if b := it.box; b != nil && b.tableRes() != nil {
 			w := 0.0
@@ -1300,7 +1314,8 @@ type VolatileRect struct {
 	// state is known to the tree (form controls: value, checkedness,
 	// attributes, label): while an item keeps its rectangle and
 	// signature its pixels do not change. 0: unknown (canvas bitmaps,
-	// frame documents, inline SVG), repaint whenever it may have changed.
+	// frame documents and inline SVG the tree or its provider cannot
+	// summarise), repaint whenever it may have changed.
 	Sig uint64
 }
 
@@ -1341,6 +1356,41 @@ type FrameStateProvider interface {
 	FrameState(n *dom.Node) uint64
 }
 
+// CanvasStateProvider is optionally implemented by a resource provider
+// whose Canvas bitmaps can be versioned: CanvasState changes whenever the
+// bitmap of canvas element n may have changed (0: unknown, repaint
+// whenever the canvas may have changed).
+type CanvasStateProvider interface {
+	CanvasState(n *dom.Node) uint64
+}
+
+// canvasSig is volatileSig for a canvas element: its item's hash with the
+// element and the provider's state of its bitmap, or 0. A canvas drawn
+// once (or rarely) then keeps its pixels while the page lays out again
+// every frame.
+func (t *Tree) canvasSig(it *ditem, gen int) uint64 {
+	cp, ok := t.res.(CanvasStateProvider)
+	if !ok {
+		return 0
+	}
+	st := cp.CanvasState(it.box.Node)
+	if st == 0 {
+		return 0
+	}
+	if t.styleHashes == nil {
+		t.styleHashes = map[*css.ComputedStyle]uint64{}
+	}
+	var h hasher
+	h.reset()
+	t.hashItem(&h, it, gen)
+	h.wu(identity(it.box.Node))
+	h.wu(st)
+	if v := h.Sum64(); v != 0 {
+		return v
+	}
+	return 1
+}
+
 // frameSig is volatileSig for a frame element: its item's hash with the
 // provider's state of the nested document, or 0.
 func (t *Tree) frameSig(it *ditem, gen int) uint64 {
@@ -1373,12 +1423,21 @@ func (t *Tree) frameSig(it *ditem, gen int) uint64 {
 // element subtree with the resolver's styles, so a signature of the
 // nodes, attributes, text and computed style objects (immutable) covers
 // it. Same-document references (<use href="#icon">, fill="url(#grad)",
-// gradient and pattern hrefs, markers) are followed: the referenced
-// subtrees are part of the signature (sprite icons). Anything else that
-// refers outside the document or animates without changing the DOM
-// (SMIL), masks, clip paths and filters by reference, and large subtrees
-// get 0.
+// gradient and pattern hrefs, markers, clip-path and mask) are
+// followed: the referenced subtrees are part of the signature (sprite
+// icons; Lottie animations clip every layer). Anything else that refers
+// outside the document, animates without changing the DOM (SMIL reached
+// through a reference, or animating referenced content; the root's own
+// SMIL animations are repainted by the engine), filters by reference,
+// and large subtrees get 0.
 func (t *Tree) svgSig(it *ditem, gen int) uint64 {
+	return t.svgSigSMIL(it, gen, true)
+}
+
+// svgSigSMIL is svgSig; when ownSMIL is false, the root's own SMIL
+// animations (and elements animated from anywhere) give 0 too, for
+// caches that the engine's SMIL damage does not reach (filtercache.go).
+func (t *Tree) svgSigSMIL(it *ditem, gen int, ownSMIL bool) uint64 {
 	root := it.box.Node
 	if t.r == nil || root == nil || root.Namespace != dom.NamespaceSVG {
 		return 0
@@ -1398,10 +1457,9 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 	count := 0
 	seen := map[*dom.Node]bool{root: true}
 	queue := []*dom.Node{root}
-	// follow queues the element a same-document reference u names
-	follow := func(u string) bool {
-		id, ok := svgFragment(u)
-		if !ok || doc == nil || !svgFollowRefs {
+	// followID queues the element with id id (a same-document reference)
+	followID := func(id string) bool {
+		if doc == nil || !svgFollowRefs {
 			return false
 		}
 		x := doc.GetElementByID(id)
@@ -1420,6 +1478,19 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 		h.wu(uint64(len(seen)))
 		return true
 	}
+	// follow follows an attribute reference ("#id", url(#id))
+	follow := func(u string) bool {
+		id, ok := svgFragment(u)
+		if !ok {
+			return false
+		}
+		return followID(svgUnescapeID(id)) // (as the renderer looks it up)
+	}
+	// followCSS follows a computed (resolved) url() reference
+	followCSS := func(u string) bool {
+		id, ok := svgCSSRefID(doc, u)
+		return ok && followID(id)
+	}
 	for len(queue) > 0 {
 		top := queue[0]
 		queue = queue[1:]
@@ -1430,9 +1501,24 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 			}
 			switch n.Type {
 			case dom.ElementNode:
+				if (top != root || !ownSMIL) && svg.Animated(t.r, n) {
+					// another root's content, animated from wherever
+					// the animation element is: the engine repaints
+					// only the root holding it
+					return 0
+				}
 				switch n.LocalName {
-				case "animate", "set", "animateTransform", "animateMotion", "animateColor", "foreignObject",
-					"script", "image", "feImage", "a":
+				case "animate", "set", "animateTransform", "animateMotion", "animateColor":
+					// SMIL animations in the root's own subtree: the
+					// engine repaints what their values change (engine
+					// smil.go markSMILDirty: the animated shapes' old and
+					// new bounds, else the root's box), so they do not
+					// make the root's pixels unknown. Reached through a
+					// reference (another root's content) they do.
+					if top != root || !ownSMIL {
+						return 0
+					}
+				case "foreignObject", "script", "image", "feImage", "a":
 					return 0
 				}
 				h.ws(n.LocalName)
@@ -1448,8 +1534,20 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 				}
 				if n != root {
 					cs := t.r.Style(n)
-					if cs != nil && (cs.ClipPath.Kind == css.ShapeURL || cs.MaskLayers() != nil) {
+					if cs != nil && cs.ClipPath.Kind == css.ShapeURL && !followCSS(cs.ClipPath.URL) {
 						return 0
+					}
+					if cs != nil && cs.MaskLayers() != nil {
+						// <mask> elements of the document only (what
+						// the renderer resolves: svg maskURL)
+						for _, im := range cs.MaskImage {
+							if im == nil {
+								continue
+							}
+							if u, ok := im.(*css.URLImage); !ok || !followCSS(u.URL) {
+								return 0
+							}
+						}
 					}
 					if cs != nil {
 						for _, ref := range [...]string{svgPaintRef(cs.Fill), svgPaintRef(cs.Stroke), cs.MarkerStart, cs.MarkerMid, cs.MarkerEnd} {
@@ -1463,7 +1561,14 @@ func (t *Tree) svgSig(it *ditem, gen int) uint64 {
 							}
 						}
 					}
-					h.wu(identity(cs))
+					h.wu(t.svgStyleHash(cs))
+					if n.LocalName == "use" {
+						// the instance inherits from the use element:
+						// var() in the referenced content reads its custom
+						// properties (svgStyleHash leaves them out, being
+						// substituted in the element's own values)
+						h.wu(t.customHash(cs.Custom))
+					}
 				}
 			case dom.TextNode, dom.CDATASectionNode:
 				h.ws(n.Data)
@@ -1502,6 +1607,103 @@ func svgPaintRef(p css.Paint) string {
 	return p.URL
 }
 
+// svgCSSRefID returns the id a computed (resolved) url() reference u
+// names in doc, as the SVG renderer resolves it (svg fragmentID): a bare
+// fragment and one after the document's URL are percent-decoded, one
+// after the base URL is taken as it is; ok is false for other documents.
+func svgCSSRefID(doc *dom.Document, u string) (id string, ok bool) {
+	u = strings.TrimSpace(u)
+	i := strings.IndexByte(u, '#')
+	if i < 0 {
+		return "", false
+	}
+	if i == 0 {
+		return svgUnescapeID(u[1:]), true
+	}
+	if doc == nil {
+		return "", false
+	}
+	if base := doc.BaseURL(); base != nil {
+		b := *base
+		b.Fragment = ""
+		if u[:i] == b.String() {
+			return u[i+1:], true
+		}
+	}
+	d := doc.URL
+	if j := strings.IndexByte(d, '#'); j >= 0 {
+		d = d[:j]
+	}
+	if u[:i] != d {
+		return "", false
+	}
+	return svgUnescapeID(u[i+1:]), true
+}
+
+// customHash is a hash of the custom property set c by value (its order
+// unspecified: the entries' hashes are summed), memoized per set (sets
+// are immutable) and carried to the next tree like styleHashes.
+func (t *Tree) customHash(c *css.CustomProps) uint64 {
+	if c.Len() == 0 {
+		return 0
+	}
+	if v, ok := t.customHashes[c]; ok {
+		return v
+	}
+	if t.customHashes == nil {
+		t.customHashes = map[*css.CustomProps]uint64{}
+	}
+	if v, ok := t.oldCustomHashes[c]; ok {
+		t.customHashes[c] = v
+		return v
+	}
+	sum := uint64(c.Len())
+	c.Range(func(name string, v []css.ComponentValue) bool {
+		var h hasher
+		h.reset()
+		h.ws(name)
+		hashReflect(&h, reflect.ValueOf(v), 0)
+		h.unhashable()
+		sum += h.Sum64()
+		return true
+	})
+	t.customHashes[c] = sum
+	return sum
+}
+
+// svgUnescapeID percent-decodes a fragment id as the SVG renderer does
+// (svg unescapeID: "%63p" names the element with id "cp").
+func svgUnescapeID(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	hex := func(c byte) (byte, bool) {
+		switch {
+		case c >= '0' && c <= '9':
+			return c - '0', true
+		case c >= 'a' && c <= 'f':
+			return c - 'a' + 10, true
+		case c >= 'A' && c <= 'F':
+			return c - 'A' + 10, true
+		}
+		return 0, false
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			hi, ok1 := hex(s[i+1])
+			lo, ok2 := hex(s[i+2])
+			if ok1 && ok2 {
+				b.WriteByte(hi<<4 | lo)
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
 // svgFragment returns the id of a same-document reference: "#id",
 // "url(#id)" or url("#id"); ok is false for anything else (other
 // documents, several references in one value).
@@ -1535,6 +1737,8 @@ func (t *Tree) volatileSig(it *ditem, gen int) uint64 {
 		return t.svgSig(it, gen)
 	case replIframe, replEmbed:
 		return t.frameSig(it, gen)
+	case replCanvas:
+		return t.canvasSig(it, gen)
 	case replVideo, replAudio:
 		return t.mediaSig(it, gen) // media.go
 	default:
@@ -1675,14 +1879,36 @@ func (t *Tree) hashItem(h *hasher, it *ditem, gen int) {
 		h.wu(t.styleHash(r.Style))
 	}
 	if b := it.box; b != nil {
-		t.hashBox(h, b)
+		t.hashBox(h, b, scrollPainted(it))
 	}
 	if fr := it.fr; fr != nil {
 		t.hashFrag(h, fr)
 	}
 }
 
-func (t *Tree) hashBox(h *hasher, b *Box) {
+// scrollPainted reports whether item it paints its box's scroll offset
+// or scrollable extent: scrollbars do, and form controls (a textarea's
+// text, a list box's rows). A box's decorations do not
+// (background-attachment: local paints as scroll), and the items of its
+// content carry the scroll offset in their matrix. Leaving it out of the
+// other items' hashes keeps a scroll container whose extent changes every
+// frame (an animated descendant overflowing it, as on YouTube's mobile
+// watch page) from repainting every band it spans.
+func scrollPainted(it *ditem) bool {
+	if it.kind == dScrollbars {
+		return true
+	}
+	b := it.box
+	if b.repl != nil {
+		return true
+	}
+	if n := b.Node; n != nil && (n.IsHTMLElement("input") || n.IsHTMLElement("textarea") || n.IsHTMLElement("select")) {
+		return true
+	}
+	return false
+}
+
+func (t *Tree) hashBox(h *hasher, b *Box, scroll bool) {
 	h.wb(byte(b.kind))
 	h.wb(byte(b.pseudo))
 	h.wu(t.styleHash(b.Style))
@@ -1690,10 +1916,12 @@ func (t *Tree) hashBox(h *hasher, b *Box) {
 	writeF(h, b.H)
 	writeEdges(h, b.border)
 	writeEdges(h, b.padding)
-	writeF(h, b.scrollX())
-	writeF(h, b.scrollY())
-	writeF(h, b.scrollW())
-	writeF(h, b.scrollH())
+	if scroll {
+		writeF(h, b.scrollX())
+		writeF(h, b.scrollY())
+		writeF(h, b.scrollW())
+		writeF(h, b.scrollH())
+	}
 	writeF(h, b.sbW())
 	writeF(h, b.sbH())
 	t.hashParts(h, b.customSB()) // custom scrollbars (webkitscrollbar.go)
@@ -1900,7 +2128,44 @@ var geometryOnly = map[string]bool{
 var (
 	stylePlanOnce sync.Once
 	stylePlanIdx  [][]int
+	geoPlanIdx    [][]int // the geometryOnly fields (svgStyleHash)
 )
+
+// svgStyleHash is a hash of all of computed style cs that painting an SVG
+// element may read: styleHash with the fields it leaves to box geometry
+// (SVG content has no boxes: display, width and height, font sizes, ...).
+// svgSig hashes the styles of an inline SVG's elements by value, not by
+// pointer: styles computed again with the same values (below a running
+// animation, whose overlay clones the animated element's style every
+// frame and its descendants inherit from the clone) used to repaint
+// every icon after every layout.
+func (t *Tree) svgStyleHash(cs *css.ComputedStyle) uint64 {
+	if cs == nil {
+		return 0
+	}
+	if v, ok := t.svgStyleHashes[cs]; ok {
+		return v
+	}
+	if t.svgStyleHashes == nil {
+		t.svgStyleHashes = map[*css.ComputedStyle]uint64{}
+	}
+	if v, ok := t.oldSVGStyleHashes[cs]; ok {
+		t.svgStyleHashes[cs] = v // (styles are immutable)
+		return v
+	}
+	var h hasher
+	h.reset()
+	h.wu(t.styleHash(cs))
+	stylePlan()
+	v0 := reflect.ValueOf(cs).Elem()
+	for _, path := range geoPlanIdx {
+		hashReflect(&h, planField(v0, path), 2)
+	}
+	h.unhashable()
+	v := h.Sum64()
+	t.svgStyleHashes[cs] = v
+	return v
+}
 
 // stylePlan returns the index paths (group, field; or group, sub-group,
 // field for the groups ResetStyle holds by pointer) of the ComputedStyle
@@ -1920,12 +2185,16 @@ func stylePlan() [][]int {
 					for k := 0; k < st.NumField(); k++ {
 						if !geometryOnly[st.Field(k).Name] {
 							stylePlanIdx = append(stylePlanIdx, []int{g, f, k})
+						} else {
+							geoPlanIdx = append(geoPlanIdx, []int{g, f, k})
 						}
 					}
 					continue
 				}
 				if !geometryOnly[gt.Field(f).Name] {
 					stylePlanIdx = append(stylePlanIdx, []int{g, f})
+				} else {
+					geoPlanIdx = append(geoPlanIdx, []int{g, f})
 				}
 			}
 		}

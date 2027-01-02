@@ -157,7 +157,7 @@ func (p *Page) dropFrameBuffers() {
 		frames.put(p.frame)
 	}
 	p.frame = nil
-	p.barStrips = [3]*image.RGBA{}
+	p.barStrips = [4]*image.RGBA{}
 	p.vlLast = vlCache{}
 	p.compAnim = compAnimCache{}
 	for _, d := range p.allDocs() {

@@ -144,9 +144,15 @@ func (p *Page) handleExtDrag(e platform.DragEvent) {
 		// read the files only now that the target accepts them
 		paths := xd.files
 		go func() {
-			files, err := LoadChosenFiles(paths, false)
-			if err != nil {
-				files = nil
+			var files []ChosenFile
+			if p.cfg.OnExternalDrop != nil {
+				files = p.cfg.OnExternalDrop(paths)
+			} else {
+				var err error
+				files, err = LoadChosenFiles(paths, false)
+				if err != nil {
+					files = nil
+				}
 			}
 			p.post("user-interaction", func() { p.extDragDrop(xd, e, files) })
 		}()

@@ -14,6 +14,10 @@ type DiscardState struct {
 // CaptureDiscard requires a settled GET document. Check child frames for
 // protected edits, but never transfer their contents to a new document.
 func (d *Doc) CaptureDiscard(private bool, safeFrame func(*dom.Document) bool) *DiscardState {
+	if d.discardSnapshot != nil {
+		s := *d.discardSnapshot
+		return &s
+	}
 	ds := d.ds
 	if !d.Loaded() || !ds.current() || ds.aborted || ds.viewSource || ds.archived() || ds.rd.req != nil {
 		return nil
@@ -90,4 +94,24 @@ func (d *Doc) RestoreDiscardMedia(n *dom.Node, src string, t float64) {
 			w.RestoreDiscardMedia(n, src, t)
 		}
 	}
+}
+
+// Location is the non-sensitive part of discard state needed across processes.
+func (s DiscardState) Location() (string, float64, float64) { return s.url, s.x, s.y }
+
+// NewDiscardSnapshotDoc is a detached, read-only view of a discard-safe
+// document. The child has already checked edits; no page script runs here.
+func NewDiscardSnapshotDoc(u string, x, y float64) *Doc {
+	s := &DiscardState{url: u, x: x, y: y, ScrollOnly: true}
+	return &Doc{discardSnapshot: s}
+}
+
+// DiscardHasHistoryState identifies history state that a URL-only process
+// restart cannot restore. Such documents stay live rather than lose state.
+func (d *Doc) DiscardHasHistoryState() bool {
+	if d.ds == nil {
+		return false
+	}
+	p := d.ds.p
+	return p.histIdx >= 0 && p.histIdx < len(p.hist) && p.hist[p.histIdx].hasState
 }

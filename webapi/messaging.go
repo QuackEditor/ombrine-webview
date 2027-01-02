@@ -486,7 +486,11 @@ func (w *Window) closeMessaging() {
 	}
 	ms.dead.Store(true)
 	msgMu.Lock()
+	var cancels []func()
 	for _, ch := range ms.bcs {
+		if ch.remoteCancel != nil {
+			cancels = append(cancels, ch.remoteCancel)
+		}
 		ch.unregisterLocked()
 	}
 	ms.bcs = nil
@@ -498,6 +502,9 @@ func (w *Window) closeMessaging() {
 	}
 	ms.ports = nil
 	msgMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 	closePorts(ports)
 	w.terminateWorkers()
 }
@@ -518,6 +525,9 @@ type bcKey struct {
 // bcChannel is a BroadcastChannel object. Channels are keyed by the
 // storage key of their agent (origin + top-level site) and their name.
 type bcChannel struct {
+	remote       func([]byte) // a browser-side proxy for another process's channel
+	remoteSend   func([]byte) error
+	remoteCancel func()
 	Target
 	w      *Window
 	name   string
@@ -582,10 +592,12 @@ func siteKey(o origin.Origin) string {
 		return "opaque:" + o.Key()
 	}
 	h := strings.ToLower(o.Host())
-	if net.ParseIP(strings.Trim(h, "[]")) == nil {
+	if ip := strings.Trim(h, "[]"); net.ParseIP(ip) == nil {
 		if d, err := publicsuffix.EffectiveTLDPlusOne(h); err == nil {
 			h = d
 		}
+	} else if strings.Contains(ip, ":") {
+		h = "[" + ip + "]" // as profile.SiteOf, which the broker uses
 	}
 	return o.Scheme() + "://" + h
 }
@@ -604,10 +616,24 @@ func (w *Window) installBroadcastChannel() {
 		}
 		ch.SetJSObject(c.This.Object())
 		c.This.Object().SetHost(ch)
+		if w.opts.Coordination != nil {
+			send, cancel, err := w.opts.Coordination.Channel(name, func(b []byte) {
+				v, nodes, e := decodeBroadcast(b)
+				if e == nil {
+					ch.receiveRemote(b, v, nodes)
+				}
+			})
+			if err != nil {
+				c.DOMError("QuotaExceededError", err.Error())
+			}
+			ch.remoteSend, ch.remoteCancel = send, cancel
+		}
 		msgMu.Lock()
 		if len(w.msg.bcs) < maxBroadcastPerSide && !w.msgDead() {
 			w.msg.bcs = append(w.msg.bcs, ch)
-			bcRegistry[ch.key] = append(bcRegistry[ch.key], ch)
+			if ch.remoteSend == nil {
+				bcRegistry[ch.key] = append(bcRegistry[ch.key], ch)
+			}
 		} else {
 			ch.closed = true // over budget: inert
 		}
@@ -627,11 +653,17 @@ func (w *Window) installBroadcastChannel() {
 		}
 		m, err := w.serializeMessage(c.Arg(0), nil)
 		c.Check(err)
+		if ch.remoteSend != nil {
+			b, err := encodeSval(m.data)
+			c.Check(err)
+			c.Check(ch.remoteSend(b))
+			return js.Undefined
+		}
 		org := w.origin()
 		msgMu.Lock()
 		var dests []*bcChannel
 		for _, x := range bcRegistry[ch.key] {
-			if x != ch && !x.closed && !x.w.msgDead() {
+			if x != ch && !x.closed && (x.remote != nil || !x.w.msgDead()) {
 				dests = append(dests, x)
 			}
 		}
@@ -654,8 +686,25 @@ func (w *Window) installBroadcastChannel() {
 			runtime.AddCleanup(bp, func(c *netCharge) { c.release() }, bp.charge)
 		}
 		bp.left.Store(int32(len(dests)))
+		var ipc []byte // the IPC form, encoded once for every proxy
+		wired := false
 		for _, x := range dests {
 			x := x
+			if x.remote != nil {
+				if !wired {
+					wired = true
+					if m.bytes <= 1<<20 {
+						if b, err := encodeSval(m.data); err == nil && len(b) <= 1<<20 {
+							ipc = b
+						}
+					}
+				}
+				if ipc != nil {
+					x.remote(ipc)
+				}
+				bp.done()
+				continue
+			}
 			if x.w.frozenNow() {
 				// a message to a page in the back/forward cache evicts
 				// it (Chromium); it is never delivered
@@ -703,6 +752,9 @@ func (w *Window) installBroadcastChannel() {
 			}
 		}
 		msgMu.Unlock()
+		if ch.remoteCancel != nil {
+			ch.remoteCancel()
+		}
 		return js.Undefined
 	})
 	bc.Handlers("message", "messageerror")

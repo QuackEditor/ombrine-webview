@@ -249,3 +249,22 @@ func TestInspectHighlightModeRepaintsExistingBounds(t *testing.T) {
 		}
 	})
 }
+
+func TestInspectInitialTimeoutKeepsDocument(t *testing.T) {
+	t.Parallel()
+	target := loadPage(t, `<title>Busy before opening</title>`)
+	resume := holdInspectTarget(t, target)
+	defer resume()
+	tp := newInspectPage(t, fakeInspectHost{"t": {page: target.Page}}, "tab=t")
+	tp.waitFor("first timeout", func(d *Doc) bool {
+		return d.ds.ipage != nil && d.ds.ipage.insp != nil && d.ds.ipage.insp.snapped
+	})
+	tp.do(func(d *Doc) {
+		st := d.ds.ipage.insp
+		if st.snap.Answered || st.document != 0 {
+			t.Errorf("unanswered snapshot advanced document to %d", st.document)
+		}
+	})
+	resume()
+	waitText(t, tp, "recovered inspector", "Busy before opening")
+}

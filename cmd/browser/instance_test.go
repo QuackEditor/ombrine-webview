@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -133,5 +134,41 @@ func TestHandoff(t *testing.T) {
 func TestInstanceSocketPathTooLong(t *testing.T) {
 	if p := instanceSocketPath("/" + strings.Repeat("d", 200)); p != "" {
 		t.Errorf("long path accepted: %q", p)
+	}
+}
+
+// A launch with several URLs hands them all over.
+func TestStartTargetsFitHandoff(t *testing.T) {
+	if maxStartTargets > maxHandoffURLs {
+		t.Errorf("maxStartTargets %d > maxHandoffURLs %d", maxStartTargets, maxHandoffURLs)
+	}
+}
+
+// URLs beyond one message's size go in further messages; one too long
+// for any is left out; no URLs is one empty message (a new window).
+func TestHandoffBatches(t *testing.T) {
+	if b := handoffBatches(nil); len(b) != 1 || len(b[0]) != 0 {
+		t.Errorf("no URLs: %d batches", len(b))
+	}
+	long := "https://a.example/" + strings.Repeat("x", 3000)
+	urls := make([]string, 40)
+	for i := range urls {
+		urls[i] = long
+	}
+	urls = append(urls, "https://a.example/"+strings.Repeat("y", maxHandoffBytes))
+	b := handoffBatches(urls)
+	n := 0
+	for _, x := range b {
+		msg, err := json.Marshal(handoffMsg{V: 1, URLs: x})
+		if err != nil || len(msg) > maxHandoffBytes || len(x) > maxHandoffURLs {
+			t.Errorf("batch of %d URLs, %d bytes", len(x), len(msg))
+		}
+		if _, err := parseHandoff(msg); err != nil {
+			t.Errorf("batch does not parse: %v", err)
+		}
+		n += len(x)
+	}
+	if n != 40 || len(b) < 2 {
+		t.Errorf("%d URLs in %d batches, want 40 in several", n, len(b))
 	}
 }

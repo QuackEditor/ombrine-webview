@@ -6,6 +6,8 @@ package proto
 
 import "browser/tabproc/wire"
 
+const DownloadHandledHeader = "X-Ombrine-Download-Handled"
+
 const (
 	maxDialogText = 16 << 10 // as engine's maxDialogText
 	maxShort      = 256
@@ -17,6 +19,7 @@ const (
 // Dialog is an alert, confirm, prompt or beforeunload dialog
 // (engine.DialogRequest).
 type Dialog struct {
+	Client        uint64
 	Kind          string // "alert", "confirm", "prompt", "beforeunload"
 	Message       string
 	Default       string
@@ -35,6 +38,7 @@ func validDialogKind(k string) bool {
 
 func EncodeDialog(d Dialog) []byte {
 	var w wire.Writer
+	w.U64(d.Client)
 	w.Str(clip(d.Kind, maxShort))
 	w.Str(clip(d.Message, maxDialogText))
 	w.Str(clip(d.Default, maxDialogText))
@@ -46,7 +50,7 @@ func EncodeDialog(d Dialog) []byte {
 
 func DecodeDialog(b []byte) (Dialog, error) {
 	r := wire.NewReader(b)
-	d := Dialog{Kind: r.Str(maxShort), Message: r.Str(maxDialogText), Default: r.Str(maxDialogText), Origin: r.Str(maxShort),
+	d := Dialog{Client: r.U64(), Kind: r.Str(maxShort), Message: r.Str(maxDialogText), Default: r.Str(maxDialogText), Origin: r.Str(maxShort),
 		Reload: r.Bool(), OfferSuppress: r.Bool()}
 	if r.Done() != nil || !validDialogKind(d.Kind) {
 		return Dialog{}, ErrBad
@@ -81,6 +85,7 @@ func DecodeDialogResult(b []byte) (DialogResult, error) {
 // OpenTab is a new tab a page asks for: a target=_blank link, a form, a
 // window.open (without an opener across processes).
 type OpenTab struct {
+	Client         uint64
 	URL            string
 	Initiator      string // URL of the opening document (a claim)
 	ReferrerPolicy string
@@ -94,13 +99,18 @@ func EncodeOpenTab(o OpenTab) []byte {
 	w.Str(clip(o.Initiator, maxURL))
 	w.Str(clip(o.ReferrerPolicy, maxShort))
 	w.Bool(o.Sandboxed)
-	w.Str(clip(o.SandboxAllow, maxShort))
+	allow := o.SandboxAllow
+	if len(allow) > maxShort {
+		allow = "" // never cut: a cut token could become a valid one
+	}
+	w.Str(allow)
+	w.U64(o.Client)
 	return w.Out()
 }
 
 func DecodeOpenTab(b []byte) (OpenTab, error) {
 	r := wire.NewReader(b)
-	o := OpenTab{URL: r.Str(maxURL), Initiator: r.Str(maxURL), ReferrerPolicy: r.Str(maxShort), Sandboxed: r.Bool(), SandboxAllow: r.Str(maxShort)}
+	o := OpenTab{URL: r.Str(maxURL), Initiator: r.Str(maxURL), ReferrerPolicy: r.Str(maxShort), Sandboxed: r.Bool(), SandboxAllow: r.Str(maxShort), Client: r.U64()}
 	if r.Done() != nil || o.URL == "" {
 		return OpenTab{}, ErrBad
 	}
@@ -108,9 +118,10 @@ func DecodeOpenTab(b []byte) (OpenTab, error) {
 }
 
 // Download is a download a page started (a download link, a navigation
-// whose response is to be saved): the browser fetches it again itself,
-// with the authority of the tab's documents.
+// whose response is to be saved). Transfer names a retained local response;
+// otherwise the browser fetches the link with its document records' authority.
 type Download struct {
+	Transfer       uint64 // response retained by child, pulled with KDownloadBody
 	URL            string
 	Method         string // "" or GET, POST
 	Body           []byte
@@ -124,6 +135,7 @@ type Download struct {
 
 func EncodeDownload(d Download) []byte {
 	var w wire.Writer
+	w.U64(d.Transfer)
 	w.Str(clip(d.URL, maxURL))
 	w.Str(clip(d.Method, maxShort))
 	if len(d.Body) > MaxDownloadBody {
@@ -141,7 +153,7 @@ func EncodeDownload(d Download) []byte {
 
 func DecodeDownload(b []byte) (Download, error) {
 	r := wire.NewReader(b)
-	d := Download{URL: r.Str(maxURL), Method: r.Str(maxShort), Body: r.Bytes(MaxDownloadBody), ContentType: r.Str(maxShort),
+	d := Download{Transfer: r.U64(), URL: r.Str(maxURL), Method: r.Str(maxShort), Body: r.Bytes(MaxDownloadBody), ContentType: r.Str(maxShort),
 		Initiator: r.Str(maxURL), Suggested: r.Str(maxShort), ReferrerPolicy: r.Str(maxShort), NoReferrer: r.Bool(), Frame: r.Bool()}
 	switch d.Method {
 	case "", "GET", "POST":

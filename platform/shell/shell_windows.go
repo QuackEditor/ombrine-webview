@@ -172,3 +172,5 @@ func MarkFromWeb(path, sourceURL, referrerURL string) error {
 	}
 	return nil
 }
+
+func openBrowserURL(uri string) error { return runSTA(func() error { return shellOpen(uri) }) }

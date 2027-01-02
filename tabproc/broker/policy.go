@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 
+	"browser/contentblock"
 	"browser/internal/coi"
 	"browser/internal/framepolicy"
 	"browser/internal/origin"
@@ -366,10 +367,46 @@ func sniffJSON(p []byte) bool {
 
 // doSubresource fetches a request that is not a navigation, with the
 // read policy above.
-func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request) (*netload.Response, *netload.Stream, error) {
+func (n *Net) doSubresource(ctx context.Context, r NetRequest, q netload.Request) (result *netload.Response, stream *netload.Stream, resultErr error) {
+	// A tab can mislabel a script fetch as an image or fetch(). Also refuse
+	// responses identified as JavaScript under the browser's current policy.
+	defer func() {
+		if result == nil {
+			return
+		}
+		mime, _ := netload.ParseMIMEType(result.ContentType)
+		if !mime.IsJavaScript() && !result.MIMEType.IsJavaScript() {
+			return
+		}
+		d, ok := n.Docs.Get(r.Client)
+		if ok && n.ScriptAllowed(d, result.URL, netload.DestScript) {
+			return
+		}
+		if stream != nil {
+			stream.Close()
+		}
+		result, stream, resultErr = nil, nil, netload.ErrBlockedByClient
+	}()
+
 	d, ok := n.Docs.Get(r.Client)
 	if !ok {
 		return nil, nil, ErrDenied
+	}
+	if !n.ScriptAllowed(d, q.URL, q.Dest) {
+		return nil, nil, netload.ErrBlockedByClient
+	}
+	prevRedirect := q.CheckRedirect
+	q.CheckRedirect = func(h *netload.RedirectHop) error {
+		if !n.ScriptAllowed(d, h.URL, q.Dest) {
+			return netload.ErrBlockedByClient
+		}
+		if prevRedirect != nil {
+			return prevRedirect(h)
+		}
+		return nil
+	}
+	if d.BlockPage != nil {
+		ctx = contentblock.WithPage(ctx, d.BlockPage)
 	}
 	o := origin.NewOpaque()
 	if d.Origin != "" && !r.TaintedOrigin {

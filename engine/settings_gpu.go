@@ -16,7 +16,7 @@ import (
 
 var gpuSettingsT = lazyTemplate(func() *htmltemplate.Template {
 	return htmltemplate.Must(htmltemplate.New("gpu").Funcs(i18n.Funcs()).Parse(`
-{{define "s-gpu"}}<p class="desc">{{T "settings.gpu.desc" "3D graphics on web pages (WebGL) are drawn in software unless you let a site use the GPU. The GPU is faster, but it runs in a separate sandboxed process and lets a site learn more about your computer. Sites that may not use it only ever see the software renderer."}}</p>
+{{define "s-gpu"}}<p class="desc">{{T "settings.gpu.desc" "3D graphics on web pages (WebGL) are drawn in software unless you let a site use the GPU. The GPU is faster, but it runs in a separate sandboxed process and lets a site learn more about your computer. Sites that may not use it only ever see the software renderer."}} {{T "settings.gpu.apps" "Installed offline apps can use the GPU by default. Choose Off to keep them in software."}}</p>
 {{if .Env}}<p class="note">{{.Env}}</p>{{end}}
 <form action="about:settings" method="get" data-apply="change" id="gpu-mode">{{.C.Hidden}}<input type="hidden" name="op" value="mode">
 <label><input type="radio" name="mode" value="off"{{if eq .Mode "off"}} checked{{end}}> {{T "settings.gpu.off" "Off: never use the GPU for 3D graphics"}}</label>
@@ -96,10 +96,6 @@ func gpuSettingsAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	RegisterSettingsSection(SettingsSection{ID: "gpu", Title: "3D graphics (GPU)", TitleMsg: i18n.M("settings.section.gpu", "3D graphics (GPU)"), Group: SettingsGroupSites, Order: 615,
 		Keywords: "gpu webgl 3d graphics hardware acceleration permission",
 		Render:   renderGPUSettings, Action: gpuSettingsAction})

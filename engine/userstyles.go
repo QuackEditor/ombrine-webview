@@ -16,6 +16,13 @@ import (
 // userStyleSheet returns the user style of the document's site (nil if
 // none) and the styles' generation.
 func (ds *docState) userStyleSheet() (*css.Stylesheet, uint64) {
+	if ds.cb.remote != nil {
+		if ds.cb.remote.Style == "" {
+			return nil, 0
+		}
+		return css.ParseStylesheet(ds.cb.remote.Style, "", css.OriginUser), 0
+	}
+
 	if ds.cb.page == nil || ds.url == nil {
 		return nil, 0
 	}

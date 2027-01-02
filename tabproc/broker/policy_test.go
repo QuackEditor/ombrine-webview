@@ -632,7 +632,7 @@ func TestCSPSandboxPolicies(t *testing.T) {
 		{"sandbox"}, {"default-src 'none', sandbox"}, {"sandbox, frame-ancestors *"},
 		{"script-src 'self'", "sandbox allow-scripts"},
 	} {
-		if !cspSandboxed(http.Header{"Content-Security-Policy": v}) {
+		if !cspSandboxPolicy(http.Header{"Content-Security-Policy": v}).blocks("allow-same-origin") {
 			t.Errorf("%q: not sandboxed", v)
 		}
 	}
@@ -640,7 +640,7 @@ func TestCSPSandboxPolicies(t *testing.T) {
 		{"sandbox allow-same-origin"}, {"default-src 'none'"}, {"script-src sandbox"},
 		{"sandbox allow-same-origin; sandbox"},
 	} {
-		if cspSandboxed(http.Header{"Content-Security-Policy": v}) {
+		if cspSandboxPolicy(http.Header{"Content-Security-Policy": v}).blocks("allow-same-origin") {
 			t.Errorf("%q: sandboxed", v)
 		}
 	}

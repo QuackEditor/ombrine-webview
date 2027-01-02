@@ -48,7 +48,7 @@ func TestUIInspectConsole(t *testing.T) {
 			t.Error("dock did not resize the page")
 		}
 	})
-	enginePage(page.page).Eval(`console.warn('logged in dock')`)
+	enginePageOrSkip(t, page.page).Eval(`console.warn('logged in dock')`)
 	waitUntil(t, "message shown in dock", func() bool {
 		var found bool
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -105,7 +105,7 @@ func TestUIInspectConsole(t *testing.T) {
 		return s
 	}
 	waitUntil(t, "console of P", func() bool { return strings.Contains(body(), "P ·") && strings.Contains(body(), "logged in dock") })
-	enginePage(page.page).Eval(`console.warn('logged after opening')`)
+	enginePageOrSkip(t, page.page).Eval(`console.warn('logged after opening')`)
 	waitUntil(t, "message shown", func() bool { return strings.Contains(body(), "logged after opening") })
 	if dir := os.Getenv("UI_SHOT_DIR"); dir != "" {
 		time.Sleep(500 * time.Millisecond)
@@ -201,6 +201,9 @@ func TestInspectShortcutKeys(t *testing.T) {
 // A panel belongs to its target. Its keyboard input must not reach
 // listeners on the page, even when the page itself has focusable fields.
 func TestUIInspectDockInput(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, `<title>Dock</title><input autofocus><script>window.onkeydown = e => { if (e.key === "q") document.title = "page key" }</script>`)
@@ -397,6 +400,9 @@ func (h *uiHarness) clickInspectButton(dock *inspectDock, value string) {
 // Real pointer events cross the dock boundary twice per hit. Resuming
 // must leave both the inspected button and the dock usable.
 func TestUIInspectBreakpoint(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, `<!doctype html><title>Clicks 0</title>
@@ -451,6 +457,9 @@ document.querySelector("button").onclick = function click() {
 // runs. Exercise that path through F12, including a lazy function which
 // has already been called by the time the developer opens the dock.
 func TestUIInspectEngine(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: needs the in-process engine page")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, `<!doctype html><title>Loading</title>

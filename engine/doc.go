@@ -2,6 +2,7 @@ package engine
 
 import (
 	"browser/anim"
+	"browser/contentblock"
 	"bytes"
 	"context"
 	"html"
@@ -28,7 +29,11 @@ import (
 
 // docState is everything the engine keeps for one loaded document.
 type docState struct {
+	widgetDB    *widgetDatabase
+	widgetTiles map[*dom.Node]*widgetTile
+	activeTile  *dom.Node
 	client      uint64
+	blobOwner   uint64
 	frameClient uint64 // broker-issued ID; never inherited by blank documents
 	opaqueAsked bool   // opaqueClient ran (responseClient runs twice per frame)
 	frameKept   bool   // frameClient is not the response's: an opaque record, or one passed on (commitFrame)
@@ -185,6 +190,7 @@ type docState struct {
 	resGen       uint64
 	animGen      uint64 // the resGen bumps made by animated styles (render.go)
 	loadGen      uint64 // subresource arrivals read at paint time (tile cache)
+	svgLoads     uint64 // the loadGen bumps the tile cache answers by repainting inline SVG only (svgtiles.go)
 	imgGen       uint64 // the resGen bumps made by <img> display changes (images.go imgChanged)
 	imgDirty     []*dom.Node
 	imgDirtyAll  bool // too many imgDirty: lay out from scratch
@@ -413,7 +419,22 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 		scripting = false // sandboxed frame without allow-scripts
 	}
 	realm0 := realm
-	site := p.siteSettings(u, parent)                         // user's JavaScript/images settings (sitesettings.go)
+	var remoteRules *contentblock.DocumentRules
+	if p.cfg.DocumentRules != nil && !isInternalPage(u) && !failed {
+		var parentURL *url.URL
+		if parent != nil {
+			parentURL = parent.url
+		}
+		remoteRules = p.cfg.DocumentRules(u, parentURL)
+		if remoteRules == nil {
+			remoteRules = &contentblock.DocumentRules{}
+		}
+	}
+	site := p.siteSettings(u, parent) // user's JavaScript/images settings (sitesettings.go)
+	if remoteRules != nil {
+		site.JSTier = remoteRules.Tier
+		site.JavaScript = site.JSTier != profile.JSBlocked
+	}
 	jsSite, thirdFrame := docJSTier(site, u, parent, creator) // first-party only: a third-party frame runs nothing
 	if !site.JavaScript || thirdFrame {
 		scripting, realm = false, false
@@ -450,6 +471,10 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 		images:     map[string]*imgEntry{},
 		imgNodes:   map[*dom.Node]string{},
 		elemScroll: map[*dom.Node][2]float64{},
+	}
+	if remoteRules != nil {
+		ds.cb.remote = remoteRules
+		ds.cb.page = remoteRules.DocumentPage()
 	}
 	trackDoc(ds) // livecount.go
 	ds.perf = p.takePerf()
@@ -500,10 +525,10 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	if creator != nil && (aboutName(u) == "blank" || aboutName(u) == "srcdoc") && (!ds.org.IsOpaque() || ds.org.SameOrigin(creator.org)) {
 		ds.client = creator.client // also an opaque creator's own record: the same origin
 	}
-	if clientNext != 0 && !ds.org.IsOpaque() && aboutName(u) != "blank" && aboutName(u) != "srcdoc" {
-		ds.client = clientNext // as responseClient, which runs after
-	}
-	ds.ctx = netload.WithClient(ds.ctx, ds.client)
+	// Finalize the broker identity before constructing the script window.
+	// In particular, opaque documents need their own client before the
+	// window binds its blob store (and other per-document capabilities).
+	ds.responseClient(&netload.Response{Client: clientNext})
 	ds.addrSpace = docAddrSpace(p.loader, u, creator, internal || failed)
 	ds.refInherit(u, creator, internal || failed) // referrer policy (referrer.go)
 	ds.opaque = ds.org.IsOpaque()
@@ -534,8 +559,12 @@ func (p *Page) newDocument(u *url.URL, parent *docState, el *dom.Node, sb sandbo
 	ds.res.SetMedia(ds.mediaEnv())
 	ds.installTimeline() // before any style is computed (animations.go)
 	ds.cb.page = cbPage
+	if remoteRules != nil {
+		ds.cb.page = remoteRules.DocumentPage()
+	}
 	// sitesettings.go: the first-party tier, at the network
 	ds.limitPageScripts()
+
 	ds.cbInit(parent) // content-blocking hiding sheets (contentblock.go)
 	ds.textModeInit() // text mode (textgrid.go)
 	doc.ActivationHook = ds.activation
@@ -762,6 +791,15 @@ func (ds *docState) destroy() {
 		ds.ipage.insp.clearResponsive()
 	}
 	ds.unloaded = true
+	ds.stopWidgetTiles()
+	if ds.widgetDB != nil {
+		ds.widgetDB.f.Close()
+		ds.widgetDB = nil
+	}
+	if ds.blobOwner != 0 && ds.p.cfg.OnFrameGone != nil {
+		ds.p.cfg.OnFrameGone(ds.blobOwner)
+		ds.blobOwner = 0
+	}
 	ds.frameGone()
 	ds.p.mediaSessionGone(ds) // mediasession.go
 	if ds.unwatchSite != nil {
@@ -828,10 +866,14 @@ func (ds *docState) destroy() {
 // ---------------------------------------------------------------------------
 // Loading
 
-// loadResponse turns a navigation response into a document.
+// responseClient binds the document to its broker record before its window is
+// created. Later response passes preserve an opaque document's own record.
 func (ds *docState) responseClient(resp *netload.Response) {
 	if resp == nil {
 		return
+	}
+	if ds.parent == nil && resp.Client == 0 && ds.url != nil && (ds.url.Scheme == "data" || ds.url.Scheme == "about") && ds.p.cfg.LocalDocumentClient != nil {
+		ds.client = ds.p.cfg.LocalDocumentClient()
 	}
 	if ds.parent != nil && !ds.frameKept {
 		ds.frameClient = resp.Client // (a second pass keeps the opaque record opaqueClient got)
@@ -871,6 +913,9 @@ func (ds *docState) opaqueClient(id uint64) {
 
 func (ds *docState) loadResponse(resp *netload.Response) {
 	ds.responseClient(resp)
+	if ds.parent == nil && resp.WidgetInvalidated != nil {
+		ds.watchWidget(resp.WidgetInvalidated)
+	}
 	ct := resp.ContentType
 	if ds.viewSource {
 		src, _ := resp.Text()
@@ -1099,6 +1144,9 @@ func (ds *docState) finishParsing() {
 	}
 	ds.parseDone = true
 	ds.parsing = false
+	if ds.parent == nil && !ds.textMode && aboutName(ds.url) == "newtab" && ds.p.cfg.RunWidgetTile != nil {
+		ds.bindWidgetTiles()
+	}
 	if ds.gallery != nil {
 		ds.gallery.render()
 	}

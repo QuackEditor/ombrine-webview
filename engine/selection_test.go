@@ -133,3 +133,25 @@ document.addEventListener('selectstart', function(e){ e.preventDefault() });
 		}
 	})
 }
+
+func TestFieldSelectionBackground(t *testing.T) {
+	tp := loadPage(t, `<style>textarea {background:white;color:black}
+	textarea::selection {background-color:rgba(255,0,0,.3)}</style>
+	<textarea id=field>selected text</textarea>`)
+	tp.click("field")
+	tp.Eval("field.select()")
+	tp.idle()
+	img, err := tp.Screenshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y := 0; y < img.Bounds().Dy(); y++ {
+		for x := 0; x < img.Bounds().Dx(); x++ {
+			c := img.RGBAAt(x, y)
+			if c.R == 255 && c.G > 170 && c.G < 190 && c.B == c.G {
+				return
+			}
+		}
+	}
+	t.Fatal("missing translucent red textarea selection")
+}

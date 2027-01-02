@@ -111,10 +111,6 @@ func execSiteDataPage(d map[string]any) htmltemplate.HTML {
 }
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	RegisterSettingsSubPage(SettingsSubPage{ID: "sitedata", Section: "site-data",
 		TitleMsg: i18n.M("settings.site_data.page_title", "All site data"), Render: renderSiteDataPage})
 }

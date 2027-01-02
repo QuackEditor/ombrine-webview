@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -88,9 +89,11 @@ func TestRemoteTab(t *testing.T) {
 		}
 	})
 
-	// A navigation that commits nothing (here a refused connection; a
-	// compromised tab could ignore the navigation): the address bar
-	// goes back to the committed URL.
+	// A refused connection: the tab's error page shows the failed URL,
+	// as in one process, since the browser saw that navigation fail
+	// (broker/failure.go). A navigation the browser saw no failure of (a
+	// compromised tab could ignore it) never shows the tab's word: the
+	// address goes back to the committed URL (showAddressLocked).
 	dead := httptest.NewServer(http.NotFoundHandler())
 	deadURL := dead.URL + "/x"
 	dead.Close()
@@ -103,7 +106,7 @@ func TestRemoteTab(t *testing.T) {
 		}
 		first.page.Navigate(deadURL)
 	})
-	h.waitFor("the committed address again", func(b *Browser) bool { return string(b.addr) == shown })
+	h.waitFor("the failed URL on the error page", func(b *Browser) bool { return string(b.addr) == deadURL })
 
 	// The page's frames reach the UI.
 	var painted bool
@@ -126,6 +129,32 @@ func TestRemoteTab(t *testing.T) {
 	}
 }
 
+// A page made for a muted tab is muted before its tab process starts,
+// and so is the process a reload starts after a crash.
+func TestRemotePageStartsMuted(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()}, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	old := p.current()
+	if old == nil || !old.AudioMuted() {
+		t.Fatal("the tab process started unmuted")
+	}
+	old.Kill()
+	deadline := time.Now().Add(10 * time.Second)
+	for !p.isCrashed() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	p.Reload()
+	if cur := p.current(); cur == nil || cur == old || !cur.AudioMuted() {
+		t.Fatal("the restarted tab process is not muted")
+	}
+}
+
 // Closing a page while Reload starts a new tab process for it (after a
 // crash) leaves no process running.
 func TestRemoteCloseDuringRestart(t *testing.T) {
@@ -133,7 +162,7 @@ func TestRemoteCloseDuringRestart(t *testing.T) {
 		t.Skip(why)
 	}
 	for _, delay := range []time.Duration{0, 5 * time.Millisecond, 20 * time.Millisecond} {
-		p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()}, false)
+		p, err := newRemotePage(engine.Config{Width: 64, Height: 64, Loader: netload.NewLoader()}, false, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -255,4 +284,132 @@ func newTouchKbdHarness(t *testing.T, home string) *kbdHarness {
 	}
 	t.Cleanup(h.close)
 	return h
+}
+
+// A tab-process tab's back/forward list reaches the session (saved,
+// restored, the back menu), not only its current URL.
+func TestRemoteTabSessionHistory(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<title>" + r.URL.Path + "</title>"))
+	}))
+	defer srv.Close()
+	h := newKbdHarness(t, srv.URL+"/a")
+	h.waitFor("the remote page", func(b *Browser) bool {
+		_, ok := b.cur().page.(*remotePage)
+		return ok && b.cur().title == "/a"
+	})
+	h.onUI(func(b *Browser) { b.cur().page.Navigate(srv.URL + "/b") })
+	h.waitFor("the session history", func(b *Browser) bool {
+		x := &b.cur().x
+		return len(x.sess) == 2 && x.sessIdx == 1 && x.sess[0].URL == srv.URL+"/a" && x.sess[1].URL == srv.URL+"/b"
+	})
+	h.onUI(func(b *Browser) {
+		if es, cur := b.cur().page.SessionHistoryNow(); len(es) != 2 || cur != 1 {
+			t.Errorf("back menu history %v %d", es, cur)
+		}
+	})
+}
+
+func TestRemoteDiscardRestoresHistory(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<title>` + r.URL.Path + `</title><p>safe to discard</p><script>
+if(location.pathname==='/first') {
+ if(sessionStorage.getItem('discard-test')==='saved') document.title='/restored-session';
+ else sessionStorage.setItem('discard-test','saved');
+}</script>`))
+	}))
+	defer srv.Close()
+	win := headless.New(900, 600)
+	browser, done := startMenuUI(t, Config{Window: win, Home: srv.URL + "/prior", Width: 900, Height: 530, Quiet: true, Scripting: true})
+	h := &kbdHarness{t: t, b: browser, win: win, done: done}
+	t.Cleanup(h.close)
+	var first *tab
+	var rp *remotePage
+	h.waitFor("first remote load", func(b *Browser) bool {
+		first = b.cur()
+		rp, _ = first.page.(*remotePage)
+		return rp != nil && !first.loading && first.title == "/prior"
+	})
+	h.onUI(func(b *Browser) { first.page.Navigate(srv.URL + "/first") })
+	h.waitFor("second history entry", func(b *Browser) bool { return first.title == "/first" && !first.loading && len(first.x.sess) >= 2 })
+	old := rp.current()
+	h.onUI(func(b *Browser) { b.newTab(srv.URL + "/second") })
+	h.waitFor("background", func(b *Browser) bool { return b.cur() != first && !b.cur().loading })
+	h.onUI(func(b *Browser) {
+		if !b.discardTab(first) {
+			t.Error("discard did not start")
+		}
+	})
+	h.waitFor("discarded", func(b *Browser) bool { return first.x.disc != nil && !first.x.checking })
+	select {
+	case <-old.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("discard left process alive")
+	}
+	h.onUI(func(b *Browser) { b.switchTab(b.tabIndex(first)) })
+	h.waitFor("restored", func(b *Browser) bool {
+		next, ok := first.page.(*remotePage)
+		return ok && next != rp && !first.loading && first.title == "/restored-session"
+	})
+	h.onUI(func(b *Browser) { first.page.Back() })
+	h.waitFor("restored back history", func(b *Browser) bool { return first.title == "/prior" && !first.loading })
+}
+
+func TestInspectSandboxDock(t *testing.T) {
+	if _, why := helper.Available(false); why != "" {
+		t.Skip(why)
+	}
+	t.Setenv("BROWSER_TAB_PROCESS", "1")
+	h, target, dock := startInspectDock(t)
+	if _, ok := target.page.(*remotePage); !ok {
+		t.Fatal("expected sandboxed tab")
+	}
+	waitBody := func(text string) {
+		t.Helper()
+		waitUntil(t, text, func() bool {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			found := false
+			return dock.page.Do(ctx, func(d *engine.Doc) {
+				if body := d.Document().Body(); body != nil {
+					found = strings.Contains(body.TextContent(), text)
+				}
+			}) && found
+		})
+	}
+	waitBody("p#chosen")
+	h.call(func() {
+		for _, kind := range []platform.MouseKind{platform.MouseMove, platform.MouseDown, platform.MouseUp} {
+			ev := platform.MouseEvent{X: 18, Y: 24, Kind: kind, Button: platform.ButtonRight}
+			if kind == platform.MouseDown {
+				ev.Buttons = platform.ButtonsRight
+			}
+			target.page.SendInput(ev)
+		}
+	})
+	waitUntil(t, "Inspect menu", func() bool {
+		clicked := false
+		h.call(func() {
+			if m := h.b.fx.menu; m != nil && len(m.entries) > 0 {
+				i := len(m.entries) - 1
+				if m.entries[i].label == i18n.T("inspect.inspect", "Inspect") {
+					h.b.activateEntry(m, i)
+					clicked = true
+				}
+			}
+		})
+		return clicked
+	})
+	waitBody("Computed style")
+	waitBody("p#chosen")
 }

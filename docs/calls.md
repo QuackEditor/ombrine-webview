@@ -31,6 +31,13 @@ The same section has three more options:
   calls then go only through relay servers reached via the proxy, so your
   address is not revealed.
 
+TURN server names are resolved on this device, including when a proxy
+is set, using the profile's DNS settings. The browser checks the resolved
+addresses and sends the proxy a checked IP address for the tunnel. If
+local DNS fails or an address is refused, that relay fails; Ombrine does
+not ask the proxy to resolve the name or fall back to a direct connection.
+The DNS provider can therefore see relay names even with a proxy.
+
 ## Which sites work
 
 | Service | State |

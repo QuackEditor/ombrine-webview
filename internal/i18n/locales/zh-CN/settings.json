@@ -310,6 +310,7 @@
   "settings.lists.in_minutes": {"en": "{n, plural, one {in # minute} other {in # minutes}}", "zh-CN": "{n, plural, other {#分钟后}}"},
   "settings.lists.in_hours": {"en": "{n, plural, one {in # hour} other {in # hours}}", "zh-CN": "{n, plural, other {#小时后}}"},
   "settings.lists.in_days": {"en": "{n, plural, one {in # day} other {in # days}}", "zh-CN": "{n, plural, other {#天后}}"},
+  "settings.gpu.apps": {"en": "Installed offline apps can use the GPU by default. Choose Off to keep them in software.", "zh-CN": "已安装的离线应用默认可以使用 GPU。选择“关闭”可仅使用软件渲染。"},
   "settings.gpu.desc": {"en": "3D graphics on web pages (WebGL) are drawn in software unless you let a site use the GPU. The GPU is faster, but it runs in a separate sandboxed process and lets a site learn more about your computer. Sites that may not use it only ever see the software renderer.", "zh-CN": "网页中的 3D 图形（WebGL）默认通过软件绘制，除非您允许网站使用 GPU。GPU 速度更快，但会在独立的沙盒进程中运行，且可能让网站获取更多关于您计算机的信息。未获允许的网站只能看到软件渲染器。"},
   "settings.gpu.off": {"en": "Off: never use the GPU for 3D graphics", "zh-CN": "关闭：从不使用 GPU 渲染 3D 图形"},
   "settings.gpu.ask": {"en": "Ask per site: only the sites you allow (recommended)", "zh-CN": "按网站询问：仅允许您授权的网站（推荐）"},

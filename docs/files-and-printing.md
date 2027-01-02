@@ -118,7 +118,7 @@ Other downloads may need to start again.
 Some downloads wait for you before they finish. The Downloads button shows a
 warning badge, and the bubble offers **Keep** or **Discard**:
 
-- **This type of file can harm your computer**: programs, scripts and other
+- **This type of file can harm your device**: programs, scripts and other
   types that can run code.
 - An insecure (`http:`) download started from a secure page.
 
@@ -145,6 +145,14 @@ to the program your system uses for that type. Programs (executables) are
 never opened from the browser, and other risky types ask first (**Open
 anyway?**). Downloaded files carry your system's "downloaded from the
 internet" mark, so your OS can warn you too.
+
+On Android, an app (`.apk`) is the one program type Ombrine opens: after
+**Keep** and **Open anyway**, it goes to Android's package installer.
+The first time, Android asks you to allow installs from Ombrine
+(Settings › Apps › Special app access › Install unknown apps, where you
+can also turn it off again); tap the file again after allowing it. The
+installer then shows the app before installing it. Other Android
+package types (`.aab`, `.xapk`, `.apks`) are never opened.
 
 ## Inspect data
 

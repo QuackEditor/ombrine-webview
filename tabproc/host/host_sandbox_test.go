@@ -22,6 +22,8 @@ import (
 	"browser/platform"
 	"browser/platform/helper"
 	"browser/platform/sandbox"
+	"browser/profile"
+	"browser/profile/widgets"
 	"browser/tabproc/proto"
 	_ "browser/tabproc/tab" // the tab process's main
 )
@@ -33,7 +35,7 @@ func TestMain(m *testing.M) {
 
 func skipUnavailable(t *testing.T) {
 	t.Helper()
-	if _, why := helper.Available(false); why != "" {
+	if _, why := helper.Available(testRequire == sandbox.Reduced); why != "" {
 		t.Skip(why)
 	}
 }
@@ -675,5 +677,60 @@ func TestTabTimeZone(t *testing.T) {
 	defer w.mu.Unlock()
 	if w.state.Title != "tz -540 Asia/Tokyo" {
 		t.Fatalf("%q", w.state.Title)
+	}
+}
+
+func TestWidgetTab(t *testing.T) {
+	skipUnavailable(t)
+	prof := profile.OpenInMemory()
+	defer prof.Close()
+	store, _ := prof.Widgets()
+	app, err := store.Create("Test", widgets.Offline, nil, widgets.Made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Apply(app.ID, widgets.Change{Write: map[string][]byte{
+		"index.html": []byte(`<!doctype html><title>starting</title><script src="run.js"></script>`),
+		"run.js": []byte(`var old = localStorage.getItem('saved');localStorage.setItem('saved','x'.repeat(150000));var req=indexedDB.open('deck',1);
+req.onupgradeneeded=function(){req.result.createObjectStore('cards')};
+req.onerror=function(){document.title='open failed'};
+req.onsuccess=function(){
+ var tx=req.result.transaction('cards','readwrite');
+ var cards=tx.objectStore('cards');
+ var read=cards.get('question');
+ cards.put('saved card','question');
+ tx.onabort=function(){document.title='write failed'};
+ tx.oncomplete=function(){document.title=old ? String(old.length)+':'+read.result : 'started'};
+};`),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loader := prof.NewLoader()
+	for _, want := range []string{"started", "150000:saved card"} {
+		w := newWatcher()
+		tab, err := Start(Options{Widget: app.ID, WidgetProfile: prof, W: 320, H: 200, Loader: loader, Scripting: true, OnFrame: w.onFrame, OnState: w.onState, Stderr: os.Stderr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tab.Close()
+		if err := tab.Navigate(app.ID.Origin() + "/"); err != nil {
+			t.Fatal(err)
+		}
+		w.until(t, want, func(s proto.State, _ *image.RGBA) bool { return s.Title == want })
+		if tab.Navigate("https://example.org/") == nil {
+			t.Fatal("web navigation in app process")
+		}
+		if want == "150000:saved card" {
+			if err := prof.DeleteWidget(app.ID); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-tab.Done():
+			case <-time.After(5 * time.Second):
+				t.Fatal("deleted app kept running")
+			}
+		}
+		tab.Close()
 	}
 }

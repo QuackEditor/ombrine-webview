@@ -98,7 +98,7 @@ func (p *Page) beforeUnloadDialog(ds *docState, reload bool) bool {
 	if p.sec.dlgDoc == top && p.sec.dlgSuppressed {
 		return true
 	}
-	req := DialogRequest{Kind: "beforeunload", Reload: reload, Origin: ds.org.Serialize(), Closed: p.quit}
+	req := DialogRequest{Client: ds.client, Kind: "beforeunload", Reload: reload, Origin: ds.org.Serialize(), Closed: p.quit}
 	var r DialogResult
 	answered := false
 	start := time.Now()

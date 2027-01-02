@@ -304,24 +304,6 @@ func frame4571(b []byte) ([]byte, bool) {
 	return out, true
 }
 
-// dialProxiedHost opens a proxied TCP/TLS tunnel to host:port via
-// rtc.ProxyHostDialer without performing a local DNS lookup.
-func (a *Agent) dialProxiedHost(id int, d rtc.ProxyHostDialer, useTLS bool, host string, port uint16) {
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		ctx, cancel := context.WithTimeout(a.ctx, dialTimeout)
-		defer cancel()
-		ctx = rtc.WithProxyRequired(ctx)
-		c, err := d.DialProxiedHost(ctx, host, port, useTLS)
-		if err == nil && a.ctx.Err() != nil {
-			c.Close()
-			c, err = nil, rtc.ErrClosed
-		}
-		a.in.push(inItem{kind: itemDialed, id: id, conn: c, err: err})
-	}()
-}
-
 // dial starts a TCP or TLS dial on a goroutine; the result arrives as
 // itemDialed with id.
 func (a *Agent) dial(id int, tls bool, remote netip.AddrPort, serverName string) {

@@ -180,7 +180,7 @@ func TestRemoteNewTabNavigateError(t *testing.T) {
 	p, err := newRemotePage(engine.Config{Width: 100, Height: 100, Loader: netload.NewLoader(),
 		OnURL:      func(u string) { mu.Lock(); shown = u; mu.Unlock() },
 		OnSecurity: func(_ string, s engine.PageSecurity) { mu.Lock(); sec = s; mu.Unlock() },
-	}, false)
+	}, false, false)
 	if err != nil {
 		if p != nil {
 			p.Close()
@@ -293,5 +293,15 @@ func skipNoTabProcess(t *testing.T) {
 	}
 	if _, why := helper.Available(false); why != "" {
 		t.Skip(why)
+	}
+}
+
+func TestShownCommittedBlobURL(t *testing.T) {
+	u := "blob:https://example.test/recorded"
+	if got := shownTabURL(u, u+"#fragment"); got != u+"#fragment" {
+		t.Fatalf("recorded blob hidden: %q", got)
+	}
+	if got := shownTabURL("https://example.test/", u); got != "about:blank" {
+		t.Fatalf("unrecorded blob trusted: %q", got)
 	}
 }

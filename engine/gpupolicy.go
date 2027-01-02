@@ -13,7 +13,7 @@ import (
 )
 
 // GPU WebGL policy (owner decision 2026-12-24): WebGL runs in software
-// everywhere unless the user turns the GPU on. A WebGL context may use
+// on websites unless the user turns the GPU on. A WebGL context may use
 // the sandboxed GPU helper (platform/gpu/client) only when this policy
 // says so for its document (webapi.WebGLGPUPolicy, asked once per
 // context creation); whether the helper is really available is the
@@ -30,7 +30,7 @@ import (
 //     the top-level document, in the permission prefs (prefs extra
 //     section "gpuPermissions" of Profile.PermissionPrefs: a container's
 //     own; private profiles keep it in memory, so it lasts only for the
-//     private session). Only allow turns the GPU on (in Ask mode).
+//     private session). Installed offline apps default to allow in Ask mode.
 //   - Frames: the top-level site's permission applies to the frames on
 //     the same site (docState.jsSite: about:blank, srcdoc and data:
 //     frames take their creator's site); a cross-site frame stays in
@@ -154,6 +154,7 @@ func SetGPUMode(ps *profile.PrefStore, m GPUMode) error {
 	}
 	if old != m {
 		gpuPolicyChanged()
+		permissionsChanged(ps)
 		if m == GPUModeOff {
 			if f := GPUHelperShutdown; f != nil {
 				go f()
@@ -262,6 +263,7 @@ func SetGPUPermission(ps *profile.PrefStore, site string, v profile.Toggle) erro
 	}()
 	if err == nil && changed {
 		gpuPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -313,6 +315,7 @@ func ClearGPUPermissions(ps *profile.PrefStore, site string) error {
 	gpuPermMu.Unlock()
 	if err == nil && had {
 		gpuPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -374,6 +377,14 @@ func (ds *docState) gpuAllowed() bool {
 		return false
 	}
 	internal := ds.ipage != nil || ds.viewSource || ds.pdf != nil
+	if f := ds.p.cfg.RemoteHardwarePolicy; f != nil {
+		top := ds.topDoc()
+		if internal || top.ipage != nil || top.viewSource || top.pdf != nil {
+			return false
+		}
+		gpu, _, _ := f(ds.client)
+		return gpu
+	}
 	mode := EffectiveGPUMode(ds.p.gpuGlobalPrefs())
 	if internal || mode == GPUModeOff {
 		return false
@@ -381,6 +392,11 @@ func (ds *docState) gpuAllowed() bool {
 	top := ds.topDoc()
 	if top.ipage != nil || top.viewSource || top.pdf != nil {
 		internal = true
+	}
+	// app: documents have no web jsSite. Key their override to the
+	// installed origin, without treating that origin as a web site.
+	if mode == GPUModeAsk && ds.offlineApp() {
+		return GPUPermission(ds.p.prefStore(), ds.org.Serialize()) != profile.ToggleBlock
 	}
 	perm := profile.ToggleDefault
 	if mode == GPUModeAsk && gpuSiteOK(top.jsSite) {

@@ -22,22 +22,36 @@ import (
 	"browser/profile"
 )
 
+// startPageFullscreen uses a real page request so the test exercises the
+// tab process's input and fullscreen grant when that mode is enabled.
+func startPageFullscreen(t *testing.T) (*uiHarness, string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<!doctype html><title>ready</title><style>body{margin:0;min-height:100vh}</style>
+<body><script>
+document.body.onclick = () => document.body.requestFullscreen().then(() => { document.title = "fullscreen" })
+</script>`)
+	}))
+	t.Cleanup(srv.Close)
+	h := startUI(t, srv.URL)
+	h.waitTitle("ready")
+	x, y := h.pagePt(24, 24)
+	h.clickAt(int(x), int(y))
+	h.waitTitle("fullscreen")
+	return h, srv.URL
+}
+
 // TestSRPrivilegedSwitchTabExitsFullscreen verifies that switching tabs while
 // in fullscreen exits fullscreen so another origin cannot appear chrome-less
 // with no fullscreen notice.
 func TestSRPrivilegedSwitchTabExitsFullscreen(t *testing.T) {
-	h := startUI(t, "about:blank")
-	var entered, stillFS bool
+	h, _ := startPageFullscreen(t)
+	var stillFS bool
 	h.call(func() {
-		t1 := h.b.cur()
-		h.b.pageFullscreen(t1, true, "https://a.example")
-		entered = h.b.fullscreen
 		_ = h.b.newTab("about:blank")
 		stillFS = h.b.fullscreen
 	})
-	if !entered {
-		t.Fatal("did not enter fullscreen")
-	}
 	if stillFS {
 		t.Fatal("switching to a new tab left fullscreen active")
 	}
@@ -46,20 +60,15 @@ func TestSRPrivilegedSwitchTabExitsFullscreen(t *testing.T) {
 // TestSRPrivilegedPermissionPromptExitsFullscreen verifies that permission
 // bubbles and the screen picker exit fullscreen before displaying.
 func TestSRPrivilegedPermissionPromptExitsFullscreen(t *testing.T) {
-	h := startUI(t, "about:blank")
-	var entered, stillFS bool
+	h, origin := startPageFullscreen(t)
+	var stillFS bool
 	h.call(func() {
 		cur := h.b.cur()
-		h.b.pageFullscreen(cur, true, "https://a.example")
-		entered = h.b.fullscreen
 		h.b.permGotRequest(cur, engine.PermissionRequest{
-			Origin: "https://a.example", TopOrigin: "https://a.example", Camera: true,
+			Origin: origin, TopOrigin: origin, Camera: true,
 		}, func(engine.PermissionDecision) {})
 		stillFS = h.b.fullscreen
 	})
-	if !entered {
-		t.Fatal("did not enter fullscreen")
-	}
 	if stillFS {
 		t.Fatal("permission bubble opened without exiting fullscreen")
 	}

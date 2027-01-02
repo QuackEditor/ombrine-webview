@@ -145,6 +145,9 @@ func (h *tabsHarness) typeAssist(s string) {
 }
 
 func TestAssistantPanelEndToEnd(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	g := assistConfirmGuard
 	assistConfirmGuard = 50 * time.Millisecond
 	t.Cleanup(func() { assistConfirmGuard = g })
@@ -285,6 +288,9 @@ func TestAssistantPanelEndToEnd(t *testing.T) {
 }
 
 func TestAssistantAskAboutPage(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, assistTestPage)

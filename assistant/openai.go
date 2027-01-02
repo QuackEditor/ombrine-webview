@@ -263,8 +263,8 @@ type oaiChunk struct {
 	Choices []struct {
 		Index int `json:"index"`
 		Delta struct {
-			Content          *string `json:"content"`
-			ReasoningContent *string `json:"reasoning_content"`
+			Content          json.RawMessage `json:"content"`
+			ReasoningContent *string         `json:"reasoning_content"`
 			ToolCalls        []struct {
 				Index    *int   `json:"index"`
 				ID       string `json:"id"`
@@ -285,6 +285,40 @@ type oaiChunk struct {
 		Cost *float64 `json:"cost"` // OpenRouter and some gateways: US dollars
 	} `json:"usage"`
 	Error json.RawMessage `json:"error"`
+}
+
+// Chat Completions providers can mix a string delta with arrays of
+// typed chunks. Render only answer text; thinking and other non-text
+// chunks must not appear in the visible reply or its saved transcript.
+func addChatDeltaText(as *assembler, raw json.RawMessage) error {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var text string
+	if raw[0] == '"' {
+		if json.Unmarshal(raw, &text) != nil {
+			return ErrMalformed
+		}
+		return as.addText(text)
+	}
+	if raw[0] != '[' {
+		return ErrMalformed
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) != nil {
+		return ErrMalformed
+	}
+	for _, p := range parts {
+		if p.Type == "text" || p.Type == "output_text" {
+			if err := as.addText(p.Text); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (o *OpenAIChat) parse(resp *http.Response, emit func(Event)) (*Response, error) {
@@ -334,10 +368,8 @@ func (o *OpenAIChat) parse(resp *http.Response, emit func(Event)) (*Response, er
 				}
 				reasoning.WriteString(*ch.Delta.ReasoningContent)
 			}
-			if ch.Delta.Content != nil {
-				if err := as.addText(*ch.Delta.Content); err != nil {
-					return false, err
-				}
+			if err := addChatDeltaText(as, ch.Delta.Content); err != nil {
+				return false, err
 			}
 			for _, tc := range ch.Delta.ToolCalls {
 				idx := -1

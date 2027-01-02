@@ -416,6 +416,9 @@ func TestDownloadsButtonKeyboardAndAX(t *testing.T) {
 // "Show in folder" without a file manager or portal shows the folder in a
 // new tab and says so.
 func TestShowInFolderFallback(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: a top-level file: navigation is refused in a sandboxed tab process")
+	}
 	if runtime.GOOS != "linux" {
 		t.Skip("fallback forced via DBUS_SESSION_BUS_ADDRESS on Linux")
 	}
@@ -642,6 +645,9 @@ func TestOpenDataImageTab(t *testing.T) {
 		}
 	})
 	if page == nil {
+		if remoteTabsEnabled(false) {
+			t.Skip("tab-process mode: no in-process engine page")
+		}
 		t.Fatal("no image tab")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

@@ -232,68 +232,6 @@ func (n systemNet) dialStream(ctx context.Context, remote netip.AddrPort) (net.C
 	return connectTunnel(ctx, dial, pu, remote.String(), n.roots)
 }
 
-// validProxyHost restricts hostnames sent in an HTTP CONNECT request line to
-// printable non-control ASCII excluding ':' and URI delimiters.
-func validProxyHost(host string) bool {
-	if host == "" || len(host) > 255 {
-		return false
-	}
-	for i := 0; i < len(host); i++ {
-		c := host[i]
-		if c <= 0x20 || c >= 0x7f {
-			return false
-		}
-		switch c {
-		case ':', '/', '@', '?', '#', '[', ']', '\\':
-			return false
-		}
-	}
-	return true
-}
-
-// DialProxiedHost implements rtc.ProxyHostDialer: opens an HTTP CONNECT tunnel
-// directly to host:port through the user's proxy without performing a local
-// DNS lookup (preventing DNS leaks in ProxiedOnly mode), and wraps TLS when
-// useTLS is true.
-func (n systemNet) DialProxiedHost(ctx context.Context, host string, port uint16, useTLS bool) (net.Conn, error) {
-	if port == 0 || !validProxyHost(host) {
-		return nil, errors.New("rtc: invalid host")
-	}
-	dial := n.dial
-	if dial == nil {
-		dial = netload.DialContext
-	}
-	target := net.JoinHostPort(host, fmt.Sprintf("%d", port))
-	var pu *url.URL
-	var err error
-	if n.proxy != nil {
-		// Test proxy override expects an AddrPort; pass an unspecified AddrPort
-		// when no IP was resolved so test hooks still apply.
-		pu, err = n.proxy(netip.AddrPortFrom(netip.IPv4Unspecified(), port))
-	} else {
-		pu, err = http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: target}})
-	}
-	if err != nil {
-		return nil, fmt.Errorf("rtc: proxy: %w", err)
-	}
-	if pu == nil {
-		return nil, ErrProxyRequired
-	}
-	c, err := connectTunnel(ctx, dial, pu, target, n.roots)
-	if err != nil {
-		return nil, err
-	}
-	if !useTLS {
-		return c, nil
-	}
-	tc := tls.Client(c, browserTLS(host, n.roots))
-	if err := tc.HandshakeContext(ctx); err != nil {
-		c.Close()
-		return nil, err
-	}
-	return tc, nil
-}
-
 // envProxy is the user's proxy for remote: the environment's, for an
 // https URL to it (engine's proxied() asks the same for the page).
 func envProxy(remote netip.AddrPort) (*url.URL, error) {

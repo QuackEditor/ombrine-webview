@@ -1,12 +1,12 @@
 {{define "main"}}
 <div class="wrap prose">
 <h1>Download Ombrine</h1>
-<p class="lead">Download Ombrine 0.5.0 (December 28, 2026) from GitHub and
+<p class="lead">Download Ombrine 1.0.0 (January 1, 2027) from GitHub and
 <a href="#verify">check your download</a> before you install it.</p>
 <p class="actions"><a class="button primary" href="https://github.com/ombrine/ombrine/releases">Open the releases page</a></p>
 <p>Open the newest release and download the file for your system. Each desktop
 archive also holds <code>LICENSE</code> and <code>THIRD_PARTY_NOTICES.md</code>.
-In the file names below, <code>VERSION</code> stands for <code>0.5.0</code>.</p>
+In the file names below, <code>VERSION</code> stands for <code>1.0.0</code>.</p>
 
 <aside class="note" aria-labelledby="note-updates">
 <h2 id="note-updates">Before you start</h2>
@@ -19,6 +19,29 @@ notes: they say when a release fixes a security problem.</li>
 and macOS ask you to confirm the first time. The steps below show how.</li>
 </ul>
 </aside>
+
+<section aria-labelledby="terminal">
+<h2 id="terminal">Install from a terminal</h2>
+<p>On Linux and macOS, one command downloads the latest release, checks it
+against the sizes and SHA-256 hashes in the <a href="release.json">release list</a> on this site, and
+installs it for your user (Linux: <code>~/.local/share/ombrine/app</code>, with
+an applications-menu entry and <code>~/.local/bin/ombrine</code>; macOS:
+<code>~/Applications</code>):</p>
+<pre><code>curl -fsSL https://ombrine.org/install.sh | sh</code></pre>
+<p>On Windows 10 and 11, in PowerShell:</p>
+<pre><code>irm https://ombrine.org/install.ps1 | iex</code></pre>
+<p>It checks the download the same way, then runs the x64 setup silently
+(on ARM PCs it unpacks the arm64 ZIP), all without administrator rights.
+Close Ombrine before you update. You can
+<a href="install.ps1">read this script</a> too.</p>
+<p>On Android, run the same command in
+<a href="{{.Blob}}docs/building.md#on-the-phone-itself-termux">Termux</a>: it
+builds Ombrine from source on the phone and leaves the APK in your
+Downloads folder. Its development signing key differs from the official APK,
+so it cannot update that APK in place. Run the command again to update a
+Termux build. You can
+<a href="install.sh">read the script</a> first.</p>
+</section>
 
 <div class="os-grid">
 <section class="os" aria-labelledby="linux">
@@ -87,8 +110,10 @@ updates itself.</p>
 <ul>
 <li>With a computer: turn on USB debugging on the phone, then run
 <code>adb install ombrine-VERSION-android.apk</code>.</li>
-<li>Without one: open the APK on the phone and allow your file manager or
-browser to <strong>install unknown apps</strong>.</li>
+<li>Without one: tap the finished APK download in Ombrine, choose
+<strong>Keep</strong> and <strong>Open anyway</strong>, then allow Ombrine
+to <strong>install unknown apps</strong>. You can also open it in your
+file manager.</li>
 <li>To update, install the newer APK from the releases page over the old
 one (<code>adb install -r</code>). Your bookmarks, history and settings are
 kept.</li>
@@ -122,6 +147,28 @@ hardware decoding on supported devices. No sound, camera, microphone
 or GPU WebGL yet.</li>
 </ul>
 <p><a href="docs/ios-install.html">Step-by-step installation guide</a>.</p>
+</section>
+
+<section class="os" aria-labelledby="chromium">
+<h2 id="chromium">Chrome extension</h2>
+<p>An experiment: Ombrine compiled to WebAssembly, running in a tab of
+Chrome or Chromium on a computer. It is slower than the apps above and
+not in the Chrome Web Store.</p>
+<ol>
+<li>Download <code>ombrine-VERSION-chromium.zip</code> and extract it to a
+folder you keep.</li>
+<li>Open <code>chrome://extensions</code>, turn on <strong>Developer
+mode</strong>, choose <strong>Load unpacked</strong> and select the folder
+that contains <code>manifest.json</code>.</li>
+<li>Click <strong>Ombrine</strong> in the extensions menu, then enter an
+HTTPS address and choose <strong>Open</strong>, or try the offline demo.</li>
+</ol>
+<p>The extension asks for access to each site you open, runs in its own
+tab and touches no other tab. It sends no cookies. Images or fonts from
+other sites may not load. Review or revoke access under <strong>Extensions ›
+Ombrine › Details › Site access</strong>.
+<a href="{{.Blob}}cmd/wasmdemo/README.md#chromium-extension">More
+details</a>.</p>
 </section>
 </div>
 

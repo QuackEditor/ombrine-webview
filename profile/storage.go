@@ -76,6 +76,7 @@ type Storage struct {
 	size        int // UTF-8 bytes of keys and values
 	units       int // UTF-16 code units of keys and values
 	remoteLimit int // item budget after reserving the remote file header
+	unitsCap    int // lower area quota in UTF-16 code units (0: StorageQuotaUnits)
 	jsonSize    int // approximate marshaled JSON bytes of items
 
 	used atomic.Int64 // last use (opened or written), Unix ns: eviction order
@@ -116,7 +117,18 @@ func (p *Profile) LocalStorageFor(key StorageKey) *Storage {
 	if key.FirstParty() {
 		top = ""
 	}
-	return p.storage.get(top, key.Origin)
+	s := p.storage.get(top, key.Origin)
+	if isWidgetOrigin(key.Origin) {
+		// an online widget (or a widget not installed) keeps only
+		// settings; set every time, as the widget may have been
+		// installed or deleted since the area was loaded
+		if p.widgetOffline(key.Origin) {
+			s.capUnits(0)
+		} else {
+			s.capUnits(WidgetSettingsUnits)
+		}
+	}
+	return s
 }
 
 // Origin returns the origin this area belongs to.
@@ -154,6 +166,22 @@ func (s *Storage) Get(key string) (string, bool) {
 	return v, ok
 }
 
+// capUnits lowers the area's quota to n UTF-16 code units. Data already
+// stored stays; only writes that grow the area past n fail.
+func (s *Storage) capUnits(n int) {
+	s.mu.Lock()
+	s.unitsCap = n
+	s.mu.Unlock()
+}
+
+// unitsLimit is the area's quota in UTF-16 code units (s.mu held).
+func (s *Storage) unitsLimit() int {
+	if s.unitsCap > 0 {
+		return s.unitsCap
+	}
+	return StorageQuotaUnits
+}
+
 func (s *Storage) jsonLimit() int {
 	if s.set != nil && s.set.store != nil {
 		return s.remoteLimit
@@ -184,7 +212,7 @@ func (s *Storage) Swap(key, value string) (old string, had bool, err error) {
 		return old, true, nil
 	}
 	ns, nu, nj := s.sizesAfterLocked(key, value, old, had)
-	if ns > MaxStorageBytes || nu > StorageQuotaUnits || nj > s.jsonLimit() {
+	if ns > MaxStorageBytes || nu > s.unitsLimit() && nu > s.units || nj > s.jsonLimit() {
 		s.mu.Unlock()
 		return old, had, ErrQuotaExceeded
 	}
@@ -212,7 +240,7 @@ func (s *Storage) swapGrow(key, value string) (old string, had bool, err error) 
 		return old, true, nil
 	}
 	ns, nu, nj := s.sizesAfterLocked(key, value, old, had)
-	if ns > MaxStorageBytes || nu > StorageQuotaUnits || nj > s.jsonLimit() {
+	if ns > MaxStorageBytes || nu > s.unitsLimit() && nu > s.units || nj > s.jsonLimit() {
 		s.mu.Unlock()
 		return old, had, ErrQuotaExceeded
 	}
@@ -709,8 +737,9 @@ func (ss *storageSet) reserve(w *Storage, delta int64) bool {
 	}
 	var cands []cand
 	var reclaim int64 // what evicting every candidate frees
+	// widget areas are never evicted (widgetdata.go)
 	for name, d := range ss.disk {
-		if d.origin != w.origin {
+		if d.origin != w.origin && !isWidgetOrigin(d.origin) {
 			cands = append(cands, cand{name: name, used: d.used})
 			reclaim += d.size
 		}
@@ -718,7 +747,7 @@ func (ss *storageSet) reserve(w *Storage, delta int64) bool {
 	total := ss.total
 	areas := make([]*Storage, 0, len(ss.areas))
 	for _, s := range ss.areas {
-		if s != w && s.origin != w.origin {
+		if s != w && s.origin != w.origin && !isWidgetOrigin(s.origin) {
 			areas = append(areas, s)
 		}
 	}

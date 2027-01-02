@@ -415,3 +415,95 @@ func TestSystemPromptAndPageQuestion(t *testing.T) {
 		t.Errorf("page question %q", m.Text())
 	}
 }
+
+func TestChatGPTPlanYoloKeepsConsequentialGates(t *testing.T) {
+	var runs, asked []string
+	var mu sync.Mutex
+	sp := &scripted{steps: []func(*Request, func(Event)) (*Response, error){callTools(tc("r", "read", `{}`), tc("a", "act", `{}`), tc("b", "buy", `{}`)), say("ok")}}
+	cfg := &Config{Provider: sp, Model: "fake", Tools: testTools(&runs, &mu), Yolo: true, AskBeforeActing: true, KeepConsequentialGates: true, Confirm: func(_ context.Context, a Action) bool { asked = append(asked, a.Tool); return false }}
+	if err := Run(ctxT(t), cfg, &Conversation{}, TextMessage(RoleUser, "go")); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(runs, ",") != "read,act" || strings.Join(asked, ",") != "buy" {
+		t.Fatalf("ran %v, asked %v", runs, asked)
+	}
+}
+
+func TestPartialToolRetry(t *testing.T) {
+	old := loopRetryWait
+	loopRetryWait = time.Millisecond
+	defer func() { loopRetryWait = old }()
+	for _, tc := range []struct {
+		enabled, text bool
+		calls         int
+	}{{true, false, 2}, {true, true, 1}, {false, false, 1}} {
+		sp := &scripted{steps: []func(*Request, func(Event)) (*Response, error){
+			func(_ *Request, emit func(Event)) (*Response, error) {
+				if tc.text {
+					emit(Event{Kind: EvText, Text: "visible"})
+				}
+				emit(Event{Kind: EvToolStart, Name: "stage_app_file"})
+				return nil, ErrStalled
+			}, say("recovered")}}
+		err := Run(ctxT(t), &Config{Provider: sp, RetryPartialTools: tc.enabled}, &Conversation{}, TextMessage(RoleUser, "build"))
+		if len(sp.reqs) != tc.calls || (err == nil) != (tc.calls == 2) {
+			t.Fatalf("%+v requests=%d error=%v", tc, len(sp.reqs), err)
+		}
+	}
+}
+
+func TestPreviewImageFallback(t *testing.T) {
+	pic := Part{Kind: PartImage, Image: &Image{MIME: "image/jpeg", Data: []byte("image")}}
+	preview := Part{Kind: PartToolResult, Result: &ToolResult{Name: "test_html_preview", CallID: "test", Content: []Part{{Kind: PartText, Text: "result"}, pic}, Prov: &Provenance{Opaque: true}}}
+	bad := &APIError{Status: 400, Message: "this server was started without image input (--vision), so it cannot read images"}
+	reject := func(*Request, func(Event)) (*Response, error) { return nil, bad }
+	type step = func(*Request, func(Event)) (*Response, error)
+	provider := &scripted{steps: []step{reject, say("ok"), say("again")}}
+	cfg := &Config{Provider: provider}
+	rs := new(runState)
+	original := []Message{{Role: RoleUser, Parts: []Part{preview, preview}}}
+	for i := 0; i < 2; i++ {
+		if _, err := rs.callModel(context.Background(), cfg, &Request{Messages: original}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(provider.reqs) != 3 || provider.reqs[0].Messages[0].Parts[0].Result.Content[1].Image == nil {
+		t.Fatal("first request lost screenshot")
+	}
+	for _, req := range provider.reqs[1:] {
+		for _, part := range req.Messages[0].Parts {
+			r := part.Result
+			if r.CallID != "test" || r.Prov != preview.Result.Prov || r.Content[0].Text != "result" || r.Content[1].Image != nil {
+				t.Fatal("incorrect text fallback", r)
+			}
+		}
+	}
+	if original[0].Parts[0].Result.Content[1].Image == nil {
+		t.Fatal("transcript changed")
+	}
+	for _, tc := range []struct {
+		name  string
+		part  Part
+		fail  step
+		calls int
+	}{
+		{"no screenshot", pic, reject, 1},
+		{"other tool", Part{Kind: PartToolResult, Result: &ToolResult{Name: "screenshot", Content: []Part{pic}}}, reject, 1},
+		{"other error", preview, func(*Request, func(Event)) (*Response, error) {
+			return nil, &APIError{Status: 400, Message: "invalid model"}
+		}, 1},
+		{"after output", preview, func(_ *Request, emit func(Event)) (*Response, error) {
+			emit(Event{Kind: EvText, Text: "already started"})
+			return nil, bad
+		}, 1},
+		{"second rejection", preview, reject, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &scripted{steps: []step{tc.fail, reject}}
+			_, err := new(runState).callModel(context.Background(), &Config{Provider: p}, &Request{Messages: []Message{{Role: RoleUser, Parts: []Part{tc.part}}}})
+			if err == nil || len(p.reqs) != tc.calls {
+				t.Fatal(err, len(p.reqs))
+			}
+		})
+	}
+}

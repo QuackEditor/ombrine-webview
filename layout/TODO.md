@@ -2,6 +2,20 @@
 
 ## Basic implementations (see README.md for details)
 
+- **`text-wrap: pretty`** (inline_pretty.go) can move words among the
+  last four lines before a forced break or the end of a block. It uses
+  existing soft breaks and keeps the line count. The search covers up
+  to 128 inline parts. Preserved tabs and floats inside the text disable
+  it. Lines that affect float placement, cross a clamp or require an
+  emergency break keep their ordinary wrapping. Consecutive hyphens
+  aren't scored separately.
+
+- **`text-wrap: balance`** (textwrap.go) lays out blocks of up to 10
+  lines again with each line's break width narrowed by the largest
+  constant that keeps the line count. Gaps: inside -webkit-line-clamp
+  the greedy breaks stay (Blink balances only the lines shown), and a
+  block-in-inline paragraph is not balanced.
+
 - **CSS anchor positioning** (anchor.go): anchored abspos/fixed boxes are
   placed after their containing block's content, anchors resolved by name
   with the acceptable-anchor rules (inside the containing block, laid out
@@ -2019,8 +2033,7 @@ to confirm with benchmarks before landing.
   gain: 1.5x–2.5x faster cold shaping and 1.4x–2.5x faster cold layout on
   4–8 cores (estimate). Effort: medium (Phase 1) / large (Phase 2). Risk:
   medium–high (data races, deterministic ordering, interrupt polling; test
-  with `-race -cpu 1,2,8`). Idea from: Blitz, Servo, Ladybird (LibWeb),
-  Ekioh Flow.
+  with `-race -cpu 1,2,8`). Idea from: Blitz, Servo, Ladybird (LibWeb).
 
 - **Display-list (`dl.items`) recycling and modest `Box` slab allocation**:
   Recycle `dl.items` slices via an explicit `Tree.Release()` into

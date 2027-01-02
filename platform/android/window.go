@@ -87,8 +87,9 @@ type Window struct {
 	evClosed bool
 	runDone  chan struct{}
 
-	gest *gestures
-	ime  imeState // connection goroutine only
+	gest  *gestures
+	imeMu sync.Mutex
+	ime   imeState
 
 	mu            sync.Mutex
 	cfg           config
@@ -131,6 +132,8 @@ type Window struct {
 	notifEvs          map[uint32]func(int)
 	downloadHandlers  [2]func(uint32, string)
 	mediaHandler      func(string, float64) // mediacontrols.go
+	mediaArt          []byte                // the artwork the shell has (mediacontrols.go), under notifMu
+	mediaArtSent      bool
 	pendingDownloads  bool
 	startingDownloads bool
 	pendingWake       [2]bool
@@ -254,6 +257,28 @@ func (w *Window) emit(e ptypes.Event) {
 	}
 }
 
+// TakeAssistantPreedit consumes a pending Android composition on a direct
+// tap of the assistant Send button. A subsequent finish cannot replay it.
+func (w *Window) TakeAssistantPreedit() string {
+	w.imeMu.Lock()
+	text := w.ime.preedit
+	w.ime.reset()
+	w.imeMu.Unlock()
+	// Android's keyboard also holds the composing word. Otherwise the next
+	// keystroke can send that word again as part of the next message.
+	if text != "" && runtime.GOOS != "ios" && w.c != nil {
+		w.c.send(gResetIME, nil)
+	}
+	return text
+}
+
+func (w *Window) imeEvents(makeEvents func(*imeState) []ptypes.Event) {
+	w.imeMu.Lock()
+	events := makeEvents(&w.ime)
+	w.imeMu.Unlock()
+	w.emitAll(events)
+}
+
 func (w *Window) emitAll(es []ptypes.Event) {
 	for _, e := range es {
 		w.emit(e)
@@ -345,17 +370,17 @@ func (w *Window) handle(m msg) {
 		}
 	case sCommit:
 		if t, ok := parseIMEText(m.p); ok {
-			w.emitAll(w.ime.commit(t))
+			w.imeEvents(func(s *imeState) []ptypes.Event { return s.commit(t) })
 		}
 	case sCompose:
 		if t, ok := parseIMEText(m.p); ok {
-			w.emitAll(w.ime.compose(t))
+			w.imeEvents(func(s *imeState) []ptypes.Event { return s.compose(t) })
 		}
 	case sFinish:
-		w.emitAll(w.ime.finish())
+		w.imeEvents(func(s *imeState) []ptypes.Event { return s.finish() })
 	case sDelete:
 		if a, b, ok := parsePair(m.p); ok {
-			w.emitAll(w.ime.del(a, b))
+			w.imeEvents(func(s *imeState) []ptypes.Event { return s.del(a, b) })
 		}
 	case sAction:
 		a, _ := parseU32(m.p)
@@ -364,15 +389,15 @@ func (w *Window) handle(m msg) {
 			w.lastMove = time.Now()
 			w.mu.Unlock()
 		}
-		w.emitAll(w.ime.action(a))
+		w.imeEvents(func(s *imeState) []ptypes.Event { return s.action(a) })
 	case sSelect:
 		if a, b, ok := parsePair(m.p); ok {
-			w.emitAll(w.ime.sel(a, b))
+			w.imeEvents(func(s *imeState) []ptypes.Event { return s.sel(a, b) })
 		}
 	case sRegion:
 		if a, b, ok := parsePair(m.p); ok {
 			text, has := w.describedText(a, b)
-			w.emitAll(w.ime.region(a, b, text, has))
+			w.imeEvents(func(s *imeState) []ptypes.Event { return s.region(a, b, text, has) })
 		}
 	case sAck:
 		g, b, ok := parsePair(m.p)
@@ -549,7 +574,7 @@ func (w *Window) lifecycle(s ptypes.LifecycleState) {
 		w.gest.stop()
 		// commit the word being composed (Chrome keeps it); a reset would
 		// now be a cancel that removes it from the field (engine/ime.go)
-		w.emitAll(w.ime.finish())
+		w.imeEvents(func(s *imeState) []ptypes.Event { return s.finish() })
 	case ptypes.LifecycleStarted:
 		w.emit(ptypes.ExposeEvent{Rect: image.Rect(0, 0, bw, bh)})
 	case ptypes.LifecycleResumed:
@@ -1001,7 +1026,7 @@ func (w *Window) SetTextInputState(s ptypes.TextInputState) {
 	w.edText = !s.NoSurroundingText
 	w.mu.Unlock()
 	if s.Kind == ptypes.TextInputNone {
-		w.emitAll(w.ime.reset())
+		w.imeEvents(func(s *imeState) []ptypes.Event { return s.reset() })
 	}
 	if hideFirst {
 		w.sendTextInput(ptypes.TextInputState{CompStart: -1, CompEnd: -1}, false, true)

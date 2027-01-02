@@ -6,11 +6,19 @@ package engine
 // nothing is selected or the page is closed. The text is cut at max
 // bytes (on a rune boundary). fn runs on the page goroutine (the AI
 // assistant's "Explain selection").
-func (p *Page) SelectedText(max int, fn func(string)) {
+func (p *Page) SelectedText(max int, fn func(string)) { p.SelectedTextForDocument(0, max, fn) }
+
+// SelectedTextForDocument refuses a selection from a document not yet installed
+// (or already replaced) in an isolated page.
+func (p *Page) SelectedTextForDocument(client uint64, max int, fn func(string)) {
 	if fn == nil {
 		return
 	}
 	if !p.post("user-interaction", func() {
+		if client != 0 && (p.cur == nil || p.cur.client != client) {
+			fn("")
+			return
+		}
 		s := p.selectionText()
 		if max > 0 && len(s) > max {
 			cut := max

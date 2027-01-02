@@ -1,7 +1,8 @@
 # Ombrine user manual
 
 Ombrine is a web browser written from scratch in Go, not built on Blink,
-WebKit, Gecko or Ladybird. This manual shows you how to install it, browse with it, keep your data private, and fix things
+WebKit, Gecko or Ladybird. This manual covers Ombrine 1.0 (January 1, 2027). It shows you how to
+install it, browse with it, keep your data private, and fix things
 when a page doesn't work.
 
 New to Ombrine? Start with [Getting started](getting-started.md).
@@ -12,7 +13,7 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 |---|---|
 | [Getting started](getting-started.md) | Install on Linux, Windows, macOS or Android, choose your privacy settings on the first start, bring your bookmarks, take the toolbar tour, and change the language. |
 | [iPhone and iPad](ios-install.md) | Sign and install the app, use VoiceOver, and find downloads in Files. |
-| [Browsing](browsing.md) | Tabs, groups, vertical tabs, private windows, session restore, bookmarks, history, search, reader view, TalkBack, right-click and copy controls, and Deep run. |
+| [Browsing](browsing.md) | Tabs, groups, vertical tabs, sound and the system media controls, private windows, session restore, bookmarks, history, search, reader view, TalkBack, right-click and copy controls, and Deep run. |
 | [Files, printing and PDF](files-and-printing.md) | Ebooks, Markdown, code, data tables and trees, background downloads, notifications, saving pages, printing, PDF export and forms. |
 | [Images and comics](gallery.md) | Image controls, local galleries, slideshows and reading CBZ comics. |
 | [Keyboard shortcuts](shortcuts.md) | Every shortcut, with the macOS keys. |
@@ -22,7 +23,7 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 
 | Chapter | What's in it |
 |---|---|
-| [Privacy and security](privacy-security.md) | Starting points, secure DNS, HTTPS-Only mode, phishing and malware warnings, cookies, location and other permissions, certificates and clearing your data. |
+| [Privacy and security](privacy-security.md) | Starting points, secure DNS, HTTPS-Only mode, phishing and malware warnings, cookies, location and other permissions, certificates, clearing your data and sandboxed tab processes. |
 | [JavaScript](javascript.md) | The JavaScript button and site controls, blocking scripts per site or everywhere. |
 | [Content blocker](content-blocker.md) | The content blocking menu, filter lists, your own filters, and fixing a site that breaks. |
 | [Passwords and passkeys](passwords.md) | Saving, filling, importing and exporting passwords, the primary password, and passkeys. |
@@ -35,7 +36,9 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 |---|---|
 | [Video calls](calls.md) | WebRTC, the camera, the microphone and screen sharing. |
 | [Text mode](text-mode.md) | Browsing in a terminal, and printing pages as text. |
-| [AI assistant](assistant.md) | The optional assistant panel: providers, permissions and privacy. |
+| [Terminal in the browser](terminal.md) | The experimental in-browser terminal (`about:terminal`): run a shell, `ombrine -text`, `top` and other programs in a tab. |
+| [AI assistant](assistant.md) | The optional assistant panel and AI chat tabs: providers, app previews, permissions and privacy. |
+| [Apps and games](widgets.md#desktop-implementation) | App Library, AI-built apps, signed packages and catalogs, and live tiles. |
 | [MCP server](mcp.md) | Letting AI agents drive Ombrine, with the permissions you choose. |
 
 ## Help
@@ -53,8 +56,8 @@ New to Ombrine? Start with [Getting started](getting-started.md).
 |---|---|
 | [Reading the code](internals.md) | A guided tour of the source for new contributors. |
 | [Architecture](../ARCHITECTURE.md) | The packages, who owns what, and the contracts between them. |
-| [Tab isolation](tab-isolation.md) | Design for running each tab in its own sandboxed process (not implemented yet). |
-| [Local apps](local-apps.md) | Design for HTML/JS apps kept in the browser, built with the assistant, and a later app store (not implemented yet). |
+| [Tab isolation](tab-isolation.md) | The opt-in tab-process experiment: implementation, limits and remaining plans. |
+| [Local apps](local-apps.md) | Background to the apps and games design; links to the current implementation. |
 | [Building](building.md) | Building from source, cross-compiling and packaging. |
 | [Testing](testing.md) | Running the tests, conformance suites and fuzzing. |
 | [Releasing](releasing.md) | Reproducible builds, release archives with SHA-256 checksums, the Android APK, the iOS IPA you sign yourself, and icons. |

@@ -1,10 +1,19 @@
 # Tab isolation: one sandboxed process per tab
 
-Status: **in progress, not used by the browser yet.** Decisions taken
-2026-12-28. Until this ships, Ombrine runs all web content in one
-process, as [security-model.md](security-model.md) describes.
+Status: **in progress; an experiment, off by default.** Decisions
+taken 2026-12-28. Until this ships, Ombrine runs all web content in one
+process by default, as [security-model.md](security-model.md)
+describes; users can turn tab processes on (see
+[Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process)).
 
-Done so far (step 2, partly): the portable sandbox (`platform/sandbox`,
+Start failures (2027-01-01): where the full sandbox is refused, tabs
+use the reduced Linux sandbox, or show a failed tab where there is none
+(see [Platforms](#platforms)); the `.deb` installs
+an AppArmor profile for Ubuntu 23.10 and later. On Windows and macOS
+tabs always show the failed tab in that case: Windows' reduced mode
+would keep the network reachable, and macOS has none.
+
+Implementation in 1.0 (still opt-in): the portable sandbox (`platform/sandbox`,
 tested on Linux, macOS and Windows), the wire protocol, the frame
 buffers, the broker, and a first remote page: `tabproc/host` starts a
 sandboxed tab that runs `engine.Page` (`tabproc/tab`), loads documents
@@ -39,15 +48,29 @@ Linux, Windows 11, macOS 26 and Android 17. The browser can run its tabs this wa
 experiment you turn on: `-tab-process`, `BROWSER_TAB_PROCESS=1`, or
 "Run each tab in its own sandboxed process" in about:settings (Privacy
 and security; the only way on Android), on Linux, Windows, macOS and
-Android (not for private tabs or sandboxed popups yet). A tab process
+Android (private windows and private tabs too, each with its own private
+loader; a sandboxed popup gets its own process with its inherited flags,
+which the broker enforces too: `broker.Net.Popup`). A tab process
 never opens the system's audio (`platform.DisableAudioOutput`; on macOS
 CoreAudio crashed it, issue #33): its streams play in the browser
 process, which opens them under its own name, accepts at most eight per
 tab, and takes samples only within a fixed credit per stream (at most
-1 MiB of memory each; more ends the tab). The page's autoplay rules
-are the engine's, in the tab: a compromised tab can play sound without
-a click, as in one process a page could after one. It stays off by
-default. If a
+1 MiB of memory each; more ends the tab). The browser also shows the
+tab's speaker icon and applies the tab mute to those samples itself
+(internal/audible). The tab's engine applies the Autoplay setting the
+browser sends for its site; the browser itself plays the tab's sound
+only once the user has clicked, typed or touched in the tab since its
+top-level origin last changed, or pressed play in the system's media
+controls, unless the setting allows sound for the site or the site may
+use the camera or the microphone (tabproc/host/autoplay.go). A
+compromised tab can still play sound after any input, where the
+setting's block modes want a click on the media itself. A tab's media
+session reaches the system's media controls through the browser, named
+with the site the browser committed; its artwork comes as a PNG of at
+most 512 pixels a side and 120 KiB, which the browser decodes with
+those limits and encodes again itself, so the system only ever decodes
+the browser's own PNG (tabproc/host/mediasession.go). It stays off
+by default. If a
 tab process cannot start (for example where unprivileged user
 namespaces are restricted, as on recent Ubuntu), the tab says so and
 Reload tries again: it never quietly runs in the browser process. A
@@ -85,9 +108,10 @@ previous site), and voids older navigation tokens. `view-source:` of a
 web page is the browser's navigation to that page, recorded opaque; a
 top-level e-book is recorded opaque as the engine shows it, and a
 top-level CSV or TSV is a document (the table preview). While a tab
-shows a `data:`, `blob:` or `about:blank` document it reports, the address bar shows `data:` or
-`about:blank` without a padlock until the browser records a new
-document.
+shows an unrecorded `data:`, `blob:` or `about:blank` document it reports,
+the address bar shows `data:` or `about:blank` without a padlock. A blob
+URL committed by the browser is shown as that URL; the tab may change
+only its fragment, not claim a different blob.
 
 JavaScript dialogs, new tabs and downloads go through the browser. A
 dialog names the origin of one of the tab's documents (else the
@@ -95,24 +119,41 @@ top-level one's); one is shown at a time, at most eight a minute, and
 none after the user dismisses one with "prevent more" or by navigating
 until a new document commits. A page opens a new tab only
 right after the user's click or key press in it (the browser's record
-of the input it sent, one tab per press), never as a sandboxed popup
-(that would run in the browser process), and the new tab's first
+of the input it sent, one tab per press). A sandboxed popup gets its own
+tab process. The broker intersects the tab's reported allowances with
+the opener's recorded policy, including sandboxed documents that retain
+their origin. Escape claims are refused. The new tab's first
 request goes with the opener document's authority as the browser
 recorded it (initiator, referrer), not the browser's own. A
 `window.open` opener does not cross processes: the new tab has none,
-as with `noopener`. Downloads are fetched again by the browser, only as a link or form
-would send them (GET, or a form's POST with its Origin), with
-the initiating document from its records and its last record of the
-user's activation for the download limiter; downloads of `blob:` URLs,
-and form posts with a body over 64 KiB, are not supported yet. HTTP
+as with `noopener`. Download links are fetched by the browser as a link or
+form would send them. Navigation responses that become downloads stay in the
+browser and go directly to its download manager, including POST bodies sent
+ahead. Blob and data bodies are pulled from the child through a credit-paced,
+size-bounded stream (four transfers per tab). The browser recomputes MIME type
+and sanitizes filenames through the same loader and download manager as local
+pages. Initiator and activation come from browser records. HTTP
 authentication (Basic, Digest) is answered in the browser: its loader
 meets the challenge and asks the user, with the engine's limits (one
 prompt at a time, at most eight a minute, none for 20 seconds from a
 server whose prompt was cancelled), so the credentials never reach the
-tab; saved logins are not filled in such prompts yet. The clipboard,
-notifications, location, camera, microphone and screen sharing work
-(see "Permissions in tab processes"); passwords, printing and the
-inspector are not there yet. An iframe sandboxed by
+tab; the prompt fills an exact-origin saved login, as in one process.
+The clipboard, notifications, location, camera, microphone and screen
+sharing work (see "Permissions in tab processes"); saved passwords and
+passkeys are served by the browser (the tab gets only the login the
+user picks for its top-level document). Printing (preview, PDF,
+printers) and saving a page run in the tab's engine and reach the
+browser as bounded streams; the browser writes the files and sets the
+mark of the web from its own record of the document.
+
+F12 and the **Inspect** context menu open the read-only Element panel.
+The browser requests one page of DOM rows or one element at a time.
+The tab resolves selectors and paints hover highlights on its own page.
+Each reply fits in a single 128 KiB message. The browser scopes element
+references to the tab process and uses its own committed URL in the
+inspector. A replacement process cannot reuse an old selection.
+
+An iframe sandboxed by
 its `sandbox` attribute only is known to the browser by its URL's
 origin: a compromised tab can act as it, which is the limit accepted
 above (a tab can act as any frame it hosts). The tab reports discarded
@@ -154,6 +195,12 @@ Non-goals:
 
 ## Processes
 
+The bullets below record the target process model. In 1.0 each tab has
+a dedicated process, a spare process hides the start and a memory budget
+discards background tabs (no sharing). Cross-site swaps remain
+planned. See the implementation notes for
+policy-driven process replacement and lifecycle support.
+
 ```
  browser process (trusted, unsandboxed)
  +- platform window, ui, tabs, prompts
@@ -180,10 +227,33 @@ Non-goals:
   in the process. A popup gets its own process; the existing restricted,
   asynchronous `WindowProxy` for other tabs (webapi/winproxy.go) carries
   `opener` and `postMessage` through the broker.
-- A **spare process** is started ahead of time to hide start-up latency.
-- A **process cap** (by RAM; small on phones) is the one exception to
-  "one process per tab": past it, tabs of the same site and the same
-  profile share a process. Never across profiles or private windows.
+- A **spare process** is started ahead of time to hide start-up latency
+  (done 2027-01-01, tabproc/host/spare.go, ui/tabspare.go): one strict
+  process at the session's level, never given a page before a tab
+  adopts it, so no site state is shared. A tab that adopts it starts in
+  about 1 ms instead of 0.3 to 0.7 s; the next spare starts 2 s later.
+  It costs about 14 MB private (22 MB PSS) idle. None on machines under
+  4 GB, none for 5 minutes after memory pressure, and none while tabs
+  run in the browser process; a tab that needs the `gpu` or `media`
+  policy starts its own.
+- A **process cap** by memory (done 2027-01-01, ui/tabbudget.go): the
+  browser measures every tab process from the OS (Linux and Android:
+  anonymous plus shared memory from `/proc/PID/status`, read only while
+  the process is not reaped, so a reused PID never counts;
+  `host.Tab.ProcessMemory`). Windows uses the working set from
+  `K32GetProcessMemoryInfo` and macOS uses the resident size from
+  `proc_pidinfo`, with the same live-process check. All three include
+  resident shared pages, the frame slots a tab shares with the browser
+  among them, so summing across tabs can count some pages more than once;
+  the frame reservation is never subtracted, as only its resident pages
+  are counted to begin with. When all tab processes
+  together pass half of physical memory (a quarter on Android; at
+  least 1 GiB), the least recently used background tab of any window
+  is discarded with the Memory Saver's protections, at most one every
+  10 s; it keeps its snapshot and reloads when shown. Processes are
+  never shared between tabs (owner decision 2027-01-01: the earlier
+  plan shared one between tabs of the same site past the cap). The
+  per-window target of 32 resident pages still applies.
 - **Crash:** the tab shows a "this tab crashed" page with Reload; other
   tabs keep running. Repeated crashes use `helper.Backoff`.
 - **Hidden tabs** free their frame buffers as today (engine/framemem.go);
@@ -206,8 +276,9 @@ process starts and cannot be widened later, so:
 Both permissions are known when the browser picks the process for a
 navigation. Granting one on a page that is already open reloads it in a
 new process. Most tabs therefore keep the `strict` sandbox and never map
-a driver. (Proposed default; the alternative is one wider policy for
-every tab.)
+a driver. This is implemented for tab processes in 1.0. GPU WebGL has
+a native backend only on Linux in this tree; Windows and macOS policy
+support does not add a GPU rendering backend.
 
 ## Authority: what the browser checks
 
@@ -237,8 +308,10 @@ cannot reach other tabs, other profiles or documents it does not host.
   `TopLevel` from the document record, the cookie partition, referrer
   policy, local-network and `file:` rules (netload/file.go: a nil
   `Initiator` means a browser navigation and must never come from a
-  tab), CSP connect rules, HTTPS-Only and the blocker. It strips
-  forbidden headers and bounds bodies and streams.
+  tab), HTTPS-Only and the blocker. It strips forbidden headers and
+  bounds bodies and streams. CSP `connect-src` is still applied in the
+  tab only (as Chrome's renderer does): a compromised tab can skip its
+  own page's policy, not gain authority.
 - CORS, CORP, COEP and opaque-response rules are applied **in the
   browser** before bytes reach the tab, so a compromised tab does not
   receive cross-origin data a correct engine would not see. This also
@@ -275,8 +348,46 @@ cannot reach other tabs, other profiles or documents it does not host.
   passes to the record's frames; a `data:` record's frames keep their
   own origins. The request can only lower authority, so a tab gains
   nothing by sending it.
-- WebSocket, WebTransport, DNS prefetch, preconnect and WebRTC network
-  traffic go through the broker the same way.
+- HTTPS-Only: the browser upgrades a tab's top-level navigations from
+  the profile's setting, read on each request (`host.Options`
+  `UpgradeHTTP`); a page's `upgrade-insecure-requests` asks for the
+  same on its own navigation requests, never to turn it off.
+- Network errors cross typed (tabproc/proto/neterr.go), so the tab
+  shows the same error pages as one process: certificate, HTTPS-Only,
+  secure DNS, blocked by a filter list or a threat list (category and
+  list filled in by the browser). The address bar shows the failed URL
+  of the newest top-level navigation the browser itself started (the
+  address bar, a bookmark, a restore, a history step), from its own
+  record, without a padlock; a page's failed navigation keeps the
+  committed URL.
+- Going past an interstitial ("Continue to HTTP site", "Continue
+  anyway" on a blocked page) is a call (`KProceed`) the browser checks:
+  its own record of that navigation's failure (kind, URL, newest
+  navigation, used once) and user input in the tab after it. Since the
+  tab draws the warning itself, the browser then asks in its own prompt
+  naming the site; only if the user confirms does it record the choice
+  (the profile's HTTPS-Only exception, the blocker's allowance) and
+  navigate again with the authority the failed navigation had.
+- A restored session history (session restore, reopened closed tab)
+  goes to the tab (`KRestore`): web entries only, the current one loads
+  with a navigation token, back and forward offer the others. An
+  internal page or other URL is restored as a plain navigation.
+- The back and forward history a tab reports (`KSessionHistory`, for
+  the session file, the back menu and reopening a closed tab) is
+  filtered by the browser: a URL it committed or restored there, or any
+  URL of an origin it committed a top-level document of with that
+  origin (a page's `pushState`). An opaque document (CSP sandbox,
+  view-source, a book) vouches for nothing else, since a restored entry
+  loads as the browser's own navigation.
+- Request bodies over 64 KiB come ahead in pieces (`KUpload`), at most
+  8 MiB a body and 16 MiB a tab, counted until their fetch ends.
+- WebSockets: the browser dials, does the handshake and all framing
+  (masking, deflate, ping/pong, close); the tab exchanges whole messages
+  (`KWebSocket`, `KWebSocketSend`). The broker builds the handshake
+  (Origin, cookies' site, address space) from its document record; at
+  most 64 sockets a tab, closed when their document goes.
+- WebTransport, DNS prefetch, preconnect and WebRTC network traffic
+  are not carried yet.
 
 ### Sensitive services stay in the browser
 
@@ -285,9 +396,9 @@ cannot reach other tabs, other profiles or documents it does not host.
 | Passwords, passkeys | The vault is never in a tab. The browser shows the choices; on a user action it sends one password to one document, once. Once filled, the page can read it: the protection is against reading other credentials. |
 | Internal pages (`about:`, settings, passwords, downloads) | Never in a web tab process. They run in the browser process or a separate trusted tab role, whatever URL a tab reports. Settings and password import/export run only there. |
 | Downloads | Destination, overwrite and opening the file are browser decisions. |
-| Uploads | The browser shows the file chooser and sends the selected bytes or a bounded read handle, never a path. |
+| Uploads | The browser shows the file chooser (only after user input in the tab, one at a time) and streams the selected files' bytes, never a path. |
 | Clipboard, location, camera, microphone, screen, notifications | Permission and user activation checked in the browser for the document. |
-| Agent, MCP, WebDriver | Authentication, scope and approvals stay in the browser; it sends bounded commands to one document. A tab can never invoke tools or reach other tabs. |
+| Agent, MCP, WebDriver | Authentication, scope and approvals stay in the browser; it sends bounded commands to one document. A tab can never invoke tools or reach other tabs. Not done yet: the agent and the assistant refuse tabs in tab processes with an explanation. |
 | Storage (localStorage, IndexedDB, Cache API, cookies via `document.cookie`) | Served by the browser for the document's storage key only. |
 
 ### Permissions in tab processes
@@ -375,20 +486,44 @@ remembering the answer (location, camera, microphone).
 
 ### Shared web features
 
-These are shared between tabs today and must work across processes
-before multi-process browsing ships:
+Implementation status in 1.0. These features remain part of the parity
+gate before tab processes can become the default:
 
 - BroadcastChannel and Web Locks: one registry in the browser, keyed as
   today by namespace, origin and partition (webapi/messaging.go,
   webapi/locks.go).
-- Blob URLs: the browser owns lifetime, revocation and who may resolve
-  them (webapi/network_blob.go).
+- Blob URLs: implemented through `host/blob.go` and `tab/blob.go`.
+  The browser assigns URLs, holds bounded bodies and checks the creator's
+  live document, profile namespace, origin and partition on resolution.
+  Opaque documents use document-scoped identities. Revocation and document
+  removal invalidate access. Downloads also use bounded body streams.
 - Storage events and IndexedDB: the backend stays in the browser; the
   protocol carries connection, transaction and cursor handles,
-  `versionchange` and `blocked`, and aborts on crash.
-- Service workers: registrations and routing in the browser, keyed by
+  `versionchange` and `blocked`, and aborts on crash. Ordinary tabs use
+  host/bucket.go and document-scoped backend adapters in profile/idb and
+  profile/cachestore. Authority comes only from broker CoordinationKey.
+  Cache bodies travel in the existing credit-controlled storage stream;
+  the normal web bindings rebuild Response objects in the child. Eight
+  bucket documents per tab and 256 handles per document bound connections,
+  requests, transactions, acknowledgements and cursors together. Cursors
+  keep their source, range, direction and position in the browser. Closing
+  a document stream aborts transactions and releases cache references.
+  The transport admits 2 MiB envelopes, at most 10000 JSON elements and
+  depth 64; structured clones additionally use the BroadcastChannel IPC
+  limits (1 MiB and 10000 nodes). Staged IDB writes share a conservative
+  32 MiB tab budget. Cache reads check a 512 KiB result budget before
+  loading bodies. Apps retain their separate 16 MiB snapshot backend.
+- Service workers (planned transport): registrations and routing in the browser, keyed by
   profile and partition; the worker's script runs in a sandboxed process
   for its site.
+- sessionStorage: the browser tab owns its areas, retained across a process
+  crash or Memory Saver discard. The browser derives origin and ancestor
+  partition from the live broker document. The existing bounded Web Storage
+  stream carries operations and separate session storage events. Each tab
+  retains at most 16 areas, 32 MiB of key/value bytes and 16384 entries;
+  ordinary per-area Web Storage quotas also apply. Revocation cancels the
+  document's subscriptions; the tab's data remains for its next document.
+  File and opaque-top documents still use the engine's memory path.
 - SharedWorker does not exist today; nothing to move.
 
 ## Frames and input
@@ -432,7 +567,7 @@ weight a tab reports, since a compromised tab can lie. It can end a
 background tab's process outright. Each tab process gets its own
 `GOMEMLIMIT`.
 
-The back/forward cache keeps a live document only in its own process;
+The planned back/forward cache keeps a live document only in its own process;
 going back to a page in another process either reuses that process or
 reloads.
 
@@ -447,9 +582,9 @@ The single-process mode keeps today's security level and says so.
 
 | Platform | Tab sandbox |
 |---|---|
-| Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces; without them, single-process mode (as for the GPU helper today). Tabs without the GPU may not make memory executable (`mmap` and `mprotect` with `PROT_EXEC` fail), as Windows blocks dynamic code: no injected machine code. |
-| macOS | Seatbelt deny-default profile (`platform/helper`): no network, no files but the font directories (and the metadata of the directories above them), no process creation or signals, no Mach services. Done for `strict` tabs; `gpu`/`media` policies will add the Metal or VideoToolbox services. |
-| Windows | Restricted token, low integrity, AppContainer without capabilities, job object. `strict` tabs can also block win32k calls; `gpu` tabs cannot. Done for `strict` tabs (the only policy so far): win32k calls and dynamic code are blocked, and the network is unreachable (a connection to the browser's own loopback listener is dropped). |
+| Linux | `platform/helper` full mode: namespaces, Landlock, seccomp, no network namespace access. Needs unprivileged user namespaces: on Ubuntu 23.10 and later (`kernel.apparmor_restrict_unprivileged_userns=1`) only for programs whose AppArmor profile has a `userns` rule; the `.deb` installs one for `/usr/bin/ombrine` and `/opt/ombrine/ombrine` where AppArmor 4 is present (`debian/apparmor/ombrine`, the same unconfined form as Ubuntu's Firefox and Chrome profiles; never a user-writable path). Without user namespaces, tabs use the reduced mode (`ModeLandlockOnly`: Landlock ABI 4 or later, seccomp, no_new_privs, no capabilities; host PIDs visible) with no GPU or media capabilities (`tabproc/host` `reducedNoHardware`). Without Landlock either (Raspberry Pi OS), web tabs show a start failure (`ui/tabsandbox.go`). The level is probed once per session and only lowered: a start the system refuses (`helper.ErrConfine`: clone or a namespace mount denied, Landlock refused) lowers it, before any page runs in the process. A namespaces+seccomp mode without Landlock would cover those kernels; not planned (2026-12-30). Tabs without GPU or media capabilities may not make memory executable (`mmap` and `mprotect` with `PROT_EXEC` fail), as Windows blocks dynamic code: no injected machine code. |
+| macOS | Seatbelt deny-default profile (`platform/helper`): no network, no files but the font directories (and the metadata of the directories above them), no process creation or signals, no Mach services. `gpu` adds Metal service rules; `media` adds the same VideoToolbox decoder/encoder XPC services as the media helper. Native GPU WebGL rendering currently has a Linux GLES backend only. |
+| Windows | Restricted token, low integrity, AppContainer without capabilities, job object. `strict` tabs can also block win32k calls; `gpu` tabs cannot. Strict tabs block win32k and dynamic code. GPU and media tabs keep desktop access, win32k and driver-generated code for D3D11/Media Foundation; the AppContainer, restricted token and job remain. |
 | Android, step 1 | Done (the reduced level, which the UI requires there): the Go browser starts tab processes itself (`platform/helper` ModeSeccompOnly) with `no_new_privs` and a seccomp filter on top of Android's own: no file opens or path lookups, sockets, `execve`, signals to others or new executable memory after start-up. The tab indexes the system fonts and keeps their files open before (`gfx/text` KeepFontFilesOpen). It gets the shell's page-shaping variables but not the socket, DNS servers or app directories (`androidenv.ChildEnv`). Same app user, so a kernel bug, or a descriptor leaked to it, reaches the app. Touch input reaches tab processes: taps, pans, flings, pinch and double-tap zoom, and the page's touch events with their answers (preventDefault, touch-action), with the mobile layout viewport, long press (the context menu or a word selected, with the selection handles and toolbar). MediaCodec stays in the existing `:media` Java process. |
 | Android, step 2 | `android:isolatedProcess` services (throwaway user id, `isolated_app` SELinux domain), descriptors passed by the Java shell over Binder. Open question: whether `isolated_app` may execute our binary from `nativeLibraryDir`; if not, it needs a JNI library, which needs cgo, a policy exception. |
 | iOS | No other processes are possible for a self-signed app. BrowserEngineKit content extensions need Apple-granted entitlements and EU App Store or marketplace distribution, which Ombrine does not use. iOS stays single-process. |
@@ -485,6 +620,11 @@ of Linux, Windows, macOS and Android.
 
 ## Plan
 
+This is the original sequence, not a completion checklist. Several
+services from later steps now work; process pooling, site-based swaps
+and full feature parity remain unfinished. The implementation notes
+below describe the current services and limits.
+
 1. **Threat model and capability table** for every browser service a
    tab may call (this document, then one table per service).
 2. **Linux vertical slice:** `tab` role with the `strict` policy;
@@ -499,8 +639,10 @@ of Linux, Windows, macOS and Android.
    uploads, permissions, automation moved behind browser checks.
 5. **Process policy:** cross-site swaps, popups, spare, cap, back/forward
    cache and discard, resources and memory governor.
-6. **`gpu` and `media` policies:** move the GPU and media helper code
-   into the tab role; retire the separate helpers.
+6. **`gpu` and `media` policies:** GPU and media run inside the tab
+   process (owner decision 2026-12-31). The browser chooses immutable
+   capabilities from its profile and navigation records. Separate helpers
+   remain in use in single-process mode. See the implementation notes below.
 7. **macOS and Windows** policies and tests; then Android step 1, then
    step 2.
 
@@ -533,12 +675,219 @@ shown. Next: fewer full-size copies of the viewport (the engine keeps
 its paint target, the compositor's last presented frame and tile
 bands; the tab then copies frames into the shared slots).
 
+amazon.fr in tab mode (2027-01-01, Linux laptop, `perfbench run
+-scenario amazon-search -browsers ours -tab -baseline` an in-process run
+of the same build, replay of one recording, 3 runs each, full sandbox;
+medians):
+
+| Step | Tab process | One process | Chromium |
+|---|---|---|---|
+| Load home (quiet) | 6.0 s | 6.2 s | 4.0 s |
+| Type query (p50) | 48 ms | 50 ms | 33 ms |
+| Scroll results (p50) | 24 ms | 25 ms | 24 ms |
+| Hover results (p50) | 104 ms | 115 ms | 24 ms |
+| Open product (quiet) | 8.3 s | 9.0 s | 9.3 s |
+| Scroll product (p50) | 129 ms | 124 ms | 42 ms |
+| Change quantity | 344 ms | 304 ms | 37 ms |
+| Peak memory | 1.5 GB | 2.0 GB | 0.9 GB |
+
+The tab process costs nothing measurable on this flow: every step is
+within noise of one process, and the page-loop CPU is the same (5.4 s
+against 5.5 s loading the home page). The gaps to Chromium are the
+engine's and the same in both modes (hovering runs the page's
+mouseover handlers, which force a 40 to 60 ms style recalculation).
+Memory is the tab process (1.3 GB) plus the benchmark's browser side.
+An earlier run showed hovering at 140 to 240 ms in the tab against 6 to
+13 ms in one process: the benchmark's tab had no web storage, so
+amazon.fr showed no cookie banner there, while in one process (and in
+Chromium) the banner covered the results and took the hovers.
+
 ## When it ships
 
-- CLAUDE.md: tab processes become a helper role; GPU drivers and OS
-  codecs load only in tab processes with the `gpu`/`media` policy; the
-  GPU and media helper exceptions are replaced.
+- CLAUDE.md: tab processes become a sandboxed role; GPU drivers and OS
+  codecs run inside tabs only with browser-selected `gpu`/`media` capabilities.
+  Extend the purego/helper exceptions to those tabs while retaining the
+  existing GPU and media helpers for single-process mode.
 - [security-model.md](security-model.md): process table, site isolation
   row (tab, not site; frames share), Spectre section, the frame limit.
 - ARCHITECTURE.md: the engine contract gains the remote implementation
   and the broker.
+
+### Page lifecycle implementation
+
+The host polls bounded busy/memory/pressure reports once per second, independently
+of the page loop. Script and OOM interrupts run on the child's IPC handler, then
+acknowledge a loop barrier; a child ignoring the request is killed after 1.5 s.
+Child memory pressure only trims or stops that child and does not enter the
+browser process's governor victim ranking.
+
+Close confirmation runs beforeunload in order after input. The browser authorizes
+one dialog for an outstanding close/navigation and requires its own document
+activation. Only a browser dialog result can veto closing; a child's bare false
+reply cannot. The UI retains its existing tab/window wait budgets.
+
+Memory Saver holds a bounded discard-safety snapshot stable while the UI takes
+it, terminates the discarded process, and restores history and scroll in a new
+process. For now, edited controls, selects, media and custom history state keep a
+remote tab live; their full state transport remains to be implemented. Remote
+`Do` supplies this detached discard snapshot, not an arbitrary live DOM proxy.
+
+### Accessibility transport
+
+The UI attaches the tab's browser-owned Mirror only while the accessibility
+hub is active. The child's existing engine tree builder publishes incremental
+updates through a Mirror observer; actions go back to that child by subscription
+and document epoch. A restart reattaches the remembered subscription with a
+fresh engine tree. No child-selected TreeID enters the browser hub.
+
+The host validates transactions on a dedicated worker with a four-message inbox;
+the mux worker only queues bounded payloads. Limits: 128 KiB minus the wire header per message, 8192
+bytes per string, 4096 nodes, depth 64, and 4 MiB of retained node accounting
+(four times JSON size plus 1024 bytes per node). Candidate and published copies and the
+inbox have additional bounded overhead. A burst of four updates is allowed,
+then one every 30 ms; the engine normally publishes every 40 ms. Malformed,
+oversized or sustained flooding updates end that tab, never partially change
+the published tree. IDs, parent/child reciprocity, connectivity, cycles,
+relations, roles, state bits, focus and document epochs are checked.
+
+The browser alone grafts the Mirror under its WebView. Chrome-only roles and
+child-tree grafts are refused. Names, roles, states and announcements are
+the page's, as in one process: the WebView node above them is what tells
+assistive technology they are page content. The document URL is the
+browser's record, not the tab's. Bounds are clipped to the host viewport and again
+to the browser's window clip, including after layout changes without a new
+child update. Text geometry queries (character rectangles, the text
+offset at a point) are answered by the tab's engine within the same
+bounds.
+
+### Page feature services
+Desktop-site commands and screen snapshots flow only from the browser to the
+child. The browser independently applies the desktop UA to broker requests and
+remotePage replays desktop-site on restart. Reader extraction and PDF zoom stay
+in the child, with fixed-size booleans and bounded zoom/preview state returned in
+State; these reports authorize no browser settings or file access.
+
+Spelling requests contain bounded page text or a word, never a dictionary path.
+One browser checker job runs per tab, with a 128-request/second budget; the mux
+worker only validates and starts it. Results contain capped ranges/suggestions.
+Personal dictionary edits remain actions in the browser's context menu. A field
+focus notification may use only a browser-recorded activation to request the
+existing missing-dictionary notice.
+
+The browser buffers at most one current PDF response (64 MiB) for saving. The
+record's document ID and URL must still match the broker's top document; the
+child cannot supply bytes, a name or an alternate URL to this save operation.
+The viewer's save notification additionally consumes browser-recorded activation;
+its callback runs outside the host mux worker. Browser toolbar saves call the
+same checked path directly. Original server bytes are saved, including for POST
+responses; child-generated incremental PDF form updates are refused.
+
+OS drag events are recorded by the browser. The tab receives protected Files
+metadata and one opaque drop handle, never OS paths. An accepted drop can redeem
+that handle once, within 30 seconds; navigation, leaving and another drag revoke
+it. Only the recorded paths are read, using the existing chooser size/count and
+metadata rules. Reading and streaming run outside the single host mux worker.
+Text uses at most sixteen 64 KiB messages, and URI metadata has a 96 KiB cap.
+
+### GPU and media implementation (2026-12-31)
+
+`host.HardwareCaps` computes the process capabilities from browser-held
+profile preferences and the intended navigation URL. A remote page replaces
+its process when a navigation or permission change requires different
+capabilities. The broker checks the final fetched top-level URL before
+committing or returning document bytes, including redirects and history
+loads. A mismatched response is closed; at most one replacement request is
+made per process. Its initiator is a browser document record, not a child
+origin claim. Opaque local commits also pass the policy gate.
+
+Processes are dedicated to one tab/profile and never shared. The one
+spare (tabproc/host/spare.go) is a strict process that has never loaded a
+page, adopted only by a tab that needs exactly the strict policy, the
+default frame memory and the session's level. A strict spare cannot be
+widened, and there is no hardware spare. Permissions never widen an existing process. Revocation replaces it
+with a strict process. Reloading the same document retains the browser-checked
+session history. Other process swaps still need full history/state parity.
+
+Tab preparation loads and warms EGL/GLES on Linux only for GPU-capable tabs.
+The local GPU adapter executes the existing validated command executor on
+locked driver threads; no browser-to-helper GPU channel is introduced.
+Readback is composited by the engine and uses the existing tab frame slots.
+The adapter limits staging to eight contexts, each with a 64 MiB upload and
+64 MiB download area, plus executor and driver allocations. A four-second
+native command timeout terminates the tab. Strict tabs install no GPU opener
+and use the CPU renderer. Missing hardware falls back to software WebGL.
+
+Media-capable tabs install and probe the real registered platform backends
+before final lockdown, through the existing checked hw wrappers: VA-API/V4L2,
+VideoToolbox or Media Foundation. Linux reuses the media helper's device and
+library policy, Windows keeps the D3D11 desktop and driver mitigations, and
+macOS permits the existing VideoToolbox services. Strict tabs do not install
+these backends. Android keeps its existing shell codec path.
+
+A document-level hardware query (KHardwarePolicy, appended to the kind list)
+contains exactly one nonzero 64-bit broker document ID. The reply contains one
+byte of GPU/decode/encode bits. The browser derives both document and top-level
+sites and the profile from its records, checks process capabilities, and
+rechecks document liveness before replying. Admission is limited to 128 calls
+per second and one preferences worker per tab. The child caches at most
+broker.MaxDocs decisions, clears them on permission refresh, and rejects an
+in-flight cache fill from an older refresh epoch. New processes start empty.
+This preserves per-document decisions when multiple frame sites share a tab.
+
+The appended State GPUContexts diagnostic is an unsigned byte capped at 64;
+it grants no authority. The host does no GPU or native codec work. Tests cover
+permission selection, immutable grant/revocation transitions, diagnostic
+bounds and Linux sandboxed WebGL pixels with an actual GPU context count
+(the GPU case skips when no render node exists).
+
+Outstanding parity: GPU hardware contexts on Windows/macOS have no existing
+backend in this tree; hardware prompt/hint transport, reloading existing
+contexts after frame-only permission changes, full navigation state across
+policy swaps, and the local GPU
+context/staging budget need follow-up before declaring the parity gate met.
+
+### WebRTC transport
+
+A tab's PeerConnection uses `pc.Env.NewICE` to marshal ICE operations to
+`host/rtc.go`. The browser owns ICE, candidate resolution, STUN/TURN,
+UDP and TCP/TLS sockets, nomination and consent. Send has no address field:
+only the consent-checked selected pair can carry a tab's DTLS/SRTP traffic.
+DTLS, SRTP, SCTP, media tracks and codecs stay in the tab's existing stack;
+its capture and audio playback continue through the browser services.
+
+The browser derives document identity, ancestor security, profile settings,
+local-network policy and capture grants from its records. It applies the
+same engine RTC address and mDNS policy. Configured servers and remote ICE
+candidates are bounded, parsed by the existing ICE stack, and subject to
+those checks; they confer no general network capability. Document removal
+cancels the agent, and tab exit closes every remaining agent and socket.
+
+Each tab has a 64-job service queue and one service goroutine, separate
+from the host mux. At most 64 agents exist, with the existing browser-wide
+256-peer and 512-socket budget above them. Control operations are limited
+to 128/second, IPC operations to 12000/second, and traffic to 3 MiB/second
+per tab (including ICE/STUN/TURN writes). Each agent retains at most 256
+pending events and 64 MTU packets in the relay, in addition to the ICE
+stack's bounded candidate, pair and socket queues. Replies reserve worst
+case JSON escaping before encoding and fit 96 KiB; stats are paginated.
+The child polls a bounded batch every 10 ms; browser ICE timers and
+revocation continue even if the child stops polling. Restarting a tab
+creates fresh document-scoped environments and never reuses old handles.
+
+### Translation and frame gates
+
+Selection, context inspection and translation use document-scoped bounded
+requests (`host/misc.go`, `ui/remotepage_misc.go`). The browser sends
+translation batches to the selected provider and returns results only to
+the current document. Navigation or process replacement invalidates old
+work. Translation watches keep the engine's mutation debounce rules.
+
+Frame responses pass X-Frame-Options and CSP frame-ancestors checks in
+the browser. They also pass the process policy gate before document bytes
+are delivered. A strict process can load any frame that passes the usual
+checks. In a hardware-capable process, a network frame's site must be
+allowed every hardware capability the process has, or the frame is
+refused. Local blob and data content comes from documents already admitted
+to the process. There are no separate frame processes. Browser-held
+per-document permissions still decide whether a hosted frame may use
+hardware; a frame cannot widen the process's capabilities.

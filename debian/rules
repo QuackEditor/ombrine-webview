@@ -156,8 +156,13 @@ binary-arch: build-arch
 		install -m 0644 "$(BUILDDIR)/fonts/Noto-COLRv1.ttf" "$(BUILDDIR)/fonts/OFL.txt" \
 			"$(PKGDIR)/usr/share/$(PACKAGE)/fonts/"; \
 	fi
+	# the AppArmor profile that lets Ombrine's sandbox use user namespaces
+	# on Ubuntu 23.10 and later; postinst installs it where AppArmor 4 is
+	install -d -m 0755 "$(PKGDIR)/usr/share/$(PACKAGE)/apparmor"
+	install -m 0644 debian/apparmor/ombrine "$(PKGDIR)/usr/share/$(PACKAGE)/apparmor/ombrine"
 	install -m 0755 debian/postinst "$(PKGDIR)/DEBIAN/postinst"
 	install -m 0755 debian/prerm "$(PKGDIR)/DEBIAN/prerm"
+	install -m 0755 debian/postrm "$(PKGDIR)/DEBIAN/postrm"
 	: > debian/$(PACKAGE).substvars
 	printf 'misc:Depends=\n' >> debian/$(PACKAGE).substvars
 	@if readelf -l "$(PKGDIR)/usr/bin/ombrine" 2>/dev/null | grep -q 'INTERP'; then \
@@ -173,7 +178,7 @@ binary-arch: build-arch
 	dpkg-gencontrol -p$(PACKAGE) -P"$(PKGDIR)" -Tdebian/$(PACKAGE).substvars
 	find "$(PKGDIR)" -path "$(PKGDIR)/DEBIAN" -prune -o -type d -exec chmod 0755 {} +
 	find "$(PKGDIR)" -path "$(PKGDIR)/DEBIAN" -prune -o -type f ! -path "$(PKGDIR)/usr/bin/*" -exec chmod 0644 {} +
-	chmod 0755 "$(PKGDIR)/usr/bin/ombrine" "$(PKGDIR)/DEBIAN/postinst" "$(PKGDIR)/DEBIAN/prerm"
+	chmod 0755 "$(PKGDIR)/usr/bin/ombrine" "$(PKGDIR)/DEBIAN/postinst" "$(PKGDIR)/DEBIAN/prerm" "$(PKGDIR)/DEBIAN/postrm"
 	chmod 0644 "$(PKGDIR)/DEBIAN/control"
 	(cd "$(PKGDIR)" && find usr -type f | LC_ALL=C sort | xargs md5sum) > "$(PKGDIR)/DEBIAN/md5sums"
 	chmod 0644 "$(PKGDIR)/DEBIAN/md5sums"

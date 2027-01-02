@@ -869,31 +869,37 @@ func (db *dlBuilder) collect(sc *Box) (neg, zero, pos []*Box) {
 // paintSC emits the items of stacking context sc.
 func (db *dlBuilder) paintSC(sc *Box) {
 	effect := db.pushEffects(sc)
-	savedOutlines := db.outlines
-	db.outlines = nil
+	start := len(db.outlines)
 	db.decorations(sc)
 	neg, zero, pos := db.collect(sc)
 	for _, b := range neg {
 		db.paintSC(b)
 	}
 	db.content(sc)
+	// Paint outlines over their own content, before positioned descendants
+	// can cover them. Each z-index:auto box in zero gets its own turn.
+	db.paintOutlines(start)
 	for _, b := range zero {
 		if b.sc {
 			db.paintSC(b)
 		} else {
 			db.paintPseudo(b)
+			db.paintOutlines(start)
 		}
 	}
 	for _, b := range pos {
 		db.paintSC(b)
 	}
-	for _, b := range db.outlines {
-		db.emit(ditem{kind: dOutline, box: b, sp: b.sp, clip: b.clip, rect: outlineRect(b)})
-	}
-	db.outlines = savedOutlines
 	if effect {
 		db.emit(ditem{kind: dPop})
 	}
+}
+
+func (db *dlBuilder) paintOutlines(start int) {
+	for _, b := range db.outlines[start:] {
+		db.emit(ditem{kind: dOutline, box: b, sp: b.sp, clip: b.clip, rect: outlineRect(b)})
+	}
+	db.outlines = db.outlines[:start]
 }
 
 func (db *dlBuilder) pushEffects(b *Box) bool {

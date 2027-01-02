@@ -456,7 +456,7 @@ func (vm *vm) run() (Value, error) {
 	m.inNative = inNative
 	// A single host API call can run several independent JS callbacks
 	// (e.g. Promise reactions). A step belongs to this stack alone.
-	if d := vm.rt.debug; d != nil && d.live && len(vm.frames) == 0 {
+	if d := vm.rt.debug; debuggerEnabled && d != nil && d.live && len(vm.frames) == 0 {
 		vm.rt.finishDebugEntry(d)
 	}
 	return v, err
@@ -481,7 +481,7 @@ outer:
 		sp := vm.sp
 		for {
 			op := insns[pc]
-			if rt.dispatchHook {
+			if debuggerEnabled && rt.dispatchHook {
 				var stop bool
 				if op, stop = vm.dispatchHookStep(f, pc, sp, op); stop {
 					err = rt.checkInterrupt()
@@ -1089,6 +1089,48 @@ outer:
 						f.pc = int32(pc)
 						err = vm.slowNew(fo)
 						goto called
+					}
+				}
+			case opGetPrivate:
+				// a private field (not a method or accessor) of an object
+				if ov := stack[sp-2]; ov.kind == KindObject {
+					if x := ov.obj().x; x != nil {
+						if pn := privName(stack[sp-1]); pn != nil {
+							if i := privIndex(x.priv, pn); i >= 0 && x.priv[i].kind == 0 {
+								stack[sp-2] = x.priv[i].value
+								sp--
+								stack[sp] = Value{}
+								pc++
+								continue
+							}
+						}
+					}
+				}
+			case opPutPrivate:
+				if ov := stack[sp-3]; ov.kind == KindObject {
+					if x := ov.obj().x; x != nil {
+						if pn := privName(stack[sp-2]); pn != nil {
+							if i := privIndex(x.priv, pn); i >= 0 && x.priv[i].kind == 0 {
+								v := stack[sp-1]
+								x.priv[i].value = v
+								stack[sp-3] = v
+								sp -= 2
+								stack[sp], stack[sp+1] = Value{}, Value{}
+								pc++
+								continue
+							}
+						}
+					}
+				}
+			case opDefPrivate:
+				if ov := stack[sp-3]; ov.kind == KindObject {
+					o := ov.obj()
+					if pn := privName(stack[sp-2]); pn != nil && (o.x == nil || privIndex(o.x.priv, pn) < 0) {
+						o.appendPriv(privEntry{name: pn, value: stack[sp-1]})
+						sp -= 2
+						stack[sp], stack[sp+1] = Value{}, Value{}
+						pc++
+						continue
 					}
 				}
 			case opReturn:
@@ -1765,6 +1807,40 @@ outer:
 				sp++
 				pc += 2
 				continue
+			case opFUpdLocal, opFUpdArg:
+				// ++r, --r, r++ or r-- used as a value, on a Number
+				r := f.lb + insns[pc+1]
+				if op == opFUpdArg {
+					r = f.base + insns[pc+1]
+				}
+				if v := stack[r]; v.kind == KindNumber {
+					d := 1.0
+					if insns[pc+2] == opToNumeric {
+						// [getlocal r][tonumeric][dup][inc|dec][putlocal r]:
+						// the old value is the result
+						if insns[pc+4] == opDec {
+							d = -1
+						}
+						stack[r].num = v.num + d // a Number: no pointer to clear
+						stack[sp] = v
+						sp++
+						pc += 7
+						continue
+					}
+					// [getlocal r][inc|dec][dup][putlocal r]
+					if insns[pc+2] == opDec {
+						d = -1
+					}
+					stack[r].num = v.num + d
+					stack[sp] = Value{kind: KindNumber, num: v.num + d}
+					sp++
+					pc += 6
+					continue
+				}
+				stack[sp] = stack[r]
+				sp++
+				pc += 2
+				continue
 			case opFIncLocal, opFDecLocal:
 				r := f.lb + insns[pc+1]
 				v := stack[r]
@@ -1844,7 +1920,7 @@ outer:
 				}
 			case opDefineFieldName:
 				o := stack[sp-2].obj()
-				if ic := &f.code.ics[insns[pc+2]]; o.shape == ic.shape && ic.hshape != nil && o.flags&ofExotic == 0 && len(o.slots) < cap(o.slots) {
+				if ic := &f.code.ics[insns[pc+2]]; o.shape == ic.shape && ic.hshape != nil && o.flags&(ofExotic|ofNonExtensible) == 0 && len(o.slots) < cap(o.slots) {
 					// cached transition of a literal's shape (see runSlow)
 					sp--
 					o.shape = ic.hshape
@@ -1920,7 +1996,7 @@ func (vm *vm) runSlow(op int32, err error) (Value, bool, error) {
 redispatch:
 	switch op {
 	case opDebugger:
-		if rt.debug != nil && (rt.debug.waiting || rt.tracing) {
+		if debuggerEnabled && rt.debug != nil && (rt.debug.waiting || rt.tracing) {
 			rt.debug.waiting = false
 			rt.setTracing(true)
 			vm.debugStep(f, pc)
@@ -2506,8 +2582,8 @@ redispatch:
 		pc += 2
 	case opNewPrivateName:
 		name := code.names[insns[pc+1]].name
-		vm.push(internalVal(&privateName{desc: name}))
-		pc += 2
+		vm.push(internalVal(&privateName{desc: name, n: insns[pc+2]}))
+		pc += 3
 
 	case opNewObject:
 		// literals and closures allocate in straight-line code with no
@@ -2595,9 +2671,10 @@ redispatch:
 		v = vm.pop()
 		o := vm.stack[vm.sp-1].obj()
 		ic := &code.ics[insns[pc+2]]
-		if o.shape == ic.shape && ic.hshape != nil && o.flags&ofExotic == 0 {
-			// cached transition of a literal's shape (non-dict, so the
-			// key is known to be absent and the result is the same)
+		if o.shape == ic.shape && ic.hshape != nil && o.flags&(ofExotic|ofNonExtensible) == 0 {
+			// cached transition of a literal's or an instance's shape
+			// (non-dict, so the key is known to be absent and the result
+			// is the same; extensibility is a flag, not in the shape)
 			o.shape = ic.hshape
 			o.appendSlot(v)
 			pc += 3
@@ -2869,7 +2946,7 @@ redispatch:
 		fv := vm.stack[fnIdx]
 		if fv.kind == KindObject {
 			fo := fv.obj()
-			if fd := fo.fn; fd != nil && fd.kind == fkClosure && fo.flags&ofConstructor != 0 && fd.fields == nil && !fd.code.isDerived {
+			if fd := fo.fn; fd != nil && fd.kind == fkClosure && fo.flags&ofConstructor != 0 && !fd.code.isDerived {
 				// inline [[Construct]] of an ordinary or base-class constructor
 				if pv, ok := rt.ctorPrototype(fo); ok {
 					if rt.callDepth >= rt.maxCallDepth {
@@ -2967,6 +3044,17 @@ redispatch:
 		}
 		vm.push(v)
 		pc++
+	case opRunFields:
+		// [_ this] -> the initializer's result, through opCall (argc 0)
+		if af := activeFunc(f); af != nil && af.fn != nil && af.fn.fields != nil {
+			vm.stack[vm.sp-2] = af.fn.fields.Value()
+			op = opCall
+			goto redispatch
+		}
+		vm.stack[vm.sp-1] = Value{}
+		vm.sp--
+		vm.stack[vm.sp-1] = Undefined
+		pc += 2
 	case opInitFields:
 		ov := vm.stack[vm.sp-1]
 		if af := activeFunc(f); af != nil && af.fn != nil && af.fn.fields != nil {
@@ -3851,8 +3939,11 @@ redispatch:
 			op = opGetLocal
 		}
 		goto redispatch
-	case opFLocalFold, opFLocalGetElem, opFLocalLtLocalJumpF, opFLocalLeLocalJumpF, opFLocalIntLtJumpF, opFIncLocal, opFDecLocal:
+	case opFLocalFold, opFLocalGetElem, opFLocalLtLocalJumpF, opFLocalLeLocalJumpF, opFLocalIntLtJumpF, opFIncLocal, opFDecLocal, opFUpdLocal:
 		op = opGetLocal
+		goto redispatch
+	case opFUpdArg:
+		op = opGetArg
 		goto redispatch
 	case opFLocalLocal:
 		vm.stack[vm.sp] = vm.stack[f.lb+insns[pc+1]]
@@ -3995,7 +4086,7 @@ throw:
 	// unwind to the nearest handler within this run invocation
 	f = &vm.frames[len(vm.frames)-1]
 	f.pc = int32(pc)
-	if rt.debug != nil {
+	if debuggerEnabled && rt.debug != nil {
 		err = vm.debugException(f, pc, err)
 	}
 	if isCatchable(err) {
@@ -4377,7 +4468,7 @@ func (vm *vm) slowNew(fo *Object) error {
 	pc := int(f.pc)
 	argc := int(f.code.code[pc+1])
 	fnIdx := vm.sp - argc - 1
-	if fd := fo.fn; fd != nil && fd.kind == fkClosure && fo.flags&ofConstructor != 0 && fd.fields == nil && !fd.code.isDerived {
+	if fd := fo.fn; fd != nil && fd.kind == fkClosure && fo.flags&ofConstructor != 0 && !fd.code.isDerived {
 		if pv, ok := rt.ctorPrototype(fo); ok {
 			proto := rt.objectProto
 			if pv.kind == KindObject {

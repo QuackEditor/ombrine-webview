@@ -37,6 +37,10 @@ func fileURL(path string, fn func(ws, url uintptr) error) (err error) {
 	if err := checkShellPath(path); err != nil {
 		return err
 	}
+	return workspaceURL(path, "fileURLWithPath:", fn)
+}
+
+func workspaceURL(path, selector string, fn func(ws, url uintptr) error) (err error) {
 	if err := load(); err != nil {
 		return errors.Join(errNotLoaded, err)
 	}
@@ -61,7 +65,7 @@ func fileURL(path string, fn func(ws, url uintptr) error) (err error) {
 		if ws == 0 || s == 0 {
 			return
 		}
-		url := msg(urlc, "fileURLWithPath:", s)
+		url := msg(urlc, selector, s)
 		if url == 0 {
 			err = errors.New("darwin: invalid file URL")
 			return
@@ -273,4 +277,14 @@ func whereFromsPlist(froms []string) (out []byte) {
 		}
 	})
 	return out
+}
+
+// OpenBrowserURL hands a validated HTTPS URL to LaunchServices.
+func OpenBrowserURL(uri string) error {
+	return workspaceURL(uri, "URLWithString:", func(ws, url uintptr) error {
+		if !msgBool(ws, "openURL:", url) {
+			return errors.New("darwin: could not open browser")
+		}
+		return nil
+	})
 }

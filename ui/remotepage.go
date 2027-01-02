@@ -13,19 +13,22 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"net/url"
 	"os"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"browser/a11y"
 	"browser/engine"
-	"browser/internal/androidenv"
 	"browser/internal/ddgsearch"
 	"browser/internal/i18n"
 	"browser/internal/origin"
+	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
 	"browser/platform/sandbox"
@@ -38,17 +41,6 @@ import (
 // -tab-process flag, Config.TabProcesses; or BROWSER_TAB_PROCESS=1).
 func remoteTabsEnabled(on bool) bool {
 	return tabProcessBuild && (on || os.Getenv("BROWSER_TAB_PROCESS") == "1")
-}
-
-// tabSandboxLevel is the sandbox tab processes require: the full one,
-// but on Android, where apps get neither user namespaces nor Landlock,
-// the seccomp-only sandbox (platform/helper ModeSeccompOnly), which the
-// user chose by turning tab processes on there.
-func tabSandboxLevel() sandbox.Level {
-	if androidenv.Active() {
-		return sandbox.Reduced
-	}
-	return sandbox.Full
 }
 
 // remoteTabNames: tab processes show their site as their name (Linux;
@@ -65,10 +57,24 @@ func remoteTabNames(on bool) bool {
 var navRevert = 15 * time.Second // a variable for tests
 
 type remotePage struct {
+	sessionStorage *host.SessionStorage
+	miscQueue      chan remoteMisc
+	navMu          sync.Mutex
+	policyURL      string
+	strictHardware bool
+	axMirror       *a11y.Mirror // under mu
+	sheet          remoteSheet  // remotepage_textinput.go
 	// mediaMu orders media session reports with the crash's "none"
 	// (remotepage_media.go): a report that passed its check is queued
 	// before the crash's.
-	mediaMu  sync.Mutex
+	mediaMu sync.Mutex
+	// audibleMu orders the audible reports (remotepage_audio.go);
+	// audibleOn is the last one the UI got.
+	audibleMu sync.Mutex
+	audibleOn bool
+	// mute is the tab mute, shared with each tab process (host.Options.Mute).
+	mute     atomic.Bool
+	widget   widgetid.ID         // fixed for the lifetime of this page
 	permStop func()              // ends engine.WatchPermissions
 	capture  engine.CaptureState // the tab's open devices (remotepage_capture.go), under mu
 	cfg      engine.Config
@@ -81,7 +87,14 @@ type remotePage struct {
 	tab      *host.Tab
 	st       proto.State
 	shownURL string
+	shownSec engine.PageSecurity   // with shownURL: a reload's certificate error must drop the padlock
+	hist     []engine.SessionEntry // the tab's session history as last reported (remotepage_hist.go)
+	disp     proto.Display         // display preferences (remotepage_display.go)
+	desktop  bool
+	caret    bool // caret browsing (remotepage_display.go)
+	histCur  int
 	visible  bool
+	blurred  bool // the last window focus sent to the page: every new tab process gets it
 	closed   bool
 	w, h     int
 	zoom     float64
@@ -96,6 +109,7 @@ type remotePage struct {
 
 	// A navigation the browser asked for: the committed URL then, and
 	// a generation for its revert timer.
+	navTimer   *time.Timer
 	navPending bool
 	navFrom    string
 	navGen     uint64
@@ -121,14 +135,28 @@ type earlyExit struct {
 	e   host.Exit
 }
 
-// newRemotePage starts a page in a tab process. If the process cannot
-// start, the page says so (the user asked for sandboxed tabs: it does
-// not quietly run in this process); Reload tries again.
-func newRemotePage(cfg engine.Config, names bool) (*remotePage, error) {
-	p := &remotePage{cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true}
+// newRemotePage starts a page in a tab process, muted if muted (the
+// tab's mute, in effect before the process plays anything). If the
+// process cannot start, the page says so (the user asked for sandboxed
+// tabs: it does not quietly run in this process); Reload tries again.
+func newRemotePage(cfg engine.Config, names, muted bool) (*remotePage, error) {
+	return newBoundRemotePage(cfg, names, muted, "")
+}
+
+func newBoundRemotePage(cfg engine.Config, names, muted bool, id widgetid.ID) (*remotePage, error) {
+	return newBoundRemotePageWithSession(cfg, names, muted, id, nil)
+}
+
+func newBoundRemotePageWithSession(cfg engine.Config, names, muted bool, id widgetid.ID, session *host.SessionStorage) (*remotePage, error) {
+	if session == nil {
+		session = new(host.SessionStorage)
+	}
+	p := &remotePage{sessionStorage: session, widget: id, cfg: cfg, names: names, w: cfg.Width, h: cfg.Height, zoom: cfg.DPR, visible: true, blurred: cfg.WindowBlurred}
+	p.disp = displayOf(cfg) // remotepage_display.go
 	if p.zoom == 0 {
 		p.zoom = 1
 	}
+	p.mute.Store(muted)
 	if err := p.start(); err != nil {
 		p.failed(err)
 		return p, err
@@ -158,6 +186,9 @@ func (p *remotePage) failed(err error) {
 }
 
 func (p *remotePage) start() error {
+	if level, why := tabSandbox(); level == sandbox.None {
+		return fmt.Errorf("sandbox unavailable: %s", why)
+	}
 	p.mu.Lock()
 	if p.permStop == nil && !p.closed {
 		p.permStop = engine.WatchPermissions(p.permissionsChanged) // remotepage_perm.go
@@ -165,15 +196,62 @@ func (p *remotePage) start() error {
 	p.startGen++
 	gen := p.startGen
 	p.mu.Unlock()
-	t, err := host.Start(host.Options{SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
+	p.audibleReset()    // whatever an earlier process reported
+	disp := p.display() // remotepage_display.go
+	p.mu.Lock()
+	policyURL, strictHardware := p.policyURL, p.strictHardware
+	p.mu.Unlock()
+	t, err := host.Start(host.Options{SessionStorage: p.sessionStorage, InitialURL: policyURL, StrictHardware: strictHardware, OnPolicyNavigation: func(u string, o *host.Opener, opaque bool) {
+		p.mu.Lock()
+		valid := p.tabGen == gen && !p.closed
+		p.mu.Unlock()
+		if valid {
+			var from *openerRef
+			if o != nil {
+				from = &openerRef{opener: *o}
+			}
+			go func() {
+				if opaque {
+					p.navMu.Lock()
+					defer p.navMu.Unlock()
+					p.restartWithPolicy(u, from, true)
+				} else {
+					p.navigate(u, from, "")
+				}
+			}()
+		}
+	}, OnContentBlocked: p.cfg.OnContentBlocked, OnPrivacyState: func(s proto.PrivacyState) {
+		if p.cfg.OnScriptsBlocked != nil {
+			p.cfg.OnScriptsBlocked(s.Scripts)
+		}
+	}, SiteJSTier: p.cfg.SiteJSTier, OnReloadNotice: p.cfg.OnReloadNotice, Profile: p.cfg.Profile, Widget: p.widget, WidgetProfile: p.cfg.Profile, SearchEndpoint: engine.SearchEndpoint, W: p.w, H: p.h, DPR: p.zoom, Scripting: p.cfg.ScriptingEnabled, Loader: p.cfg.Loader, MaxTouchPoints: p.cfg.MaxTouchPoints,
 		MobileViewport: p.cfg.MobileViewport, PhoneUI: p.cfg.PhoneUI,
-		ProcessNames: p.names, Require: tabSandboxLevel(),
+		ProcessNames: p.names, Require: tabSandboxLevel(), ExactLevel: true, Sandbox: p.cfg.Sandbox,
+		UpgradeHTTP: p.upgradeHTTP, AllowInsecureHTTP: p.allowInsecureHTTP, // HTTPS-Only (remotepage_ui.go)
+		ConfirmProceed:       p.confirmProceed, // proceed.go
+		OnChooseFiles:        p.chooseFiles,    // remotepage_files.go
+		OnAccessibilityFocus: p.cfg.OnAccessibilityFocus,
+		OnPrint:              p.cfg.OnPrint,
+		OnFavicon:            p.onFavicon,
+		OnSessionHistory: func(es []proto.RestoreEntry, cur int) {
+			entries := make([]engine.SessionEntry, len(es))
+			for i, e := range es {
+				entries[i] = engine.SessionEntry{URL: e.URL, Title: e.Title, Post: e.Post}
+			}
+			p.mu.Lock()
+			p.hist, p.histCur = entries, cur
+			p.mu.Unlock()
+		},
+		OnTextInputState: p.textInputState, OnCaretRect: p.caretRect, // remotepage_textinput.go
+		OnSelectSheet: p.selectSheetFn(), OnPickerSheet: p.pickerSheetFn(), // remotepage_textinput.go
+		Display:   disp,
 		Clipboard: p.cfg.Clipboard, ClipboardRead: p.clipboardReadAllowed,
 		OnPermission: p.permission, PermState: p.permState, // remotepage_perm.go
 		OnNotify: p.notify, OnNotifyClose: p.notifyClose,
 		Location: p.cfg.Location, LocationDecision: p.locationDecision, Coarsen: p.coarsen,
 		Capture: systemCapture{}, CaptureDecision: p.captureDecision, OnCapturePrompt: p.capturePrompt, OnCaptureState: p.onCaptureState,
 		OnPointerLock: p.cfg.OnPointerLock, OnFullscreen: p.cfg.OnFullscreen,
+		Mute: &p.mute, OnAudible: func(on bool) { p.audible(gen, on) }, AutoplayMode: p.autoplayMode, // remotepage_audio.go
 		OnMediaSession:   func(s host.MediaSession) { p.mediaSession(gen, s) },                  // remotepage_media.go
 		OnContextMenu:    func(m proto.ContextMenu, o host.Opener) { p.contextMenu(gen, m, o) }, // remotepage_menu.go
 		OnTouchSelection: func(s proto.TouchSelection) { p.touchSelection(gen, s) },
@@ -184,10 +262,12 @@ func (p *remotePage) start() error {
 		},
 		OnState: p.onState, OnFind: p.onFind, OnExit: func(e host.Exit) { p.onExit(gen, e) },
 		OnDialog: p.onDialog, OnOpenTab: p.onOpenTab, OnDownload: p.onDownload, // remotepage_ui.go
+		Credentials: p.cfg, UserAgent: p.cfg.UserAgent, Spell: p.cfg.Spell,
 		OnAuth:   p.onAuth, // remotepage_auth.go
 		OnCommit: p.onCommit,
 	})
 	if err != nil {
+		p.audibleReset() // what it played before it failed
 		return err
 	}
 	p.mu.Lock()
@@ -198,7 +278,18 @@ func (p *remotePage) start() error {
 		return nil
 	}
 	p.tab, p.crashed, p.st, p.tabGen = t, nil, proto.State{}, gen
-	visible := p.visible
+	t.SetAccessibility(p.axMirror)
+	if d := p.disp; !equalDisplay(d, disp) {
+		go t.SetDisplay(d) // changed while the process started
+	}
+	if p.caret {
+		go t.Command(proto.Command{Op: proto.CmdCaretBrowsing, N: 1}) // a new process starts without it
+	}
+	if p.desktop {
+		t.Command(proto.Command{Op: proto.CmdDesktopSite, N: 1})
+	}
+	p.sendScreen(t)
+	visible, blurred := p.visible, p.blurred
 	early := p.early
 	if early != nil && early.gen == gen {
 		p.early = nil
@@ -212,6 +303,9 @@ func (p *remotePage) start() error {
 	}
 	if !visible {
 		t.SetVisible(false)
+	}
+	if blurred {
+		t.SendInput(platform.FocusEvent{Focused: false})
 	}
 	return nil
 }
@@ -229,7 +323,22 @@ func (p *remotePage) current() *host.Tab {
 // host out of view).
 func trustedURL(t *host.Tab, claimed string) string { return shownTabURL(t.URL(), claimed) }
 
+func committedBlobURL(committed, claimed string) string {
+	if !strings.HasPrefix(committed, "blob:") {
+		return ""
+	}
+	if claimed == "" {
+		return committed
+	}
+	if strings.SplitN(committed, "#", 2)[0] == strings.SplitN(claimed, "#", 2)[0] {
+		return claimed
+	}
+	return ""
+}
 func shownTabURL(committed, claimed string) string {
+	if u := committedBlobURL(committed, claimed); u != "" {
+		return u
+	}
 	// Local claims may remove trust, but never name an origin or an
 	// internal browser page. Blob origins belong to the untrusted claim.
 	if local := remoteLocalURL(claimed); local != "" {
@@ -308,6 +417,12 @@ func (p *remotePage) onState(st proto.State) {
 	p.st = st
 	p.mu.Unlock()
 	c := p.cfg
+	if (st.ReaderAvailable != old.ReaderAvailable || st.ReaderActive != old.ReaderActive) && c.OnReader != nil {
+		c.OnReader(engine.ReaderState{Available: st.ReaderAvailable, Active: st.ReaderActive})
+	}
+	if (st.PDF != old.PDF || st.PDFZoom != old.PDFZoom) && c.OnPDFZoom != nil {
+		c.OnPDFZoom(st.PDFZoom, st.PDF)
+	}
 	if st.Title != old.Title && c.OnTitle != nil {
 		c.OnTitle(st.Title)
 	}
@@ -357,6 +472,15 @@ func (p *remotePage) clipboardReadAllowed() bool {
 	return engine.ClipboardReadDecision(p.prefs(), origin.FromURL(pu).Serialize()) == profile.ToggleAllow
 }
 
+// onFavicon is host.Options.OnFavicon: the tab's icon for the document the
+// broker committed (u is that document's URL from the broker's record), as
+// the engine's OnFavicon delivers a page's own.
+func (p *remotePage) onFavicon(u string, img image.Image) {
+	if p.cfg.OnRemoteFavicon != nil {
+		p.cfg.OnRemoteFavicon(u, img)
+	}
+}
+
 // onCommit: the browser recorded a new top-level document; the address
 // bar follows it now, even if the tab never reports its state.
 func (p *remotePage) onCommit() {
@@ -380,7 +504,10 @@ func (p *remotePage) showURL(t *host.Tab, claimed string, force bool) {
 	p.addrMu.Lock()
 	defer p.addrMu.Unlock()
 	committed, opaque := t.Committed() // read in turn
-	if opaque && remoteLocalURL(claimed) == "" && claimed != "view-source:"+committed {
+	if fu, _, failed := t.Failed(); failed && claimed == fu {
+		// the error page of the browser's own failed navigation
+		// (showAddressLocked), whatever the document before it was
+	} else if opaque && remoteLocalURL(claimed) == "" && claimed != "view-source:"+committed {
 		// An opaque document speaks for no origin: of its claims only
 		// the local ones (less trust) and its exact source view.
 		claimed = committed
@@ -427,23 +554,40 @@ func (p *remotePage) showAddress(committed, claimed string, force bool) {
 // on the browser's search page.
 func (p *remotePage) showAddressLocked(committed, claimed, search string, force bool) {
 	u := shownTabURL(committed, claimed)
+	var sec engine.PageSecurity
+	failed := false
+	if t := p.current(); t != nil && claimed != "" {
+		// The error page of a top-level navigation the browser itself
+		// saw fail (its broker's record, not the tab's word): that URL,
+		// without a padlock ("Not secure" for a certificate error), as
+		// in one process. Not the previous page's URL and padlock.
+		if fu, tls, ok := t.Failed(); ok && claimed == fu {
+			u = stripURLUserinfo(fu)
+			sec = engine.PageSecurity{ErrorPage: true, CertError: tls}
+			failed = true
+		}
+	}
 	p.mu.Lock()
-	if search != "" {
+	if committedBlobURL(committed, claimed) != "" {
+		p.localURL = ""
+	} else if search != "" {
 		p.localURL = search
 	} else if local := remoteLocalURL(claimed); local != "" {
 		p.localURL = local
 	}
-	if p.localURL != "" {
+	if failed {
+		p.localURL = "" // the error page replaced the local document
+	} else if p.localURL != "" {
 		u = p.localURL
 	}
-	changed := u != p.shownURL || force
-	p.shownURL = u
+	changed := u != p.shownURL || sec != p.shownSec || force
+	p.shownURL, p.shownSec = u, sec
 	p.mu.Unlock()
 	if !changed {
 		return
 	}
 	if c := p.cfg; c.OnSecurity != nil {
-		c.OnSecurity(u, engine.PageSecurity{})
+		c.OnSecurity(u, sec)
 	}
 	if c := p.cfg; c.OnURL != nil {
 		c.OnURL(u)
@@ -455,11 +599,17 @@ func (p *remotePage) showAddressLocked(committed, claimed, search string, force 
 // address bar goes back to the committed URL.
 func (p *remotePage) navStarted(t *host.Tab) {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	if p.navTimer != nil {
+		p.navTimer.Stop()
+	}
 	p.navPending, p.navFrom = true, t.URL()
 	p.navGen++
 	gen := p.navGen
-	p.mu.Unlock()
-	time.AfterFunc(navRevert, func() {
+	p.navTimer = time.AfterFunc(navRevert, func() {
 		p.mu.Lock()
 		revert := !p.closed && p.navPending && p.navGen == gen && p.tab == t && t.URL() == p.navFrom
 		if revert {
@@ -471,6 +621,7 @@ func (p *remotePage) navStarted(t *host.Tab) {
 			p.showURL(t, claimed, true)
 		}
 	})
+	p.mu.Unlock()
 }
 
 func (p *remotePage) onFind(f proto.FindResult) {
@@ -513,7 +664,8 @@ func (p *remotePage) onExit(gen uint64, e host.Exit) {
 	}
 	p.crashed, p.crashURL = dim, e.URL
 	p.mu.Unlock()
-	p.endMenus() // remotepage_menu.go
+	p.endMenus()     // remotepage_menu.go
+	p.audibleReset() // remotepage_audio.go
 	c := p.cfg
 	if c.OnMediaSession != nil {
 		p.mediaMu.Lock()
@@ -541,6 +693,10 @@ func (p *remotePage) Close() {
 	p.mu.Lock()
 	t := p.tab
 	p.closed = true
+	if p.navTimer != nil {
+		p.navTimer.Stop()
+		p.navTimer = nil
+	}
 	if p.permStop != nil {
 		p.permStop()
 	}
@@ -556,9 +712,19 @@ func (p *remotePage) Close() {
 		t.Close()
 	}
 	p.endMenus()
+	p.audibleReset() // as an engine page's close
 }
 
-func (p *remotePage) Navigate(u string) { p.navigate(u, nil, "") }
+func (p *remotePage) Navigate(u string) {
+	// This entry point is browser-owned. The sandboxed engine cannot
+	// release the browser's first-run gate when it loads the page.
+	if engine.FirstRunHeldNow() {
+		if target, err := netload.ParseURL(u); err == nil && (target.Scheme == "http" || target.Scheme == "https") {
+			engine.FirstRunUserNavigated()
+		}
+	}
+	p.navigate(u, nil, "")
+}
 
 // NavigateFrom is a navigation a page started (a link it opened in a
 // new tab): with the opener's authority (host.Opener, from the
@@ -577,12 +743,34 @@ func (p *remotePage) NavigateNewTab(r engine.NewTabRequest) {
 	p.navigate(r.URL, &o, "")
 }
 
+func pageWidget(raw string) widgetid.ID {
+	u, err := netload.ParseURL(raw)
+	if err != nil || u.Scheme != widgetid.Scheme {
+		return ""
+	}
+	id, _ := widgetid.Parse(u.Host)
+	return id
+}
+
 func (p *remotePage) navigate(u string, from *openerRef, _ string) {
-	if from == nil && p.internalNavigate != nil && internalURL(u) {
+	p.navMu.Lock()
+	defer p.navMu.Unlock()
+	p.auth.userNavigated()
+	if from == nil && p.internalNavigate != nil && (internalURL(u) || p.widget != pageWidget(u)) {
 		p.internalNavigate(u)
 		return
 	}
+	if t := p.current(); t != nil && t.HardwareCapsFor(u) != t.HardwarePolicy() {
+		p.mu.Lock()
+		p.policyURL = u
+		p.mu.Unlock()
+		p.restart(u, from)
+		return
+	}
 	if p.isCrashed() {
+		p.mu.Lock()
+		p.policyURL = u
+		p.mu.Unlock()
 		p.restart(u, from)
 		return
 	}
@@ -638,7 +826,36 @@ func (p *remotePage) pendingAddressLocked(fallback, raw string) {
 	}
 }
 
-func (p *remotePage) NavigateRestore(rawURL string, _, _ float64) { p.Navigate(rawURL) }
+func (p *remotePage) NavigateRestore(rawURL string, scrollX, scrollY float64) {
+	p.RestoreHistoryAt([]engine.SessionEntry{{URL: rawURL}}, 0, scrollX, scrollY)
+}
+
+// RestoreHistoryAt restores a session history (session restore,
+// reopening a closed tab): in the tab process when the current entry is
+// a web page (back and forward then offer the others); else, or if the
+// tab cannot take it, the current entry alone, as a navigation (internal
+// pages show in the browser). Never a blank tab.
+func (p *remotePage) RestoreHistoryAt(entries []engine.SessionEntry, current int, scrollX, scrollY float64) {
+	if current < 0 || current >= len(entries) {
+		return
+	}
+	u := entries[current].URL
+	if t := p.current(); t != nil && !p.isCrashed() && !internalURL(u) && p.widget == pageWidget(u) {
+		es := make([]proto.RestoreEntry, len(entries))
+		for i, e := range entries {
+			es[i] = proto.RestoreEntry{URL: e.URL, Title: e.Title}
+		}
+		p.navStarted(t)
+		p.pendingURL(t, u)
+		if t.RestoreHistory(es, current, scrollX, scrollY) == nil {
+			return
+		}
+		p.mu.Lock()
+		p.navPending = false
+		p.mu.Unlock()
+	}
+	p.Navigate(u)
+}
 
 func (p *remotePage) command(c proto.Command) {
 	if t := p.current(); t != nil && !p.isCrashed() {
@@ -649,14 +866,19 @@ func (p *remotePage) command(c proto.Command) {
 	}
 }
 
-func (p *remotePage) Back()    { p.command(proto.Command{Op: proto.CmdBack}) }
-func (p *remotePage) Forward() { p.command(proto.Command{Op: proto.CmdForward}) }
+func (p *remotePage) Back() { p.auth.userNavigated(); p.command(proto.Command{Op: proto.CmdBack}) }
+func (p *remotePage) Forward() {
+	p.auth.userNavigated()
+	p.command(proto.Command{Op: proto.CmdForward})
+}
 func (p *remotePage) GoToOffset(delta int) {
+	p.auth.userNavigated()
 	p.command(proto.Command{Op: proto.CmdGoTo, N: int64(delta)})
 }
 func (p *remotePage) Stop() { p.command(proto.Command{Op: proto.CmdStop}) }
 
 func (p *remotePage) Reload() {
+	p.auth.userNavigated()
 	p.mu.Lock()
 	crashed, u := p.crashed != nil, p.crashURL
 	p.mu.Unlock()
@@ -664,21 +886,48 @@ func (p *remotePage) Reload() {
 		p.restart(u, nil)
 		return
 	}
+	if t := p.current(); t != nil && t.CurrentHardwareRequirement() != t.HardwarePolicy() {
+		p.navigate(t.NavigationURL(), nil, "")
+		return
+	}
 	p.command(proto.Command{Op: proto.CmdReload})
 }
 
-func (p *remotePage) ReloadForSetting(engine.ReloadNoticeReason) { p.Reload() }
+func (p *remotePage) ReloadForSetting(reason engine.ReloadNoticeReason) {
+	p.command(proto.Command{Op: proto.CmdReloadSetting, Str: string(reason)})
+}
 
 // restart replaces an ended tab process with a new one on u.
 func (p *remotePage) restart(u string, from *openerRef) {
+	p.restartWithPolicy(u, from, false)
+}
+
+func (p *remotePage) restartWithPolicy(u string, from *openerRef, strict bool) {
 	p.mu.Lock()
 	old, closed := p.tab, p.closed
+	p.policyURL = u
+	p.strictHardware = strict
 	p.mu.Unlock()
 	if closed {
 		return
 	}
+	var history []proto.RestoreEntry
+	current := -1
+	if old != nil && u == old.URL() && from == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		if entries, cur, ok := old.SessionHistory(ctx); ok {
+			history, current = entries, cur
+		}
+		cancel()
+	}
 	if old != nil {
-		go old.Close()
+		old.SetAccessibility(nil)
+		// Invalidate callbacks before releasing the old process. At most one
+		// process belongs to this page during a policy transition.
+		p.mu.Lock()
+		p.tabGen = 0
+		p.mu.Unlock()
+		old.Close()
 	}
 	p.endMenus()
 	if err := p.start(); err != nil {
@@ -686,11 +935,19 @@ func (p *remotePage) restart(u string, from *openerRef) {
 		return
 	}
 	if t := p.current(); u != "" && t != nil {
+		if current >= 0 && current < len(history) && t.RestoreHistory(history, current, 0, 0) == nil {
+			return
+		}
 		p.navTo(t, u, from)
 	}
 }
 
 func (p *remotePage) SendInput(ev platform.Event) {
+	if f, ok := ev.(platform.FocusEvent); ok {
+		p.mu.Lock()
+		p.blurred = !f.Focused // also while crashed: a restart replays it
+		p.mu.Unlock()
+	}
 	t := p.current()
 	if t == nil || p.isCrashed() {
 		return
@@ -730,6 +987,12 @@ func (p *remotePage) resize(t *host.Tab) {
 
 func (p *remotePage) SetVisible(visible bool) {
 	p.mu.Lock()
+	if visible && !p.visible {
+		p.st.LayoutPending = true
+	}
+	if !visible {
+		p.st.LayoutPending = false
+	}
 	p.visible = visible
 	t := p.tab
 	p.mu.Unlock()
@@ -789,25 +1052,14 @@ func (p *remotePage) TrimMemory(images bool) {
 	}
 }
 
-// Callbacks the UI waits for get an empty answer (from another
-// goroutine, as the engine answers from its loop).
+// Callbacks the UI waits for are answered asynchronously by the child.
 
-func (p *remotePage) ConfirmClose(done func(ok bool)) { go done(true) }
-func (p *remotePage) SendZoomWheel(_ platform.WheelEvent, done func(canceled bool)) {
-	go done(false)
-}
-func (p *remotePage) SelectedText(_ int, fn func(string))            { go fn("") }
-func (p *remotePage) PickerUnzap(fn func(bool))                      { go fn(false) }
-func (p *remotePage) PickerZap(_, _ int, fn func(bool))              { go fn(false) }
-func (p *remotePage) PickerHover(_, _ int, fn func(engine.PickInfo)) { go fn(engine.PickInfo{}) }
-func (p *remotePage) PickerParent(_ int, fn func(engine.PickInfo))   { go fn(engine.PickInfo{}) }
-func (p *remotePage) PickerPreview(_ string, _ bool, fn func(engine.PickInfo)) {
-	go fn(engine.PickInfo{})
-}
-func (p *remotePage) PickerSelect(_, _ int, fn func(engine.PickInfo)) { go fn(engine.PickInfo{}) }
-func (p *remotePage) ContextInspect(_ uint64, fn func(ref string))    { go fn("") }
-func (p *remotePage) TranslateInfo(fn func(engine.TranslatePageInfo)) {
-	go fn(engine.TranslatePageInfo{})
+func (p *remotePage) ConfirmClose(done func(ok bool)) {
+	if t := p.current(); t != nil {
+		t.ConfirmClose(done)
+	} else {
+		done(true)
+	}
 }
 
 var _ Page = (*remotePage)(nil)
@@ -878,4 +1130,19 @@ func (p *remotePage) DoubleTapZoom(x, y float64) {
 	if t := p.current(); t != nil && !p.isCrashed() {
 		t.DoubleTapZoom(x, y)
 	}
+}
+
+func (p *remotePage) RefreshPasswordState() { p.command(proto.Command{Op: proto.CmdRefreshPassword}) }
+
+// processMemory is the tab process's resident memory from the
+// OS (tabbudget.go); false while no process runs or where the OS gives
+// none.
+func (p *remotePage) processMemory() (int64, bool) {
+	p.mu.Lock()
+	t := p.tab
+	p.mu.Unlock()
+	if t == nil {
+		return 0, false
+	}
+	return t.ProcessMemory()
 }

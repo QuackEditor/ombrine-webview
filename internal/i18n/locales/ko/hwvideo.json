@@ -5,6 +5,7 @@
   "hwvinfobar.msg_short": {"en": "Video needs hardware decoding. Allow?", "ko": "동영상에 하드웨어 디코딩이 필요합니다. 허용하시겠습니까?"},
   "hwvinfobar.label": {"en": "Hardware video", "ko": "하드웨어 비디오"},
   "hwvinfobar.hint_builtin": {"en": "Allowed (built-in list)", "ko": "허용됨(기본 제공 목록)"},
+  "settings.hwvideo.apps": {"en": "Installed offline apps can use platform video decoding by default. Choose Off to disable it.", "ko": "설치된 오프라인 앱은 기본적으로 시스템의 동영상 디코딩을 사용할 수 있습니다. 사용하지 않으려면 끄기를 선택하세요."},
   "settings.hwvideo.desc": {"en": "Videos and calls can be decoded and encoded by your graphics hardware or by the operating system. That is fast and saves battery, but the hardware drivers and system codecs then read video sent by the site, which gives an attack more ways in. By default only the sites below, which need it most, use hardware video; other sites get the browser's own decoders (VP8, VP9, AV1). If a site's video only plays with hardware decoding, the browser asks once.", "ko": "동영상 및 통화는 그래픽 하드웨어나 운영체제에서 디코딩 및 인코딩할 수 있습니다. 속도가 빠르고 배터리를 절약할 수 있지만, 하드웨어 드라이버와 시스템 코덱이 사이트에서 보낸 동영상을 읽게 되어 공격 경로가 늘어납니다. 기본적으로 가장 필요한 아래 사이트에서만 하드웨어 비디오를 사용하며, 다른 사이트에서는 브라우저 자체 디코더(VP8, VP9, AV1)를 사용합니다. 하드웨어 디코딩으로만 재생되는 동영상이 있는 경우 브라우저가 한 번 확인을 요청합니다."},
   "settings.hwvideo.off": {"en": "Off: never use hardware video", "ko": "사용 안 함: 하드웨어 비디오를 사용하지 않음"},
   "settings.hwvideo.sites_mode": {"en": "Allowed sites: the list below and the sites you allow (recommended)", "ko": "허용된 사이트: 아래 목록 및 사용자가 허용한 사이트(권장)"},

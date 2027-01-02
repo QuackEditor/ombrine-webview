@@ -405,7 +405,7 @@
   "downloads.recent": {"en": "Recent downloads", "fr": "Téléchargements récents"},
   "downloads.auto_site": {"en": "{site} wants to download files automatically", "fr": "{site} veut télécharger des fichiers automatiquement"},
   "downloads.auto_page": {"en": "This page wants to download files automatically", "fr": "Cette page veut télécharger des fichiers automatiquement"},
-  "downloads.harmful": {"en": "This type of file can harm your computer.", "fr": "Ce type de fichier peut endommager votre ordinateur."},
+  "downloads.harmful": {"en": "This type of file can harm your device.", "fr": "Ce type de fichier peut endommager votre appareil."},
   "downloads.none": {"en": "No recent downloads", "fr": "Aucun téléchargement récent"},
   "downloads.no_file_manager": {"en": "No file manager could be opened, so the folder is shown in a new tab.", "fr": "Aucun gestionnaire de fichiers n’a pu être ouvert : le dossier est affiché dans un nouvel onglet."},
   "downloads.save_file": {"en": "Save file", "fr": "Enregistrer le fichier"},

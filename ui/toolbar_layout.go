@@ -46,6 +46,7 @@ const (
 	tbJS
 	tbControls
 	tbPrivate
+	tbApps
 	tbTheme
 	tbAssist
 	tbDownloads
@@ -54,16 +55,16 @@ const (
 )
 
 // tbNames are the items' names (Browser.hoverBtn, focus.go items).
-var tbNames = [tbCount]string{"star", "shield", "js", "sitecontrols", "private", "theme", "assistant", "downloads", "menu"}
+var tbNames = [tbCount]string{"star", "shield", "js", "sitecontrols", "private", "apps", "theme", "assistant", "downloads", "menu"}
 
 // tbOverflowOrder is the order in which buttons collapse into the menu
 // when the window is narrow.
-var tbOverflowOrder = [...]tbItem{tbTheme, tbAssist, tbStar, tbDownloads}
+var tbOverflowOrder = [...]tbItem{tbTheme, tbApps, tbAssist, tbStar, tbDownloads}
 
 const (
 	tbPageGroup = 1<<tbStar | 1<<tbShield | 1<<tbJS | 1<<tbControls
 	// tbOptionalMask: the buttons the user may hide
-	tbOptionalMask = 1<<tbStar | 1<<tbTheme | 1<<tbAssist | 1<<tbDownloads
+	tbOptionalMask = 1<<tbApps | 1<<tbStar | 1<<tbTheme | 1<<tbAssist | 1<<tbDownloads
 )
 
 func tbItemByName(name string) (tbItem, bool) {
@@ -90,7 +91,7 @@ func tbMinAddrW(w float64) float64 { return math.Max(200, math.Min(480, 0.4*w)) 
 // tbPresent returns the items the current state offers, before the
 // user's choices and the overflow.
 func (b *Browser) tbPresent() uint16 {
-	p := uint16(1<<tbTheme | 1<<tbAssist | 1<<tbMenu)
+	p := uint16(1<<tbApps | 1<<tbTheme | 1<<tbAssist | 1<<tbMenu)
 	if t := b.cur(); t != nil && bookmarkable(t.url) {
 		// internal pages have no star: no empty slot, no phantom tooltip
 		p |= 1 << tbStar
@@ -168,6 +169,7 @@ func (b *Browser) toolbarLayout() tbLayout {
 	place(tbDownloads)
 	place(tbAssist)
 	place(tbTheme)
+	place(tbApps)
 	if vis&(1<<tbPrivate) != 0 {
 		x -= privW
 		L.r[tbPrivate] = b.tbSnap(geom.RectXYWH(x+3, tabH+(toolH-28)/2, privW-6, 28))
@@ -320,6 +322,8 @@ func (b *Browser) toolbarTooltip(name string) string {
 		return b.shieldAX(func(_ a11y.NodeID, _, n string, _ bool, _ geom.Rect) a11y.Node { return a11y.Node{Name: n} }).Name
 	case "assistant":
 		return i18n.T("toolbar_layout.assistant_tip", "AI assistant ({key})", "key", assistShortcut())
+	case "apps":
+		return i18n.T("internalpages_widgets.title", "App Library")
 	case "downloads":
 		return i18n.T("toolbar_layout.downloads_tip", "Downloads")
 	case "menu":

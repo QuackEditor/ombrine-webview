@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "es": "{n, plural, one {# pestaña} other {# pestañas}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "es": "Ventana: {title} ({n, plural, one {# pestaña} other {# pestañas}})"},
   "closedtabs.new_tab": {"en": "New tab", "es": "Nueva pestaña"},
+  "menu.terminal": {"en": "New terminal", "es": "Nueva terminal"},
+  "terminal.title": {"en": "Terminal", "es": "Terminal"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "es": "Volver a abrir pestaña cerrada"},
   "closedtabs.recently_closed": {"en": "Recently closed", "es": "Cerradas recientemente"},
   "closedtabs.none": {"en": "No recently closed tabs", "es": "No hay pestañas cerradas recientemente"},
@@ -386,5 +388,12 @@
   "csd.maximize": {"en": "Maximize", "es": "Maximizar"},
   "csd.restore": {"en": "Restore", "es": "Restaurar"},
   "a11y.switch_tabs": {"en": "Switch tabs ({n})", "es": "Cambiar de pestaña ({n})"},
-  "phone_layout.js_state_n": {"en": "{state} ({n})", "es": "{state} ({n})"}
+  "phone_layout.js_state_n": {"en": "{state} ({n})", "es": "{state} ({n})"},
+  "proceed.http_title": {"en": "Continue to an insecure site?", "es": "¿Quieres continuar a un sitio no seguro?"},
+  "proceed.http_message": {"en": "{site} does not support a secure connection. HTTPS-Only mode will stop protecting this site; others on the network could see or change what you send and receive.", "es": "{site} no admite conexiones seguras. El modo solo HTTPS dejará de proteger este sitio; otras personas de la red podrían ver o modificar lo que envías y recibes."},
+  "proceed.threat_title": {"en": "Open a dangerous site?", "es": "¿Quieres abrir un sitio peligroso?"},
+  "proceed.threat_message": {"en": "{site} is on a list of deceptive or harmful sites. It may try to steal your information or install malicious software.", "es": "{site} está en una lista de sitios engañosos o dañinos. Podría intentar robar tu información o instalar software malicioso."},
+  "proceed.blocked_title": {"en": "Open a blocked page?", "es": "¿Quieres abrir una página bloqueada?"},
+  "proceed.blocked_message": {"en": "A filter list blocks pages from {site}. Opening it allows them for this session.", "es": "Una lista de filtros bloquea las páginas de {site}. Al abrirla, se permitirán durante esta sesión."},
+  "proceed.continue": {"en": "Continue", "es": "Continuar"}
 }

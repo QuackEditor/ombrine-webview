@@ -299,6 +299,11 @@ func (e errUser) Error() string { return e.msg }
 
 func userErr(format string, a ...any) error { return errUser{fmt.Sprintf(format, a...)} }
 
+// errTabProcess: the tab's page runs in a sandboxed tab process
+// (docs/tab-isolation.md), which the agent cannot drive yet (Tab.Page is
+// nil): refused, never run without the page or its guard.
+var errTabProcess = userErr("this tab runs in a sandboxed tab process, which the agent cannot control yet; turn off \"Run each tab in its own sandboxed process\" in Settings (Privacy and security) to use the agent")
+
 func (c *Controller) add(d *toolDef) {
 	c.tools[d.name] = d
 	ro := d.readOnly
@@ -350,6 +355,10 @@ func (c *Controller) run(ctx context.Context, d *toolDef, mc *mcp.Call) (res *mc
 		if err != nil {
 			entry.Outcome = "error: " + oneLine(err.Error(), 100)
 			return mcp.ErrorResult("%s", err.Error()), nil
+		}
+		if tab.Page == nil {
+			entry.Outcome = "error: tab process"
+			return mcp.ErrorResult("%s", errTabProcess.Error()), nil
 		}
 		t.tab = tab
 		entry.Target = tab.URL
@@ -688,6 +697,9 @@ func (c *Controller) checkNavURL(raw string) (string, error) {
 
 // do runs fn on tab's page loop, bounded by ctx and 15 s.
 func do(ctx context.Context, p *engine.Page, fn func(d *engine.Doc)) error {
+	if p == nil {
+		return errTabProcess
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var perr any

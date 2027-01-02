@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,18 @@ func autoplayServer(t *testing.T, page func(path string) string, hdr func(w http
 }
 
 // autoplayPage opens a scripted page with prof (nil: none).
+// standardAutoplayProfile is a profile whose Autoplay setting is
+// Chromium's policy (pages without a profile use the strictest): for
+// tests of that policy.
+func standardAutoplayProfile(t *testing.T) *profile.Profile {
+	t.Helper()
+	prof := profile.OpenInMemory()
+	if err := SetAutoplayGlobalMode(prof.Prefs(), AutoplayStandard); err != nil {
+		t.Fatal(err)
+	}
+	return prof
+}
+
 func autoplayPage(t *testing.T, prof *profile.Profile) *testPage {
 	return newTestPage(t, false, func(cf *Config) {
 		cf.ScriptingEnabled = true
@@ -215,8 +228,8 @@ func TestAutoplaySettingBlockedShowsControls(t *testing.T) {
 }
 
 // TestAutoplaySettingSiteOverride: a site's exception wins over the
-// global setting, either way; pages without a profile keep Chromium's
-// policy; ForceAutoplayMode wins over both.
+// global setting, either way; pages without a profile use the
+// strictest mode; ForceAutoplayMode wins over both.
 func TestAutoplaySettingSiteOverride(t *testing.T) {
 	srv := autoplayServer(t, func(string) string { return autoplayProbe }, nil)
 	for _, c := range []struct {
@@ -229,7 +242,7 @@ func TestAutoplaySettingSiteOverride(t *testing.T) {
 		{"block-all-site-allow", AutoplayBlockAll, AutoplayAllow, AutoplayUnset, false, true, true},
 		{"allow-site-block-all", AutoplayAllow, AutoplayBlockAll, AutoplayUnset, false, false, false},
 		{"allow-site-block-audio", AutoplayAllow, AutoplayBlockAudio, AutoplayUnset, false, true, false},
-		{"no-profile", AutoplayUnset, AutoplayUnset, AutoplayUnset, true, true, false},
+		{"no-profile-is-block-all", AutoplayUnset, AutoplayUnset, AutoplayUnset, true, false, false},
 		{"forced-standard", AutoplayBlockAll, AutoplayUnset, AutoplayStandard, false, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -444,5 +457,36 @@ document.documentElement.dataset.out = 'ready';
 				t.Errorf("stream playing = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// TestAutoplayModeForURL: the mode the browser gives a page in a tab
+// process is the one a page here would use.
+func TestAutoplayModeForURL(t *testing.T) {
+	prof := profile.OpenInMemory()
+	ps := prof.Prefs()
+	if err := SetAutoplaySiteMode(ps, "https://allowed.example", AutoplayAllow); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		ps   *profile.PrefStore
+		u    string
+		want AutoplayMode
+	}{
+		{ps, "https://allowed.example/a", AutoplayAllow},
+		{ps, "https://www.allowed.example/", AutoplayAllow},
+		{ps, "https://other.example/", DefaultAutoplayMode},
+		{ps, "about:blank", DefaultAutoplayMode},
+		{nil, "https://allowed.example/", AutoplayBlockAll},
+	} {
+		u, _ := url.Parse(c.u)
+		if got := AutoplayModeForURL(c.ps, u); got != c.want {
+			t.Errorf("%s: %q, want %q", c.u, got, c.want)
+		}
+	}
+	ForceAutoplayMode(AutoplayStandard)
+	t.Cleanup(func() { ForceAutoplayMode(AutoplayUnset) })
+	if u, _ := url.Parse("https://allowed.example/"); AutoplayModeForURL(ps, u) != AutoplayStandard {
+		t.Error("a forced mode does not win")
 	}
 }
