@@ -127,7 +127,7 @@ const (
 	KBenchLoop         // call (parent to tab): the page loop's thread ID in the tab's namespace (u32); only with Init.Bench
 	KAccessibilityText // call (parent to tab): bounded text geometry query
 	KPrint             // notify or stream call: print and save-page (print.go)
-	KFavicon           // notify (tab to parent): the top-level document's decoded favicon, PNG-bounded (favicon.go)
+	KFavicon           // notify (tab to parent): a decoded favicon with its document's client ID, PNG-bounded (favicon.go)
 	KHistory           // notify (tab to parent): the tab's current session history, Restore with Token 0 (restore.go)
 )
 

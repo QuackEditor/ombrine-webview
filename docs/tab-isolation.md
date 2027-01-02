@@ -9,7 +9,9 @@ describes; users can turn tab processes on (see
 Start failures (2027-01-01): where the full sandbox is refused, tabs
 use the reduced Linux sandbox, or show a failed tab where there is none
 (see [Platforms](#platforms)); the `.deb` installs
-an AppArmor profile for Ubuntu 23.10 and later.
+an AppArmor profile for Ubuntu 23.10 and later. On Windows and macOS
+tabs always show the failed tab in that case: Windows' reduced mode
+would keep the network reachable, and macOS has none.
 
 Implementation in 1.0 (still opt-in): the portable sandbox (`platform/sandbox`,
 tested on Linux, macOS and Windows), the wire protocol, the frame
@@ -139,7 +141,10 @@ tab; the prompt fills an exact-origin saved login, as in one process.
 The clipboard, notifications, location, camera, microphone and screen
 sharing work (see "Permissions in tab processes"); saved passwords and
 passkeys are served by the browser (the tab gets only the login the
-user picks for its top-level document). Printing is still pending.
+user picks for its top-level document). Printing (preview, PDF,
+printers) and saving a page run in the tab's engine and reach the
+browser as bounded streams; the browser writes the files and sets the
+mark of the web from its own record of the document.
 
 F12 and the **Inspect** context menu open the read-only Element panel.
 The browser requests one page of DOM rows or one element at a time.
@@ -751,7 +756,9 @@ the page's, as in one process: the WebView node above them is what tells
 assistive technology they are page content. The document URL is the
 browser's record, not the tab's. Bounds are clipped to the host viewport and again
 to the browser's window clip, including after layout changes without a new
-child update. Remote text geometry queries remain unavailable.
+child update. Text geometry queries (character rectangles, the text
+offset at a point) are answered by the tab's engine within the same
+bounds.
 
 ### Page feature services
 Desktop-site commands and screen snapshots flow only from the browser to the

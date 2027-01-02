@@ -102,14 +102,28 @@
   the remaining parity work is listed below. Credentials: save
   offers need a top-level form submission the broker carried (POST,
   now also GET; script and single-page logins offer nothing; a
-  rejected login offers nothing);
+  login the server rejected with an error status offers nothing; one
+  the server rejects with the form again at status 200 is not
+  recognised, as the engine's afFailedSignIn does, and still offers);
   passkeys in frames fail closed (needs browser frame-policy records);
   conditional mediation opens the account panel instead of merging
   rows into the field's dropdown, and lacks the signal methods;
   password generation and address autofill now go through the
-  browser picker, as saved-password fill does. The
+  browser picker, as saved-password fill does; a generated password
+  the user accepts is presaved by the browser. Still unlike one
+  process: a change-password form without a user name field cannot
+  match the login by the current password (it never crosses the
+  protocol), and an address fill returns every field of the chosen
+  address, not only the fields the form asked for. The
   error page record (broker/failure.go) holds only the newest
   top-level navigation.
+- An iframe's sandbox attribute reaches the broker as one bit: a frame
+  with sandbox="allow-scripts allow-popups allow-downloads" gets its
+  popups refused, downloads blocked and modals auto-dismissed, which
+  work in one process (the engine's opaqueClient gives the broker no
+  tokens; CSP sandbox headers do). The tab would have to report the
+  attribute's tokens, intersected with the opener's broker policy as
+  popupsandbox.go does for CSP.
 - Accessibility now transports bounded incremental engine updates, actions,
   and text geometry queries (TextQuerier.CharRects/OffsetAt). Strings are
   cut to the transport's bound before an update is sent. An update the
@@ -178,6 +192,16 @@
 - The spare (host/spare.go) is strict only; processes are never shared
   (owner decision 2027-01-01: the cap discards, ui/tabbudget.go). A
   hardware spare would need an exact capability match.
+  A spare is not restarted after a failed start (deliberate: the next
+  tab's own start reports why), and one that exited before it was taken
+  is only noticed by its watcher: a tab adopting it in between waits
+  for its own start timeout. A single delayed retry and a liveness
+  check at adoption would close both.
+- The wire protocol has no version negotiation: a field added to a
+  message (FormSubmit, the favicon's document ID) makes a browser and
+  a tab process of different builds refuse each other's messages, which
+  fails closed. A version in Init would turn that into a clear error
+  if mixed builds ever run together.
 - Frames in a GPU or media tab process: a frame runs in its parent's
   process, so a frame from a site without the same permission is
   refused there (host AcceptHardwareFrame), where one process would
