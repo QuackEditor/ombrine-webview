@@ -4,7 +4,6 @@
   "settings.tab_processes.on": {"en": "Run each tab in its own sandboxed process", "zh-CN": "在各自独立的隔离进程中运行每个标签页"},
   "settings.tab_processes.on_desc": {"en": "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet.", "zh-CN": "实验性功能。这样网页就无法直接访问你的文件、网络或其他标签页。仅对此后打开的标签页生效；隐私标签页保持不变。某些功能在这类标签页中暂不可用。"},
   "settings.tab_processes.off_risk": {"en": "Without it, a flaw in a page could reach your saved passwords, cookies, files and other tabs, and a crash in one page can close the whole browser.", "zh-CN": "关闭后，网页中的漏洞可能会触及您保存的密码、Cookie、文件和其他标签页，而且一个网页崩溃可能会关闭整个浏览器。"},
-  "settings.tab_processes.none": {"en": "This system does not allow the sandbox, so tabs run in the browser process without it ({why}).", "zh-CN": "此系统不允许使用沙盒，因此标签页在浏览器进程中运行，没有沙盒（{why}）。"},
-  "settings.tab_processes.reduced": {"en": "This system does not allow the full sandbox, so tabs use a reduced one, without the GPU or hardware video ({why}). On Ubuntu, installing Ombrine from its .deb package allows the full sandbox.", "zh-CN": "此系统不允许使用完整沙盒，因此标签页使用精简沙盒，不使用 GPU 和硬件视频（{why}）。在 Ubuntu 上，通过 .deb 软件包安装 Ombrine 即可使用完整沙盒。"},
-  "tabproc.no_sandbox": {"en": "Tabs are not sandboxed on this system: a flaw in a page could reach your saved passwords, cookies, files and other tabs.", "zh-CN": "此系统上的标签页没有沙盒：网页中的漏洞可能会触及您保存的密码、Cookie、文件和其他标签页。"}
+  "settings.tab_processes.unavailable": {"en": "This system does not allow the sandbox, so web tabs cannot start ({why}).", "zh-CN": "此系统不允许使用沙盒，因此无法启动网页标签页（{why}）。"},
+  "settings.tab_processes.reduced": {"en": "This system does not allow the full sandbox, so tabs use a reduced one, without the GPU or hardware video ({why}). On Ubuntu, installing Ombrine from its .deb package allows the full sandbox.", "zh-CN": "此系统不允许使用完整沙盒，因此标签页使用精简沙盒，不使用 GPU 和硬件视频（{why}）。在 Ubuntu 上，通过 .deb 软件包安装 Ombrine 即可使用完整沙盒。"}
 }

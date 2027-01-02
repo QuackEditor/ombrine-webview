@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "ja": "{n, plural, other {# 個のタブ}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "ja": "ウィンドウ：{title}（{n, plural, other {# 個のタブ}}）"},
   "closedtabs.new_tab": {"en": "New tab", "ja": "新しいタブ"},
+  "menu.terminal": {"en": "New terminal", "ja": "新しいターミナル"},
+  "terminal.title": {"en": "Terminal", "ja": "ターミナル"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "ja": "閉じたタブを再度開く"},
   "closedtabs.recently_closed": {"en": "Recently closed", "ja": "最近閉じたタブ"},
   "closedtabs.none": {"en": "No recently closed tabs", "ja": "最近閉じたタブはありません"},

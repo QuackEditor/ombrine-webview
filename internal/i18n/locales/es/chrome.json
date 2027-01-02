@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "es": "{n, plural, one {# pestaña} other {# pestañas}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "es": "Ventana: {title} ({n, plural, one {# pestaña} other {# pestañas}})"},
   "closedtabs.new_tab": {"en": "New tab", "es": "Nueva pestaña"},
+  "menu.terminal": {"en": "New terminal", "es": "Nueva terminal"},
+  "terminal.title": {"en": "Terminal", "es": "Terminal"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "es": "Volver a abrir pestaña cerrada"},
   "closedtabs.recently_closed": {"en": "Recently closed", "es": "Cerradas recientemente"},
   "closedtabs.none": {"en": "No recently closed tabs", "es": "No hay pestañas cerradas recientemente"},

@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "it": "{n, plural, one {# scheda} other {# schede}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "it": "Finestra: {title} ({n, plural, one {# scheda} other {# schede}})"},
   "closedtabs.new_tab": {"en": "New tab", "it": "Nuova scheda"},
+  "menu.terminal": {"en": "New terminal", "it": "Nuovo terminale"},
+  "terminal.title": {"en": "Terminal", "it": "Terminale"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "it": "Riapri scheda chiusa"},
   "closedtabs.recently_closed": {"en": "Recently closed", "it": "Chiuse di recente"},
   "closedtabs.none": {"en": "No recently closed tabs", "it": "Nessuna scheda chiusa di recente"},

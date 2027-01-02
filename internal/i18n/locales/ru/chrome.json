@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "ru": "{n, plural, one {# вкладка} few {# вкладки} many {# вкладок} other {# вкладок}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "ru": "Окно: {title} ({n, plural, one {# вкладка} few {# вкладки} many {# вкладок} other {# вкладок}})"},
   "closedtabs.new_tab": {"en": "New tab", "ru": "Новая вкладка"},
+  "menu.terminal": {"en": "New terminal", "ru": "Новый терминал"},
+  "terminal.title": {"en": "Terminal", "ru": "Терминал"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "ru": "Открыть закрытую вкладку"},
   "closedtabs.recently_closed": {"en": "Recently closed", "ru": "Недавно закрытые"},
   "closedtabs.none": {"en": "No recently closed tabs", "ru": "Нет недавно закрытых вкладок"},

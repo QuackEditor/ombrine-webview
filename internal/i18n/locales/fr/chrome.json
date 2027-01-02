@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "fr": "{n, plural, one {# onglet} other {# onglets}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "fr": "Fenêtre : {title} ({n, plural, one {# onglet} other {# onglets}})"},
   "closedtabs.new_tab": {"en": "New tab", "fr": "Nouvel onglet"},
+  "menu.terminal": {"en": "New terminal", "fr": "Nouveau terminal"},
+  "terminal.title": {"en": "Terminal", "fr": "Terminal"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "fr": "Rouvrir l’onglet fermé"},
   "closedtabs.recently_closed": {"en": "Recently closed", "fr": "Récemment fermés"},
   "closedtabs.none": {"en": "No recently closed tabs", "fr": "Aucun onglet récemment fermé"},

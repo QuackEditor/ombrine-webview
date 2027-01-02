@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "zh-CN": "{n, plural, other {#个标签页}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "zh-CN": "窗口：{title}（{n, plural, other {#个标签页}}）"},
   "closedtabs.new_tab": {"en": "New tab", "zh-CN": "新标签页"},
+  "menu.terminal": {"en": "New terminal", "zh-CN": "新建终端"},
+  "terminal.title": {"en": "Terminal", "zh-CN": "终端"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "zh-CN": "重新打开已关闭的标签页"},
   "closedtabs.recently_closed": {"en": "Recently closed", "zh-CN": "最近关闭"},
   "closedtabs.none": {"en": "No recently closed tabs", "zh-CN": "没有最近关闭的标签页"},

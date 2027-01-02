@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "ko": "{n, plural, other {탭 #개}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "ko": "창: {title} ({n, plural, other {탭 #개}})"},
   "closedtabs.new_tab": {"en": "New tab", "ko": "새 탭"},
+  "menu.terminal": {"en": "New terminal", "ko": "새 터미널"},
+  "terminal.title": {"en": "Terminal", "ko": "터미널"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "ko": "닫은 탭 다시 열기"},
   "closedtabs.recently_closed": {"en": "Recently closed", "ko": "최근에 닫은 탭"},
   "closedtabs.none": {"en": "No recently closed tabs", "ko": "최근에 닫은 탭이 없습니다"},

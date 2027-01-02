@@ -66,6 +66,8 @@
   "closedtabs.n_tabs": {"en": "{n, plural, one {# tab} other {# tabs}}", "pt-BR": "{n, plural, one {# guia} other {# guias}}"},
   "closedtabs.window": {"en": "Window: {title} ({n, plural, one {# tab} other {# tabs}})", "pt-BR": "Janela: {title} ({n, plural, one {# guia} other {# guias}})"},
   "closedtabs.new_tab": {"en": "New tab", "pt-BR": "Nova guia"},
+  "menu.terminal": {"en": "New terminal", "pt-BR": "Novo terminal"},
+  "terminal.title": {"en": "Terminal", "pt-BR": "Terminal"},
   "closedtabs.reopen": {"en": "Reopen closed tab", "pt-BR": "Reabrir guia fechada"},
   "closedtabs.recently_closed": {"en": "Recently closed", "pt-BR": "Fechadas recentemente"},
   "closedtabs.none": {"en": "No recently closed tabs", "pt-BR": "Nenhuma guia fechada recentemente"},
