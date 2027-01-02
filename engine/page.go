@@ -329,6 +329,16 @@ type Config struct {
 	// OnFavicon receives the decoded favicon (at most 64x64) of the
 	// top-level document, nil when a new document has none (yet).
 	OnFavicon func(img image.Image)
+	// OnDocFavicon is OnFavicon with the client of the top-level document
+	// the icon belongs to. When set it replaces OnFavicon: a browser in
+	// another process can then bind the icon to its own record of that
+	// document.
+	OnDocFavicon func(client uint64, img image.Image)
+	// OnRemoteFavicon receives the favicon of a page in another process
+	// with the URL of its top-level document as the browser recorded it
+	// (the tab's own claim is not trusted for it); nil clears the icon.
+	// A browser sets it together with OnDocFavicon for its tab pages.
+	OnRemoteFavicon func(docURL string, img image.Image)
 
 	// Spell checks editable fields (spellcheck.go); nil: no checking.
 	Spell SpellChecker

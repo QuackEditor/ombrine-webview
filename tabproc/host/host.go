@@ -55,9 +55,12 @@ type Options struct {
 	OnAccessibilityFocus func()
 	// OnPrint opens the browser print preview for window.print().
 	OnPrint func()
-	// OnFavicon receives the tab's decoded favicon (nil clears it); it must
-	// queue UI work without blocking, like engine.Config callbacks.
-	OnFavicon func(img image.Image)
+	// OnFavicon receives the tab's decoded favicon for its current
+	// top-level document, with that document's URL from the broker's
+	// record (never the tab's claim; "" when img is nil, which clears
+	// the icon). It must queue UI work without blocking, like
+	// engine.Config callbacks.
+	OnFavicon func(docURL string, img image.Image)
 	// OnSessionHistory receives the tab's pushed session history (filtered
 	// to web entries of origins the tab committed); it must queue UI work
 	// without blocking.

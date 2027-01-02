@@ -861,6 +861,17 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 				b.dirtyCh = true
 			})
 		},
+		// A page in a tab process: the same, with the document's URL from
+		// the broker's record, which the host bound to the icon.
+		OnRemoteFavicon: func(u string, img image.Image) {
+			t.post(func(b *Browser) {
+				t.icon = img
+				if !b.isTabPrivate(t) {
+					b.rememberFavicon(u, img)
+				}
+				b.dirtyCh = true
+			})
+		},
 		// OnURL is the URL the address bar must show: the committed URL,
 		// or the URL of a pending browser-initiated navigation. It is
 		// also recorded in t.engURL so a dropped post is repaired by the

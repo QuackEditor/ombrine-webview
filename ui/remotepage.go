@@ -232,7 +232,7 @@ func (p *remotePage) start() error {
 		OnChooseFiles:        p.chooseFiles,    // remotepage_files.go
 		OnAccessibilityFocus: p.cfg.OnAccessibilityFocus,
 		OnPrint:              p.cfg.OnPrint,
-		OnFavicon:            p.cfg.OnFavicon,
+		OnFavicon:            p.onFavicon,
 		OnSessionHistory: func(es []proto.RestoreEntry, cur int) {
 			entries := make([]engine.SessionEntry, len(es))
 			for i, e := range es {
@@ -470,6 +470,15 @@ func (p *remotePage) clipboardReadAllowed() bool {
 		return false
 	}
 	return engine.ClipboardReadDecision(p.prefs(), origin.FromURL(pu).Serialize()) == profile.ToggleAllow
+}
+
+// onFavicon is host.Options.OnFavicon: the tab's icon for the document the
+// broker committed (u is that document's URL from the broker's record), as
+// the engine's OnFavicon delivers a page's own.
+func (p *remotePage) onFavicon(u string, img image.Image) {
+	if p.cfg.OnRemoteFavicon != nil {
+		p.cfg.OnRemoteFavicon(u, img)
+	}
 }
 
 // onCommit: the browser recorded a new top-level document; the address

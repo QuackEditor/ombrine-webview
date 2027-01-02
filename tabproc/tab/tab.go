@@ -510,7 +510,7 @@ func (t *tab) start(in proto.Init) error {
 		OnPrint: func() {
 			t.mux.Notify(proto.KPrint, nil)
 		},
-		OnFavicon: t.favicon, // favicon.go
+		OnDocFavicon: t.favicon, // favicon.go
 		OnFullscreen: func(on bool, origin string) {
 			t.mux.Notify(proto.KFullscreen, proto.PointerLock{On: on, Origin: origin}.Encode())
 		},
