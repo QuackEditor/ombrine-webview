@@ -459,3 +459,5 @@ func BrowserRTCEnv(prof *profile.Profile, u *url.URL, origin, top string, space 
 }
 
 func (p *Page) rtcEnabled() bool { return p.rtcPrefs().Enabled }
+
+type rtcEnvironment = pc.Env

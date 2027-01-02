@@ -39,7 +39,6 @@ import (
 	"browser/profile"
 	"browser/profile/idb"
 	"browser/profile/vault"
-	"browser/rtc/pc"
 	"browser/webapi"
 )
 
@@ -55,7 +54,7 @@ type Sandbox struct {
 // call back into the Page synchronously (posting is fine).
 type Config struct {
 	// RTCEnvironment supplies browser-authorized WebRTC in an isolated tab.
-	RTCEnvironment      func(client uint64) *pc.Env
+	RTCEnvironment      func(client uint64) *rtcEnvironment
 	BlobURLs            func(uint64) webapi.BlobURLs
 	BlobDocument        func(uint64) uint64
 	LocalDocumentClient func() uint64

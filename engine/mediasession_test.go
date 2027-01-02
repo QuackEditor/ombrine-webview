@@ -165,7 +165,7 @@ setTimeout(() => { document.title = "done" }, 1500);
 	defer srv.Close()
 	for _, c := range []struct {
 		name, csp, art, hit string
-		allowed            bool
+		allowed             bool
 	}{
 		{"img-src none", "img-src 'none'", srv.URL + "/art.png", "/art.png", false},
 		{"default-src fallback", "default-src 'self' 'unsafe-inline'", other.URL + "/fallback.png", "other/fallback.png", false},

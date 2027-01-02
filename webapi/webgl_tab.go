@@ -1,3 +1,5 @@
+//go:build !quack
+
 package webapi
 
 import "browser/platform/gpu/proto"
