@@ -28,7 +28,9 @@ var errFavicon = errors.New("invalid favicon")
 // the document ID). nil is returned for an image that cannot be sent.
 func EncodeFavicon(client uint64, img image.Image) []byte {
 	if img == nil {
-		return make([]byte, 8)
+		out := make([]byte, 8)
+		binary.LittleEndian.PutUint64(out, client)
+		return out
 	}
 	b := img.Bounds()
 	if b.Dx() > MaxFaviconSide || b.Dy() > MaxFaviconSide {
