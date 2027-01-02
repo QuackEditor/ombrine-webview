@@ -431,8 +431,34 @@ func TestPopupSandboxInheritance(t *testing.T) {
 	if frame.Origin == "" || !frame.DownloadsBlocked || !frame.ModalsBlocked {
 		t.Fatalf("frame lost the parent's sandbox policy: %+v", frame)
 	}
-	allow, ok := frame.PopupAllow(true, "allow-scripts allow-same-origin")
+		allow, ok := frame.PopupAllow(true, "allow-scripts allow-same-origin")
 	if !ok || allow != "allow-scripts allow-same-origin" {
 		t.Fatalf("inherited popup allowances = %q, allowed = %v", allow, ok)
+	}
+	// The parent's sandbox has no escape token: a popup that claims to be
+	// unsandboxed is refused.
+	if _, ok := frame.PopupAllow(false, ""); ok {
+		t.Fatal("a popup escaped a sandbox without allow-popups-to-escape-sandbox")
+	}
+}
+
+// TestPopupSandboxEscape: with allow-popups-to-escape-sandbox in the
+// opener's sandbox, a popup may run unsandboxed, as in one process.
+func TestPopupSandboxEscape(t *testing.T) {
+	sandboxed := func(tokens string) Doc {
+		d := Doc{Origin: "https://example.test"}
+		d.applySandbox(cspSandboxPolicy(http.Header{"Content-Security-Policy": {"sandbox " + tokens}}))
+		return d
+	}
+	d := sandboxed("allow-scripts allow-popups allow-popups-to-escape-sandbox")
+	if _, ok := d.PopupAllow(false, ""); !ok {
+		t.Fatal("a popup could not escape a sandbox with allow-popups-to-escape-sandbox")
+	}
+	if allow, ok := d.PopupAllow(true, "allow-scripts allow-modals"); !ok || allow != "allow-scripts" {
+		t.Fatalf("sandboxed popup: %q %v", allow, ok)
+	}
+	// the escape token alone does not allow popups
+	if _, ok := sandboxed("allow-popups-to-escape-sandbox").PopupAllow(false, ""); ok {
+		t.Fatal("a popup was allowed without allow-popups")
 	}
 }

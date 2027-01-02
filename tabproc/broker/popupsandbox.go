@@ -85,10 +85,14 @@ func (d *Doc) applySandbox(policy PopupSandbox) {
 }
 
 // PopupAllow intersects the child's sandbox claim with the opener's
-// broker-owned restrictions. A claim of sandbox escape cannot authorize it.
+// broker-owned restrictions. A claim of sandbox escape cannot authorize
+// it: the child may run without the sandbox only when the opener's own
+// policy has allow-popups-to-escape-sandbox (as the token does in one
+// process, for a sign-in popup a sandboxed embedder opens); otherwise a
+// popup that claims not to be sandboxed is refused.
 func (d Doc) PopupAllow(sandboxed bool, claimed string) (string, bool) {
 	policy := d.sandboxPolicy
-	if policy.blocks("allow-popups") || d.Sandbox && !policy.On || policy.On && !sandboxed {
+	if policy.blocks("allow-popups") || d.Sandbox && !policy.On || policy.On && !sandboxed && policy.blocks("allow-popups-to-escape-sandbox") {
 		return "", false
 	}
 	return policy.restrict(ParsePopupSandbox(sandboxed, claimed)).tokens(), true

@@ -21,37 +21,46 @@ latest. A recent commit shows development activity even between releases.
 It says nothing about whether work has stopped.
 Ombrine's own row is kept current with each release.
 
-| Project | Website | Main languages | Page JavaScript | Last commit | Release and date |
-|---|---|---|---|---|---|
-| Arachne | [www.glennmcc.org](https://www.glennmcc.org/) | C | No | 2026-12-11 | 1.99 · 2021-12-23 |
-| Assemblium | [github.com/abedelez/assemblium](https://github.com/abedelez/assemblium) | Assembly | Own | 2026-12-28 | 0.10.1 · 2026-12-28 |
-| Aura | [github.com/matjam/aura](https://github.com/matjam/aura) | C | QuickJS-ng | 2026-11-23 | 0.10.0 · 2026-11-23 |
-| Blitz | [github.com/DioxusLabs/blitz](https://github.com/DioxusLabs/blitz) | Rust | Not stated | 2027-01-01 | Not stated |
-| Chawan | [chawan.net](https://chawan.net/) | Nim | QuickJS | 2026-12-30 | 0.5.5 · 2026-12-21 |
-| Dillo | [dillo-browser.org](https://dillo-browser.org/) | C, C++ | No | 2026-12-21 | 3.3.0 · 2026-04-26 |
-| eBrowser | [github.com/embeddedos-org/eBrowser](https://github.com/embeddedos-org/eBrowser) | C11 | Stub | 2027-01-01 | 1.9.0 · 2026-05-31 |
-| ELinks | [github.com/rkd77/elinks](https://github.com/rkd77/elinks) | C, C++ | Optional | 2026-12-23 | 0.20.1.1 · 2026-12-13 |
-| Freedom | [github.com/grisuno/FreeDom](https://github.com/grisuno/FreeDom) | C11 | QuickJS-ng | 2026-12-27 | 0.0.86 · 2026-12-24 |
-| Gosub | [github.com/gosub-io/gosub-engine](https://github.com/gosub-io/gosub-engine) | Rust | No | 2027-01-01 | Not stated |
-| Hemoglobin | [hemoglobin.io](https://hemoglobin.io/) | Blood | Own | 2027-01-01 | 0.9.1 · 2027-01-01 |
-| Ladybird | [ladybird.org](https://ladybird.org/) | C++, Rust | LibJS | 2027-01-01 | 2026.53.1 · 2026-12-31 |
-| Links | [links.twibright.com](https://links.twibright.com/) | C | No | Not stated | 2.30 · 2024-07-28 (archive) |
-| Lynx | [lynx.invisible-island.net](https://lynx.invisible-island.net/) | C | Not stated | Not stated | 2.9.3 · 2026-05-26 |
-| MicroWeb | [github.com/jhhoward/MicroWeb](https://github.com/jhhoward/MicroWeb) | C++ | No | 2026-06-30 | 2.1 · 2026-03-12 |
-| NetSurf | [www.netsurf-browser.org](https://www.netsurf-browser.org/) | C | Duktape | 2027-01-01 | 3.13 · 2026-12-28 |
-| Nordstjernen | [nordstjernen.org](https://nordstjernen.org/) | C, Rust | QuickJS | 2027-01-01 | 1.0.62 · 2027-01-01 |
-| Ombrine | [ombrine.org](https://ombrine.org/) | Go | Own interpreter | 2027-01-01 | 1.0.0 · 2027-01-01 |
-| Sciter | [sciter.com](https://sciter.com/) | C, C++ | QuickJS | 2026-12-31 | 6.0.5.10 · 2026-12-31 |
-| Servo | [servo.org](https://servo.org/) | Rust | SpiderMonkey | 2027-01-01 | 0.9.0 · 2026-12-11 |
-| Snowlark | [snowlark.org](https://snowlark.org/) | Rust | V8 | 2026-12-13 | Preview · 2026-12-12 |
-| Soie | [soie.slitaz.org](https://soie.slitaz.org/) | C99 | QuickJS | 2026-12-24 | 0.2.2 · 2026-12-24 |
-| Starling | [starlingbrowser.com](https://starlingbrowser.com/) | C# | Own | 2026-12-31 | 0.10.0 · 2026-12-15 |
-| Tilefinch | [github.com/stjanovitz/tilefinch](https://github.com/stjanovitz/tilefinch) | C, C++ | QuickJS | 2026-12-30 | 0.1.70 · 2026-12-30 |
-| tinybrowser | [tinybrowser.ericc.ch](https://tinybrowser.ericc.ch/) | Rust | QuickJS-ng | 2026-12-31 | 0.0.31 · 2026-12-29 |
-| Toile (Soie) | [lab.slitaz.org/toile](https://lab.slitaz.org/toile/) | C99 | QuickJS | 2026-12-24 | 1.6 · 2026-12-20 |
-| Untitled Browser | [github.com/lucid-softworks/browser](https://github.com/lucid-softworks/browser) | Rust | Lumen | 2027-01-01 | 0.1.11 · 2027-01-01 |
-| Wisp | [github.com/mcirsta/wisp](https://github.com/mcirsta/wisp) | C, C++ | Stub | 2026-11-12 | 0.1 · 2026-02-05 |
-| w3m (Debian fork) | [github.com/tats/w3m](https://github.com/tats/w3m) | C | Not stated | 2023-07-18 | Not stated |
+| Project | Main languages | Page JavaScript | Last commit | Compile time (s) |
+|---|---|---|---|---|
+| [Arachne](https://www.glennmcc.org/) | C | No | 2026-12-11 | 4 |
+| [Assemblium](https://github.com/abedelez/assemblium) | Assembly | Own | 2026-12-28 | 4 |
+| [Aura](https://github.com/matjam/aura) | C | QuickJS-ng | 2026-11-23 | 108 |
+| [Blitz](https://github.com/DioxusLabs/blitz) | Rust | Not stated | 2027-01-01 | 348 |
+| [Chawan](https://chawan.net/) | Nim | QuickJS | 2026-12-30 | 76 |
+| [Dillo](https://dillo-browser.org/) | C, C++ | No | 2026-12-21 | 10 |
+| [eBrowser](https://github.com/embeddedos-org/eBrowser) | C11 | Stub | 2027-01-01 | 15 |
+| [ELinks](https://github.com/rkd77/elinks) | C, C++ | Optional | 2026-12-23 | 13 |
+| [Freedom](https://github.com/grisuno/FreeDom) | C11 | QuickJS-ng | 2026-12-27 | 62 |
+| [Gosub](https://github.com/gosub-io/gosub-engine) | Rust | No | 2027-01-01 | 703 |
+| [Hemoglobin](https://hemoglobin.io/) | Blood | Own | 2027-01-01 | 215 |
+| [Ladybird](https://ladybird.org/) | C++, Rust | LibJS | 2027-01-01 | 1264 |
+| [Links](https://links.twibright.com/) | C | No | Not stated | 8 |
+| [Lynx](https://lynx.invisible-island.net/) | C | Not stated | Not stated | 7 |
+| [MicroWeb](https://github.com/jhhoward/MicroWeb) | C++ | No | 2026-06-30 | 2 |
+| [NetSurf](https://www.netsurf-browser.org/) | C | Duktape | 2027-01-01 | 31 |
+| [Nordstjernen](https://nordstjernen.org/) | C, Rust | QuickJS | 2027-01-01 | 133 |
+| [Ombrine](https://ombrine.org/) | Go | Own interpreter | 2027-01-01 | 80 |
+| [Sciter](https://sciter.com/) | C, C++ | QuickJS | 2026-12-31 | 35 |
+| [Servo](https://servo.org/) | Rust | SpiderMonkey | 2027-01-01 | 462 |
+| [Snowlark](https://snowlark.org/) | Rust | V8 | 2026-12-13 | 469 (+ 1933 for V8) |
+| [Soie](https://soie.slitaz.org/) | C99 | QuickJS | 2026-12-24 | 51 |
+| [Starling](https://starlingbrowser.com/) | C# | Own | 2026-12-31 | 95 |
+| [Tilefinch](https://github.com/stjanovitz/tilefinch) | C, C++ | QuickJS | 2026-12-30 | 71 |
+| [tinybrowser](https://tinybrowser.ericc.ch/) | Rust | QuickJS-ng | 2026-12-31 | 436 |
+| [Toile (Soie)](https://lab.slitaz.org/toile/) | C99 | QuickJS | 2026-12-24 | 2 |
+| [Untitled Browser](https://github.com/lucid-softworks/browser) | Rust | Lumen | 2027-01-01 | 362 |
+| [Wisp](https://github.com/mcirsta/wisp) | C, C++ | Stub | 2026-11-12 | 42 |
+| [w3m (Debian fork)](https://github.com/tats/w3m) | C | Not stated | 2023-07-18 | 5 |
+
+Compile times are rough clean-build wall-clock times in seconds on a quiet
+12-core x86-64 Debian 13 system with compiler caches disabled. They cover
+compiling the browser and any bundled libraries built by its documented
+build step, but not installing toolchains or system packages. Aura includes
+its host tool and GTK frontend; Sciter covers its SDK frontend (the engine
+itself is prebuilt); Snowlark's 469 s excludes the 1933 s build of its V8
+library.
+
 
 Web Platform Tests (WPT) numbers below come from the projects.
 One file can contain many subtests. A reference test compares rendered
