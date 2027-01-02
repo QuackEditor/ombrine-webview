@@ -56,8 +56,10 @@ Ctrl+wheel zooms the terminal font.
 ## Limits of the experiment
 
 This feature deliberately relaxes Ombrine's usual no-subprocess rule for
-this experiment: `terminal/` starts one shell per terminal tab (on Linux;
-other systems report an error in the tab for now). It is only reachable
+this experiment: `terminal/` starts one shell per terminal tab (on Linux
+and macOS over a pseudo-terminal, on Windows over the console
+infrastructure, ConPTY, which Windows 10 version 1809 and later provide;
+other systems report an error in the tab). It is only reachable
 from browser UI (`about:terminal`, the menus), never from web content.
 Terminal input and output are still bounded; escape-sequence parsing,
 scrollback rows/cells and string lengths are capped, and OSC 52 clipboard

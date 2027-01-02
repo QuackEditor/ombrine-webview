@@ -29,6 +29,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - With tab processes on, a new-password field can offer a generated
   password, and address fields can fill a saved address. The vault
   stays in the browser; the tab receives only the choice the user made.
+- Terminal tabs (`about:terminal`) work on macOS and Windows too, not
+  only on Linux: macOS over a pseudo-terminal, Windows over the console
+  infrastructure (ConPTY), which Windows 10 version 1809 and later
+  provide. On other systems a terminal tab still reports an error.
 
 ### Developer
 

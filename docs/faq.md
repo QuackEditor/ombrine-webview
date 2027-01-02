@@ -224,7 +224,8 @@ Two ways. Both run the real Ombrine engine, not a picture of a page.
    Text mode lays pages out with the full engine, forms and JavaScript
    included, but shows them as text. Because the graphical browser has
    your profile open, this copy uses a temporary profile and saves
-   nothing. Terminal tabs work on Linux only. See
+   nothing. Terminal tabs work on Linux, macOS and Windows; on Windows
+   they need Windows 10 version 1809 or later. See
    [Terminal in the browser](terminal.md) and [Text mode](text-mode.md).
 
 2. **The Ombrine extension for Chrome and Chromium.** This is the other
