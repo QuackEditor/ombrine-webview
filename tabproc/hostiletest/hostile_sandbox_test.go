@@ -656,7 +656,11 @@ func (h *hostile) loop() {
 func server(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/cspsandbox") {
-			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox")
+			// No allow-popups-to-escape-sandbox: with the token the
+			// escape is what the page asked for and what one process
+			// grants (TestPopupSandboxEscape); without it the tab's
+			// claim of an unsandboxed popup must be refused.
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-popups")
 		}
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte("<title>x</title>"))
