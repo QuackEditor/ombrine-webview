@@ -1709,9 +1709,12 @@ func (cp *compositor) run() {
 		case <-cp.wake:
 		case <-timer.C:
 		}
+		// Pace scroll frames from their start, including composition and
+		// presentation in the interval rather than adding them to it.
+		started := time.Now()
 		cp.mu.Lock()
 		cp.compAnimArmed = false
-		next := cp.stepAnimLocked(time.Now())
+		next := cp.stepAnimLocked(started)
 		cp.mu.Unlock()
 		cp.frame()
 		now := time.Now()
@@ -1724,13 +1727,20 @@ func (cp *compositor) run() {
 			}
 			cp.mu.Lock()
 		}
-		wait := next
-		if animWait > 0 && (wait <= 0 || animWait < wait) {
-			wait = animWait
+		var deadline time.Time
+		if next > 0 {
+			deadline = started.Add(next)
 		}
-		if wait > 0 {
+		if animWait > 0 {
+			if at := now.Add(animWait); deadline.IsZero() || at.Before(deadline) {
+				deadline = at
+			}
+		}
+		if !deadline.IsZero() {
 			cp.compAnimArmed = animWait > 0
-			timer.Reset(wait)
+			// An overdue frame runs immediately, without another interval
+			// of waiting. Compute the delay after presentation too.
+			timer.Reset(time.Until(deadline))
 		} else {
 			cp.compAnimArmed = false
 			timer.Stop()
