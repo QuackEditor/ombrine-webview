@@ -22,9 +22,9 @@ func TestFaviconIsBoundToTheCommittedDocument(t *testing.T) {
 		w.Write([]byte("page"))
 	}))
 	defer srv.Close()
-	u, _ := url.Parse(srv.URL)
+	u, _ := url.Parse(srv.URL + "/first")
 	n := broker.NewNet(broker.NewDocs(), netload.NewLoader())
-	res, b, err := n.Do(context.Background(), broker.NetRequest{URL: srv.URL + "/first", Dest: netload.DestDocument, Mode: "navigate", NavToken: n.IssueNavToken(u)})
+	res, b, err := n.Do(context.Background(), broker.NetRequest{URL: srv.URL + "/first", Dest: netload.DestDocument, Mode: "navigate", Credentials: "include", NavToken: n.IssueNavToken(u)})
 	if b != nil {
 		b.Close()
 	}
