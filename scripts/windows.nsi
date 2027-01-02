@@ -25,11 +25,14 @@ AllowSkipFiles off
 
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\Ombrine"
 !define CAPS "Software\Ombrine\Capabilities"
+!define APPPROG "Software\Classes\Ombrine.AppPackage"
+!define APPEXT "Software\Classes\.ombrine"
 !define PROG "Software\Classes\OmbrineURL"
 !define EXE "$INSTDIR\ombrine.exe"
 
 Section "Ombrine" Core
   SectionIn RO
+  ReadRegStr $4 HKCR ".ombrine" ""
   ClearErrors
   SetOutPath "$INSTDIR"
   File "${STAGE}/ombrine.exe"
@@ -51,7 +54,15 @@ Section "Ombrine" Core
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1
   WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
 
-  ; Advertise HTTP(S) in Default apps. Windows owns the user's choice.
+  ; Advertise app packages and HTTP(S) in Default apps. Windows owns the user's choice.
+  WriteRegStr HKCU "${APPPROG}" "" "Ombrine app package"
+  WriteRegStr HKCU "${APPPROG}\DefaultIcon" "" '"${EXE}",0'
+  WriteRegStr HKCU "${APPPROG}\shell\open\command" "" '"${EXE}" -- "%1"'
+  WriteRegStr HKCU "${CAPS}\FileAssociations" ".ombrine" "Ombrine.AppPackage"
+  WriteRegStr HKCU "${APPEXT}\OpenWithProgids" "Ombrine.AppPackage" ""
+  ${If} $4 == ""
+    WriteRegStr HKCU "${APPEXT}" "" "Ombrine.AppPackage"
+  ${EndIf}
   WriteRegStr HKCU "${PROG}" "" "Ombrine URL"
   WriteRegStr HKCU "${PROG}" "URL Protocol" ""
   WriteRegStr HKCU "${PROG}\DefaultIcon" "" '"${EXE}",0'
@@ -153,6 +164,14 @@ Section "Uninstall"
   DeleteRegValue HKCU "Software\RegisteredApplications" "Ombrine"
   DeleteRegKey HKCU "${CAPS}"
   DeleteRegKey /ifempty HKCU "Software\Ombrine"
+  DeleteRegKey HKCU "${APPPROG}"
+  DeleteRegValue HKCU "${APPEXT}\OpenWithProgids" "Ombrine.AppPackage"
+  DeleteRegKey /ifempty HKCU "${APPEXT}\OpenWithProgids"
+  ReadRegStr $0 HKCU "${APPEXT}" ""
+  ${If} $0 == "Ombrine.AppPackage"
+    DeleteRegValue HKCU "${APPEXT}" ""
+  ${EndIf}
+  DeleteRegKey /ifempty HKCU "${APPEXT}"
   DeleteRegKey HKCU "${PROG}"
   DeleteRegKey HKCU "${ARP}"
   Delete "$INSTDIR\LICENSE"

@@ -25,6 +25,7 @@ type Config struct {
 	Scenarios  []string // named scenarios to include (also matched by Filter)
 	Runs       int      // runs per browser (the first is instrumented)
 	Browsers   []string // "ours", "chromium"
+	Tab        bool     // run ours in a sandboxed tab process (ours_tab.go)
 	Chrome     string   // Chromium executable
 	Exe        string   // this binary, for the child
 	Cap        time.Duration
@@ -196,7 +197,7 @@ func Run(ctx context.Context, c *Config) (*Results, error) {
 				inst := run == 0
 				switch b {
 				case "ours":
-					rr = runOurs(ctx, oursRunConfig{Exe: c.Exe, Server: srv, CA: ca, Instrumented: inst, OutDir: outDir, Opts: o}, sc, run)
+					rr = runOurs(ctx, oursRunConfig{Exe: c.Exe, Server: srv, CA: ca, Instrumented: inst, OutDir: outDir, Opts: o, Tab: c.Tab}, sc, run)
 				case "chromium":
 					rr = runChrome(ctx, chromeRunConfig{Exe: c.Chrome, TmpRoot: tmpRoot, Server: srv, Instrumented: inst, OutDir: outDir, Opts: o}, sc, run)
 				}

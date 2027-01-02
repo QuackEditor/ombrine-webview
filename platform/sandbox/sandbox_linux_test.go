@@ -38,6 +38,9 @@ func TestFontsOnly(t *testing.T) {
 }
 
 func TestGPUCap(t *testing.T) {
+	if AvailableHardwareCaps(GPU) == 0 {
+		t.Skip("no tab GPU backend")
+	}
 	d, err := gpusandbox.Detect("")
 	if err != nil || d.RenderNode == "" {
 		t.Skip("no GPU render node")

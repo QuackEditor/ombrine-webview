@@ -1,6 +1,7 @@
 package idb
 
 import (
+	"browser/internal/storageipc"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -53,7 +54,11 @@ type Options struct {
 // bucket and is goroutine-safe. Agents talk to it through callbacks that
 // post tasks to their event loops.
 type Factory struct {
-	opts Options
+	remote       *remoteHandle
+	remoteClient *RemoteClient
+	generation   uint64
+	mirror       func(string, []byte) bool
+	opts         Options
 
 	mu  sync.Mutex
 	dbs map[string]*database
@@ -93,6 +98,7 @@ func (f *Factory) unlock() {
 func (f *Factory) later(fn func()) { f.effects = append(f.effects, fn) }
 
 func (f *Factory) changed() {
+	f.generation++
 	if f.opts.OnChange != nil {
 		f.later(f.opts.OnChange)
 	}
@@ -191,6 +197,12 @@ type DBInfo struct {
 
 // Databases lists the existing databases (sorted by name).
 func (f *Factory) Databases() []DBInfo {
+	if f.remote != nil {
+		v, err := f.remote.call("Databases")
+		_ = err
+		return storageipc.Value[[]DBInfo](v, 0)
+	}
+
 	return f.databases(true)
 }
 
@@ -225,6 +237,12 @@ func (f *Factory) databases(access bool) []DBInfo {
 
 // Usage returns the live bytes stored by the bucket's databases.
 func (f *Factory) Usage() int64 {
+	if f.remote != nil {
+		v, err := f.remote.call("Usage")
+		_ = err
+		return storageipc.Value[int64](v, 0)
+	}
+
 	f.lock()
 	defer f.unlock()
 	f.scan()
@@ -464,28 +482,36 @@ const (
 
 // Request is an open or delete request in a database's connection queue.
 type Request struct {
-	f        *Factory
-	d        *database
-	name     string
-	deleting bool
-	version  uint64 // requested version (0: none given)
-	cb       RequestCallbacks
-	conncb   ConnCallbacks
-	codec    Codec
-	state    reqState
-	acks     map[*Conn]bool // connections whose versionchange is pending
-	blocked  bool
-	conn     *Conn
+	remoteOwner *RemoteClient
+	remote      *remoteHandle
+	f           *Factory
+	d           *database
+	name        string
+	deleting    bool
+	version     uint64 // requested version (0: none given)
+	cb          RequestCallbacks
+	conncb      ConnCallbacks
+	codec       Codec
+	state       reqState
+	acks        map[*Conn]bool // connections whose versionchange is pending
+	blocked     bool
+	conn        *Conn
 }
 
 // Open queues an open request (version 0: open the current version, or
 // create version 1).
 func (f *Factory) Open(name string, version uint64, codec Codec, cb RequestCallbacks, conncb ConnCallbacks) *Request {
+	if f.remote != nil {
+		return f.remoteClient.open(name, version, cb, conncb, false)
+	}
 	return f.enqueue(&Request{f: f, name: name, version: version, codec: codec, cb: cb, conncb: conncb})
 }
 
 // DeleteDatabase queues a delete request.
 func (f *Factory) DeleteDatabase(name string, cb RequestCallbacks) *Request {
+	if f.remote != nil {
+		return f.remoteClient.open(name, 0, cb, ConnCallbacks{}, true)
+	}
 	return f.enqueue(&Request{f: f, name: name, deleting: true, cb: cb})
 }
 
@@ -521,6 +547,18 @@ func (f *Factory) post(r *Request, fn func()) { f.later(fn) }
 // open request that ran an upgrade (success or error); the next request
 // in the connection queue may start. Calling it again is harmless.
 func (r *Request) Done() {
+	if r.remote != nil {
+		if r.remoteOwner != nil {
+			r.remoteOwner.mu.Lock()
+			delete(r.remoteOwner.requests, r.remote.id)
+			r.remoteOwner.mu.Unlock()
+		}
+		v, err := r.remote.call("Done")
+		_ = v
+		_ = err
+		return
+	}
+
 	f := r.f
 	f.lock()
 	defer f.unlock()
@@ -623,6 +661,11 @@ func (d *database) process() {
 		}
 		old := d.version()
 		if r.deleting {
+			if f.mirror != nil && !f.mirror(d.name, nil) {
+				f.post(r, func() { r.cb.Error(errorf("UnknownError", "Could not delete the database.")) })
+				d.finishRequest(r)
+				return
+			}
 			d.destroy()
 			f.changed()
 			f.post(r, func() { r.cb.Success(nil, old) })
@@ -682,6 +725,8 @@ func (d *database) newConn(r *Request) *Conn {
 
 // Conn is an open database connection.
 type Conn struct {
+	remoteOwner  *RemoteClient
+	remote       *remoteHandle
 	f            *Factory
 	d            *database
 	cb           ConnCallbacks
@@ -694,10 +739,23 @@ type Conn struct {
 }
 
 // Name returns the database name.
-func (c *Conn) Name() string { return c.d.name }
+func (c *Conn) Name() string {
+	if c.remote != nil {
+		v, err := c.remote.call("Name")
+		_ = err
+		return storageipc.Value[string](v, 0)
+	}
+	return c.d.name
+}
 
 // Version returns the connection's version.
 func (c *Conn) Version() uint64 {
+	if c.remote != nil {
+		v, err := c.remote.call("Version")
+		_ = err
+		return storageipc.Value[uint64](v, 0)
+	}
+
 	c.f.lock()
 	defer c.f.unlock()
 	return c.version
@@ -705,6 +763,12 @@ func (c *Conn) Version() uint64 {
 
 // Schema returns a copy of the database's current metadata.
 func (c *Conn) Schema() *Schema {
+	if c.remote != nil {
+		v, err := c.remote.call("Schema")
+		_ = err
+		return storageipc.Value[*Schema](v, 0)
+	}
+
 	c.f.lock()
 	defer c.f.unlock()
 	if c.d.schema == nil {
@@ -717,6 +781,18 @@ func (c *Conn) Schema() *Schema {
 // once its transactions have finished. Further transactions cannot be
 // created (the agent checks its close pending flag).
 func (c *Conn) Close() {
+	if c.remote != nil {
+		if c.remoteOwner != nil {
+			c.remoteOwner.mu.Lock()
+			delete(c.remoteOwner.conns, c.remote.id)
+			c.remoteOwner.mu.Unlock()
+		}
+		v, err := c.remote.call("Close")
+		_ = v
+		_ = err
+		return
+	}
+
 	c.f.lock()
 	defer c.f.unlock()
 	c.closeLocked()
@@ -746,6 +822,12 @@ func (c *Conn) closeLocked() {
 
 // Closed reports whether the connection is fully closed.
 func (c *Conn) Closed() bool {
+	if c.remote != nil {
+		v, err := c.remote.call("Closed")
+		_ = err
+		return storageipc.Value[bool](v, 0)
+	}
+
 	c.f.lock()
 	defer c.f.unlock()
 	return c.closed

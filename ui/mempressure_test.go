@@ -31,6 +31,9 @@ func TestPressureDue(t *testing.T) {
 // A critical memory report discards the background tabs (not the active
 // one) and drops their frames.
 func TestMemoryPressureDiscards(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: memory-pressure frame trim of a background tab process differs (frames live in shared slots)")
+	}
 	t.Cleanup(func() {
 		lastPressure.mu.Lock()
 		lastPressure.at, lastPressure.level = time.Time{}, 0

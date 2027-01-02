@@ -181,6 +181,8 @@ const (
 	// be, as a search unless it is an http or https URL. Never treat it
 	// as a javascript:, data: or file: URL.
 	OpenSearch
+	// OpenPackage carries an absolute local path from a desktop file association.
+	OpenPackage
 )
 
 // OpenURLEvent asks the browser to open a link or text that another

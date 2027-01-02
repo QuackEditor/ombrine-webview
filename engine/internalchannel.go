@@ -104,6 +104,7 @@ func browserChannels() map[string]func(*Page, url.Values, *ipCtx) string {
 
 // viewKeys are the URL query parameters of each page's view.
 var viewKeys = map[string]map[string]bool{
+	"apps":      {"q": true, "view": true, "category": true},
 	"history":   {"q": true, "host": true, "before": true},
 	"bookmarks": {"q": true, "folder": true, "start": true},
 	"settings":  {"site": true, "search": true},
@@ -112,6 +113,7 @@ var viewKeys = map[string]map[string]bool{
 
 // internalDoc is the channel state of an internal page document.
 type internalDoc struct {
+	catalog  *catalogRequest
 	name     string
 	guardAt  time.Time // last in-place update that inserted a data-guard control
 	shiftAt  time.Time // last live refresh that inserted, moved or removed elements

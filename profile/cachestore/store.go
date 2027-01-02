@@ -1,6 +1,7 @@
 package cachestore
 
 import (
+	"browser/internal/storageipc"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -105,7 +106,8 @@ type entry struct {
 // Storage is the Cache API backend of one bucket. See the package
 // documentation.
 type Storage struct {
-	opts Options
+	remote storageipc.Call
+	opts   Options
 
 	qmu     sync.Mutex
 	queue   []func()
@@ -604,6 +606,11 @@ func (s *Storage) query(c *cache, req *Request, opts QueryOptions, limit int, bo
 
 // Open returns the cache named name, creating it if needed.
 func (s *Storage) Open(name string) (CacheID, error) {
+	if s.remote != nil {
+		v, e := s.remote("Open", 0, name)
+		return storageipc.Value[CacheID](v, 0), e
+	}
+
 	if len(name) > MaxNameLen {
 		return CacheID{}, quotaErr("The cache name is too long.")
 	}
@@ -662,6 +669,11 @@ func (s *Storage) unlockNotify() {
 
 // Has reports whether a cache named name exists.
 func (s *Storage) Has(name string) (bool, error) {
+	if s.remote != nil {
+		v, e := s.remote("Has", 0, name)
+		return storageipc.Value[bool](v, 0), e
+	}
+
 	s.access()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -673,6 +685,11 @@ func (s *Storage) Has(name string) (bool, error) {
 
 // Names returns the cache names in creation order.
 func (s *Storage) Names() ([]string, error) {
+	if s.remote != nil {
+		v, e := s.remote("Names", 0)
+		return storageipc.Value[[]string](v, 0), e
+	}
+
 	s.access()
 	return s.InspectNames()
 }
@@ -698,6 +715,11 @@ func (s *Storage) InspectNames() ([]string, error) {
 // listed, and its entries are dropped at the next load if the process
 // ends first.
 func (s *Storage) Delete(name string) (bool, error) {
+	if s.remote != nil {
+		v, e := s.remote("Delete", 0, name)
+		return storageipc.Value[bool](v, 0), e
+	}
+
 	s.access()
 	s.mu.Lock()
 	defer s.unlockNotify()
@@ -751,6 +773,13 @@ func (s *Storage) dropCache(c *cache) {
 
 // Retain records that script holds the cache (a Cache object).
 func (s *Storage) Retain(id CacheID) {
+	if s.remote != nil {
+		v, e := s.remote("Retain", 0, id)
+		_ = e
+		_ = v
+		return
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.cacheOf(id); c != nil {
@@ -761,6 +790,13 @@ func (s *Storage) Retain(id CacheID) {
 // ReleaseCache undoes Retain; the last release of a deleted cache
 // deletes its entries.
 func (s *Storage) ReleaseCache(id CacheID) {
+	if s.remote != nil {
+		v, e := s.remote("ReleaseCache", 0, id)
+		_ = e
+		_ = v
+		return
+	}
+
 	s.mu.Lock()
 	defer s.unlockNotify()
 	c := s.cacheOf(id)
@@ -786,6 +822,11 @@ func (s *Storage) ReleaseCache(id CacheID) {
 // cacheName (if hasName) or in every cache in creation order; nil if
 // none.
 func (s *Storage) MatchAny(cacheName string, hasName bool, req *Request, opts QueryOptions) (*Entry, error) {
+	if s.remote != nil {
+		v, e := s.remote("MatchAny", 0, cacheName, hasName, req, opts)
+		return storageipc.Value[*Entry](v, 0), e
+	}
+
 	s.access()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -826,6 +867,11 @@ func (s *Storage) cacheOf(id CacheID) *cache {
 // Match returns the entries of cache id matching req (nil: all) in
 // insertion order, at most limit (0: all), with bodies if asked.
 func (s *Storage) Match(id CacheID, req *Request, opts QueryOptions, limit int, bodies bool) ([]Entry, error) {
+	if s.remote != nil {
+		v, e := s.remote("Match", 0, id, req, opts, limit, bodies)
+		return storageipc.Value[[]Entry](v, 0), e
+	}
+
 	s.access()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -852,6 +898,11 @@ func (s *Storage) Match(id CacheID, req *Request, opts QueryOptions, limit int, 
 // whether there were any. Streams candidate metadata one entry at a time so
 // deletions never fail on MaxResultBytes or retain all metadata in memory.
 func (s *Storage) DeleteEntries(id CacheID, req *Request, opts QueryOptions) (bool, error) {
+	if s.remote != nil {
+		v, e := s.remote("DeleteEntries", 0, id, req, opts)
+		return storageipc.Value[bool](v, 0), e
+	}
+
 	s.access()
 	s.mu.Lock()
 	defer s.unlockNotify()
@@ -953,6 +1004,12 @@ func (s *Storage) removeEntries(c *cache, gone map[*entry]bool) {
 // entries of one URL in the batch are an InvalidStateError (addAll),
 // otherwise the last wins. Bodies are taken from Response.Body.
 func (s *Storage) Put(id CacheID, entries []Entry, rejectDuplicates bool) error {
+	if s.remote != nil {
+		v, e := s.remote("Put", 0, id, entries, rejectDuplicates)
+		_ = v
+		return e
+	}
+
 	if len(entries) == 0 {
 		return nil
 	}
@@ -1199,6 +1256,12 @@ func (s *Storage) paddingFor(url string, p *Response, bodyLen int64) int64 {
 // padding and a fixed overhead per entry and cache). It opens the store
 // if needed.
 func (s *Storage) Usage() int64 {
+	if s.remote != nil {
+		v, e := s.remote("Usage", 0)
+		_ = e
+		return storageipc.Value[int64](v, 0)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ensure() != nil {

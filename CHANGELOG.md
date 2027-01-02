@@ -5,10 +5,196 @@ All notable changes to Ombrine are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [Unreleased]
+
+### Changed
+
+- **Tab processes** (experimental) now start on Ubuntu 23.10 and later:
+  the `.deb` installs an AppArmor profile, like the ones Ubuntu ships
+  for Firefox and Chrome, that lets Ombrine's sandbox use user
+  namespaces. Where the system refuses them, tabs use a reduced sandbox
+  (Landlock and the system call filter, without the GPU or hardware
+  video) instead of failing to start. Where there is no sandbox at all,
+  such as a kernel without Landlock, tabs run in the browser process
+  and a bar says so. Settings shows which sandbox tabs get and why.
+- With tab processes on, a new tab starts at once: the browser keeps one
+  spare tab process ready (not on machines under 4 GB).
+- With tab processes on, private tabs in regular windows and sandboxed
+  popups run in tab processes too, and tabs in processes record
+  browsing history.
+- When tab processes together use more than half of the memory (a
+  quarter on Android), the least recently used background tab is put
+  to sleep as Memory Saver does. The browser measures each tab process
+  from the OS on Linux, Android, Windows and macOS.
+- With tab processes on, a new-password field can offer a generated
+  password, and address fields can fill a saved address. The vault
+  stays in the browser; the tab receives only the choice the user made.
+- Terminal tabs (`about:terminal`) work on macOS and Windows too, not
+  only on Linux: macOS over a pseudo-terminal, Windows over the console
+  infrastructure (ConPTY), which Windows 10 version 1809 and later
+  provide. On other systems a terminal tab still reports an error.
+
+### Developer
+
+- `perfbench -tab` runs Ombrine's side of a benchmark in a sandboxed
+  tab process, to compare it with the in-process engine.
+- perfbench no longer hovers or clicks targets that another element
+  covers (amazon.fr's cookie banner took the "hover results" step).
+
+## [1.0.0] - 2027-01-01
 
 ### Added
 
+- **Apps and games**: small HTML and JavaScript apps kept in the
+  browser, each its own sandboxed origin at `app://<id>/` with its own
+  storage ([apps and games](docs/widgets.md)). Open them from the
+  toolbar, the menu, the address bar or live tiles on the new-tab page.
+  An offline app never uses the network; an online app reaches only
+  the servers you approved, and only for data, images, fonts, media and
+  WebSockets. Web pages can't load or detect apps, and apps never get
+  the camera, microphone, location, notifications, passkeys or WebRTC.
+  App data is never evicted or cleared with site data. Apps can be
+  searched, kept as favorites, given an icon, exported and imported as
+  packages you review before installing, copied for editing, and
+  updated from signed releases you review first and can roll back.
+  **Discover** browses the official signed catalogue at apps.ombrine.org
+  (19 apps and games), checked with the release key built into the
+  browser; `-app-catalog` picks another catalogue, or `off` for none.
+- **AI chat tabs** can build an offline app: the chat writes it file by
+  file, tests it and repairs what fails, then opens it as a preview
+  without permissions, clipboard or downloads. Chats can be resumed and
+  earlier app versions restored without losing the app's data. An
+  experimental ChatGPT sign-in ([ChatGPT sign-in](docs/chatgpt-signin.md))
+  works next to API keys; on Android it can use a FIDO2 security key
+  over NFC or USB.
+- Tab processes (still an experiment, off by default) now do nearly
+  everything a tab does in one process
+  ([tab isolation](docs/tab-isolation.md)):
+  - accessibility (screen readers), text selection, caret browsing,
+    input methods and soft keyboards, file inputs, touch form sheets
+    and the page's own `<select>` popups;
+  - desktop site, reader view, the PDF viewer (save included),
+    spellcheck, drag and drop, find, translation and the developer
+    tools' DOM view;
+  - WebSockets, WebRTC calls (the browser holds the network connections
+    and relays them for the tab), `blob:` URLs shared between same-site
+    tabs, and uploads of any size;
+  - localStorage, sessionStorage, IndexedDB, the Cache API,
+    BroadcastChannel and Web Locks, kept by the browser so data
+    survives a tab crash and is shared between tabs;
+  - content blocking, JavaScript tiers, HTTPS-Only, error pages,
+    session restore, saved passwords, passkeys and HTTP sign-in;
+  - GPU WebGL and hardware video: only tabs of sites you allowed run
+    with the wider sandbox they need, frames of other sites are refused
+    there, and changing a permission moves the tab to a new process.
+  Still missing in tab processes: service workers, WebTransport, and
+  the agent and assistant on a tab's page.
+- Build Ombrine for Android on the phone itself, in Termux:
+  `android/build.sh` no longer needs the Android SDK when `aapt2`, `d8`
+  and `apksigner` are installed, aligns with a new `cmd/zipalign`
+  (byte-identical to the SDK's for our APKs), and fetches the pinned
+  Android platform ([building](docs/building.md#on-the-phone-itself-termux)).
+  A build names itself after `git describe`.
+- `curl -fsSL https://ombrine.org/install.sh | sh` installs the latest
+  release on Linux and macOS, checked against the release list on
+  ombrine.org, and builds Ombrine from source in Termux on Android
+  ([download](https://ombrine.org/download.html#terminal)).
+- `irm https://ombrine.org/install.ps1 | iex` does the same on Windows 10
+  and 11: the x64 setup runs silently, ARM PCs get the arm64 ZIP with a
+  Start menu entry, Default apps registration and an uninstaller.
+- Android: a downloaded app (`.apk`) can be installed from Ombrine: after
+  **Keep** and **Open anyway** it goes to Android's package installer,
+  which asks you to allow installs from Ombrine the first time
+  ([files](docs/files-and-printing.md#download-files)).
+- `text-wrap: pretty` avoids a lone short word on the last line of a
+  paragraph: as in Chromium, the last four lines are rebroken at their
+  existing break points, keeping the line count. Contributed by
+  [@stagas](https://github.com/stagas) in
+  [#38](https://github.com/ombrine/ombrine/pull/38).
+- `text-wrap: balance` evens out the lines of headings and other short
+  blocks (up to 10 lines), around floats and with `text-indent`.
+
+### Changed
+
+- Touch scrolling no longer jumps at the start of a drag: the page
+  follows the finger from where it leaves the 8 dp tap area, as in
+  Chromium, instead of catching up on the whole tap area at once.
+  Contributed by [@drewwells](https://github.com/drewwells) in
+  [#39](https://github.com/ombrine/ombrine/pull/39).
+- iOS: flings follow the screen's refresh rate (up to 120 Hz on
+  ProMotion iPhones and iPads) instead of assuming 60 Hz, and adapt
+  when the rate changes, as in Low Power Mode. Contributed by
+  [@drewwells](https://github.com/drewwells) in
+  [#40](https://github.com/ombrine/ombrine/pull/40).
+- The warning for risky downloads says they can harm your "device", not
+  your "computer".
+
+### Fixed
+
+- Reader view no longer pans sideways on phones: a long article address
+  in the footer, or a long word in the title, made the page wider than
+  the screen; long words now break in the whole reader page.
+- Scrolling a feed whose avatars are images inside inline SVG no longer
+  leaves blank stripes while the avatars load: each arriving avatar
+  repaints only its own SVG instead of the whole page.
+  Contributed by [@drewwells](https://github.com/drewwells) in
+  [#41](https://github.com/ombrine/ombrine/pull/41).
+- A focused field's outline no longer shows through a dropdown or popup
+  positioned over it: outlines are drawn after the element's own
+  content and before positioned elements on top, as in other browsers.
+  Contributed by [@stagas](https://github.com/stagas) in
+  [#37](https://github.com/ombrine/ombrine/pull/37).
+
+### Security
+
+- With a proxy set, a call's relay (TURN) server given by name was
+  looked up by the proxy, so a page could make the proxy connect to
+  this computer or the local network. Ombrine now looks the name up
+  itself, checks the address like any other call destination, and asks
+  the proxy for that address only; a name it can't look up is refused.
+  Numeric spellings of addresses (`127.1`, `0x7f000001`) are checked
+  the same way.
+- One IndexedDB write into a store with many indexes could make the
+  browser allocate tens of gigabytes before any limit applied. Index
+  keys are now counted against one budget per write, before they are
+  stored.
+
+## [0.6.0] - 2026-12-30
+
+### Added
+
+- Sandboxed tab processes, an experiment that is off by default: check
+  **Run each tab in its own sandboxed process** in Settings › Privacy
+  and security, or start with `-tab-process`. Each new tab then runs
+  its pages in a process of its own, inside the system's sandbox, with
+  no access to your files, the network or other tabs. The browser
+  loads everything for it and checks what it may read of other sites,
+  and keeps the cookies, permissions, downloads and sound. On Linux
+  (namespaces, Landlock, seccomp, and no executable memory), Windows
+  (AppContainer at low integrity, no win32k calls or dynamic code),
+  macOS (Seatbelt) and Android (seccomp); iOS stays one process.
+  Dialogs, sign-in prompts, new tabs, downloads, the clipboard,
+  notifications, location, camera, microphone and screen sharing,
+  sound, Pointer Lock, fullscreen, touch, pinch zoom, context menus,
+  `about:search` and the system media controls work in them. Each tab
+  uses more memory. On Linux, `-tab-process-names` names each process
+  after its site (off by default: every local user could see it).
+  Sound in tab processes was reported by
+  [@drewwells](https://github.com/drewwells) in
+  [#33](https://github.com/ombrine/ombrine/issues/33).
+- The phone menu has the desktop's zoom, passwords and recently closed
+  tabs, with a **More** row and a sheet that scrolls.
+- An AltStore Classic and SideStore source for the iOS app, on
+  ombrine.org.
+- A hidden easter egg.
+- A Chromium extension, `ombrine-V-chromium.zip`, for running Ombrine
+  as WebAssembly in a tab with optional per-site access and no relay.
+- System media controls: what a tab plays shows up where the system
+  shows media (Android's notification shade and lock screen, GNOME and
+  KDE through MPRIS, the Windows media overlay, macOS Now Playing), with
+  the page's title, artist and artwork, and the site's name. Play,
+  pause, seek, next and previous, media keys and headsets control it. A
+  private tab shows only "Private tab", without artwork.
 - Styled range sliders: `::-webkit-slider-runnable-track` and
   `::-webkit-slider-thumb` now paint for `appearance: none` sliders,
   and pointer input follows the styled thumb's width. Contributed by
@@ -31,6 +217,16 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Faster JavaScript and WebAssembly: the interpreter speeds up common
+  property, argument, number and string paths, Map and Set reuse and
+  weak references; WebAssembly speeds up reference calls, garbage-
+  collected objects and counted loops. Text shaping keeps half the
+  memory for its cache.
+- Site permissions sit together behind one site settings button in the
+  address bar, with JavaScript first; the separate JavaScript button
+  shows only while scripts are blocked everywhere.
+- The security model describes the update check and the revocation
+  list.
 - The AI assistant's YOLO warning now spells out what a page could make
   the assistant do while you are signed in (send messages in your name,
   buy things, delete your data, send what it read elsewhere, download
@@ -38,6 +234,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- On Android, the end of a scroll no longer reopens the on-screen
+  keyboard (as on `about:search` after a search), scrolling shows new
+  frames sooner, and a video playing in the background no longer stops
+  for good when another tab holds a paused one.
+- With assistive technology active, discarding a background tab frees
+  its page's memory again, instead of ending in "This page used too
+  much memory" ([#21](https://github.com/ombrine/ombrine/issues/21)).
+- Upright glyphs in vertical text no longer draw with another font when
+  a line uses many fonts.
 - Rounded borders with a transparent or differently colored side, such
   as the common CSS spinner, no longer break into separate arcs; joins
   between sides of different widths follow the width ratio as in
@@ -55,11 +260,6 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   buttons instead. Reduced motion turns the easing off.
   Contributed by [@stagas](https://github.com/stagas) in
   [#32](https://github.com/ombrine/ombrine/pull/32).
-- With `-tab-process` on macOS, a page that plays sound no longer ends
-  its tab process: tab processes have no sound output yet, so media in
-  them plays silently. Reported by
-  [@drewwells](https://github.com/drewwells) in
-  [#33](https://github.com/ombrine/ombrine/issues/33).
 - A CSS background image no longer stays missing, or stuck on an old
   frame of an animation, when a script took its element away, hid or
   moved it and put it back before the image arrived or the animation
@@ -151,7 +351,6 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   error stack that it shows.
 - A service worker stored in the profile runs only if its script has the
   site's own origin.
-- The security model describes the update check and the revocation list.
 
 ## [0.5.0] - 2026-12-28
 

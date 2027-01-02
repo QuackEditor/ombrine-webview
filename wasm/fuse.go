@@ -45,6 +45,10 @@ package wasm
 //   - opI32AddImmShrU, opI32AddImmShrS: r[a] = (r[b] + c) >> d, and
 //     opI32AddShrS: r[a] = (r[b] + r[c]) >> d (signed): the rounding
 //     descale of codecs (IDCT, filters).
+//   - opLoad16UMasked: r[a] = load16_u(r[b] + ((r[c] & r[d]) << 1)).
+//   - opLoad8UBrNe: branch to c if the byte at r[a] + d differs from r[b].
+//   - opCopyByteForward, opCopyByteBackward: one iteration of a byte copy
+//     loop with destination a, source b and remaining count c.
 //   - opI32Add2Imm: r[a] = r[b] + r[d] + c.
 //
 // SIMD specialised forms (classified i8x16.shuffle; a = dest, b and c the
@@ -107,6 +111,10 @@ const (
 	opI32AddImmShrS
 	opI32AddShrS
 	opI32Add2Imm
+	opCopyByteForward
+	opCopyByteBackward
+	opLoad8UBrNe
+	opLoad16UMasked
 	opFuseEnd
 )
 
@@ -140,6 +148,8 @@ var fuseOpNames = [...]string{
 	"I32AddImmShrS",
 	"I32AddShrS",
 	"I32Add2Imm",
+	"CopyByteForward", "CopyByteBackward",
+	"Load8UBrNe", "Load16UMasked",
 }
 
 var simdFuseOpNames = [...]string{"shuf32", "shuf64", "shuf_align", "shuf_splat8"}
@@ -218,6 +228,17 @@ func (t *translator) fuseLoad(lop uint16, vt ValType, a opnd, mi uint32, off uin
 		in = instr{op: opLoad32Idx + k, b: x, c: uint32(off), d: uint16(y)}
 	case opI32AddShl:
 		y := p.c & slotLow
+		// A circular table of 16-bit entries. Only absorb the mask
+		// when its slot is above the remaining operand stack.
+		i := len(t.code) - 2
+		if lop == opLoad16U && off == 0 && p.c>>24 == 1 && y >= t.home(len(t.stack)) && p.b != y && i >= t.lastBind {
+			mask := t.code[i]
+			if mask.op == opI32And && mask.a == y && mask.c < 1<<16 {
+				in = instr{op: opLoad16UMasked, b: p.b, c: mask.b, d: uint16(mask.c)}
+				t.code = t.code[:len(t.code)-1]
+				break
+			}
+		}
 		if y >= 1<<16 {
 			return false
 		}
@@ -592,21 +613,31 @@ func nanF64(a, b uint64) uint64 {
 	return 0xfff8000000000000
 }
 
-// fuseIncBranch is called with a conditional branch just emitted last:
-// a branch on a local that the instruction before it increments by a
-// small constant becomes one increment-and-branch (counted loops). It
-// returns the branch's index.
-func (t *translator) fuseIncBranch() int {
+// fuseBranch folds a byte comparison or counted loop into the branch.
+// It returns the branch index for target patching.
+func (t *translator) fuseBranch() int {
 	n := len(t.code) - 1
 	if t.m.plainIR || n-1 < t.lastBind || n < 1 {
 		return n
 	}
 	br, inc := t.code[n], &t.code[n-1]
+	// A temporary from the last load is consumed by this comparison.
+	// Keep the full i32 comparison even when the other operand exceeds 255.
+	if br.op == opBrI32Ne && inc.op == opLoad8U && inc.a >= t.home(0) && inc.c < 1<<16 && !t.afterMemSelAt(n-1) {
+		if br.b == inc.a {
+			br.a, br.b = br.b, br.a
+		}
+		if br.a == inc.a && br.b != inc.a {
+			*inc = instr{op: opLoad8UBrNe, a: inc.b, b: br.b, d: uint16(inc.c)}
+			t.code = t.code[:n]
+			return n - 1
+		}
+	}
 	var op uint16
 	switch br.op {
 	case opBrI32Ne:
 		op = opI32IncBrNe
-	case opBrI32NeImm:
+	case opBrnz, opBrI32NeImm: // brnz compares against immediate zero
 		op = opI32IncBrNeImm
 	case opBrI32LtS:
 		op = opI32IncBrLtS
@@ -614,7 +645,12 @@ func (t *translator) fuseIncBranch() int {
 		return n
 	}
 	k := int32(inc.c)
-	if inc.op != opI32AddImm || inc.a != inc.b || inc.a != br.a || k != int32(int16(k)) || t.afterMemSelAt(n-1) {
+	if inc.op == opI32SubImm {
+		k = -k
+	} else if inc.op != opI32AddImm {
+		return n
+	}
+	if inc.a != inc.b || inc.a != br.a || k != int32(int16(k)) || t.afterMemSelAt(n-1) {
 		return n
 	}
 	if op != opI32IncBrNeImm && br.b == br.a {
@@ -628,4 +664,40 @@ func (t *translator) fuseIncBranch() int {
 // afterMemSelAt reports whether instruction i follows an opMemSel.
 func (t *translator) afterMemSelAt(i int) bool {
 	return i >= 1 && t.code[i-1].op == opMemSel
+}
+
+// fuseByteLoop recognizes a counted byte copy in either direction. Only
+// absorb an entire loop body with no interior labels. The load result
+// must be a temporary consumed by the store, and all three locals distinct.
+func (t *translator) fuseByteLoop(start int) {
+	if start < t.lastBind || len(t.code)-start != 5 || t.afterMemSelAt(start) {
+		return
+	}
+	body := t.code[start:]
+	br := body[4]
+	if br.op != opI32IncBrNeImm || br.b != 0 || int16(br.d) != -1 || br.a >= t.numLocals {
+		return
+	}
+	load, store, step1, step2 := body[0], body[1], body[2], body[3]
+	op, step := uint16(opCopyByteForward), uint16(opI32AddImm)
+	if load.op == opI32SubImm {
+		step1, step2, load, store = load, store, step1, step2
+		op, step = opCopyByteBackward, opI32SubImm
+	}
+	if load.op != opLoad8U || store.op != opStore8 || load.c != 0 || store.c != 0 || load.a != store.a || load.a < t.home(0) {
+		return
+	}
+	src, dst := load.b, store.b
+	if src >= t.numLocals || dst >= t.numLocals || src == dst || src == br.a || dst == br.a {
+		return
+	}
+	if step1.op != step || step2.op != step || step1.c != 1 || step2.c != 1 || step1.a != step1.b || step2.a != step2.b {
+		return
+	}
+	if !(step1.a == src && step2.a == dst || step1.a == dst && step2.a == src) {
+		return
+	}
+	body[0] = instr{op: op, a: dst, b: src, c: br.a}
+	t.code = t.code[:start+1]
+	t.movAt = -1
 }

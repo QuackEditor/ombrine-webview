@@ -108,3 +108,23 @@ func TestWeakRefKeptDuringJob(t *testing.T) {
 		t.Fatal("target collected within its job")
 	}
 }
+
+func TestFinalizationRegistryTokenIdentity(t *testing.T) {
+	rt := New()
+	v, err := rt.RunScript("tokens.js", `
+    const registry = new FinalizationRegistry(() => {});
+    const targets = [{}, {}, {}, {}];
+    const obj = {}, sym = Symbol("token"), other = Symbol("token");
+    registry.register(targets[0], 0, obj);
+    registry.register(targets[1], 1, sym);
+    registry.register(targets[2], 2, obj);
+    registry.register(targets[3], 3, other);
+    !registry.unregister({}) && !registry.unregister(Symbol("token")) &&
+      registry.unregister(obj) && !registry.unregister(obj) &&
+      registry.unregister(sym) && !registry.unregister(sym) &&
+      registry.unregister(other);
+ `)
+	if err != nil || !v.BoolValue() {
+		t.Fatalf("unregister returned %v, %v", v, err)
+	}
+}

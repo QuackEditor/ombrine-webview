@@ -25,19 +25,17 @@ var repoBranch = "main"
 func blobURL() string { return repoURL + "/blob/" + repoBranch + "/" }
 func treeURL() string { return repoURL + "/tree/" + repoBranch + "/" }
 
-// allowedExternal lists the URL prefixes the site may link to. Links in
-// the rendered documents to other sites are written as their text
-// followed by the address, without a link.
-var allowedExternal = []string{"https://github.com/ombrine/"}
-
+// externalAllowed reports whether a link (an <a href>, never something
+// the page loads) may go to u on another site: an https URL with a
+// host. Other links in the rendered documents are written as their text
+// followed by the address. Pages send no referrer (base.html).
 func externalAllowed(u string) bool {
-	for _, p := range allowedExternal {
-		if strings.HasPrefix(u, p) {
-			return true
-		}
-	}
-	return false
+	p, err := url.Parse(u)
+	return err == nil && p.Scheme == "https" && p.Host != "" && p.User == nil
 }
+
+// noTOC lists the manual's pages shown without "On this page".
+var noTOC = map[string]bool{"docs/other-browsers.md": true}
 
 // docGroup is a section of the manual's navigation, in the order of
 // docs/README.md.
@@ -174,9 +172,6 @@ func (s *site) linker(src, out string) func(string, bool) (string, string) {
 			if strings.HasPrefix(strings.ToLower(dest), "mailto:") {
 				return "", dest[len("mailto:"):]
 			}
-			if !img && externalAllowed(dest) {
-				return dest, ""
-			}
 			if u, err := url.Parse(dest); err == nil && (u.Host == "ombrine.org" || u.Host == "www.ombrine.org") {
 				p := strings.TrimPrefix(u.Path, "/")
 				if p == "" || strings.HasSuffix(p, "/") {
@@ -191,6 +186,9 @@ func (s *site) linker(src, out string) func(string, bool) (string, string) {
 			if img {
 				s.warn("%s: external image left out: %s", src, dest)
 				return "", ""
+			}
+			if externalAllowed(dest) {
+				return dest, ""
 			}
 			return "", dest
 		}
@@ -476,7 +474,7 @@ func build(root, out string) (*site, error) {
 		sec := "docs"
 		title := r.Title + " · Ombrine user manual"
 		toc := h2s(r.Headings)
-		if len(toc) < 3 {
+		if len(toc) < 3 || noTOC[src] {
 			toc = nil
 		}
 		if src == "docs/README.md" {

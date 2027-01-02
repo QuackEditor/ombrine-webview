@@ -36,7 +36,8 @@ type pageCB struct {
 	blockDoc   *docState
 	blockToken string
 	blockURL   *url.URL
-	blockHost  string // the host the blocking rule matched (a redirect hop's)
+	blockHost  string   // the host the blocking rule matched (a redirect hop's)
+	blockHop   *url.URL // the URL the rule matched (Config.Proceed)
 	blockInit  *url.URL
 	// blockThreat: the block page is the phishing/malware warning
 	// (contentblock_threat.go): "continue" calls AllowThreat with
@@ -54,6 +55,7 @@ type pageCB struct {
 
 // docCB is the per-document state (docState.cb).
 type docCB struct {
+	remote      *contentblock.DocumentRules
 	page        *contentblock.Page
 	cosm        *contentblock.Cosmetic
 	pending     []*dom.Node // elements whose keyed selectors are not injected yet
@@ -581,9 +583,10 @@ func (p *Page) cbBlockPageHTML(ds *docState, u *url.URL, initiator *url.URL, err
 	}
 	p.cb.blockDoc, p.cb.blockToken, p.cb.blockURL, p.cb.blockInit = ds, hex.EncodeToString(b[:]), u, initiator
 	p.cb.blockHost = blocked.Hostname()
+	p.cb.blockHop = blocked
 	p.cb.blockShown.Store(ds)
 	p.cb.blockThreat = false
-	if page, ok := p.cbThreatPage(u, blocked); ok {
+	if page, ok := p.cbThreatPage(u, blocked, be); ok {
 		return page // a phishing or malware list matched
 	}
 	// the list is named, never the rule's text (a list could write
@@ -591,6 +594,8 @@ func (p *Page) cbBlockPageHTML(ds *docState, u *url.URL, initiator *url.URL, err
 	list := ""
 	if svc := p.contentBlocker(); svc != nil {
 		list = svc.DocumentList(blocked)
+	} else if be != nil && p.cfg.Proceed != nil {
+		list = cbSafeText(be.List, 256) // a tab process: the browser named it
 	}
 	var fl string
 	if list != "" {
@@ -629,20 +634,32 @@ func (p *Page) cbProceed(req navRequest, u *url.URL) {
 	ok := ds != nil && ds == p.cur && ds == p.cb.blockDoc && p.cb.blockToken != "" &&
 		u.Query().Get("token") == p.cb.blockToken && ds.activationAfterShown() && p.cb.blockURL != nil
 	svc := p.contentBlocker()
-	if !ok || svc == nil {
+	remote := svc == nil && p.cfg.Proceed != nil && p.cb.blockHop != nil
+	if !ok || svc == nil && !remote {
 		p.console("error", "not allowed to bypass the content blocker: "+redactURL(u))
 		return
 	}
-	p.cb.blockToken = ""
 	ds.consumeActivation()
+	if remote {
+		// a tab process: the browser checks and records it (it tells a
+		// threat entry from a $document rule itself) after asking the
+		// user in its own prompt, then navigates. The page stays usable
+		// (the user may decline there); the browser lets it through once.
+		if !p.cfg.Proceed("blocked", p.cb.blockHop) {
+			p.console("error", "the browser did not let the navigation through: "+redactURL(u))
+		}
+		return
+	}
+	p.cb.blockToken = ""
 	target := p.cb.blockURL
 	host := p.cb.blockHost
 	if host == "" {
 		host = target.Hostname()
 	}
-	if p.cb.blockThreat {
+	switch {
+	case p.cb.blockThreat:
 		svc.AllowThreat(p.cb.threatURL) // that list entry only (a host, or a page of a shared host)
-	} else {
+	default:
 		svc.AllowDocument(host)
 	}
 	init := p.cb.blockInit
@@ -751,6 +768,17 @@ func getCBScriptletStats(pageID uint64) (applied, unknown, skipped, disallowed i
 func (ds *docState) cbScriptlets() []webapi.ScriptletCall {
 	if embeddedBuild {
 		return nil
+	}
+
+	if ds.cb.remote != nil {
+		if !ds.scripting {
+			return nil
+		}
+		var out []webapi.ScriptletCall
+		for _, s := range ds.cb.remote.Scriptlets {
+			out = append(out, webapi.ScriptletCall{Name: s.Name, Args: s.Args, Trusted: s.Trusted})
+		}
+		return out
 	}
 
 	if !ds.scripting || ds.cb.page == nil || !ds.cb.page.Enabled() || ds.cb.eng == nil {

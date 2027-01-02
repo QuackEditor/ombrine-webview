@@ -111,6 +111,21 @@ func portalCall(b *busConn, method, path string, allowDir bool) error {
 	}
 	defer syscall.Close(fd)
 
+	return portalRequest(b, method, "sha{sv}", unixFD(0), []int{fd})
+}
+
+func openBrowserURL(uri string) error {
+	if h := hostsvc.Get(); h != nil && h.Opener != nil {
+		return h.Opener.OpenURI(uri)
+	}
+	b, err := dialSessionBus(time.Now().Add(callTimeout))
+	if err != nil {
+		return ErrUnsupported
+	}
+	return portalRequest(b, "OpenURI", "ssa{sv}", uri, nil)
+}
+
+func portalRequest(b *busConn, method, signature string, item any, fds []int) error {
 	token := newToken()
 	opts := map[string]variant{"handle_token": {"s", token}}
 	if method == "OpenFile" {
@@ -124,7 +139,7 @@ func portalCall(b *busConn, method, path string, allowDir bool) error {
 			"',member='Response',path='" + string(handle) + "'"
 		b.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", []any{rule}, nil)
 	}
-	reply, err := b.call(portalDest, portalPath, portalURI, method, "sha{sv}", []any{"", unixFD(0), opts}, []int{fd})
+	reply, err := b.call(portalDest, portalPath, portalURI, method, signature, []any{"", item, opts}, fds)
 	if err != nil {
 		b.Close()
 		return err

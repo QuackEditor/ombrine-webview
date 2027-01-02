@@ -216,14 +216,10 @@ func TestLaunchCrash(t *testing.T) {
 	}
 }
 
-func TestUnsupportedCap(t *testing.T) {
-	bad := []Cap{VideoDecode, VideoEncode}
-	if runtime.GOOS == "darwin" {
-		bad = append(bad, GPU)
-	}
-	for _, c := range bad {
-		if _, err := Launch("sbtest", Profile{Caps: c}, nil); !errors.Is(err, ErrCapUnsupported) {
-			t.Errorf("%v not refused: %v", c, err)
+func TestHardwareCapsSupported(t *testing.T) {
+	for _, c := range []Cap{GPU, VideoDecode, VideoEncode, GPU | VideoDecode | VideoEncode} {
+		if err := supported(c); err != nil {
+			t.Errorf("%v: %v", c, err)
 		}
 	}
 }
@@ -242,5 +238,29 @@ func TestReadyAfterGC(t *testing.T) {
 func TestTestReducedNeedsExplicitLevel(t *testing.T) {
 	if _, err := Launch("sbtest", Profile{TestReduced: true}, nil); !errors.Is(err, ErrWeak) {
 		t.Fatal("TestReduced honoured with the default (full) requirement:", err)
+	}
+}
+
+// TestLaunchExactReduced: Exact launches the reduced sandbox even where
+// the full one is available (the browser asks for it after the system
+// refused the full one at start).
+func TestLaunchExactReduced(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reduced mode tested on Linux")
+	}
+	skipUnavailable(t)
+	if _, err := AvailableExact(ReadFonts, Reduced); err != nil {
+		t.Skip(err)
+	}
+	p, err := Launch("sbtest", Profile{Caps: ReadFonts, Require: Reduced, Exact: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if st := p.Strength(); st.Level != Reduced || strings.Contains(st.Detail, "userns") {
+		t.Fatalf("strength %+v, want the reduced sandbox", st)
+	}
+	if got := ask(t, p, []byte("echo:hi")); string(got) != "hi" {
+		t.Fatalf("echo: %q", got)
 	}
 }

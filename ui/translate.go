@@ -64,10 +64,20 @@ type xlTab struct {
 	src     string                   // the page language the user chose for info.Doc ("": detected)
 }
 
+type translationPage interface {
+	TranslateInfo(func(engine.TranslatePageInfo))
+	TranslateNext(uint64, int, int, func(engine.TranslateBatch))
+	TranslateApply(uint64, map[int]string, []int, func(engine.TranslateBatch))
+	TranslateShow(uint64, bool)
+	TranslateStop(uint64)
+	TranslateRetry(uint64)
+	TranslateWatch(uint64, func())
+}
+
 // xlRun is the translation of one document.
 type xlRun struct {
 	doc      uint64
-	page     *engine.Page
+	page     translationPage
 	lang     string // the page's language tag
 	from, to string // English language names ("" from: unknown)
 	auto     bool
@@ -172,7 +182,7 @@ func (b *Browser) xlGotInfo(t *tab, info engine.TranslatePageInfo) {
 		}
 	}
 	st.info = info
-	if info.Allowed && !info.Loaded && st.polls < 40 {
+	if info.Doc != 0 && !info.Loaded && st.polls < 40 {
 		// still loading: look again (the language may come later)
 		st.polls++
 		time.AfterFunc(500*time.Millisecond, func() { t.postUser(func(b *Browser) { b.xlRefresh(t) }) })
@@ -292,6 +302,10 @@ func (b *Browser) xlChipClick() {
 // end, then calls prep: engine calls the old run had started are then
 // queued before prep's and the new run's.
 func (b *Browser) xlStart(t *tab, auto bool, after *xlRun, prep func()) {
+	page, canTranslate := t.page.(translationPage)
+	if !canTranslate {
+		return
+	}
 	st := t.xl
 	if st == nil || st.run != nil || !st.info.Allowed || t.page == nil {
 		return
@@ -317,7 +331,7 @@ func (b *Browser) xlStart(t *tab, auto bool, after *xlRun, prep func()) {
 	if st.src != "" {
 		lang = st.src
 	}
-	r := &xlRun{doc: st.info.Doc, page: enginePage(t.page), lang: lang, from: assistant.LanguageName(lang),
+	r := &xlRun{doc: st.info.Doc, page: page, lang: lang, from: assistant.LanguageName(lang),
 		to: b.assistTranslateLang(), auto: auto, provider: pc.DisplayName(), host: providerHost(s, pc.ID),
 		started: time.Now(), cancel: cancel, exited: make(chan struct{}), wake: make(chan struct{}, 1)}
 	r.busy = true
@@ -341,8 +355,7 @@ func (b *Browser) xlStart(t *tab, auto bool, after *xlRun, prep func()) {
 		if prep != nil {
 			prep()
 		}
-		key := x.key(pc.ID)
-		prov, err := assistant.NewProviderSession(x.withHeaders(pc), key, model, assistant.NewSessionID())
+		prov, err := x.provider(pc, model, assistant.NewSessionID())
 		if err != nil {
 			r.end(assistErrText(err, pc.DisplayName(), r.host), false)
 			t.post(func(b *Browser) { b.fxDirty() })

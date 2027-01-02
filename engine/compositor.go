@@ -273,6 +273,7 @@ func (s *compStats) noteShown(frac float64, now time.Time) {
 }
 
 func (s *compStats) decline(why string) {
+
 	if s.declined == nil {
 		s.declined = map[string]int{}
 	}
@@ -406,6 +407,7 @@ type compCommit struct {
 	blocking bool
 	// vlayers: active hardware video layers at painted offset c.paintY
 	vlayers []compVideoLayer
+	clears  []videoClear
 }
 
 // compSeg is a viewport layer segment starting at a backdrop-filter
@@ -1021,8 +1023,8 @@ func (cp *compositor) mouse(e platform.MouseEvent) bool {
 		}
 		return false
 	}
-	if e.Kind != platform.MouseDown || e.Button != platform.ButtonLeft || c == nil || c.noFast != "" || !c.bar.show {
-		return false
+	if e.Kind != platform.MouseDown || e.Button != platform.ButtonLeft || c == nil || c.noFast != "" || !c.bar.show || c.bar.custom != nil {
+		return false // (a custom scrollbar's thumb is not the classic one: the loop)
 	}
 	vx, vy := float64(e.X)/c.dpr, float64(e.Y)/c.dpr
 	if vx < c.vw-scrollbarHitW || vx > c.vw || vy < 0 || vy > c.vh {
@@ -1240,6 +1242,7 @@ var prepaintOn = true
 // change) within the offsets it is valid for (lo, hi: viewport-sticky
 // content stays put) keeps it; the scrollbar is modelled.
 type vlCache struct {
+	clears    []videoClear
 	tree      *layout.Tree
 	dgen      int
 	escGen    uint64
@@ -1402,7 +1405,9 @@ func (p *Page) commitCompositor(ds *docState, tree *layout.Tree, scrollOnly bool
 			if churn {
 				next = now.Add(vlChurnGap)
 			}
-			*vc = vlCache{tree: tree, dgen: tree.DisplayGen(), escGen: ds.elemScrollGen, loadGen: ds.loadGen, sx: ds.scrollX,
+			base := geom.Scale(dpr, dpr).Mul(geom.Translate(-ds.scrollX, -ds.scrollY))
+			*vc = vlCache{clears: p.captureVideoClears(tree, base),
+				tree: tree, dgen: tree.DisplayGen(), escGen: ds.elemScrollGen, loadGen: ds.loadGen, sx: ds.scrollX,
 				w: w, h: h, dpr: dpr, vl: vl, at: at, segs: segs, vls: vls, planID: tc.planID, bar: bar,
 				lo: lo, hi: hi, sticky: sm, captureY: ds.scrollY, ok: ok, valid: true,
 				cost: time.Since(now), next: next}
@@ -1411,12 +1416,13 @@ func (p *Page) commitCompositor(ds *docState, tree *layout.Tree, scrollOnly bool
 	if c.noFast == "" {
 		vc := &p.vlLast
 		vc.seen = tc.stats.frames
+		c.clears = vc.clears
 		c.vl, c.vlAt, c.segs, c.bar, c.lo, c.hi, c.sticky = vc.vl, vc.at, vc.segs, vc.bar, vc.lo, vc.hi, vc.sticky
 		// (the layers in paint order hold over the range paintTiled
 		// planned them for: the whole scroll range, or a few viewports)
 		c.lo, c.hi = math.Max(c.lo, tc.planLo), math.Min(c.hi, tc.planHi)
 		if !vc.ok {
-			c.noFast = "scrollbar"
+			c.noFast = "viewport layer or scrollbar mismatch"
 		}
 	}
 	if c.noFast == "" {
@@ -1703,9 +1709,12 @@ func (cp *compositor) run() {
 		case <-cp.wake:
 		case <-timer.C:
 		}
+		// Pace scroll frames from their start, including composition and
+		// presentation in the interval rather than adding them to it.
+		started := time.Now()
 		cp.mu.Lock()
 		cp.compAnimArmed = false
-		next := cp.stepAnimLocked(time.Now())
+		next := cp.stepAnimLocked(started)
 		cp.mu.Unlock()
 		cp.frame()
 		now := time.Now()
@@ -1718,13 +1727,20 @@ func (cp *compositor) run() {
 			}
 			cp.mu.Lock()
 		}
-		wait := next
-		if animWait > 0 && (wait <= 0 || animWait < wait) {
-			wait = animWait
+		var deadline time.Time
+		if next > 0 {
+			deadline = started.Add(next)
 		}
-		if wait > 0 {
+		if animWait > 0 {
+			if at := now.Add(animWait); deadline.IsZero() || at.Before(deadline) {
+				deadline = at
+			}
+		}
+		if !deadline.IsZero() {
 			cp.compAnimArmed = animWait > 0
-			timer.Reset(wait)
+			// An overdue frame runs immediately, without another interval
+			// of waiting. Compute the delay after presentation too.
+			timer.Reset(time.Until(deadline))
 		} else {
 			cp.compAnimArmed = false
 			timer.Stop()
@@ -1922,21 +1938,13 @@ func (c *compCommit) composeCount(dst *image.RGBA, y float64, cnt *composeRows) 
 		for _, bd := range l.bds {
 			layout.ApplyBackdrop(gfx.NewCanvas(dst), bd)
 		}
-		for _, cv := range c.vlayers {
-			if cv.inViewport && cv.active && !cv.hole.Empty() {
-				clearRectRGBA(dst, cv.hole)
-			}
-		}
+		clearVideos(dst, c.clears, i+1)
 		if l.img != nil {
 			compositeOver(dst, l.img, l.at)
 		}
 	}
-	for _, cv := range c.vlayers {
-		if cv.inViewport && cv.active && !cv.hole.Empty() {
-			// Punch fixed/sticky hardware video holes through scrolling
-			// content before compositing the viewport layer (controls/overlays).
-			clearRectRGBA(dst, cv.hole)
-		}
+	if len(c.layers) == 0 {
+		clearVideos(dst, c.clears, 0)
 	}
 	if c.vl != nil {
 		at := c.vlAt
@@ -1948,13 +1956,13 @@ func (c *compCommit) composeCount(dst *image.RGBA, y float64, cnt *composeRows) 
 	for i := range c.segs {
 		sg := &c.segs[i]
 		layout.ApplyBackdrop(gfx.NewCanvas(dst), sg.bd)
+		clearVideos(dst, c.clears, i+1)
 		if sg.img != nil {
 			compositeOver(dst, sg.img, sg.at)
 		}
 	}
 	if c.bar.show {
-		cv := gfx.NewCanvas(dst)
-		c.bar.paint(cv, c.dpr, c.sx, y)
+		c.bar.paintImg(dst, image.Point{}, c.dpr, c.sx, y)
 	}
 	if c.bar.hbar != nil { // (over the vertical bar: layout paints it after)
 		compositeOver(dst, c.bar.hbar, c.bar.hbarAt)
@@ -2031,7 +2039,17 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 			lc.SetMipCache(ds.mipCache())
 			lc.SetTransform(base)
 			tree.PaintLayerTo(lc, dirty, l, false)
-			limg, lat := cropAlpha(img)
+			var prev *compLayer
+			if k := len(vls); k < len(p.vlLast.vls) {
+				prev = &p.vlLast.vls[k]
+			}
+			var limg *image.RGBA
+			var lat image.Point
+			if prev != nil {
+				limg, lat = cropAlphaReuse(img, prev.img, prev.at)
+			} else {
+				limg, lat = cropAlpha(img)
+			}
 			vls = append(vls, compLayer{img: limg, at: lat, bds: tree.LayerBackdrops(l, base)})
 		}
 		clear(img.Pix)
@@ -2053,7 +2071,13 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 			sc.SetMipCache(ds.mipCache())
 			sc.SetTransform(base)
 			tree.PaintViewportSegment(sc, dirty, vs)
-			simg, sat := cropAlpha(sc.Image())
+			var simg *image.RGBA
+			var sat image.Point
+			if k := len(segs); k < len(p.vlLast.segs) {
+				simg, sat = cropAlphaReuse(sc.Image(), p.vlLast.segs[k].img, p.vlLast.segs[k].at)
+			} else {
+				simg, sat = cropAlpha(sc.Image())
+			}
 			frames.put(buf)
 			segs = append(segs, compSeg{bd: vs.Backdrop, img: simg, at: sat})
 		}
@@ -2108,7 +2132,10 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 		var paint *image.RGBA
 		mod, paint = stripScratch(&p.barStrips[2], strips[0])
 		tx, ty := tree.ScrollPosition(nil) // what layout painted the bar for
-		bar.paintAt(gfx.NewCanvas(paint), mod.Rect.Min, dpr, tx, ty)
+		if bar.custom != nil {
+			p.captureCustomBar(ds, tree, &bar, strips[0], dpr, tx, ty)
+		}
+		bar.paintImg(paint, mod.Rect.Min, dpr, tx, ty)
 	}
 	if hpix {
 		hb := image.NewRGBA(image.Rect(0, 0, hstrip.Dx(), hstrip.Dy()))
@@ -2160,12 +2187,20 @@ func (p *Page) captureViewportLayer(ds *docState, tree *layout.Tree) (vl *image.
 		for y := dev.Min.Y; y < dev.Max.Y; y++ {
 			a := refs[0].Pix[refs[0].PixOffset(dev.Min.X, y):refs[0].PixOffset(dev.Max.X, y)]
 			b := mod.Pix[mod.PixOffset(dev.Min.X, y):mod.PixOffset(dev.Max.X, y)]
+			if bar.custom != nil {
+				// (the thumb is composited over the bar instead of painted
+				// on it: 8-bit rounding may differ a little)
+				if !nearlyEqual(a, b, customBarTolerance) {
+					return nil, image.Point{}, nil, nil, bar, false
+				}
+				continue
+			}
 			if string(a) != string(b) {
 				return nil, image.Point{}, nil, nil, bar, false
 			}
 		}
 	}
-	vl, at = cropAlpha(img)
+	vl, at = cropAlphaReuse(img, p.vlLast.vl, p.vlLast.at)
 	return vl, at, segs, vls, bar, true
 }
 
@@ -2194,9 +2229,30 @@ const maxVLSegments = 8
 // cropAlpha copies the part of img with non-zero alpha into a new image
 // (origin at 0,0) and returns it with its position (nil if none).
 func cropAlpha(img *image.RGBA) (*image.RGBA, image.Point) {
+	return cropAlphaReuse(img, nil, image.Point{})
+}
+
+// cropAlphaReuse is cropAlpha returning prev (at prevAt) when the crop
+// would be identical to it: a viewport layer captured again because the
+// display list changed elsewhere (a timestamp or progress bar in the
+// scrolling content) mostly comes out the same, and a new copy of it
+// per frame (megabytes for a fixed header and player on a phone) kept
+// the collector busy while scrolling. Published captures are never
+// written, so sharing prev between commits is safe.
+func cropAlphaReuse(img, prev *image.RGBA, prevAt image.Point) (*image.RGBA, image.Point) {
 	r := alphaBounds(img)
 	if r.Empty() {
 		return nil, image.Point{}
+	}
+	if prev != nil && r.Min == prevAt && prev.Rect == image.Rect(0, 0, r.Dx(), r.Dy()) {
+		same := true
+		for y := r.Min.Y; y < r.Max.Y && same; y++ {
+			o := (y - r.Min.Y) * prev.Stride
+			same = bytes.Equal(prev.Pix[o:o+4*r.Dx()], img.Pix[img.PixOffset(r.Min.X, y):img.PixOffset(r.Max.X, y)])
+		}
+		if same {
+			return prev, prevAt
+		}
 	}
 	vl := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
 	for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -2264,6 +2320,97 @@ type compBar struct {
 	// rectangle left out; they do not depend on the vertical offset
 	hbar   *image.RGBA
 	hbarAt image.Point
+	// custom: the viewport's ::-webkit-scrollbar bar (else nil)
+	custom *customBar
+}
+
+// customBar models the viewport's custom vertical scrollbar
+// (layout.ViewportCustomVBar) as two captures of layout's painting: the
+// bar without its thumb, which does not depend on the scroll offset, and
+// the thumb alone at offset sy0, moved along the track by whole device
+// pixels for other offsets (exact at sy0, where captureViewportLayer
+// verifies it; within a fraction of a device pixel at fractional device
+// pixel ratios elsewhere, until the loop paints the offset itself).
+type customBar struct {
+	v               layout.ViewportCustomVBar
+	base, thumb     *image.RGBA // cropped captures (nil: nothing painted)
+	baseAt, thumbAt image.Point // device positions
+	sy0             float64     // offset the thumb was captured at
+}
+
+// customBarTolerance is the largest difference per channel between
+// layout's custom scrollbar and its model (compositing rounding).
+const customBarTolerance = 2
+
+// nearlyEqual reports whether a and b (same length) differ by at most
+// tol in every byte.
+func nearlyEqual(a, b []byte, tol int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if d := int(a[i]) - int(b[i]); d > tol || d < -tol {
+			return false
+		}
+	}
+	return true
+}
+
+// captureCustomBar paints the custom scrollbar parts of bar (layout's,
+// for the root scroll offset sx, sy) into strip (device pixels) and
+// keeps them in bar.custom.
+func (p *Page) captureCustomBar(ds *docState, tree *layout.Tree, bar *compBar, strip image.Rectangle, dpr, sx, sy float64) {
+	cb := bar.custom
+	m := geom.Scale(dpr, dpr)
+	var prev *customBar // (published captures are never written: shared when unchanged)
+	if pc := p.vlLast.bar.custom; pc != nil {
+		prev = pc
+	}
+	for i := 0; i < 2; i++ {
+		_, paint := stripScratch(&p.barStrips[3], strip) // ([2] holds the model)
+		c := gfx.NewCanvas(paint)
+		c.SetMipCache(ds.mipCache())
+		c.SetTransform(geom.Translate(-float64(strip.Min.X), -float64(strip.Min.Y)).Mul(m))
+		tree.PaintCustomVBar(c, i == 1, sy)
+		var pimg *image.RGBA
+		var pat image.Point
+		if prev != nil {
+			if i == 0 {
+				pimg, pat = prev.base, prev.baseAt.Sub(strip.Min)
+			} else {
+				pimg, pat = prev.thumb, prev.thumbAt.Sub(strip.Min)
+			}
+		}
+		img, at := cropAlphaReuse(paint, pimg, pat) // (paint: the strip at 0,0)
+		at = at.Add(strip.Min)
+		if i == 0 {
+			cb.base, cb.baseAt = img, at
+		} else {
+			cb.thumb, cb.thumbAt = img, at
+		}
+	}
+	cb.sy0 = sy
+}
+
+// paintImg paints the bar for root offset (sx, sy) into dst, whose pixel
+// 0,0 is device pixel org.
+func (b *compBar) paintImg(dst *image.RGBA, org image.Point, dpr, sx, sy float64) {
+	cb := b.custom
+	if cb == nil {
+		b.paintAt(gfx.NewCanvas(dst), org, dpr, sx, sy)
+		return
+	}
+	if cb.base != nil {
+		compositeOver(dst, cb.base, cb.baseAt.Sub(org))
+	}
+	if cb.thumb != nil {
+		v := &cb.v
+		off := layout.CustomThumbOffset(v.Track.H(), v.ThumbLen, v.Range, sy)
+		off0 := layout.CustomThumbOffset(v.Track.H(), v.ThumbLen, v.Range, cb.sy0)
+		at := cb.thumbAt.Sub(org)
+		at.Y += int(math.Round((off - off0) * dpr))
+		compositeOver(dst, cb.thumb, at)
+	}
 }
 
 // Overlay scrollbar width (layout/paintrepl.go scrollbarW); the bars are
@@ -2287,6 +2434,11 @@ func viewportBar(ds *docState, t *layout.Tree) compBar {
 		showY = true
 	}
 	b := compBar{vw: vp.W, vh: vp.H, cvh: cvh, docH: docH, vsb: vsb, dark: t.ViewportScrollbarDark(), ticks: t.ViewportTicks()}
+	if v, ok := t.CustomVBar(); ok && vsb > 0 {
+		// ::-webkit-scrollbar: captured by captureViewportLayer
+		b.show, b.classic, b.custom = true, true, &customBar{v: v}
+		return b
+	}
 	if vsb > 0 {
 		b.show, b.classic = true, true
 		return b
@@ -2676,6 +2828,13 @@ func (s vlSticky) vpY(y float64) float64 {
 // one unclipped vertical viewport-sticky box whose motion matches
 // vlSticky over [0, maxY].
 func (ds *docState) stickyModel(t *layout.Tree, ws *wheelState, vl *image.RGBA, vlAt image.Point, w, h int, dpr, maxY float64, nScroll int, segs []compSeg, captureY float64) (vlSticky, bool) {
+	// The sticky bitmap can translate only if it has no hardware video
+	// whose surface and clip would have to move with it.
+	for _, v := range ds.p.vlayers.holes {
+		if v.InViewport {
+			return vlSticky{}, false
+		}
+	}
 	if ws == nil || ws.hasFixed || ws.stickyRegion || len(ws.sticky) != 1 || nScroll > 1 || len(segs) > 0 ||
 		vl == nil || vl.Rect.Empty() || !(maxY > 0) || dpr != math.Trunc(dpr) {
 		return vlSticky{}, false

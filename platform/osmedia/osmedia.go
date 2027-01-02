@@ -10,9 +10,12 @@ package osmedia
 // "seekto", "skipad", "stop"). Position (seconds, when reported)
 // advances at Rate while playing; HasPosition is false when unknown.
 // The browser has already reduced a private tab's session to a
-// generic title.
+// generic title. Artwork is a PNG of at most 512 pixels a side that the
+// browser encoded itself (never the site's file; nil: none); the same
+// slice while the artwork does not change.
 type Session struct {
 	Title, Artist, Album     string
+	Artwork                  []byte
 	State                    string
 	Actions                  []string
 	Duration, Position, Rate float64

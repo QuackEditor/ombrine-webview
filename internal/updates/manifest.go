@@ -112,7 +112,9 @@ func ValidDigest(s string) bool {
 	return true
 }
 
-func Verify(data, sig []byte, last uint64, lastDigest string, now time.Time) (*Manifest, error) {
+// ReleaseKey returns the pinned release public key (RSA-4096), which signs
+// the update notice, the APK and the official app catalogue.
+func ReleaseKey() (*rsa.PublicKey, error) {
 	b, _ := pem.Decode(pinned)
 	if b == nil {
 		return nil, invalid
@@ -122,40 +124,70 @@ func Verify(data, sig []byte, last uint64, lastDigest string, now time.Time) (*M
 	if err != nil || !ok || k.N.BitLen() != 4096 {
 		return nil, invalid
 	}
+	return k, nil
+}
+
+func Verify(data, sig []byte, last uint64, lastDigest string, now time.Time) (*Manifest, error) {
+	k, err := ReleaseKey()
+	if err != nil {
+		return nil, err
+	}
 	return (keys{rsa: k}).verify(data, sig, last, lastDigest, now)
 }
 
 // The binary, never the envelope, decides which signatures are mandatory.
 func (k keys) verify(data, sig []byte, last uint64, lastDigest string, now time.Time) (*Manifest, error) {
-	var e Envelope
-	if len(data) > netload.ReleaseLimit || !decode(sig, &e) || len(e.Signatures) > 4 {
+	if !k.verifySignatures(Domain, data, sig) {
 		return nil, invalid
 	}
-	msg := append([]byte(Domain), data...)
+	return Parse(data, last, lastDigest, now)
+}
+
+const CatalogDomain = "Ombrine Library catalog v1\n"
+
+// VerifyCatalog checks a catalogue signature. The RSA-4096 signature is
+// always required; an ML-DSA-87 signature is required too when the trust
+// configuration pins an ML-DSA key (m != nil). Catalogues are signed with
+// the release key, RSA only, like the release manifest.
+func VerifyCatalog(r *rsa.PublicKey, m *mldsa.PublicKey, data, sig []byte) bool {
+	return r != nil && r.N.BitLen() == 4096 && (keys{rsa: r, ml: m}).verifySignatures(CatalogDomain, data, sig)
+}
+
+func (k keys) verifySignatures(domain string, data, sig []byte) bool {
+	var e Envelope
+	if len(data) > netload.ReleaseLimit || !decode(sig, &e) || len(e.Signatures) > 4 {
+		return false
+	}
+	msg := append([]byte(domain), data...)
 	h := sha512.Sum384(msg)
 	seen := map[string]bool{}
 	for _, s := range e.Signatures {
 		if seen[s.Algorithm] || len(s.Value) == 0 {
-			return nil, invalid
+			return false
 		}
 		seen[s.Algorithm] = true
 		switch s.Algorithm {
 		case RSA:
 			if rsa.VerifyPSS(k.rsa, crypto.SHA384, h[:], s.Value, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}) != nil {
-				return nil, invalid
+				return false
 			}
 		case ML:
 			if k.ml != nil && (k.ml.Parameters() != mldsa.MLDSA87() || mldsa.Verify(k.ml, msg, s.Value, nil) != nil) {
-				return nil, invalid
+				return false
 			}
 		default:
-			return nil, invalid
+			return false
 		}
 	}
 	if !seen[RSA] || k.ml != nil && !seen[ML] {
-		return nil, invalid
+		return false
 	}
-	return Parse(data, last, lastDigest, now)
+	return true
+}
+
+// DecodeMetadata applies the same bounded, strict JSON rules to signed catalogues.
+func DecodeMetadata(data []byte, v any) bool {
+	return decode(data, v)
 }
 
 // Reject ambiguous duplicate fields and excessive nesting before decoding.

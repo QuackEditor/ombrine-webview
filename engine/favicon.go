@@ -28,7 +28,8 @@ import (
 // content, resource limits), decodes it off the loop (raster formats incl.
 // ICO through imagecodec with small limits, SVG rendered at 32px) and
 // delivers it downscaled to at most 64px. A new top-level document
-// resets the icon (OnFavicon(nil)).
+// resets the icon (OnFavicon(nil)). An embedder that keeps its own record
+// of the documents (Config.OnDocFavicon) receives each with its client.
 
 const (
 	maxFaviconBytes  = 1 << 20
@@ -37,9 +38,18 @@ const (
 	maxFaviconLinks  = 256
 )
 
+// favicon delivers the top-level document ds's icon to the browser.
+func (p *Page) favicon(ds *docState, icon image.Image) {
+	if p.cfg.OnDocFavicon != nil {
+		p.cfg.OnDocFavicon(ds.client, icon)
+		return
+	}
+	p.cfg.OnFavicon(icon)
+}
+
 // checkFavicon runs after each rendering step.
 func (p *Page) checkFavicon() {
-	if p.cfg.OnFavicon == nil {
+	if p.cfg.OnFavicon == nil && p.cfg.OnDocFavicon == nil {
 		return
 	}
 	ds := p.cur
@@ -52,7 +62,7 @@ func (p *Page) checkFavicon() {
 		st.favSeq++
 		if st.favSent {
 			st.favSent = false
-			p.cfg.OnFavicon(nil)
+			p.favicon(ds, nil)
 		}
 	}
 	if ds.preview != nil || ds.unloaded || !ds.loadFired || ds.doc.Version == st.favVer {
@@ -64,7 +74,7 @@ func (p *Page) checkFavicon() {
 			st.favURL = internalFaviconKey
 			if icon := internalFavicon(p.dpr); icon != nil {
 				st.favSent = true
-				p.cfg.OnFavicon(icon)
+				p.favicon(ds, icon)
 			}
 		}
 		return
@@ -107,7 +117,7 @@ func (p *Page) checkFavicon() {
 			return
 		}
 		st.favSent = true
-		p.cfg.OnFavicon(icon)
+		p.favicon(ds, icon)
 	})
 }
 
@@ -212,7 +222,14 @@ func faviconScore(n *dom.Node) (float64, bool) {
 // decodeFavicon decodes an icon response (worker goroutine). Raster decodes
 // go through process-wide decode admission (decodesched.go) and honor stop.
 func decodeFavicon(resp *netload.Response, res resource.Provider, pm *pageMem, stop func() bool) image.Image {
-	if resp == nil || !resp.OK() || len(resp.Body) == 0 || len(resp.Body) > maxFaviconBytes {
+	return decodeIconImage(resp, res, pm, stop, maxFaviconBytes, maxFaviconPixels, 32, maxFaviconSide)
+}
+
+// decodeIconImage decodes an image response of at most maxBytes and
+// maxPixels (SVG rendered at svgSide), downscaled to at most side
+// (favicons, media session artwork).
+func decodeIconImage(resp *netload.Response, res resource.Provider, pm *pageMem, stop func() bool, maxBytes, maxPixels, svgSide, side int) image.Image {
+	if resp == nil || !resp.OK() || len(resp.Body) == 0 || len(resp.Body) > maxBytes {
 		return nil
 	}
 	if stop != nil && stop() {
@@ -228,11 +245,11 @@ func decodeFavicon(resp *netload.Response, res resource.Provider, pm *pageMem, s
 		if err != nil || doc == nil || doc.DocumentElement() == nil {
 			return nil
 		}
-		return svg.RenderDocument(doc, 32, 32, res)
+		return svg.RenderDocument(doc, svgSide, svgSide, res)
 	}
 	lim := imagecodec.Limits{
-		MaxPixels: maxFaviconPixels, MaxWidth: 4096, MaxHeight: 4096, MaxInputBytes: maxFaviconBytes,
-		MaxFrames: 1, MaxTotalFramePixels: maxFaviconPixels,
+		MaxPixels: int64(maxPixels), MaxWidth: 4096, MaxHeight: 4096, MaxInputBytes: int64(maxBytes),
+		MaxFrames: 1, MaxTotalFramePixels: int64(maxPixels),
 	}
 	work := decodeBytes / 2
 	if info, err := imagecodec.DecodeInfo(b, imagecodec.Options{Limits: lim}); err == nil && info.Width > 0 && info.Height > 0 {
@@ -249,7 +266,7 @@ func decodeFavicon(resp *netload.Response, res resource.Provider, pm *pageMem, s
 	if err != nil || img == nil {
 		return nil
 	}
-	return downscaleIcon(img, maxFaviconSide)
+	return downscaleIcon(img, side)
 }
 
 // downscaleIcon box-filters img so that neither side exceeds side.

@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"browser/internal/widgetid"
 )
 
 // MaxInput bounds the length (in bytes) of strings the parser accepts.
@@ -189,7 +191,7 @@ func Parse(input string, base *URL) (*URL, bool) {
 // encoding (nil: UTF-8).
 func ParseEncoded(input string, base *URL, qe QueryEncoder) (*URL, bool) {
 	u, ok := basicParse(input, base, nil, StateNone, qe)
-	if !ok {
+	if !ok || !fixWidget(u) {
 		return nil, false
 	}
 	return u, true
@@ -761,6 +763,10 @@ func (u *URL) Origin() string {
 		return "null"
 	case "ftp", "http", "https", "ws", "wss":
 		return u.Scheme + "://" + u.HostPort()
+	case widgetid.Scheme:
+		if widgetid.Valid(u.Host) && u.Port < 0 {
+			return u.Scheme + "://" + u.Host
+		}
 	}
 	return "null"
 }

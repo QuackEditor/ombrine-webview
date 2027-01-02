@@ -310,9 +310,11 @@ var errNoApp = errors.New("no app can open this file")
 const openFileTimeout = 10 * time.Second
 
 // refusedOpenExts are Android package and executable types that must not
-// be handed to external handlers via ACTION_VIEW.
+// be handed to external handlers via ACTION_VIEW. A single .apk is not
+// listed: a confirmed APK download goes to the system package installer
+// (download.installableExts), which needs its own per-app permission.
 var refusedOpenExts = map[string]bool{
-	".apk": true, ".aab": true, ".xapk": true, ".apks": true,
+	".aab": true, ".xapk": true, ".apks": true,
 	".dex": true, ".odex": true, ".vdex": true, ".so": true, ".jar": true,
 }
 
@@ -342,6 +344,14 @@ func (o opener) OpenFile(path string) error {
 	}
 	if t == "" {
 		t = "application/octet-stream"
+	}
+	if strings.EqualFold(filepath.Ext(path), ".apk") {
+		// only a zip goes to the package installer, always as an APK
+		var magic [4]byte
+		if n, _ := f.ReadAt(magic[:], 0); n != 4 || string(magic[:]) != "PK\x03\x04" {
+			return errors.New("android: not an APK")
+		}
+		t = "application/vnd.android.package-archive"
 	}
 	r, fds, err := o.w.c.request(reqOpenFile, 0, []string{t, safeName(filepath.Base(path))}, openFileTimeout, int(f.Fd()))
 	closeFDs(fds)
@@ -404,6 +414,14 @@ func (o opener) OpenURI(uri string) error {
 		return errors.New("android: URI scheme not handed to other apps")
 	}
 	if !o.w.c.send(gOpenURI, new(enc).str(uri).b) {
+		return errClosed
+	}
+	return nil
+}
+
+// OpenChatGPTLogin starts the Android shell's private OAuth activity.
+func (o opener) OpenChatGPTLogin(uri string) error {
+	if !o.w.c.send(gChatGPTLogin, new(enc).str(uri).b) {
 		return errClosed
 	}
 	return nil

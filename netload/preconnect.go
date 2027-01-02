@@ -183,6 +183,12 @@ func (l *Loader) preconnectTarget(ctx context.Context, req *Request) (*url.URL, 
 	if l.client != nil || u == nil || u.Host == "" || u.User != nil {
 		return nil, nil, "", ErrPreconnectSkipped
 	}
+	// Widgets never preconnect or prefetch DNS, not even to their
+	// approved servers: a lookup alone tells the network what the
+	// widget would load (widget.go, docs/widgets.md).
+	if requestWidget(req.Initiator, req.TopLevel) != "" {
+		return nil, nil, "", ErrPreconnectSkipped
+	}
 	if l.blocked(ctx, req, u, BlockPreconnect) {
 		return nil, nil, "", ErrBlockedByClient
 	}
@@ -238,10 +244,9 @@ func (l *Loader) preconnectTarget(ctx context.Context, req *Request) (*url.URL, 
 // is up or failed. A connection already parked or being opened for the
 // same server and partition is not duplicated.
 func (l *Loader) Preconnect(ctx context.Context, req Request) error {
-	if embeddedBuild {
-		return ErrPreconnectSkipped
+	if embeddedBuild || l.InlineOnly {
+		return ErrInlineOnly
 	}
-
 	if l.Remote != nil {
 		return ErrRemoteUnsupported
 	}
@@ -280,10 +285,9 @@ func (l *Loader) Preconnect(ctx context.Context, req Request) error {
 // PrefetchDNS resolves req.URL's host into the DNS cache, in the
 // partition of the requests req stands for.
 func (l *Loader) PrefetchDNS(ctx context.Context, req Request) error {
-	if embeddedBuild {
-		return ErrPreconnectSkipped
+	if embeddedBuild || l.InlineOnly {
+		return ErrInlineOnly
 	}
-
 	if l.Remote != nil {
 		return ErrRemoteUnsupported
 	}

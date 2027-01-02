@@ -339,3 +339,38 @@ func TestLocalReleasePicker(t *testing.T) {
 		t.Fatal(o)
 	}
 }
+
+func TestLibraryNativeChooser(t *testing.T) {
+	win := &dialogWin{Window: headless.New(800, 600)}
+	h := startPrintHarness(t, win, nil)
+	defer h.quit()
+	var cfg engine.Config
+	printOnUI(h.b, func() { h.b.fileChooserConfigure(h.b.cur(), &cfg) })
+	for _, tc := range []struct {
+		icon     bool
+		title    string
+		patterns []string
+	}{
+		{false, "Choose an app package", []string{"*.ombrine"}},
+		{true, "Choose an app icon", []string{"*.png", "*.jpg", "*.jpeg"}},
+	} {
+		path := filepath.Join(t.TempDir(), "example"+tc.patterns[0][1:])
+		win.mu.Lock()
+		win.openPaths = []string{path}
+		win.mu.Unlock()
+		got := make(chan string, 1)
+		cfg.PickAppFile(tc.icon, func(s string) { got <- s })
+		select {
+		case s := <-got:
+			if s != path {
+				t.Fatal(s)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no reply")
+		}
+		o, _ := win.lastOpen()
+		if o.Multiple || o.Directory || o.Title != tc.title || len(o.Filters) != 1 || !reflect.DeepEqual(o.Filters[0].Patterns, tc.patterns) {
+			t.Fatal(o)
+		}
+	}
+}

@@ -637,7 +637,7 @@ func (ds *docState) captureGate(f permFeature) (string, bool) {
 	switch {
 	case ds == nil || !ds.current() || ds.unloading:
 		return "The document is not fully active.", false
-	case ds.org.IsOpaque() || !ds.secureContextChain():
+	case ds.org.IsOpaque() || !ds.secureContextChain() || ds.inWidget():
 		return "Permission denied", false
 	case ds.viewSource || ds.ipage != nil || ds.pdf != nil:
 		return "Permission denied", false

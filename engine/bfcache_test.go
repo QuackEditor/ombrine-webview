@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"browser/platform"
 	"fmt"
 	"io"
 	"net/http"
@@ -612,5 +613,66 @@ func TestBFCachePushStateInPagehideDuringTraversal(t *testing.T) {
 				t.Errorf("unload=%v: %d panics", unload, d.ds.p.panics)
 			}
 		})
+	}
+}
+
+// A page restored from the back/forward cache takes the window focus
+// the host has now, not the one it had when it was cached.
+func TestBFCacheRestoresWindowFocus(t *testing.T) {
+	s := newBFServer(t, bfPages(``))
+	tp := newWebPage(t)
+	tp.load(s.URL + "/a")
+	tp.Eval(`document.getElementById('q').focus()`)
+	tp.idle()
+	tp.load(s.URL + "/b")
+	if n := bfLen(tp); n != 1 {
+		t.Fatalf("bfcache entries after leaving /a: %d, want 1", n)
+	}
+	tp.SendInput(platform.FocusEvent{Focused: false})
+	tp.idle()
+	tp.goBackTo("/a")
+	if got := s.hit("/a"); got != 1 {
+		t.Fatalf("/a fetched %d times, want 1 (restored from the bfcache)", got)
+	}
+	const probe = `[document.hasFocus(), document.activeElement.id, document.activeElement.matches(':focus')].join()`
+	if got := evalJS(tp, probe); got != `"false,q,false"` {
+		t.Errorf("blurred window after restore: %s, want false,q,false", got)
+	}
+	var blink bool
+	tp.do(func(d *Doc) { blink = d.ds.caretVisible() })
+	if blink {
+		t.Error("caret blinks in a restored page while the window is blurred")
+	}
+	tp.SendInput(platform.FocusEvent{Focused: true})
+	tp.idle()
+	if got := evalJS(tp, probe); got != `"true,q,true"` {
+		t.Errorf("focused window after restore: %s, want true,q,true", got)
+	}
+}
+
+// A host font change reaches pages in the back/forward cache: a
+// restored page lays out with the new faces, not its cached layout.
+func TestBFCacheFontsChanged(t *testing.T) {
+	s := newBFServer(t, bfPages(``))
+	tp := newWebPage(t)
+	tp.load(s.URL + "/a")
+	var a *docState
+	var gen uint64
+	tp.do(func(d *Doc) { a, gen = d.ds, d.ds.fontGen })
+	tp.load(s.URL + "/b")
+	if n := bfLen(tp); n != 1 {
+		t.Fatalf("bfcache entries after leaving /a: %d, want 1", n)
+	}
+	tp.FontsChanged()
+	tp.idle()
+	tp.goBackTo("/a")
+	var now *docState
+	var after uint64
+	tp.do(func(d *Doc) { now, after = d.ds, d.ds.fontGen })
+	if now != a {
+		t.Fatal("/a was not restored from the bfcache")
+	}
+	if after == gen {
+		t.Error("a font change while cached left the restored page's font generation unchanged")
 	}
 }

@@ -20,7 +20,19 @@ var ErrBlockedByClient = errors.New("net::ERR_BLOCKED_BY_CLIENT")
 // the request's) and matches ErrBlockedByClient with errors.Is. Callers
 // must test with errors.Is / errors.As, never on the error text (a
 // server can put that text in a malformed Location header).
-type BlockedError struct{ URL *url.URL }
+type BlockedError struct {
+	URL *url.URL
+	// For a page in a tab process, which has no content blocker of its
+	// own, the browser fills in what its block page shows: the list
+	// whose $document rule matched (its name), or the threat list entry
+	// (ThreatCategory "phishing" or "malware", ThreatList its ID,
+	// ThreatURL: the entry is the page, not the whole site). Empty in
+	// one process, where the engine asks the blocker itself.
+	List           string
+	ThreatCategory string
+	ThreatList     string
+	ThreatURL      bool
+}
 
 func (e *BlockedError) Error() string {
 	if e.URL == nil {

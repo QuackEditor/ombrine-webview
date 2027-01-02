@@ -82,6 +82,9 @@ func processMemoryPressure() bool { return engine.MemoryPressure() }
 
 // discardable reports whether t may be discarded now.
 func (b *Browser) discardable(t *tab, ms memSaverPrefs) bool {
+	if t != nil && t.htmlPreview {
+		return false
+	}
 	if t == b.cur() || t.x.disc != nil || t.dialog != nil || t.hung {
 		return false
 	}

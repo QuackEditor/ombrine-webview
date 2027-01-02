@@ -523,6 +523,9 @@ func TestSessionRestoreNoPostResubmit(t *testing.T) {
 // reloads fetches the previous page again (pageshow persisted false),
 // where it came from the cache before.
 func TestDiscardDropsBFCache(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: back/forward cache across discard is not kept in a tab process")
+	}
 	srv, log := sessionServer(t)
 	h := startUIWith(t, Config{Profile: profile.OpenInMemory(), Home: srv.URL + "/bf"})
 	h.waitTitle("bf false")

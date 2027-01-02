@@ -220,8 +220,13 @@ func checkSite(dir string) ([]string, error) {
 				}
 			}
 			var refs []string
+			link := ""
 			for _, a := range []string{"href", "src", "action", "formaction", "poster", "data", "background", "cite"} {
 				if v, ok := t.attrs[a]; ok {
+					if t.name == "a" && a == "href" {
+						link = v // may go to another site (externalAllowed)
+						continue
+					}
 					refs = append(refs, v)
 				}
 			}
@@ -229,6 +234,13 @@ func checkSite(dir string) ([]string, error) {
 				for _, part := range strings.Split(v, ",") {
 					if f := strings.Fields(part); len(f) > 0 {
 						refs = append(refs, f[0])
+					}
+				}
+			}
+			if _, ok := t.attrs["href"]; ok && t.name == "a" {
+				if link == "" || !externalAllowed(link) {
+					if msg := checkRef(name, link, files, pages); msg != "" {
+						add(name, "<%s> %s", t.name, msg)
 					}
 				}
 			}
@@ -258,10 +270,7 @@ func checkRef(page, ref string, files map[string]bool, pages map[string]*pageInf
 		return fmt.Sprintf("bad URL %q", ref)
 	}
 	if u.Scheme != "" || strings.HasPrefix(ref, "//") {
-		if (u.Scheme == "https") && externalAllowed(ref) {
-			return ""
-		}
-		return fmt.Sprintf("external URL %q", ref)
+		return fmt.Sprintf("external URL %q", ref) // links: externalAllowed, before
 	}
 	var target string
 	switch {

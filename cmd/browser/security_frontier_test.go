@@ -89,7 +89,7 @@ func TestExecutionFrontierArchitecture(t *testing.T) {
 			if p == "unsafe" && frontierParser(rel) && rel != "css/scoping.go" && rel != "gfx/text/shapecache.go" && rel != "netload/locale_windows.go" {
 				t.Errorf("%s: unreviewed parser unsafe import", rel)
 			}
-			if p == "os/exec" && !frontierDeveloperTool(rel) {
+			if p == "os/exec" && !frontierDeveloperTool(rel) && !frontierTerminalExperiment(rel) {
 				t.Errorf("%s: external process execution import", rel)
 			}
 			if p == "github.com/ebitengine/purego" {
@@ -128,7 +128,7 @@ func TestExecutionFrontierArchitecture(t *testing.T) {
 			}
 			p := imports[id.Name]
 			launch := p == "os" && s.Sel.Name == "StartProcess" || p == "syscall" && (s.Sel.Name == "Exec" || s.Sel.Name == "ForkExec" || s.Sel.Name == "StartProcess")
-			if launch && !strings.HasPrefix(rel, "platform/helper/") {
+			if launch && !strings.HasPrefix(rel, "platform/helper/") && !frontierTerminalExperiment(rel) {
 				t.Errorf("%s: process API outside helper boundary", rel)
 			}
 			return true
@@ -166,6 +166,14 @@ func TestExecutionFrontierArchitecture(t *testing.T) {
 	if len(seen) < 50 {
 		t.Fatalf("only %d browser packages visited", len(seen))
 	}
+}
+
+// The in-browser terminal experiment (terminal/) runs the user's shell on a
+// pseudo-terminal. This is an explicit, owner-approved exception to the
+// no-subprocess rule for this experiment only; everything else in the
+// browser stays strict.
+func frontierTerminalExperiment(path string) bool {
+	return strings.HasPrefix(path, "terminal/")
 }
 
 // Developer harnesses intentionally launch reference browsers or Go commands;

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"browser/internal/widgetid"
 )
 
 // Saved chats (Settings, AI assistant, "Save chats"; off by default and
@@ -37,16 +39,22 @@ type SavedItem struct {
 	Title   string `json:"ti,omitempty"` // tool rows
 	Summary string `json:"s,omitempty"`
 	Err     bool   `json:"e,omitempty"`
+	Preview bool   `json:"preview,omitempty"` // opened an app preview, no source or app ID
 }
 
 // SavedChat is a stored chat.
 type SavedChat struct {
-	ID      string      `json:"id"`
-	Title   string      `json:"title"`
-	Model   string      `json:"model,omitempty"` // "Provider · model" as shown
-	Created int64       `json:"created"`         // Unix ms
-	Updated int64       `json:"updated"`
-	Items   []SavedItem `json:"items"`
+	// A link identifies the installation only. Editors always read its current source.
+	AppID        widgetid.ID `json:"appID,omitempty"`
+	AppContainer string      `json:"appContainer,omitempty"`
+	ID           string      `json:"id"`
+	Title        string      `json:"title"`
+	ProviderID   string      `json:"providerID,omitempty"`
+	ModelID      string      `json:"modelID,omitempty"`
+	Model        string      `json:"model,omitempty"` // "Provider · model" as shown
+	Created      int64       `json:"created"`         // Unix ms
+	Updated      int64       `json:"updated"`
+	Items        []SavedItem `json:"items"`
 }
 
 // ChatInfo lists a saved chat.
@@ -136,8 +144,15 @@ func normalizeChat(c SavedChat) (SavedChat, bool) {
 	if !validChatID(c.ID) {
 		return c, false
 	}
+	if !c.AppID.Valid() || c.AppID.Library() || len(c.AppContainer) > 128 {
+		c.AppID, c.AppContainer = "", ""
+	}
 	c.Title = oneLineCut(c.Title, 120)
 	c.Model = oneLineCut(c.Model, 160)
+	if len(c.ProviderID) > 160 {
+		c.ProviderID = ""
+	}
+	c.ModelID = cleanModelID(c.ModelID)
 	if c.Created < 0 || c.Created > 1<<53 {
 		c.Created = 0
 	}
@@ -253,13 +268,58 @@ func (s *ChatStore) Put(c SavedChat) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cs := s.readLocked()
+	// App bindings are written only by LinkApp. A turn finishing after
+	// the user clicked Save must not undo the link.
+	c.AppID, c.AppContainer = "", ""
 	out := []SavedChat{c}
 	for _, o := range cs {
-		if o.ID != c.ID {
+		if o.ID == c.ID {
+			out[0].AppID, out[0].AppContainer = o.AppID, o.AppContainer
+		} else {
 			out = append(out, o)
 		}
 	}
 	return s.writeLocked(out)
+}
+
+// LinkApp records the edit session only after the user saves an app.
+// Removing a transcript removes its link, even if a preview remains open.
+func (s *ChatStore) LinkApp(chat string, id widgetid.ID, container string) error {
+	if s == nil || !id.Valid() || id.Library() || !validChatID(chat) || len(container) > 128 {
+		return errors.New("invalid app conversation")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cs := s.readLocked()
+	found := false
+	for i := range cs {
+		c := &cs[i]
+		if c.ID == chat {
+			c.AppID, c.AppContainer = id, container
+			found = true
+		} else if c.AppID == id && c.AppContainer == container {
+			c.AppID, c.AppContainer = "", ""
+		}
+	}
+	if !found {
+		return errors.New("conversation no longer saved")
+	}
+	return s.writeLocked(cs)
+}
+
+// AppChat finds the last conversation linked to this installation in this container.
+func (s *ChatStore) AppChat(id widgetid.ID, container string) (SavedChat, bool) {
+	if s == nil || !id.Valid() {
+		return SavedChat{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.readLocked() {
+		if c.AppID == id && c.AppContainer == container {
+			return c, true
+		}
+	}
+	return SavedChat{}, false
 }
 
 // Delete removes a saved chat.

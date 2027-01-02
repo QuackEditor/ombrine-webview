@@ -412,7 +412,17 @@ type Ready struct {
 	Sandbox string           `json:"sandbox"` // e.g. "userns+mountns+...+landlock6+nnp+nocaps+seccomp"
 	Timing  map[string]int64 `json:"timing"`  // ns since the spawn
 	Err     string           `json:"err,omitempty"`
+	// Confine marks an Err from setting up the sandbox itself
+	// (namespaces, Landlock, capabilities), before the role runs.
+	Confine bool `json:"confine,omitempty"`
 }
+
+// ErrConfine wraps a start failure where the system refused the sandbox
+// itself (user namespaces denied by AppArmor or a sysctl the static
+// checks missed, Landlock refused): deterministic for every helper of
+// that mode, unlike a role's own start-up failure. Callers may stop
+// trying this sandbox for the session.
+var ErrConfine = errors.New("helper: the system refused the sandbox")
 
 // encodeReady merges r into payload's JSON object (payload may be nil);
 // a payload "timing" object is merged with r.Timing.
@@ -449,6 +459,11 @@ func encodeReady(payload any, r Ready) ([]byte, error) {
 		set("err", r.Err)
 	} else {
 		delete(obj, "err")
+	}
+	if r.Confine {
+		set("confine", true)
+	} else {
+		delete(obj, "confine")
 	}
 	b, err := json.Marshal(obj)
 	if err != nil {

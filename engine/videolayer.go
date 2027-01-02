@@ -2,12 +2,15 @@ package engine
 
 import (
 	"image"
+	"maps"
 	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
 
 	"browser/dom"
+	"browser/gfx"
+	"browser/internal/geom"
 	"browser/layout"
 	"browser/platform"
 )
@@ -22,14 +25,12 @@ type VideoLayer = platform.VideoLayer
 
 // compVideoLayer is a VideoLayer snapshot held by a compositor commit
 // so compositor-threaded scrolling moves scrolling video layers in step
-// with the page and punches fixed/sticky video holes before compositing
-// the viewport layer.
+// with the page.
 type compVideoLayer struct {
 	layer      VideoLayer
-	inViewport bool // fixed/sticky: stays put during root scroll
-	clipFixed  bool // ancestor clip stays put during root scroll
-	active     bool // hardware frame active: punch hole in dst before viewport layer
-	hole       image.Rectangle
+	inViewport bool            // fixed/sticky: stays put during root scroll
+	scrollClip image.Rectangle // moves with the video before viewport clipping
+	fixedClip  image.Rectangle // includes the viewport
 }
 
 type hwMediaWindow interface {
@@ -53,6 +54,7 @@ type pageVideoLayers struct {
 	doc      *docState
 	nodeIDs  map[*dom.Node]uint32
 	active   map[*dom.Node]bool
+	holes    []layout.VideoLayerCandidate // active clears in paint order
 	comm     []compVideoLayer
 	candTree *layout.Tree
 	candGen  int
@@ -169,6 +171,7 @@ func (p *Page) updateVideoLayers(ds *docState, tree *layout.Tree) {
 	if vl.nodeIDs == nil && len(eligible) > 0 {
 		vl.nodeIDs = map[*dom.Node]uint32{}
 	}
+	vl.holes = nil
 	nextActive := map[*dom.Node]bool{}
 	layers := make([]VideoLayer, 0, len(eligible))
 	comm := make([]compVideoLayer, 0, len(eligible))
@@ -182,6 +185,7 @@ func (p *Page) updateVideoLayers(ds *docState, tree *layout.Tree) {
 		_, active := hw.VideoHardwareLayerActive(pk.c.Node)
 		if active {
 			nextActive[pk.c.Node] = true
+			vl.holes = append(vl.holes, pk.c)
 		}
 		layer := VideoLayer{
 			ID:      id,
@@ -194,14 +198,24 @@ func (p *Page) updateVideoLayers(ds *docState, tree *layout.Tree) {
 		comm = append(comm, compVideoLayer{
 			layer:      layer,
 			inViewport: pk.c.InViewport,
-			clipFixed:  pk.c.ClipFixed,
-			active:     active,
-			hole:       pk.c.Dst.Intersect(pk.c.Clip),
+			scrollClip: pk.c.ScrollClip,
+			fixedClip:  pk.c.FixedClip,
 		})
 	}
-	vl.active = nextActive
+	p.setActiveVideos(nextActive)
 	vl.comm = comm
 	p.emitVideoLayers(layers)
+}
+
+// Hardware activation and layer eviction can happen on a scroll-only
+// frame. Neither viewport cache can reuse pixels or clears from a
+// different set of active videos, even when the display list is unchanged.
+func (p *Page) setActiveVideos(next map[*dom.Node]bool) {
+	if !maps.Equal(p.vlayers.active, next) {
+		p.vlLast.valid = false
+		p.vpc.invalidate()
+	}
+	p.vlayers.active = next
 }
 
 func (p *Page) clearVideoLayers() {
@@ -213,7 +227,8 @@ func (p *Page) clearVideoLayers() {
 	}
 	vl.doc = nil
 	vl.nodeIDs = nil
-	vl.active = nil
+	p.setActiveVideos(nil)
+	vl.holes = nil
 	vl.comm = nil
 	vl.candTree, vl.candGen, vl.noVideo = nil, 0, false
 	p.emitVideoLayers(nil)
@@ -243,16 +258,12 @@ func (c *compCommit) shiftedVideoLayers(y float64) []VideoLayer {
 		return nil
 	}
 	dy := -int(math.Round((y - c.paintY) * c.dpr))
-	vp := image.Rect(0, 0, c.w, c.h)
 	out := make([]VideoLayer, len(c.vlayers))
 	for i, cv := range c.vlayers {
 		l := cv.layer
 		if !cv.inViewport {
 			l.Dst = l.Dst.Add(image.Pt(0, dy))
-			if !cv.clipFixed {
-				l.Clip = l.Clip.Add(image.Pt(0, dy))
-			}
-			l.Clip = l.Clip.Intersect(vp)
+			l.Clip = cv.scrollClip.Add(image.Pt(0, dy)).Intersect(cv.fixedClip)
 			l.Visible = !l.Clip.Empty() && !l.Dst.Empty()
 		}
 		out[i] = l
@@ -260,15 +271,38 @@ func (c *compCommit) shiftedVideoLayers(y float64) []VideoLayer {
 	return out
 }
 
-// clearRectRGBA zeroes alpha and RGB (premultiplied transparent black) in r.
-func clearRectRGBA(dst *image.RGBA, r image.Rectangle) {
-	r = r.Intersect(dst.Rect)
-	if r.Empty() {
-		return
+// videoClear belongs to one viewport capture. With interleaved layers
+// index is the paint layer index, otherwise it is the backdrop segment.
+type videoClear struct {
+	index  int
+	region gfx.ClearRegion
+}
+
+func (p *Page) captureVideoClears(tree *layout.Tree, base geom.Matrix) []videoClear {
+	var out []videoClear
+	for _, v := range p.vlayers.holes {
+		i := tree.VideoPaintLayer(v)
+		if i <= 0 || !v.Visible {
+			continue
+		}
+		if p.tiles.nScroll == 1 {
+			i = 0
+			for j, s := range tree.ViewportSegments(base) {
+				if s.ContainsVideo(v) {
+					i = j
+					break
+				}
+			}
+		}
+		out = append(out, videoClear{i, tree.CaptureVideoClear(v, gfx.NewCanvas(p.frame), base)})
 	}
-	w := 4 * r.Dx()
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		off := dst.PixOffset(r.Min.X, y)
-		clear(dst.Pix[off : off+w])
+	return out
+}
+
+func clearVideos(dst *image.RGBA, clears []videoClear, index int) {
+	for _, v := range clears {
+		if v.index == index {
+			v.region.Clear(dst)
+		}
 	}
 }

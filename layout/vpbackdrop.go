@@ -180,6 +180,13 @@ func ApplyBackdrop(c *gfx.Canvas, b *Backdrop) {
 		case st.radii.IsZero():
 			c.ClipRect(st.rect)
 		default:
+			var pc *paintCacheT
+			if useFilterCache {
+				pc = b.cache.Value()
+			}
+			if cachedBackdropClip(c, pc, st.rect, st.radii) {
+				continue
+			}
 			path := gfx.NewPath()
 			path.RoundRect(st.rect.Min.X, st.rect.Min.Y, st.rect.W(), st.rect.H(), st.radii)
 			c.ClipPath(path, gfx.NonZero)
@@ -333,9 +340,11 @@ func applyBackdrop(c *gfx.Canvas, b *Backdrop) {
 	c.Save()
 	c.SetTransform(m)
 	if !b.radii.IsZero() {
-		path := gfx.NewPath()
-		path.RoundRect(b.box.Min.X, b.box.Min.Y, b.box.W(), b.box.H(), b.radii)
-		c.ClipPath(path, gfx.NonZero)
+		if !cachedBackdropClip(c, pc, b.box, b.radii) {
+			path := gfx.NewPath()
+			path.RoundRect(b.box.Min.X, b.box.Min.Y, b.box.W(), b.box.H(), b.radii)
+			c.ClipPath(path, gfx.NonZero)
+		}
 	} else {
 		c.ClipRect(b.box)
 	}

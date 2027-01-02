@@ -65,7 +65,7 @@ setInterval(function(){ runs++; last = Date.now(); document.getElementById("d").
 	}
 
 	// sound: no throttling (Chromium: 30 s after the last sound)
-	tp.do(func(d *Doc) { d.ds.p.audio.lastLoud.Store(time.Now().UnixNano()) })
+	tp.do(func(d *Doc) { d.ds.p.audio.SetLastLoud(time.Now()) })
 	if m := throttleMode(tp); m != "" {
 		t.Errorf("audible hidden page throttling %q, want none", m)
 	}
@@ -80,7 +80,7 @@ setInterval(function(){ runs++; last = Date.now(); document.getElementById("d").
 	if !rt {
 		t.Error("realtimeActive false for a page that just made sound")
 	}
-	tp.do(func(d *Doc) { d.ds.p.audio.lastLoud.Store(time.Now().Add(-31 * time.Second).UnixNano()) })
+	tp.do(func(d *Doc) { d.ds.p.audio.SetLastLoud(time.Now().Add(-31 * time.Second)) })
 	if m := throttleMode(tp); m == "" {
 		t.Error("hidden page 31 s after sound not throttled")
 	}

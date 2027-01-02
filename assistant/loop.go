@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -40,17 +41,21 @@ type LoopEvent struct {
 	IsError bool
 	Wait    time.Duration
 	Usage   Usage
+	Limit   bool // LoopNotice: the run stopped at a tool or iteration limit
 	Network bool // LoopRetry: after a network failure
 }
 
 // Config configures a run of the loop.
 type Config struct {
-	Provider  Provider
-	Model     string
-	System    string
-	Tools     *ToolSet
-	MaxTokens int // per model call (0: adapter default)
-	Reasoning string
+	Provider Provider
+	Model    string
+	System   string
+	Tools    *ToolSet
+	// RetryPartialTools allows the existing bounded network retry when
+	// the UI ignores tool-start deltas. No tool runs before Stream succeeds.
+	RetryPartialTools bool
+	MaxTokens         int // per model call (0: adapter default)
+	Reasoning         string
 	// MaxIterations bounds the model calls of one user message.
 	MaxIterations int
 	// ContextTokens is the history budget (estimated tokens) sent per
@@ -66,6 +71,8 @@ type Config struct {
 	// tools' own limits (internal pages, private windows, the upload
 	// folder, saved passwords and settings) are not the loop's and stay.
 	Yolo bool
+	// KeepConsequentialGates leaves high-risk confirmations and effect checks active in YOLO.
+	KeepConsequentialGates bool
 	// Mode, if set, is read before each call instead of AskBeforeActing
 	// and Yolo: the user can change the chat's mode while a message runs
 	// (turning YOLO off applies to the next call).
@@ -152,11 +159,12 @@ func Resume(ctx context.Context, cfg *Config, conv *Conversation) error {
 	return runLoop(ctx, cfg, conv, maxIt, budget)
 }
 
-// runState is the per-run state of the gates.
+// runState is the per-run state of the gates and provider fallback.
 type runState struct {
-	acting bool
-	steps  int
-	flow   *flowState
+	textOnlyPreview bool
+	acting          bool
+	steps           int
+	flow            *flowState
 }
 
 // ErrMaxSteps is returned when a run reached Config.MaxSteps.
@@ -178,7 +186,7 @@ func runLoop(ctx context.Context, cfg *Config, conv *Conversation, maxIt, budget
 		if cfg.Tools != nil {
 			req.Tools = cfg.Tools.Specs()
 		}
-		resp, err := callModel(ctx, cfg, req)
+		resp, err := rs.callModel(ctx, cfg, req)
 		if err != nil {
 			return err
 		}
@@ -228,26 +236,93 @@ func runLoop(ctx context.Context, cfg *Config, conv *Conversation, maxIt, budget
 			return err
 		}
 		if stepsOver {
-			cfg.event(LoopEvent{Kind: LoopNotice, Text: fmt.Sprintf("Stopped after %d actions (the step limit). Send a message to continue.", cfg.MaxSteps)})
+			cfg.event(LoopEvent{Kind: LoopNotice, Limit: true, Text: fmt.Sprintf("Stopped after %d actions (the step limit). Send a message to continue.", cfg.MaxSteps)})
 			return ErrMaxSteps
 		}
 	}
-	cfg.event(LoopEvent{Kind: LoopNotice, Text: fmt.Sprintf("Stopped after %d steps. Send a message to continue.", maxIt)})
+	cfg.event(LoopEvent{Kind: LoopNotice, Limit: true, Text: fmt.Sprintf("Stopped after %d steps. Send a message to continue.", maxIt)})
 	return ErrMaxIterations
+}
+
+// Only drop optional preview screenshots. Preserve the actual test report,
+// tool pairing, provenance and original transcript for a later model switch.
+func withoutPreviewImages(messages []Message) ([]Message, bool) {
+	var out []Message
+	for i, m := range messages {
+		var parts []Part
+		for j, part := range m.Parts {
+			r := part.Result
+			if part.Kind != PartToolResult || r == nil || r.Name != "test_html_preview" {
+				continue
+			}
+			var content []Part
+			for k, c := range r.Content {
+				if c.Kind != PartImage || c.Image == nil {
+					continue
+				}
+				if content == nil {
+					content = slices.Clone(r.Content)
+				}
+				content[k] = Part{Kind: PartText, Text: "[Preview screenshot omitted because the model does not accept images.]"}
+			}
+			if content == nil {
+				continue
+			}
+			if out == nil {
+				out = slices.Clone(messages)
+			}
+			if parts == nil {
+				parts = slices.Clone(m.Parts)
+				out[i].Parts = parts
+			}
+			copyResult := *r
+			copyResult.Content = content
+			parts[j].Result = &copyResult
+		}
+	}
+	if out == nil {
+		return messages, false
+	}
+	return out, true
+}
+
+func rejectsImageInput(err error) bool {
+	var ae *APIError
+	if !errors.As(err, &ae) || (ae.Status != 400 && ae.Status != 422) {
+		return false
+	}
+	msg := strings.ToLower(ae.Message)
+	for _, phrase := range []string{
+		"without image input", "does not support image input", "does not support images",
+		"image input is not supported", "image inputs are not supported",
+		"does not accept images", "cannot read images",
+	} {
+		if strings.Contains(msg, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 // callModel streams one model call, retrying transient failures that
 // happened before any output was shown.
-func callModel(ctx context.Context, cfg *Config, req *Request) (*Response, error) {
+func (rs *runState) callModel(ctx context.Context, cfg *Config, req *Request) (*Response, error) {
+	if rs.textOnlyPreview {
+		req.Messages, _ = withoutPreviewImages(req.Messages)
+	}
 	for attempt := 0; ; attempt++ {
 		emitted := false
+		startedTool := false
 		resp, err := cfg.Provider.Stream(ctx, req, func(e Event) {
 			switch e.Kind {
 			case EvText:
 				emitted = true
 				cfg.event(LoopEvent{Kind: LoopText, Text: e.Text})
 			case EvToolStart:
-				emitted = true
+				startedTool = true
+				if !cfg.RetryPartialTools {
+					emitted = true
+				}
 				cfg.event(LoopEvent{Kind: LoopToolStart, Name: e.Name})
 			case EvRetry:
 				cfg.event(LoopEvent{Kind: LoopRetry, Wait: e.Wait, Text: e.Text, Network: e.Network})
@@ -258,6 +333,14 @@ func callModel(ctx context.Context, cfg *Config, req *Request) (*Response, error
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if !emitted && !startedTool && !rs.textOnlyPreview && rejectsImageInput(err) {
+			if msgs, ok := withoutPreviewImages(req.Messages); ok {
+				rs.textOnlyPreview = true
+				req.Messages = msgs
+				cfg.event(LoopEvent{Kind: LoopNotice, Text: "The model does not accept images. Continuing with the preview test report only."})
+				continue
+			}
 		}
 		err = classifyNetErr(err)
 		var ae *APIError
@@ -314,7 +397,7 @@ func runCall(ctx context.Context, cfg *Config, c ToolCall, rs *runState) *ToolRe
 		dctx, dcancel := context.WithTimeout(ctx, 10*time.Second)
 		a := t.describe(dctx, c.Args)
 		dcancel()
-		if !yolo && rs.flow != nil {
+		if (!yolo || cfg.KeepConsequentialGates) && rs.flow != nil {
 			if r, d := rs.flow.checkText(a); r != "" {
 				a.Risk, a.Reason = RiskAlways, r
 				a.setWarning(d)
@@ -323,7 +406,7 @@ func runCall(ctx context.Context, cfg *Config, c ToolCall, rs *runState) *ToolRe
 		return a
 	}
 	a := describe()
-	ask := !yolo && (a.Risk == RiskAlways || a.Risk == RiskAct && askAct)
+	ask := a.Risk == RiskAlways && (!yolo || cfg.KeepConsequentialGates) || !yolo && a.Risk == RiskAct && askAct
 	confirmed := false
 	for round := 0; ask; round++ {
 		ok := false
@@ -379,7 +462,7 @@ func runCall(ctx context.Context, cfg *Config, c ToolCall, rs *runState) *ToolRe
 		to = 2 * time.Minute
 	}
 	tctx, cancel := context.WithTimeout(ctx, to)
-	if !yolo {
+	if !yolo || cfg.KeepConsequentialGates {
 		// the browser enforces the approval where the page acts
 		// (navigation, submission, new tab, download: browser.go)
 		tctx = withEffectGate(tctx, &effectGate{ctx: tctx, act: a, confirmed: confirmed, confirm: cfg.Confirm})

@@ -33,6 +33,13 @@ type smilState struct {
 
 	rootsVer uint64      // doc.Version rootsList was computed for
 	roots    []*dom.Node // outermost <svg> elements containing animations
+	// prevDamage: where the animated shapes of each root painted at the
+	// last update (document coordinates; markSMILDirty)
+	prevDamage map[*dom.Node]smilDamage
+	// prevRefs: the animated targets that content elsewhere may refer
+	// to, at the last update (prevRefsUnknown: too many targets to tell)
+	prevRefs        map[*dom.Node]bool
+	prevRefsUnknown bool
 
 	// SVG image documents (DocumentClock)
 	seq    uint64 // rendering steps (paint generations)
@@ -116,22 +123,77 @@ func (ds *docState) updateSMIL() {
 	}
 	if tl.AffectsLayout() || ds.tree == nil {
 		ds.resGen++ // relayout and full repaint
+		ds.smil.prevDamage = nil
 		return
 	}
 	ds.markSMILDirty()
 }
 
-// markSMILDirty adds the boxes of the outermost <svg> elements that
-// contain animations to the repaint region (the whole viewport if none
-// has a box).
+// markSMILDirty adds what the SMIL animations changed to the repaint
+// region: for an outermost <svg> containing animations whose animated
+// elements are all simple shapes (svg.AnimatedBounds), where they paint
+// now and where they painted at the previous update; else the root's
+// box. Animated elements outside every root repaint the whole viewport.
 func (ds *docState) markSMILDirty() {
 	s := &ds.smil
 	if s.rootsVer != ds.doc.Version || s.roots == nil {
 		s.rootsVer = ds.doc.Version
 		s.roots = smilRoots(ds.doc)
+		s.prevDamage = nil
+	}
+	targets, ok := svg.AnimationTargets(ds.res)
+	if !ok {
+		s.prevDamage = nil
+	}
+	// referenced targets (another root may draw them): the roots that
+	// draw animated content have signature 0 (layout's svgSig); when a
+	// referenced target stops being animated, their pixels are those of
+	// its last animated value and their signature may no longer be 0:
+	// repaint everything once
+	refs := referencedTargets(targets)
+	refsUnknown := !ok
+	for n := range s.prevRefs {
+		if !refs[n] {
+			ds.animFull = true
+		}
+	}
+	if s.prevRefsUnknown && !refsUnknown && len(s.prevRefs) == 0 {
+		ds.animFull = true
+	}
+	s.prevRefs, s.prevRefsUnknown = refs, refsUnknown
+	if ds.animFull {
+		s.prevDamage = nil
+		return
+	}
+	for _, n := range targets {
+		in := false
+		for _, root := range s.roots {
+			if root.IsConnected() && root.Contains(n) {
+				in = true
+				break
+			}
+		}
+		if !in {
+			s.prevDamage = nil
+			ds.animFull = true
+			return
+		}
 	}
 	var r geom.Rect
 	found := false
+	add := func(b geom.Rect) {
+		if b.Empty() {
+			return
+		}
+		if !found {
+			r, found = b, true
+		} else {
+			r = r.Union(b)
+		}
+	}
+	prev := s.prevDamage
+	s.prevDamage = map[*dom.Node]smilDamage{}
+	boxed := false
 	for _, n := range s.roots {
 		if !n.IsConnected() {
 			continue
@@ -140,17 +202,47 @@ func (ds *docState) markSMILDirty() {
 		if !ok || b.Empty() {
 			continue
 		}
+		boxed = true
+		if cur, ok := ds.smilShapeDamage(n, targets); ok {
+			old, had := prev[n]
+			s.prevDamage[n] = cur
+			if had && sameTargets(old.targets, cur.targets) && old.vpW == cur.vpW && old.vpH == cur.vpH {
+				// (both in the root's viewport, placed where layout
+				// puts it now: the last frame was painted with this
+				// layout even when it moved the root since the last
+				// update)
+				for _, d := range old.rects {
+					add(cur.toDoc(d))
+				}
+				for _, d := range cur.rects {
+					add(cur.toDoc(d))
+				}
+				continue
+			}
+			// (the first time, when an element starts or stops being
+			// animated, or when the root's size changed, the positions
+			// it painted at are not known: repaint the root)
+		}
 		// generous margin: strokes, markers and filters may paint outside
-		b = b.Inset(-8, -8, -8, -8)
-		if !found {
-			r, found = b, true
-		} else {
-			r = r.Union(b)
+		add(b.Inset(-8, -8, -8, -8))
+	}
+	if !boxed {
+		ds.animFull = true
+		return
+	}
+	if len(refs) > 0 || refsUnknown {
+		// other roots may draw them (<use>, paint servers, clip paths):
+		// layout gives such roots signature 0 (svgSig); too many targets
+		// to tell where they are: they may be in any inline SVG, one
+		// without animation elements (not a root here) included
+		for _, v := range ds.tree.VolatileItems() {
+			if v.Sig == 0 || refsUnknown {
+				add(v.Rect)
+			}
 		}
 	}
 	if !found {
-		ds.animFull = true
-		return
+		return // the shapes painted nothing, then or now
 	}
 	if ds.animRect.Empty() {
 		ds.animRect = r
@@ -158,6 +250,91 @@ func (ds *docState) markSMILDirty() {
 		ds.animRect = ds.animRect.Union(r)
 	}
 	ds.animPending = true
+}
+
+// referencedTargets returns the targets that have an id or an ancestor
+// with one (so that content elsewhere may refer to them).
+func referencedTargets(targets []*dom.Node) map[*dom.Node]bool {
+	var m map[*dom.Node]bool
+	for _, n := range targets {
+		for a, depth := n, 0; a != nil && depth < 256; a, depth = a.Parent, depth+1 {
+			if a.Type == dom.ElementNode && a.HasAttrNoNS("id") {
+				if m == nil {
+					m = map[*dom.Node]bool{}
+				}
+				m[n] = true
+				break
+			}
+		}
+	}
+	return m
+}
+
+// smilShapeDamage returns, in document coordinates, where the animated
+// elements of <svg> root paint (svg.AnimatedBounds); ok is false when
+// they cannot be bounded (repaint the root).
+func (ds *docState) smilShapeDamage(root *dom.Node, targets []*dom.Node) (smilDamage, bool) {
+	var d smilDamage
+	for _, n := range targets {
+		if root.Contains(n) {
+			d.targets = append(d.targets, n)
+		}
+	}
+	if len(d.targets) == 0 {
+		return d, true
+	}
+	// (a CSS filter around the root: the tile cache invalidates the
+	// whole isolated group the damage meets, layout.IsolatedRects)
+	vp, m, ok := ds.tree.SVGViewport(root)
+	if !ok {
+		return d, false
+	}
+	var rs []geom.Rect
+	ok = false
+	ds.p.safely("smil bounds", func() { rs, ok = svg.AnimatedBounds(root, ds.res, nil, vp) })
+	if !ok {
+		return d, false
+	}
+	d.vpW, d.vpH, d.org, d.m = vp.W(), vp.H(), vp.Min, m
+	for _, r := range rs {
+		d.rects = append(d.rects, r.Translate(-vp.Min.X, -vp.Min.Y))
+	}
+	return d, true
+}
+
+// smilDamage is what the animated elements of an <svg> root painted at
+// an update: the elements, and where, relative to the root's viewport
+// (so that a root that layout moved between two updates is damaged where
+// it is now), with the viewport's size and its placement at that update.
+type smilDamage struct {
+	targets  []*dom.Node
+	rects    []geom.Rect // relative to the viewport's origin
+	vpW, vpH float64
+	org      geom.Point  // viewport origin in layout coordinates
+	m        geom.Matrix // layout to document coordinates
+}
+
+// toDoc maps a rectangle relative to the viewport to document
+// coordinates with d's placement.
+func (d *smilDamage) toDoc(r geom.Rect) geom.Rect {
+	return d.m.TransformRect(r.Translate(d.org.X, d.org.Y))
+}
+
+// sameTargets reports whether a and b hold the same elements.
+func sameTargets(a, b []*dom.Node) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	in := make(map[*dom.Node]bool, len(a))
+	for _, n := range a {
+		in[n] = true
+	}
+	for _, n := range b {
+		if !in[n] {
+			return false
+		}
+	}
+	return true
 }
 
 // smilRoots returns the outermost <svg> elements containing animation

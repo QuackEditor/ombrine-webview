@@ -14,6 +14,7 @@ import (
 
 	"browser/engine"
 	"browser/netload"
+	"browser/profile/vault"
 )
 
 const (
@@ -22,10 +23,11 @@ const (
 )
 
 type remoteAuth struct {
-	mu     sync.Mutex
-	slot   chan struct{}
-	recent []time.Time
-	quiet  map[string]time.Time
+	mu      sync.Mutex
+	waiting int
+	slot    chan struct{}
+	recent  []time.Time
+	quiet   map[string]time.Time
 }
 
 func (p *remotePage) onAuth(ctx context.Context, ap *netload.AuthPrompt) netload.AuthAnswer {
@@ -50,10 +52,12 @@ func (p *remotePage) onAuth(ctx context.Context, ap *netload.AuthPrompt) netload
 		}
 	}
 	a.recent = keep
-	if len(a.recent) >= remoteAuthPerMinute {
+	if len(a.recent) >= remoteAuthPerMinute || a.waiting >= 4 {
 		a.mu.Unlock()
 		return netload.AuthAnswer{}
 	}
+	a.waiting++
+	defer func() { a.mu.Lock(); a.waiting--; a.mu.Unlock() }()
 	a.recent = append(a.recent, now)
 	a.mu.Unlock()
 	if p.cfg.OnAuthPrompt == nil {
@@ -84,7 +88,23 @@ func (p *remotePage) onAuth(ctx context.Context, ap *netload.AuthPrompt) netload
 		case <-cctx.Done():
 		}
 	}()
-	res := p.cfg.OnAuthPrompt(engine.AuthRequest{AuthPrompt: *ap, Closed: cctx.Done()})
+	req := engine.AuthRequest{AuthPrompt: *ap, Closed: cctx.Done()}
+	v := p.cfg.Vault
+	if ap.Proxy {
+		v = nil
+	}
+	if v != nil {
+		for _, m := range v.Matches(ap.Origin) {
+			if m.Kind == vault.MatchExact && (ap.Username == "" || m.Username == ap.Username) {
+				req.Username = m.Username
+				if !ap.Failed {
+					req.Password = m.Password
+				}
+				break
+			}
+		}
+	}
+	res := p.cfg.OnAuthPrompt(req)
 	if !res.OK || ctx.Err() != nil {
 		if ctx.Err() == nil {
 			a.mu.Lock()
@@ -98,5 +118,23 @@ func (p *remotePage) onAuth(ctx context.Context, ap *netload.AuthPrompt) netload
 		}
 		return netload.AuthAnswer{}
 	}
-	return netload.AuthAnswer{Username: res.Username, Password: res.Password, OK: true}
+	ans := netload.AuthAnswer{Username: res.Username, Password: res.Password, OK: true}
+	if v != nil && res.Password != "" {
+		origin, user, pass := ap.Origin, res.Username, res.Password
+		var once sync.Once
+		ans.Accepted = func() {
+			once.Do(func() {
+				if p.cfg.OnPasswordOffer == nil || p.cfg.Profile != nil && !p.cfg.Profile.Prefs().Get().OfferSavePasswords {
+					return
+				}
+				kind, old := v.Classify(origin, user, pass)
+				if kind != vault.OfferNone {
+					p.cfg.OnPasswordOffer(engine.PasswordOffer{Origin: origin, Username: user, Password: pass, Update: kind == vault.OfferUpdate, OldUsername: old.Username})
+				}
+			})
+		}
+	}
+	return ans
 }
+
+func (a *remoteAuth) userNavigated() { a.mu.Lock(); a.quiet = nil; a.mu.Unlock() }

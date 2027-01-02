@@ -93,3 +93,6 @@ func renderable(ct string) bool {
 	}
 	return false
 }
+
+// DownloadResponse is the engine-equivalent attachment decision for trusted callers.
+func DownloadResponse(r *netload.Response, top bool) bool { return r != nil && isDownload(r, top) }

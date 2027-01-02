@@ -7,8 +7,10 @@ import (
 	"browser/download"
 	"browser/engine"
 	"browser/netload"
+	"browser/profile"
 	"browser/tabproc/host"
 	"browser/tabproc/proto"
+	"net/url"
 	"time"
 )
 
@@ -32,7 +34,7 @@ func (p *remotePage) onDialog(d proto.Dialog, closed <-chan struct{}) proto.Dial
 	d.OfferSuppress = p.dialogCount > 1 // the document's second dialog on
 	p.mu.Unlock()
 	if blocked || p.cfg.OnJSDialog == nil {
-		return proto.DialogResult{}
+		return proto.DialogResult{OK: d.Kind == "beforeunload"}
 	}
 	// Also dismissed when this page closes or its tab process ends;
 	// the waiter ends with the dialog.
@@ -78,28 +80,48 @@ func (p *remotePage) closedCh() <-chan struct{} {
 }
 
 func (p *remotePage) onOpenTab(r host.OpenTab) {
-	// Never a sandboxed popup: it would run in this process (host
-	// refuses them already).
-	if p.cfg.OnNewTab == nil || r.Sandboxed {
+	if p.cfg.OnNewTab == nil {
 		return
 	}
-	// The opener goes with the request; an in-process (sandboxed) popup
-	// gets its initiator URL, about:blank for an opaque opener.
+	// The opener goes with the request; an opaque opener's initiator is
+	// about:blank. A sandboxed popup gets its own tab process with the
+	// flags it inherits (host.Options.Sandbox, the broker's Popup).
 	initiator := r.From.URL()
 	if r.From.Opaque() {
 		initiator = "about:blank"
 	}
-	p.cfg.OnNewTab(engine.NewTabRequest{URL: r.URL, Initiator: initiator, ReferrerPolicy: r.ReferrerPolicy,
-		Opener: &openerRef{opener: r.From, refPolicy: r.ReferrerPolicy}})
+	req := engine.NewTabRequest{URL: r.URL, Initiator: initiator, ReferrerPolicy: r.ReferrerPolicy,
+		Opener: &openerRef{opener: r.From, refPolicy: r.ReferrerPolicy}}
+	if r.Sandboxed {
+		req.Sandbox = engine.Sandbox{On: true, Allow: r.SandboxAllow}
+	}
+	p.cfg.OnNewTab(req)
 }
 
 func (p *remotePage) onDownload(d host.Download) {
 	dm := p.cfg.Downloads
 	if dm == nil {
+		if d.Stream != nil {
+			d.Stream.Close()
+		}
+		if d.Abort != nil {
+			d.Abort()
+		}
 		return
 	}
 	if req, ok := p.downloadRequest(d); ok {
-		dm.Start(req)
+		if d.Response != nil {
+			dm.StartResponse(req, d.Response, d.Stream, d.Abort)
+		} else {
+			dm.Start(req)
+		}
+	} else {
+		if d.Stream != nil {
+			d.Stream.Close()
+		}
+		if d.Abort != nil {
+			d.Abort()
+		}
 	}
 }
 
@@ -111,7 +133,7 @@ func (p *remotePage) downloadRequest(d host.Download) (download.Request, bool) {
 	req := download.Request{URL: u, Method: d.Method, Body: d.Body, ContentType: d.ContentType,
 		Initiator: d.Initiator, TopLevel: d.TopLevel, InitiatorOrigin: d.Origin, Frame: d.Frame,
 		ReferrerPolicy: d.ReferrerPolicy, NoReferrer: d.NoReferrer, Suggested: d.Suggested,
-		Tab: p, Activation: d.Activation, Loader: p.cfg.Loader, CrossSiteAncestor: d.CrossSiteAncestor}
+		Tab: p, UserInitiated: d.UserInitiated, Activation: d.Activation, Loader: p.cfg.Loader, CrossSiteAncestor: d.CrossSiteAncestor}
 	if p.cfg.Profile != nil {
 		req.Permissions = p.cfg.Profile.PermissionPrefs()
 	}
@@ -133,4 +155,26 @@ func openerOf(r engine.NewTabRequest) openerRef {
 		return *o
 	}
 	return openerRef{opener: host.OpenerFromURL(r.Initiator), refPolicy: r.ReferrerPolicy}
+}
+
+// upgradeHTTP is HTTPS-Only mode for the tab's top-level navigations
+// (engine/httpsonly.go httpsOnlyHook), read from the profile on every
+// request so a change in Settings applies at once.
+func (p *remotePage) upgradeHTTP(u *url.URL) bool {
+	prof := p.cfg.Profile
+	if prof == nil {
+		return false
+	}
+	ps := prof.Prefs()
+	return ps.Get().HTTPSOnly && ps.HTTPSOnlyFor(u)
+}
+
+// allowInsecureHTTP remembers the user's "Continue to HTTP site" for the
+// site of u (the host checked the request: tabproc/host/interstitial.go).
+func (p *remotePage) allowInsecureHTTP(u *url.URL) {
+	if prof := p.cfg.Profile; prof != nil {
+		if site := profile.SiteKey(u); site != "" {
+			_ = prof.Prefs().AllowInsecureHTTP(site)
+		}
+	}
 }

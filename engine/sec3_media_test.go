@@ -211,7 +211,7 @@ v.play().then(() => {
 </script>`))
 	}))
 	defer srv.Close()
-	tp := newTestPage(t, false, func(c *Config) { c.ScriptingEnabled = true })
+	tp := newTestPage(t, false, func(c *Config) { c.ScriptingEnabled = true; c.Profile = standardAutoplayProfile(t) })
 	tp.load(srv.URL)
 	v := sec3mWaitAttr(t, tp, "data-out", 20*time.Second)
 	if !strings.Contains(v, "muted play(): resolved") {
@@ -274,7 +274,7 @@ const t = setInterval(() => {
 <iframe id=f %s src="%s" style="width:200px;height:100px"></iframe>`, c.allow, c.frame)
 			}))
 			defer top.Close()
-			tp := newTestPage(t, false, func(c *Config) { c.ScriptingEnabled = true })
+			tp := newTestPage(t, false, func(c *Config) { c.ScriptingEnabled = true; c.Profile = standardAutoplayProfile(t) })
 			tp.load(top.URL)
 			frameOut := func() (s string, ok bool) {
 				tp.do(func(d *Doc) {

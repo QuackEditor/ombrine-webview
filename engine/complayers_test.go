@@ -84,7 +84,7 @@ func TestComposeLayersRandomOffsets(t *testing.T) {
 						cp.mu.Lock()
 						c := cp.c
 						cp.mu.Unlock()
-						if c != nil && c.noFast == "scrollbar" {
+						if c != nil && c.noFast == "viewport layer or scrollbar mismatch" {
 							// (a horizontal scrollbar is not modelled)
 							t.Logf("commit at %v declines: scrollbar", y)
 							continue

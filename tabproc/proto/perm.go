@@ -68,11 +68,24 @@ const (
 	DecisionBlock
 )
 
+// Autoplay settings (engine.AutoplayMode): AutoplayUnset leaves the
+// engine's own (Chromium's policy).
+const (
+	AutoplayUnset = iota
+	AutoplayAllow
+	AutoplayStandard
+	AutoplayBlockAudio
+	AutoplayBlockAll
+)
+
 // PermState is what the profile stores for the committed top-level
 // origin (Origin "": none, an opaque or local document).
 type PermState struct {
 	Origin                                                     string
 	Notifications, ClipboardRead, Location, Camera, Microphone uint8 // Decision*
+	// Autoplay is the Autoplay setting for the committed top-level
+	// document (Autoplay*), also for one without permissions (Origin "").
+	Autoplay uint8
 	// Seq orders the states the browser sends (after a document's head
 	// and as KPermState): the tab applies none older than the last.
 	Seq uint64
@@ -86,14 +99,15 @@ func (s PermState) Encode() []byte {
 	w.U8(s.Location)
 	w.U8(s.Camera)
 	w.U8(s.Microphone)
+	w.U8(s.Autoplay)
 	w.U64(s.Seq)
 	return w.Out()
 }
 
 func DecodePermState(b []byte) (PermState, error) {
 	r := wire.NewReader(b)
-	s := PermState{Origin: r.Str(maxShort), Notifications: r.U8(), ClipboardRead: r.U8(), Location: r.U8(), Camera: r.U8(), Microphone: r.U8(), Seq: r.U64()}
-	if r.Done() != nil || max(s.Notifications, s.ClipboardRead, s.Location, s.Camera, s.Microphone) > DecisionBlock {
+	s := PermState{Origin: r.Str(maxShort), Notifications: r.U8(), ClipboardRead: r.U8(), Location: r.U8(), Camera: r.U8(), Microphone: r.U8(), Autoplay: r.U8(), Seq: r.U64()}
+	if r.Done() != nil || max(s.Notifications, s.ClipboardRead, s.Location, s.Camera, s.Microphone) > DecisionBlock || s.Autoplay > AutoplayBlockAll {
 		return PermState{}, ErrBad
 	}
 	return s, nil

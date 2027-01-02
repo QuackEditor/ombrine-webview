@@ -395,3 +395,70 @@ func TestHistoryStep(t *testing.T) {
 		t.Fatal("one grant, two history steps")
 	}
 }
+
+func TestCSPSandboxDownloadAndModalFlags(t *testing.T) {
+	for _, tc := range []struct {
+		policy          string
+		download, modal bool
+	}{
+		{"", false, false}, {"sandbox allow-same-origin allow-scripts", true, true}, {"sandbox allow-downloads", false, true}, {"sandbox allow-modals", true, false}, {"sandbox allow-downloads allow-modals", false, false}, {"sandbox allow-downloads; sandbox", false, true}, {"sandbox allow-downloads, sandbox", true, true},
+	} {
+		h := http.Header{"Content-Security-Policy": {tc.policy}}
+		if got := cspSandboxPolicy(h).blocks("allow-downloads"); got != tc.download {
+			t.Errorf("%q downloads %v", tc.policy, got)
+		}
+		if got := cspSandboxPolicy(h).blocks("allow-modals"); got != tc.modal {
+			t.Errorf("%q modals %v", tc.policy, got)
+		}
+	}
+}
+
+func TestPopupSandboxInheritance(t *testing.T) {
+	docs := NewDocs()
+	top := Doc{Origin: "https://example.test"}
+	top.applySandbox(cspSandboxPolicy(http.Header{
+		"Content-Security-Policy": {"sandbox allow-popups allow-same-origin allow-scripts"},
+	}))
+	id, err := docs.add(top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frameID, err := docs.add(Doc{Parent: id, Origin: "https://frame.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, _ := docs.Get(frameID)
+	if frame.Origin == "" || !frame.DownloadsBlocked || !frame.ModalsBlocked {
+		t.Fatalf("frame lost the parent's sandbox policy: %+v", frame)
+	}
+	allow, ok := frame.PopupAllow(true, "allow-scripts allow-same-origin")
+	if !ok || allow != "allow-scripts allow-same-origin" {
+		t.Fatalf("inherited popup allowances = %q, allowed = %v", allow, ok)
+	}
+	// The parent's sandbox has no escape token: a popup that claims to be
+	// unsandboxed is refused.
+	if _, ok := frame.PopupAllow(false, ""); ok {
+		t.Fatal("a popup escaped a sandbox without allow-popups-to-escape-sandbox")
+	}
+}
+
+// TestPopupSandboxEscape: with allow-popups-to-escape-sandbox in the
+// opener's sandbox, a popup may run unsandboxed, as in one process.
+func TestPopupSandboxEscape(t *testing.T) {
+	sandboxed := func(tokens string) Doc {
+		d := Doc{Origin: "https://example.test"}
+		d.applySandbox(cspSandboxPolicy(http.Header{"Content-Security-Policy": {"sandbox " + tokens}}))
+		return d
+	}
+	d := sandboxed("allow-scripts allow-popups allow-popups-to-escape-sandbox")
+	if _, ok := d.PopupAllow(false, ""); !ok {
+		t.Fatal("a popup could not escape a sandbox with allow-popups-to-escape-sandbox")
+	}
+	if allow, ok := d.PopupAllow(true, "allow-scripts allow-modals"); !ok || allow != "allow-scripts" {
+		t.Fatalf("sandboxed popup: %q %v", allow, ok)
+	}
+	// the escape token alone does not allow popups
+	if _, ok := sandboxed("allow-popups-to-escape-sandbox").PopupAllow(false, ""); ok {
+		t.Fatal("a popup was allowed without allow-popups")
+	}
+}

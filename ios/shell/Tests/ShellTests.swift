@@ -1104,4 +1104,27 @@ do {
     let err20 = FilePickerLimits.selectionLimitError(count: 20)
     check(err20 != nil && err20!.contains("20") && err20!.contains("8"), "20 files rejected with clear message")
 }
+
+// 18. The screen's refresh rate: known after enough equal ticks, follows a
+//     change, not a tick that is off, and 0 when there is nothing to go by.
+do {
+    var r = ScreenRate()
+    func ticks(_ n: Int, _ hz: Double) -> Int { (0..<n).filter { _ in r.tick(interval: 1 / hz) }.count }
+    let n = ScreenRate.needed
+    check(ticks(n - 1, 120) == 0 && r.hz == 0, "not known before enough ticks")
+    check(ticks(1, 120) == 1 && r.hz == 120, "120 Hz")
+    check(ticks(500, 120) == 0, "told once")
+    check((0..<200).filter { r.tick(interval: 1 / ($0 % 2 == 0 ? 119.2 : 120.8)) }.isEmpty && r.hz == 120, "jitter is no change")
+    var shaky = ScreenRate()
+    check((0..<n).filter { shaky.tick(interval: 1 / ($0 % 2 == 0 ? 119.2 : 120.8)) }.count == 1 && shaky.hz == 119, "nor does it keep the rate unknown")
+    check(ticks(5, 60) == 0 && ticks(n, 120) == 0 && r.hz == 120, "a few slow ticks are no change")
+    check((0..<500).filter { r.tick(interval: 1 / ($0 % 2 == 0 ? 60 : 120)) }.isEmpty, "a rate that keeps jumping is not told")
+    check(ticks(2 * n + 1, 60) == 1 && r.hz == 60, "down to 60 Hz (Low Power Mode)")
+    check(ticks(2 * n + 1, 80) == 1 && r.hz == 80, "80 Hz")
+    check(ticks(2 * n + 1, 120) == 1 && r.hz == 120, "and up again")
+    check(ticks(2 * n + 1, 1000) == 1 && r.hz == 0, "an impossible rate is unknown")
+    check(ticks(2 * n + 1, 59.94) == 1 && r.hz == 60, "59.94 Hz")
+    check((0...2 * n).filter { _ in r.tick(interval: 0) }.count == 1 && r.hz == 0, "no interval is unknown")
+    check((0...2 * n).allSatisfy { _ in !r.tick(interval: -1) && !r.tick(interval: .nan) } && r.hz == 0, "nor a senseless one")
+}
 }

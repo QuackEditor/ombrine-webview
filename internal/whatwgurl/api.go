@@ -20,7 +20,9 @@ func (u *URL) bounded(v string, f func()) {
 	old := *u
 	old.Path = append([]string(nil), u.Path...)
 	f()
-	if u.serializedLen() > MaxInput {
+	// A setter never leaves a app: URL that wouldn't parse as one
+	// (docs/widgets.md): an invalid host, a port, an encoded separator.
+	if u.serializedLen() > MaxInput || !fixWidget(u) {
 		*u = old
 	}
 }

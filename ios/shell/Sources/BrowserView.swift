@@ -291,16 +291,20 @@ final class BrowserView: UIView, UITextInput, UITextInputTraits {
 
     func applyTextState(_ s: TextState) {
         let old = mirror.state
-        let echo = mirror.isCompositionEcho(s)
-        if !echo {
-            inputDelegate?.selectionWillChange(self)
-            inputDelegate?.textWillChange(self)
-        }
-        mirror.applyBrowserState(s)
-        applyTraits(s)
-        if !echo {
-            inputDelegate?.textDidChange(self)
-            inputDelegate?.selectionDidChange(self)
+        // A geometry update still carries keyboard show requests, so keep
+        // processing responder changes even when no edit took place.
+        if !mirror.applyCaretMove(s) {
+            let echo = mirror.isCompositionEcho(s)
+            if !echo {
+                inputDelegate?.selectionWillChange(self)
+                inputDelegate?.textWillChange(self)
+            }
+            mirror.applyBrowserState(s)
+            applyTraits(s)
+            if !echo {
+                inputDelegate?.textDidChange(self)
+                inputDelegate?.selectionDidChange(self)
+            }
         }
 
         if s.kind == TextState.kindNone {

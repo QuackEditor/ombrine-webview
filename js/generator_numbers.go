@@ -44,9 +44,9 @@ func (g *generator) resumeNumbers(rt *Runtime) (Value, bool) {
 		switch op {
 		case opGetLocal, opFLocalFold, opFLocalLocal, opFLocalInt, opFLocalArg,
 			opFLocalLtLocalJumpF, opFLocalLeLocalJumpF, opFLocalIntLtJumpF,
-			opFIncLocal, opFDecLocal, opGetArg, opFArgLocal, opFArgArg, opFArgInt:
+			opFIncLocal, opFDecLocal, opFUpdLocal, opGetArg, opFArgLocal, opFArgArg, opFArgInt, opFUpdArg:
 			r := int(code[pc+1])
-			if op != opGetArg && op != opFArgLocal && op != opFArgArg && op != opFArgInt {
+			if op != opGetArg && op != opFArgLocal && op != opFArgArg && op != opFArgInt && op != opFUpdArg {
 				r += base
 			}
 			if sp >= len(nums) {

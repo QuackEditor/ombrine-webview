@@ -35,7 +35,7 @@ type closedTab struct {
 
 // rememberClosed records tab t (about to be closed from position i).
 func (b *Browser) rememberClosed(t *tab, i int) {
-	if t == nil || b.isTabPrivate(t) || isNewTabURL(t.url) {
+	if t == nil || t.htmlPreview || b.isTabPrivate(t) || isNewTabURL(t.url) || terminalPageOf(t) != nil {
 		return
 	}
 	c := closedTab{url: t.url, title: t.title, icon: t.icon, index: i, sess: t.x.sess, sessIdx: t.x.sessIdx, at: time.Now(), ctr: t.ctr.id}
@@ -145,6 +145,7 @@ func (b *Browser) newTabButtonMouse(e platform.MouseEvent) bool {
 func (b *Browser) newTabMenu() {
 	rows := []menuEntry{
 		{label: i18n.T("closedtabs.new_tab", "New tab"), hint: accelLabel(false, "T"), act: func() { b.openNewTab() }},
+		{label: i18n.T("menu.terminal", "New terminal"), hint: accelAltLabel("T"), act: b.openTerminal},
 		{label: i18n.T("closedtabs.reopen", "Reopen closed tab"), hint: accelLabel(true, "T"), disabled: !b.canReopenClosed(), act: b.reopenClosedTab},
 	}
 	rows = append(rows, b.newTabContainerEntry()...) // containers.go

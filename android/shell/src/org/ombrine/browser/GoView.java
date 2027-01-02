@@ -126,6 +126,12 @@ final class GoView extends SurfaceView {
         return (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
     }
 
+    // A touch on Send bypasses the keyboard's own commit path. Restart
+    // just the active chrome editor without hiding or showing the keyboard.
+    void resetAssistantIme() {
+        if (state != null && state.kind == TextState.TEXT) imm().restartInput(this);
+    }
+
     /** Applies a TEXT_INPUT from the browser (UI thread). */
     void setTextState(TextState s) {
         TextState old = state;

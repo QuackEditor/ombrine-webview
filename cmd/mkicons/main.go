@@ -130,7 +130,7 @@ func DesktopEntry(execPath string) (string, error) {
 		"StartupNotify=true\n" +
 		"StartupWMClass=" + brand.AppID + "\n" +
 		"Categories=Network;WebBrowser;\n" +
-		"MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;\n", nil
+		"MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/x-ombrine;\n", nil
 }
 
 func installXDG(dir, execPath string) error {
@@ -152,6 +152,18 @@ func installXDG(dir, execPath string) error {
 		}
 	}
 	if err := put(filepath.Join("icons", "hicolor", "scalable", "apps", brand.AppID+".svg"), brand.SVG("icon")); err != nil {
+		return err
+	}
+	const mime = `<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ombrine">
+    <comment>Ombrine app package</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.ombrine"/>
+  </mime-type>
+</mime-info>
+`
+	if err := put(filepath.Join("mime", "packages", brand.AppID+".xml"), []byte(mime)); err != nil {
 		return err
 	}
 	return put(filepath.Join("applications", brand.AppID+".desktop"), []byte(desk))

@@ -3,9 +3,13 @@
 package engine
 
 import (
+	"image"
 	"math"
+	"net/url"
 	"slices"
 
+	"browser/netload"
+	"browser/resource"
 	"browser/webapi"
 )
 
@@ -21,9 +25,13 @@ import (
 // "stop"). Position (seconds, at the time of the report) advances at
 // Rate while playing; HasPosition is false when unknown. Origin is the
 // serialized origin of the document ("null" when opaque).
+// ArtworkImage is the first of Artwork, fetched and decoded by the
+// engine and at most maxArtworkSide on a side (nil until it arrived, or
+// none); the same image while the artwork does not change.
 type MediaSession struct {
 	Title, Artist, Album     string
 	Artwork                  []string
+	ArtworkImage             image.Image
 	State                    string
 	Actions                  []string
 	Duration, Position, Rate float64
@@ -51,7 +59,24 @@ type mediaSessions struct {
 	seq   uint64
 	owner *docState // whose session the controls show
 	last  *MediaSession
+	art   mediaArtwork
 }
+
+// mediaArtwork is the artwork fetched for the shown session.
+type mediaArtwork struct {
+	ds  *docState
+	url string
+	img image.Image
+	seq uint64
+}
+
+// Artwork limits: the response, the decoded image and what the OS
+// controls get (they show at most a few hundred pixels).
+const (
+	maxArtworkBytes  = 4 << 20
+	maxArtworkPixels = 16_000_000
+	maxArtworkSide   = 512
+)
 
 // maxMediaSessionDocs bounds the documents tracked (frames).
 const maxMediaSessionDocs = 64
@@ -118,11 +143,19 @@ func (p *Page) reportMediaSession() {
 	}
 	cur := &MediaSession{State: "none"}
 	ms.owner = nil
+	if best == nil && ms.art.ds != nil {
+		ms.art = mediaArtwork{seq: ms.art.seq + 1} // a late fetch is dropped; the document is not kept
+	}
 	if best != nil {
 		ms.owner = best.ds
 		i := best.info
 		cur = &MediaSession{Title: i.Title, Artist: i.Artist, Album: i.Album, Artwork: i.Artwork, State: i.State, Actions: i.Actions,
 			Duration: i.Duration, Position: i.Position, Rate: i.Rate, HasPosition: i.HasPosition, Origin: best.ds.org.Serialize()}
+		art := ""
+		if len(i.Artwork) > 0 {
+			art = i.Artwork[0]
+		}
+		cur.ArtworkImage = p.mediaArtwork(best.ds, art)
 	}
 	if (ms.last == nil && cur.State == "none") || (ms.last != nil && sameMediaSession(ms.last, cur)) {
 		return // nothing new (a page never had a session: nothing to remove)
@@ -136,7 +169,48 @@ func (p *Page) reportMediaSession() {
 func sameMediaSession(a, b *MediaSession) bool {
 	return a.Title == b.Title && a.Artist == b.Artist && a.Album == b.Album && slices.Equal(a.Artwork, b.Artwork) &&
 		a.State == b.State && slices.Equal(a.Actions, b.Actions) && a.Duration == b.Duration && a.Position == b.Position &&
-		a.Rate == b.Rate && a.HasPosition == b.HasPosition && a.Origin == b.Origin
+		a.Rate == b.Rate && a.HasPosition == b.HasPosition && a.Origin == b.Origin && a.ArtworkImage == b.ArtworkImage
+}
+
+// mediaArtwork returns the artwork image at u for ds's session, if it
+// arrived; else it fetches it (an image subresource of ds, under its
+// CSP img-src, redirects included: the page chose the URL), and reports
+// the session again when it has it.
+func (p *Page) mediaArtwork(ds *docState, u string) image.Image {
+	a := &p.msess.art
+	if a.ds == ds && a.url == u {
+		return a.img
+	}
+	a.seq++
+	*a = mediaArtwork{ds: ds, url: u, seq: a.seq}
+	pu, err := url.Parse(u)
+	if u == "" || err != nil || ds.unloaded {
+		return nil
+	}
+	seq := a.seq
+	fonts := p.fonts
+	pm := &ds.p.mem
+	stop := ds.decodeStop(false)
+	var img image.Image
+	var sub *future
+	sub = ds.fetchSub(pu, netload.DestImage) // the page chose it: its img-src applies (Media Session "fetch image")
+	fut := ds.decodeAfter(sub, func(f *future) {
+		defer func() {
+			if r := recover(); r != nil {
+				img = nil
+			}
+		}()
+		img = decodeIconImage(f.resp, resource.Null{DB: fonts}, pm, stop, maxArtworkBytes, maxArtworkPixels, maxArtworkSide, maxArtworkSide)
+	})
+	ds.onDone(fut, "networking", func() {
+		ds.accountBytes(fut.resp)
+		if a.seq != seq || a.ds != ds || img == nil {
+			return
+		}
+		a.img = img
+		p.reportMediaSession()
+	})
+	return nil
 }
 
 // MediaAction runs an action of the OS media controls in the document
@@ -160,9 +234,26 @@ func (p *Page) MediaAction(action string, seekTime float64) {
 		if !ok {
 			return
 		}
+		// the user pressed an OS media control to start playback: the
+		// page's handler gets user activation, as for input, so its
+		// play() passes the autoplay policy. Not for pause or stop: a
+		// press meant to silence a page opens no popup for it.
+		if mediaActionStartsPlayback(action) && w.HasMediaSessionHandler(action) {
+			ds.notifyActivation()
+		}
 		if !w.MediaSessionActionAt(action, seekTime) {
 			w.MediaSessionDefault(action, seekTime)
 		}
 		p.invalidate() // a paused video's controls, the new position
 	})
+}
+
+// mediaActionStartsPlayback reports the OS media actions that start
+// playback (the ones given user activation).
+func mediaActionStartsPlayback(action string) bool {
+	switch action {
+	case "play", "nexttrack", "previoustrack", "skipad":
+		return true
+	}
+	return false
 }

@@ -125,6 +125,8 @@ const (
 	opFLocalIntLtJumpF   // [getlocal a][int imm][lt][jumpiffalse t]
 	opFIncLocal          // [getlocal r][inc][putlocal r]
 	opFDecLocal          // [getlocal r][dec][putlocal r]
+	opFUpdLocal          // ++r, --r: [getlocal r][inc|dec][dup][putlocal r]; r++, r--: [getlocal r][tonumeric][dup][inc|dec][putlocal r]
+	opFUpdArg            // as opFUpdLocal with getarg and putarg
 
 	// --- Cold/slow opcodes (handled in vm.runSlow) ---
 	opNop
@@ -168,7 +170,7 @@ const (
 	opPutPrivate     // obj pn v -> v
 	opDefPrivate     // obj pn v -> obj  (field add)
 	opAddPrivMethod  // obj pn fn kind -> obj  ... kind operand
-	opNewPrivateName // nameK
+	opNewPrivateName // nameK n : n = the class's private names (capacity hint)
 
 	opNewArray     // n hint
 	opArrayHole    // arr -> arr
@@ -250,6 +252,7 @@ const (
 	opThrowSuperTwice
 	opLoopHint
 	opInitFields        // obj -> obj : run active function's field initializers
+	opRunFields         // 0 : _ this -> result : call the active base constructor's field initializer (as opCall)
 	opJumpIfNullishCall // t : [fn this] -> if fn nullish: [undefined] & jump
 	opGetImport         // idx nameK : -> value (module import binding)
 	opImportCall        // spec options -> promise
@@ -309,7 +312,7 @@ var opInfo = [numOps]opDesc{
 	opDeleteElem: {"deleteelem", 0}, opIn: {"in", 0}, opPrivateIn: {"privatein", 0},
 	opGetSuper: {"getsuper", 0}, opPutSuper: {"putsuper", 0}, opGetSuperMethod: {"getsupermethod", 0},
 	opGetPrivate: {"getprivate", 0}, opPutPrivate: {"putprivate", 0}, opDefPrivate: {"defprivate", 0},
-	opAddPrivMethod: {"addprivmethod", 1}, opNewPrivateName: {"newprivatename", 1},
+	opAddPrivMethod: {"addprivmethod", 1}, opNewPrivateName: {"newprivatename", 2},
 	opNewObject: {"newobject", 1}, opNewArray: {"newarray", 1}, opArrayPush: {"arraypush", 0}, opArrayHole: {"arrayhole", 0},
 	opArraySpread: {"arrayspread", 0}, opDefineField: {"definefield", 0}, opDefineFieldName: {"definefieldname", 2},
 	opDefineMethod: {"definemethod", 2}, opCopyData: {"copydata", 0}, opCopyDataExcl: {"copydataexcl", 1},
@@ -345,7 +348,7 @@ var opInfo = [numOps]opDesc{
 	opResumeGen: {"resumegen", 1}, opResumeAwait: {"resumeawait", 0}, opDelegateCall: {"delegatecall", 2},
 	opDelegateCheck: {"delegatecheck", 2}, opAsyncGenResult: {"asyncgenresult", 0},
 	opDebugger: {"debugger", 0}, opCheckThisInit: {"checkthisinit", 0}, opThrowSuperTwice: {"throwsupertwice", 0},
-	opLoopHint: {"loophint", 0}, opInitFields: {"initfields", 0}, opJumpIfNullishCall: {"jumpifnullishcall", 1},
+	opLoopHint: {"loophint", 0}, opInitFields: {"initfields", 0}, opRunFields: {"runfields", 1}, opJumpIfNullishCall: {"jumpifnullishcall", 1},
 	opGetImport: {"getimport", 2}, opImportCall: {"importcall", 0}, opImportMeta: {"importmeta", 0},
 	opResolveName: {"resolvename", 1}, opGetRef: {"getref", 1}, opPutRef: {"putref", 2},
 	opToPropertyKeyObj: {"topropertykeyobj", 0}, opCaseJump: {"casejump", 2},
@@ -368,6 +371,8 @@ var opInfo = [numOps]opDesc{
 	opFIncLocal:          {"f:inc+local", 1},
 	opObjectLit:          {"objectlit", 3},
 	opFDecLocal:          {"f:dec+local", 1},
+	opFUpdLocal:          {"f:update+local", 1},
+	opFUpdArg:            {"f:update+arg", 1},
 }
 
 // fusedOps maps an instruction pair to its superinstruction.
@@ -397,11 +402,23 @@ type fusePair struct{ second, fused int32 }
 // superinstruction sequence (leaving operands and subsequent instructions
 // intact so mid-sequence jumps and fallbacks remain valid).
 func multiFuse(code []int32, p int) (int32, bool) {
-	if p >= len(code) || code[p] != opGetLocal {
+	if p >= len(code) {
+		return 0, false
+	}
+	if code[p] == opGetArg {
+		if updateFuse(code, p, opPutArg) {
+			return opFUpdArg, true
+		}
+		return 0, false
+	}
+	if code[p] != opGetLocal {
 		return 0, false
 	}
 	if numberFold(code[p:]) {
 		return opFLocalFold, true
+	}
+	if updateFuse(code, p, opPutLocal) {
+		return opFUpdLocal, true
 	}
 	q := p + 2
 	if q >= len(code) {
@@ -437,6 +454,24 @@ func multiFuse(code []int32, p int) (int32, bool) {
 		}
 	}
 	return 0, false
+}
+
+// updateFuse reports whether code[p:], a load of variable r (local or
+// argument: put stores it), is ++r, --r, r++ or r-- used as a value (see
+// opFUpdLocal).
+func updateFuse(code []int32, p int, put int32) bool {
+	q := p + 2
+	if q+4 >= len(code) {
+		return false
+	}
+	r := code[p+1]
+	switch code[q] {
+	case opInc, opDec:
+		return code[q+1] == opDup && code[q+2] == put && code[q+3] == r
+	case opToNumeric:
+		return code[q+1] == opDup && (code[q+2] == opInc || code[q+2] == opDec) && code[q+3] == put && code[q+4] == r
+	}
+	return false
 }
 
 // fuse rewrites common instruction sequences into superinstructions (see

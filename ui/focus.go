@@ -96,6 +96,9 @@ func (b *Browser) toolbarItems() []string {
 		if v := b.jsViewOf(t); b.jsButtonWanted() && v.usable {
 			out = append(out, "js")
 		}
+		if b.toolbarShows("apps") {
+			out = append(out, "apps")
+		}
 		if b.toolbarShows("theme") {
 			out = append(out, "theme")
 		}
@@ -424,6 +427,8 @@ func (b *Browser) activateChrome(name string) {
 		b.openPopup(popupSiteInfo, true)
 	case name == "shield":
 		b.openPopup(popupShield, true)
+	case name == "apps":
+		b.openInternal("about:apps")
 	case name == "theme":
 		b.openPopup(popupTheme, true) // themebutton.go
 	case name == "js" || name == "sitecontrols":
@@ -733,7 +738,7 @@ func (b *Browser) chromeItemRect(name string) (geom.Rect, bool) {
 		}
 		r := b.jsButtonRect(name)
 		return r, !r.Empty()
-	case "sitecontrols", "theme":
+	case "sitecontrols", "apps", "theme":
 		r := b.jsButtonRect(name)
 		return r, !r.Empty()
 	case "downloads":

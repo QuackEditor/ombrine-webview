@@ -8,6 +8,7 @@ import (
 
 	"browser/engine"
 	"browser/netload"
+	"browser/profile/vault"
 )
 
 // A cancelled prompt keeps its server quiet for a while, and a tab gets
@@ -71,5 +72,37 @@ func TestRemoteAuthQueuedAfterCancel(t *testing.T) {
 	<-done2
 	if calls.Load() != 1 {
 		t.Fatalf("%d prompts", calls.Load())
+	}
+}
+
+func TestRemoteAuthVaultAndNavigation(t *testing.T) {
+	v := vault.OpenMemory(vault.Options{})
+	defer v.Close()
+	v.SaveLogin("https://example.test", "alice", "old", false)
+	offers := 0
+	p := &remotePage{cfg: engine.Config{Vault: v, OnAuthPrompt: func(r engine.AuthRequest) engine.AuthResult {
+		if r.Username != "alice" || r.Password != "old" {
+			t.Errorf("prefill %+v", r)
+		}
+		return engine.AuthResult{Username: "alice", Password: "new", OK: true}
+	}, OnPasswordOffer: func(o engine.PasswordOffer) {
+		offers++
+		if !o.Update || o.Origin != "https://example.test" {
+			t.Errorf("offer %+v", o)
+		}
+	}}}
+	a := p.onAuth(context.Background(), &netload.AuthPrompt{Origin: "https://example.test"})
+	if !a.OK || offers != 0 || a.Accepted == nil {
+		t.Fatal("acceptance callback")
+	}
+	a.Accepted()
+	a.Accepted()
+	if offers != 1 {
+		t.Fatal("offer not once")
+	}
+	p.auth.quiet = map[string]time.Time{"x": time.Now().Add(time.Hour)}
+	p.auth.userNavigated()
+	if len(p.auth.quiet) != 0 {
+		t.Fatal("quiet period retained")
 	}
 }

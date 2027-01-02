@@ -482,6 +482,9 @@ func (ds *docState) imageArrived(e *imgEntry) {
 			return
 		}
 	}
+	if ds.inlineSVGImage(e) {
+		ds.svgLoads++ // (the tile cache keeps its bands: svgtiles.go)
+	}
 	ds.resGen++
 	ds.loadGen++
 }
@@ -1145,7 +1148,23 @@ func (pr provider) Canvas(n *dom.Node) *image.RGBA {
 			return img
 		}
 	}
+	if tile := pr.ds.widgetTiles[n]; tile != nil {
+		return tile.img
+	}
 	return pr.ds.win.CanvasBitmap(n)
+}
+
+// CanvasState implements layout.CanvasStateProvider for page canvases
+// (webapi Window.CanvasState); the engine's own canvases (gallery, PDF
+// viewer, game) report 0.
+func (pr provider) CanvasState(n *dom.Node) uint64 {
+	if pr.ds.unloaded || pr.ds.gallery != nil || pr.ds.pdf != nil || pr.ds.game != nil {
+		return 0
+	}
+	if cs, ok := pr.ds.win.(interface{ CanvasState(n *dom.Node) uint64 }); ok {
+		return cs.CanvasState(n)
+	}
+	return 0
 }
 
 func (pr provider) CanvasOpaque(n *dom.Node) (bool, int, int) {

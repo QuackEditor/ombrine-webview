@@ -5,6 +5,7 @@
   "hwvinfobar.msg_short": {"en": "Video needs hardware decoding. Allow?", "ja": "動画にハードウェアデコードが必要です。許可しますか？"},
   "hwvinfobar.label": {"en": "Hardware video", "ja": "ハードウェア動画"},
   "hwvinfobar.hint_builtin": {"en": "Allowed (built-in list)", "ja": "許可（内蔵リスト）"},
+  "settings.hwvideo.apps": {"en": "Installed offline apps can use platform video decoding by default. Choose Off to disable it.", "ja": "インストール済みのオフラインアプリは既定でシステムの動画デコードを使用できます。無効にするには「オフ」を選択します。"},
   "settings.hwvideo.desc": {"en": "Videos and calls can be decoded and encoded by your graphics hardware or by the operating system. That is fast and saves battery, but the hardware drivers and system codecs then read video sent by the site, which gives an attack more ways in. By default only the sites below, which need it most, use hardware video; other sites get the browser's own decoders (VP8, VP9, AV1). If a site's video only plays with hardware decoding, the browser asks once.", "ja": "動画や通話のデコードとエンコードは、グラフィックハードウェアまたは OS で処理できます。高速でバッテリーも節約できますが、ハードウェアドライバやシステムのコーデックがサイトから送信された動画データを読み取ることになり、攻撃の経路が増えます。デフォルトでは、特に必要性が高い下のサイトのみがハードウェア動画を使用し、その他のサイトではブラウザ独自のデコーダ（VP8、VP9、AV1）を使用します。ハードウェアデコードでのみ再生できる動画がある場合は、ブラウザが一度確認します。"},
   "settings.hwvideo.off": {"en": "Off: never use hardware video", "ja": "オフ：ハードウェア動画を一切使用しない"},
   "settings.hwvideo.sites_mode": {"en": "Allowed sites: the list below and the sites you allow (recommended)", "ja": "許可されたサイト：下のリストと許可したサイトのみ使用（推奨）"},

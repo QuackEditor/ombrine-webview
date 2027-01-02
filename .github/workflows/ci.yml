@@ -48,6 +48,15 @@ jobs:
           fi
       - name: Build all packages
         run: go build ./...
+      - name: Check Quack WebView
+        run: |
+          go build -tags quack ./engine
+          go test -tags quack ./netload -run '^(TestQuackOffline|TestInlinePreviewLoader)$'
+          deps=$(go list -tags quack -deps ./engine)
+          if grep -E '^browser/(terminal|platform/term|tui|textgrid|internal/deeprun|media|rtc|webgl|wasm)(/|$)' <<< "$deps"; then
+            echo "Unexpected dependency in the Quack renderer"
+            exit 1
+          fi
       - name: Build static Linux binary (novaapi nogpu)
         run: go build -tags "novaapi nogpu" -o /dev/null ./cmd/browser
       - name: Vet all packages
@@ -86,9 +95,15 @@ jobs:
           if [ "${{ matrix.goos }}" = "multi" ]; then
             GOOS=linux   GOARCH=arm64 go build -pgo=off -o /dev/null ./cmd/browser
             GOOS=android GOARCH=arm64 go build -pgo=off -o /dev/null ./cmd/browser
-            GOOS=js      GOARCH=wasm  go build -pgo=off -o /dev/null ./cmd/browser
+            # Exercise the actual extension packaging path in the js/wasm build.
+            out="$RUNNER_TEMP/ombrine-release"
+            PGO=off scripts/release.sh -v 0.0.1-ci -o "$out" chromium
+            test -s "$out/ombrine-0.0.1-ci-chromium.zip"
+            scripts/release.sh verify "$out"
           else
             GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" go build -pgo=off ${{ matrix.target }}
+            # go build skips test files; vet compiles them for this OS too.
+            GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" go vet ${{ matrix.target }}
           fi
 
   test:

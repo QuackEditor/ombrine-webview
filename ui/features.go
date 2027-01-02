@@ -452,11 +452,15 @@ func (b *Browser) toggleBookmark() {
 // openInternal opens an internal page (about:history, ...) in the current
 // tab, or in a new tab when the current one shows a web page.
 func (b *Browser) openInternal(u string) {
+	if u == terminalURL {
+		b.openTerminal()
+		return
+	}
 	if u == "about:downloads" {
 		b.closeDownloadsBubble()
 	}
 	t := b.cur()
-	if t == nil || (!isNewTabURL(t.url) && !strings.HasPrefix(t.url, "about:")) {
+	if t == nil || t.htmlPreview || t.ai != nil || (!isNewTabURL(t.url) && !strings.HasPrefix(t.url, "about:")) {
 		if b.curPrivate() {
 			b.withPrivateTab(func() { t = b.newTab("") })
 		} else {

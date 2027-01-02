@@ -103,16 +103,16 @@ func TestVideoLayerEligibilityRules(t *testing.T) {
 			wantWhy:  "mix-blend-mode",
 		},
 		{
-			name:     "border-radius on video falls back",
+			name:     "border-radius on video",
 			html:     `<body style="margin:0"><video style="display:block;width:200px;height:100px;border-radius:12px"></video></body>`,
-			wantElig: false,
-			wantWhy:  "border-radius",
+			wantElig: true,
+			wantVis:  true,
 		},
 		{
-			name:     "rounded overflow ancestor clip falls back",
+			name:     "rounded overflow ancestor clip",
 			html:     `<body style="margin:0"><div style="overflow:hidden;border-radius:12px;width:200px;height:100px"><video style="display:block;width:200px;height:100px"></video></div></body>`,
-			wantElig: false,
-			wantWhy:  "rounded-clip",
+			wantElig: true,
+			wantVis:  true,
 		},
 		{
 			name:     "visibility hidden falls back",
@@ -190,5 +190,94 @@ func TestVideoLayerObjectFitAndHolePunch(t *testing.T) {
 	}
 	if got := img.RGBAAt(250, 100); got != (color.RGBA{255, 255, 255, 255}) {
 		t.Errorf("outside pixel (250,100) = %v, want opaque white", got)
+	}
+}
+
+func TestVideoLayerRoundedHole(t *testing.T) {
+	for _, tc := range []struct {
+		name, outer, inner string
+		base               bool
+	}{
+		{"video", "", "border-radius:30px", true},
+		{"ancestor", "overflow:hidden;border-radius:30px", "", true},
+		{"fixed", "position:fixed;top:0;left:0", "border-radius:30px", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := &hwVideoRes{w: 200, h: 100, hwNode: map[*dom.Node]bool{}}
+			doc, tr := layoutVideoTest(t, `<body style="margin:0;background:white"><div style="width:200px;height:100px;`+tc.outer+`"><video id="v" style="display:block;width:200px;height:100px;`+tc.inner+`"></video></div></body>`, res)
+			res.hwNode[doc.GetElementByID("v")] = true
+			c := tr.VideoLayerCandidates(1, 0, 0, 400, 300)
+			if len(c) != 1 || !c[0].Eligible {
+				t.Fatalf("unexpected candidates %+v", c)
+			}
+			view := geom.RectXYWH(0, 0, 400, 300)
+			if _, ok := tr.PaintLayers(view, 0, 0); !ok || (tr.VideoPaintLayer(c[0]) == 0) != tc.base {
+				t.Fatalf("incorrect video layer, split=%v", ok)
+			}
+			img := image.NewRGBA(image.Rect(0, 0, 400, 300))
+			for i := range img.Pix {
+				img.Pix[i] = 255
+			}
+			captured := image.NewRGBA(img.Rect)
+			copy(captured.Pix, img.Pix)
+			region := tr.CaptureVideoClear(c[0], gfx.NewCanvas(img), geom.Identity)
+			region.Clear(captured)
+			tr.Paint(gfx.NewCanvas(img), view)
+			for y := 0; y < 100; y++ {
+				for x := 0; x < 200; x++ {
+					if got, want := captured.RGBAAt(x, y), img.RGBAAt(x, y); got != want {
+						t.Fatalf("clear at (%d,%d) = %v, painted %v", x, y, got, want)
+					}
+				}
+			}
+			for _, pt := range []image.Point{{1, 1}, {198, 1}, {1, 98}, {198, 98}} {
+				if got := img.RGBAAt(pt.X, pt.Y).A; got != 255 {
+					t.Errorf("corner %v alpha=%d", pt, got)
+				}
+			}
+			if got := img.RGBAAt(100, 50).A; got != 0 {
+				t.Errorf("center alpha=%d", got)
+			}
+		})
+	}
+}
+
+func TestVideoLayerBackdropControls(t *testing.T) {
+	const video = `<body style="margin:0"><video style="display:block;width:200px;height:100px"></video>`
+	const button = `<div style="position:absolute;top:5px;width:25px;height:25px;backdrop-filter:blur(4px);left:`
+	for _, tc := range []struct {
+		name, overlay string
+		eligible      bool
+	}{
+		{"small blur", button + `5px"></div>`, true},
+		{"combined area", button + `5px"></div>` + button + `50px"></div>`, false},
+		{"straddles edge", button + `190px"></div>`, false},
+		{"large blur", `<div style="position:absolute;inset:0;backdrop-filter:blur(2px)"></div>`, false},
+		{"other filter", `<div style="position:absolute;top:5px;left:5px;width:20px;height:20px;backdrop-filter:invert(1)"></div>`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, tr := layoutVideoTest(t, video+tc.overlay, &hwVideoRes{w: 200, h: 100})
+			c := tr.VideoLayerCandidates(1, 0, 0, 400, 300)
+			if len(c) != 1 || c[0].Eligible != tc.eligible || (!tc.eligible && c[0].Reason != "overlay-backdrop-filter") {
+				t.Fatalf("unexpected candidates %+v", c)
+			}
+		})
+	}
+}
+
+func TestVideoLayerScrollClipMatchesFreshLayout(t *testing.T) {
+	res := &hwVideoRes{w: 200, h: 100}
+	_, tr := layoutVideoTest(t, `<body style="margin:0;height:900px">
+        <div style="margin-top:310px;overflow:hidden;width:180px;height:80px;border-radius:12px">
+        <video style="display:block;width:200px;height:100px"></video></div></body>`, res)
+	before := tr.VideoLayerCandidates(1, 0, 0, 400, 300)[0]
+	if before.Visible || before.ScrollClip != image.Rect(0, 310, 180, 390) || before.FixedClip != image.Rect(0, 0, 400, 300) {
+		t.Fatalf("unexpected offscreen geometry %+v", before)
+	}
+	for _, sy := range []int{60, 120, 350} {
+		after := tr.VideoLayerCandidates(1, 0, float64(sy), 400, 300)[0]
+		if got := before.ScrollClip.Sub(image.Pt(0, sy)).Intersect(before.FixedClip); got != after.Clip {
+			t.Errorf("scroll %d: shifted clip %v, fresh clip %v", sy, got, after.Clip)
+		}
 	}
 }

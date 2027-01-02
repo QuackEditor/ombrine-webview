@@ -72,7 +72,8 @@ func parseArg(s string, test bool) (fake bool, err error) {
 // policy runs in the helper's first stage, on the host's view of the
 // system: it picks the device nodes, sysfs directories and files the
 // sandbox exposes.
-func policy(f *helper.Flags) (*helper.Policy, error) {
+func policy(f *helper.Flags) (*helper.Policy, error) { return linuxPolicy(f, false) }
+func linuxPolicy(f *helper.Flags, tab bool) (*helper.Policy, error) {
 	fake, err := parseArg(f.Arg, f.Test)
 	if err != nil {
 		return nil, err
@@ -81,7 +82,7 @@ func policy(f *helper.Flags) (*helper.Policy, error) {
 		return &helper.Policy{Env: driverEnv()}, nil
 	}
 	d := detect("", vaapiBuilt, func() []string { return videoNodes("", queryCodec) })
-	if d.empty() {
+	if d.empty() && !tab {
 		return nil, errors.New("no VA-API render node or V4L2 codec device")
 	}
 	p := &helper.Policy{DevNodes: d.devNodes(), SysDirs: d.SysDirs, Env: driverEnv()}
@@ -348,3 +349,6 @@ func (p *process) Done() <-chan struct{} { return p.p.Done() }
 // Release unmaps the shared memory (the client calls it once no frame can
 // still read it).
 func (p *process) Release() { p.p.Unmap() }
+
+// TabPolicy shares the media helper policy with sandboxed tab processes.
+func TabPolicy() (*helper.Policy, error) { return linuxPolicy(&helper.Flags{}, true) }

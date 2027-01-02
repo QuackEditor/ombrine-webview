@@ -249,7 +249,7 @@ html{background:#fff;color:#1b1b1f}
 body{margin:0;line-height:1.6;-webkit-text-size-adjust:100%}
 .f-serif body{font-family:Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,"Noto Serif","DejaVu Serif",serif}
 .f-sans body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","DejaVu Sans",Helvetica,Arial,sans-serif}
-.rd-main{margin:0 auto;padding:24px 24px 64px}
+.rd-main{margin:0 auto;padding:24px 24px 64px;overflow-wrap:break-word}
 .rd-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;padding:8px 12px;border-bottom:1px solid #d7d7db;font:14px system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","DejaVu Sans",sans-serif;background:#f9f9fb}
 .rd-grp{display:inline-flex;gap:4px}
 .rd-bar button{font:inherit;min-width:36px;height:30px;padding:0 9px;border:1px solid #cfcfd8;border-radius:6px;background:#fff;color:#15141a;cursor:pointer}
@@ -263,7 +263,6 @@ body{margin:0;line-height:1.6;-webkit-text-size-adjust:100%}
 .rd-meta{font-size:.82em;opacity:.8;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","DejaVu Sans",sans-serif}
 .rd-sep{margin:0 .3em}
 .rd-lead{margin:0 0 1.5em}
-.rd-content{overflow-wrap:break-word}
 .rd-content h2,.rd-content h3,.rd-content h4,.rd-content h5,.rd-content h6{line-height:1.25;margin:1.6em 0 .5em}
 .rd-content h2{font-size:1.35em}.rd-content h3{font-size:1.18em}.rd-content h4,.rd-content h5,.rd-content h6{font-size:1em}
 .rd-content p,.rd-content ul,.rd-content ol,.rd-content dl,.rd-content blockquote,.rd-content pre,.rd-content table,.rd-content figure{margin:0 0 1em}

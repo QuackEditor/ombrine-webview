@@ -159,6 +159,25 @@ tab and the page.
 If you start Ombrine from a terminal, the pages' console messages are
 printed there too (unless you add `-q`).
 
+## Web tabs cannot start on this system
+
+With tab processes on, web tabs show a start failure when the system allows
+no sandbox at all. On Linux the sandbox needs Landlock, which some kernels
+leave out (Raspberry Pi OS's, for example). The tab process setting shows
+the reason. Disabling tab processes explicitly permits in-process browsing.
+
+If Settings says tabs use a **reduced** sandbox instead, the system
+refused user namespaces. On Ubuntu 23.10 and later, install Ombrine from
+its `.deb` package: it adds an AppArmor profile, like the ones Ubuntu
+ships for Firefox and Chrome, that allows them for `/usr/bin/ombrine`.
+To use the Linux archive instead, unpack it as `/opt/ombrine` (the
+profile also covers `/opt/ombrine/ombrine`) and install the profile
+from the package's `usr/share/ombrine/apparmor/ombrine` as
+`/etc/apparmor.d/ombrine`, then run
+`sudo apparmor_parser -r /etc/apparmor.d/ombrine`. The profile never
+covers a folder your user can write to: any program placed there would
+then skip Ubuntu's restriction.
+
 ## Where your profile lives
 
 Your profile holds your settings, bookmarks, history, cookies, saved

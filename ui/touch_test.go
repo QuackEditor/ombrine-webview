@@ -91,7 +91,7 @@ func TestTouchUIDragScrollsWithoutWheel(t *testing.T) {
 		h.touch(platform.TouchMove, int64(i*16), -1, gp(0, x, y-float64(i*20)))
 	}
 	h.touch(platform.TouchEnd, 400, 0, gp(0, x, y-200)) // stopped: no fling
-	ti := waitTitleHas(h, "y200")
+	ti := waitTitleHas(h, "y192")                       // without the slop
 	time.Sleep(100 * time.Millisecond)
 	if _, ti, _ = h.shown(); strings.Contains(ti, "wheel") || strings.Contains(ti, "click") {
 		t.Errorf("title %q: a wheel event or click from a drag", ti)

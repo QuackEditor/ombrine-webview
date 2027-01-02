@@ -38,6 +38,8 @@ func TestInfoPlist(t *testing.T) {
 	s := string(data)
 	for _, want := range []string{"<string>" + product.Name + "</string>", "<string>" + product.BundleID + "</string>",
 		"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSScreenCaptureUsageDescription",
+		"CFBundleDocumentTypes", "UTExportedTypeDeclarations", product.BundleID + ".app-package",
+		"<string>ombrine</string>", "<string>application/x-ombrine</string>",
 		"NSHighResolutionCapable", "<string>1.2.3</string>",
 		"<key>LSMinimumSystemVersion</key>\n\t<string>12.0</string>"} {
 		if !strings.Contains(s, want) {

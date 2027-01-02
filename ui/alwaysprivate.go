@@ -203,6 +203,7 @@ func lendDownloads(reg *profile.Profile) (m *download.Manager, release func()) {
 	if s != nil && s.m != nil {
 		return s.m, func() {}
 	}
+	syncInstallable()
 	tm := newDownloadManager(download.Config{Store: reg.DownloadHistory(), Private: reg.InMemory()})
 	return tm, tm.Close
 }

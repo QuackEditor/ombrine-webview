@@ -194,6 +194,9 @@ func (rt *Runtime) finRegister(reg *finRegistry, self *Object, target, held, tok
 }
 
 func (rt *Runtime) finUnregister(reg *finRegistry, token Value) (bool, error) {
+	// Object and symbol tokens match by identity. Compare weak pointers
+	// directly so scanning the registry never promotes unrelated tokens.
+	key := *makeWeakRef(token)
 	removed := false
 	i := int64(0)
 	for id, e := range reg.cells {
@@ -201,7 +204,7 @@ func (rt *Runtime) finUnregister(reg *finRegistry, token Value) (bool, error) {
 			return false, err
 		}
 		i++
-		if e.token != nil && sameValue(e.token.value(), token) {
+		if e.token != nil && *e.token == key {
 			e.handle.Stop()
 			delete(reg.cells, id)
 			removed = true

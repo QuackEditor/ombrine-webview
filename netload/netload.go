@@ -126,11 +126,12 @@ const (
 
 // Request describes a resource load.
 type Request struct {
-	URL    *url.URL
-	Method string // default GET
-	Header http.Header
-	Body   []byte
-	Dest   Destination
+	URL        *url.URL
+	Method     string // default GET
+	FormSubmit bool   // document navigation from a form, for password save offers
+	Header     http.Header
+	Body       []byte
+	Dest       Destination
 
 	// Initiator is the URL of the document that started the request; nil
 	// means a browser-initiated navigation (typed URL, command line).
@@ -226,7 +227,8 @@ type RedirectHop struct {
 // Response is a loaded resource. Non-2xx HTTP statuses are returned as
 // responses, not errors.
 type Response struct {
-	Client uint64
+	WidgetInvalidated <-chan struct{} `json:"-"` // local app file or approval changed
+	Client            uint64
 
 	CertificateChain CertificateChain
 
@@ -378,7 +380,14 @@ var (
 // cache); NewLoader returns one with a cookie jar and cache. Fields must
 // not be changed after the first Fetch. All methods are goroutine-safe.
 type Loader struct {
-	Remote RemoteNet
+	// InlineOnly confines this loader to inline data and blob resources.
+	InlineOnly bool
+	Remote     RemoteNet
+
+	// Widgets looks up installed widgets for the widget policy
+	// (widget.go, docs/widgets.md). Nil: every widget gets the offline
+	// rules. The policy itself always runs.
+	Widgets WidgetLookup
 
 	// Client performs HTTP requests. If nil a hardened client is built
 	// (TLS >= 1.2, staged timeouts, 256 KiB header cap). A supplied
@@ -597,13 +606,27 @@ func LocalScheme(scheme string) bool {
 	return scheme == "data" || scheme == "blob" || scheme == "about"
 }
 
+var ErrInlineOnly = errors.New("HTML preview: external resources are disabled")
+
 // Fetch loads req. It is safe for concurrent use; cancel ctx to abort.
 func (l *Loader) Fetch(ctx context.Context, req Request) (*Response, error) {
+	if l.InlineOnly && (req.URL == nil || req.URL.Scheme != "data" && req.URL.Scheme != "blob") {
+		return nil, ErrInlineOnly
+	}
 	if embeddedBuild {
+		// Reject non-local schemes before widget policy or remote delegation.
+		if req.URL != nil && !LocalScheme(strings.ToLower(req.URL.Scheme)) {
+			return nil, ErrBlockedByClient
+		}
 		return l.fetch(ctx, req)
 	}
 
 	if l.Remote != nil && remoteURL(req.URL) {
+		// The broker enforces the widget policy from its own records;
+		// the tab checks too, so a widget never even asks (widget.go).
+		if err := l.checkWidget(req.Initiator, req.TopLevel, req.URL, req.Dest, false); err != nil {
+			return nil, err
+		}
 		return l.Remote.Fetch(ctx, &req)
 	}
 	if l.Observer != nil {
@@ -616,6 +639,9 @@ func (l *Loader) fetch(ctx context.Context, req Request) (*Response, error) {
 	l.init()
 	if req.URL == nil {
 		return nil, ErrNilURL
+	}
+	if err := l.checkWidget(req.Initiator, req.TopLevel, req.URL, req.Dest, false); err != nil {
+		return nil, err // widget.go
 	}
 	if req.Method == "" {
 		req.Method = "GET"
@@ -635,11 +661,6 @@ func (l *Loader) fetch(ctx context.Context, req Request) (*Response, error) {
 		timeout = DefaultTimeout
 	}
 	scheme := strings.ToLower(req.URL.Scheme)
-	// Embedded pages may only consume in-memory resources. No remote
-	// delegation, filesystem handlers, or arbitrary registered schemes.
-	if Offline && !LocalScheme(scheme) {
-		return nil, ErrBlockedByClient
-	}
 	var cancel context.CancelFunc
 	var ft *fetchTimer // a navigation stream may become a download (download.go)
 	parent := ctx      // without the fetch timeout (HTTP authentication prompts)

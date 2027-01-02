@@ -223,8 +223,28 @@ func (b *Browser) searchFor(terms string) string {
 
 // openStartupTabs opens the first tabs: the previous session (startup
 // mode "restore"), the home page ("home") or a blank tab, followed by
-// the URL given on the command line (Config.Home).
+// the URLs given on the command line (Config.Home, Config.MoreTabs).
 func (b *Browser) openStartupTabs() {
+	b.openStartupTabsHome()
+	if len(b.cfg.MoreTabs) == 0 || b.cfg.Home == "" {
+		return
+	}
+	home := b.cur()
+	for _, u := range b.cfg.MoreTabs {
+		if u != "" {
+			b.openHandedOff(u) // external.go: the checks of a hand-off
+		}
+	}
+	b.fixTabOrder()
+	for i, t := range b.tabs {
+		if t == home && i != b.active {
+			b.switchTab(i)
+		}
+	}
+}
+
+// openStartupTabsHome opens the tabs of openStartupTabs up to Home's.
+func (b *Browser) openStartupTabsHome() {
 	p := profile.DefaultPrefs()
 	if b.set.prefs != nil {
 		p = b.set.prefs.Get()
@@ -237,7 +257,24 @@ func (b *Browser) openStartupTabs() {
 		b.newTab(p.HomePage)
 		return
 	}
+	// Bundled builds point at Discover on every launch. Reuse its
+	// restored tab instead of adding a new copy each time.
+	if opened > 0 && b.cfg.Home == "about:apps?view=discover" && b.cfg.AppCatalog != nil && b.cfg.AppCatalog.Bundled() {
+		for i := len(b.tabs) - 1; i >= 0; i-- {
+			if b.tabs[i].url == b.cfg.Home {
+				if i != b.active {
+					b.switchTab(i)
+				}
+				return
+			}
+		}
+	}
 	if b.cfg.Home != "" || opened == 0 {
+		if path := packageLaunchPath(b.cfg.Home); path != "" {
+			b.openPackageTab(path)
+			b.fixTabOrder()
+			return
+		}
 		t := b.newTab(b.cfg.Home)
 		if b.cfg.Home == "" {
 			b.loadNewTabPage(t)      // newtab.go
@@ -255,7 +292,7 @@ func (b *Browser) sessionSnapshot() profile.Session {
 	s := profile.Session{Tabs: make([]profile.SessionTab, 0, len(b.tabs))}
 	groups := map[*tabGroup]int{}
 	for i, t := range b.tabs {
-		if t.priv || isNewTabURL(t.url) { // privatetabs.go, newtab.go
+		if t.priv || t.htmlPreview || terminalPageOf(t) != nil || isNewTabURL(t.url) && (t.ai == nil || t.ai.savedID() == "") { // privatetabs.go, newtab.go
 			continue
 		}
 		if i == b.active {

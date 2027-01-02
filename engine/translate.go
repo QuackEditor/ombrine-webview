@@ -100,8 +100,9 @@ type TranslateBatch struct {
 
 // TranslatePageInfo describes the current document for translation.
 type TranslatePageInfo struct {
-	Doc uint64 // the document's generation
-	URL string
+	Client uint64 // browser-issued document ID in an isolated tab; zero in process
+	Doc    uint64 // the document's generation
+	URL    string
 	// Allowed: an http(s) web page (never a browser page, a local file, an
 	// error page, view-source or the PDF viewer).
 	Allowed bool
@@ -329,7 +330,7 @@ func (p *Page) xlInfo() TranslatePageInfo {
 	if ds == nil || ds.doc == nil {
 		return TranslatePageInfo{}
 	}
-	info := TranslatePageInfo{Doc: ds.gen, URL: ds.urlString(), Loaded: ds.loadFired}
+	info := TranslatePageInfo{Client: ds.client, Doc: ds.gen, URL: ds.urlString(), Loaded: ds.loadFired}
 	info.Allowed = ds.xlAllowed() == ""
 	if st := ds.xl.st; st != nil {
 		info.Active, info.Original = true, st.original

@@ -47,15 +47,29 @@ func downFactor(sigma float64) int {
 // blurDown is GaussianBlur at a reduced resolution, or nil when the
 // deviations are small (or the edge mode wraps): blur at full resolution.
 func blurDown(src *image.RGBA, r image.Rectangle, sdx, sdy float64, px, py blurPlan, edge EdgeMode) *image.RGBA {
+	fx, fy := downFactor(sdx), downFactor(sdy)
+	if fx == 1 && fy == 1 {
+		return nil
+	}
+	qx, qy := makePlan(math.Min(sdx, MaxStdDev)/float64(fx)), makePlan(math.Min(sdy, MaxStdDev)/float64(fy))
+	return blurAtScale(src, r, px, py, qx, qy, fx, fy, edge, false)
+}
+
+// blurAtScale shares the reduction and reconstruction for large Gaussian
+// blurs and medium backdrop blurs. The aligned mode is isotropic and keeps
+// the source grid stable across partial repaints.
+func blurAtScale(src *image.RGBA, r image.Rectangle, px, py, qx, qy blurPlan, fx, fy int, edge EdgeMode, aligned bool) *image.RGBA {
 	if src == nil || edge == EdgeWrap || r.Empty() || !sizeOK(r.Dx(), r.Dy()) {
 		return nil
 	}
-	fx, fy := downFactor(sdx), downFactor(sdy)
 	if fx == 1 && fy == 1 {
 		return nil
 	}
 	// the input that reaches r
 	s := image.Rect(r.Min.X-px.margin, r.Min.Y-py.margin, r.Max.X+px.margin, r.Max.Y+py.margin).Intersect(src.Rect)
+	if aligned {
+		s = backdropInput(r, src.Rect, px, qx, fx)
+	}
 	if s.Empty() {
 		if edge == EdgeNone {
 			return newRGBA(r)
@@ -63,6 +77,9 @@ func blurDown(src *image.RGBA, r image.Rectangle, sdx, sdy float64, px, py blurP
 		return nil
 	}
 	dw, dh := (s.Dx()+fx-1)/fx, (s.Dy()+fy-1)/fy
+	if !sizeOK(dw, dh) {
+		return nil
+	}
 	small := image.NewRGBA(image.Rect(0, 0, dw, dh))
 	shiftX := uint(bits.TrailingZeros(uint(fx)))
 	shiftDiv := uint(bits.TrailingZeros(uint(fx * fy)))
@@ -147,9 +164,7 @@ func blurDown(src *image.RGBA, r image.Rectangle, sdx, sdy float64, px, py blurP
 	}
 	tx, ty := taps(r.Min.X, r.Max.X, s.Min.X, fx), taps(r.Min.Y, r.Max.Y, s.Min.Y, fy)
 	sr := image.Rect(tx[0].i, ty[0].i, tx[len(tx)-1].i+2, ty[len(ty)-1].i+2)
-	sdx = math.Min(sdx, MaxStdDev)
-	sdy = math.Min(sdy, MaxStdDev)
-	sb := gaussianBlur(small, sr, makePlan(sdx/float64(fx)), makePlan(sdy/float64(fy)), edge)
+	sb := gaussianBlur(small, sr, qx, qy, edge)
 	if sb.Rect != sr {
 		return nil // (too large: the full-resolution path decides)
 	}

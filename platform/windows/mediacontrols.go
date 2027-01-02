@@ -31,7 +31,14 @@ var (
 	iidSMTCButtonHandler = mkCapGUID(0x0557E996, 0x7B23, 0x5BAE, 0xAA, 0x81, 0xEA, 0x0D, 0x67, 0x11, 0x43, 0xA4)
 	iidCOMUnknown        = mkCapGUID(0x00000000, 0x0000, 0x0000, 0xC0, 0, 0, 0, 0, 0, 0, 0x46)
 	iidCOMAgileObject    = mkCapGUID(0x94EA2B94, 0xE9CC, 0x49E0, 0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90)
+	// The artwork (the display updater's Thumbnail): a
+	// RandomAccessStreamReference over the browser's PNG
+	// (windows.storage.streams.idl).
+	iidRandomAccessStream  = mkCapGUID(0x905A0FE1, 0xBC53, 0x11DF, 0x8C, 0x49, 0x00, 0x1E, 0x4F, 0xC6, 0x86, 0xDA)
+	iidRASReferenceStatics = mkCapGUID(0x857309DC, 0x3FBF, 0x4E7D, 0x98, 0x6F, 0xEF, 0x3B, 0x1A, 0x07, 0xA9, 0x64)
 )
+
+const rasReferenceClass = "Windows.Storage.Streams.RandomAccessStreamReference"
 
 // Vtable slots.
 const (
@@ -51,12 +58,14 @@ const (
 	vtSMTCRemButtonPressed  = 33
 
 	vtUpdaterPutType           = 7
+	vtUpdaterPutThumbnail      = 11
 	vtUpdaterGetMusicProps     = 12
 	vtUpdaterClearAll          = 16
 	vtUpdaterUpdate            = 17
 	vtMusicPutTitle            = 7
 	vtMusicPutArtist           = 11
 	vtButtonArgsGetButton      = 6
+	vtRASRefCreateFromStream   = 8
 	smtcMediaPlaybackTypeMusic = 1
 )
 

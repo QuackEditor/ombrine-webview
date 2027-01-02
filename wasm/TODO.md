@@ -46,10 +46,18 @@
   the hot SIMD ops plus same-instance calls and returns inside fast,
   classified i8x16.shuffle, deterministic NaNs, and the OpenSSL AES/GHASH
   intrinsics (intrinsics*.go). Measurements are in the wasmperf report.
-  Next ideas, largest first:
-  - Calls, returns and the GC ref ops (struct.get_ref, array.get/set,
-    ref.cast, call_ref) in fast for functions with reference slots.
-    Kotlin/Wasm returns to Store.run once per ~150 instructions for these.
+  Further interpreter improvements (2026-12-30)
+  - Same-instance calls (including call_ref), returns, struct and array
+    accesses, ref.test and ref.cast now run in fast. BenchmarkInterpreterCalls
+    covers recursive calls with and without reference slots.
+  - Counted loops also fuse subtract-and-branch and tests against zero.
+    Forward and backward byte copy loops with unit steps have dedicated
+    instructions that preserve overlap, partial writes and polling.
+  - A byte load followed by a branch on inequality now uses one instruction.
+    A masked lookup in a table of 16-bit elements also uses one instruction
+    when the memory offset is zero.
+
+  Next ideas
   - Bounds-check hoisting for repeated loads from one base in a block.
   - More fusions from the dynamic histograms: Load8U(add3), load->store
     byte copy, ShlImm->Load32Idx, MulImmAdd->Add, a load with
@@ -59,6 +67,34 @@
   - BenchmarkKernels under go test runs 1.1-2x slower than the same
     kernels in a browser page (matmul 519 vs 263 ms at baseline). The
     cause is not understood yet (Store config, GC, code layout?).
+
+## Measuring real workloads
+
+`BenchmarkJetStreamWasm` in webapi runs individual workloads from
+[JetStream 3.0](https://browserbench.org/JetStream3.0/in-depth.html) in the
+test window with the browser's JS and Wasm interpreters. The setup script
+uses curl and sha256sum to cache the upstream files outside the checkout.
+The benchmarks run offline. From the repository root, run
+
+```sh
+export JETSTREAM_DIR="$HOME/.cache/browser-go/JetStream3.0"
+scripts/jetstream-wasm.sh
+go test ./webapi -run '^$' -bench 'JetStreamWasm/(zlib|sqlite3)$' -benchtime=2x -count=5
+
+# Optional larger WasmGC workload (Kotlin Compose and Skia)
+scripts/jetstream-wasm.sh --compose
+go test ./webapi -run '^$' -bench 'JetStreamWasm/Kotlin' -benchtime=1x -timeout=10m
+```
+
+Each sample initializes a fresh window and runs one untimed warmup.
+Times include the JS glue and calls into Wasm. They exclude asset loading,
+warmup, and post-iteration validation. The zlib check compares every byte
+after decompression. SQLite must print its speedtest total. Compose must
+resolve all its UI workloads. The test window allows two minutes per JS
+entry for Compose. These timings are wall time per iteration, not official
+JetStream scores. For profiling, select a single workload and add
+`-cpuprofile=/tmp/wasm.cpu -o /tmp/webapi.test`, then use
+`go tool pprof /tmp/webapi.test /tmp/wasm.cpu`. The profile includes setup.
 
 ## Cross-package needs
 - Done (webapi/cachestorage.go, profile/cachestore): CacheStorage

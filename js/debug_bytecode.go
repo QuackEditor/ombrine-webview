@@ -333,6 +333,11 @@ func bytecodeOperands(code []int32, pc int) string {
 		parts = 3
 	case op == opFLocalLtLocalJumpF || op == opFLocalLeLocalJumpF || op == opFLocalIntLtJumpF:
 		parts = 4
+	case op == opFUpdLocal || op == opFUpdArg:
+		parts = 4
+		if pc+2 < len(code) && code[pc+2] == opToNumeric {
+			parts = 5
+		}
 	}
 	var b strings.Builder
 	for range parts {

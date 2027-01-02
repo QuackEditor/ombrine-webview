@@ -2,13 +2,27 @@
 
 Ombrine's desktop browser builds with the Go toolchain, without a C
 compiler, and can be cross-compiled for Linux, Windows and macOS.
-Android packaging also needs the Android SDK and JDK. Building the iOS
+Android packaging needs a JDK and, outside Termux, the Android SDK. Building the iOS
 app needs a Mac with Xcode and uses the repository's sole cgo bridge.
 
 For the rules a change must follow, see
 [CONTRIBUTING.md](../CONTRIBUTING.md). To run the tests, see
 [testing.md](testing.md). For release builds and the checksum file, see
 [releasing.md](releasing.md).
+
+## Which machine builds what
+
+| You build on | Desktop browser | Android APK | iOS app | Web page (Wasm) |
+| --- | --- | --- | --- | --- |
+| Linux | every desktop target ([cross-compiling](#cross-compiling)) | yes ([Android](#android)) | no | yes |
+| macOS | every desktop target, and the [app bundle](#macos) | yes ([Android](#android)) | yes ([iOS](#ios), needs Xcode) | yes |
+| Windows | every desktop target ([PowerShell and cmd](#on-windows)) | in WSL ([from Windows](#from-windows)) | no | in WSL |
+| FreeBSD, NetBSD, OpenBSD, DragonFly | every desktop target ([BSD](#bsd)) | not tested | no | not tested |
+| An Android phone (Termux) | not covered here | yes, for that phone ([Termux](#on-the-phone-itself-termux)) | no | not covered here |
+
+The desktop browser needs only Go. The Android, iOS and Wasm builds run
+POSIX shell scripts (`android/build.sh`, `ios/build.sh`,
+`cmd/wasmdemo/build.sh`), so on Windows they need WSL.
 
 ## What you need
 
@@ -30,9 +44,14 @@ For the rules a change must follow, see
   go env -w CGO_ENABLED=0       # or: every go command, for your user
   ```
 
+  On Windows, `go env -w CGO_ENABLED=0` works the same way; for one
+  window only, type `$env:CGO_ENABLED = "0"` in PowerShell or
+  `set CGO_ENABLED=0` in cmd.
+
   The commands below assume it is set. (On Linux with a C compiler
   installed, Go enables cgo by default. The build still works, but it is
-  not the configuration we test or ship.)
+  not the configuration we test or ship.) They use POSIX shell syntax;
+  [On Windows](#on-windows) gives the PowerShell and cmd forms.
 
 The Go toolchain is sufficient for the desktop binary. App packaging,
 installers and mobile builds have the additional requirements described
@@ -141,10 +160,43 @@ GOOS=windows go build ./...
 GOOS=darwin go build ./...
 ```
 
+### On Windows
+
+The Go commands are the same on Windows, but PowerShell and cmd don't
+accept the `VAR=value command` prefix used above. Set the variables
+first. In PowerShell:
+
+```powershell
+$env:CGO_ENABLED = "0"
+go build -o ombrine.exe ./cmd/browser        # for this PC
+.\ombrine.exe
+
+$env:GOOS = "linux"; $env:GOARCH = "arm64"   # another system
+go build -o ombrine-linux-arm64 ./cmd/browser
+Remove-Item Env:GOOS, Env:GOARCH             # back to this PC
+```
+
+In cmd:
+
+```bat
+set CGO_ENABLED=0
+set GOOS=darwin
+set GOARCH=arm64
+go build -o ombrine-darwin-arm64 ./cmd/browser
+set GOOS=
+set GOARCH=
+```
+
+The variables last until you close the window. Git for Windows provides
+`git`; no other tools are needed for the desktop build. `go run
+./cmd/mkicons` and `go run ./cmd/mkapp` work in either shell, so
+Windows can also make the macOS app bundle.
+
 Supported desktop targets are Linux (X11 and Wayland), Windows 10 and
 later, and macOS 12 and later. The tree also compiles for `linux/386`,
-`linux/arm`, `linux/riscv64`, `windows/386`, `freebsd/amd64` and
-`openbsd/amd64`, but those builds are not tested.
+`linux/arm`, `linux/riscv64` and `windows/386`, and for FreeBSD, NetBSD,
+OpenBSD and DragonFly BSD (see [BSD](#bsd)), but our CI doesn't test
+those builds yet.
 
 ### Windows
 
@@ -178,7 +230,7 @@ universal binary:
 ```sh
 GOOS=darwin GOARCH=arm64 go build -trimpath -o ombrine-arm64 ./cmd/browser
 GOOS=darwin GOARCH=amd64 go build -trimpath -o ombrine-amd64 ./cmd/browser
-go run ./cmd/mkapp -o Ombrine.app -version 0.1.0 ombrine-arm64 ombrine-amd64
+go run ./cmd/mkapp -o Ombrine.app -version 1.0.0 ombrine-arm64 ombrine-amd64
 ```
 
 The bundle gets `Contents/Info.plist`, the universal binary in
@@ -202,6 +254,34 @@ codesign --force --deep -s - Ombrine.app
 
 Release builds aren't signed with an Apple Developer ID or notarized, by
 project decision (see [releasing.md](releasing.md#what-is-not-covered-yet)).
+
+### BSD
+
+FreeBSD, NetBSD, OpenBSD and DragonFly BSD use the same window, audio,
+accessibility and file dialog code as Linux. Build on the BSD itself or
+cross-compile from any system, without cgo:
+
+```sh
+GOOS=freebsd GOARCH=amd64 go build -trimpath -o ombrine ./cmd/browser
+GOOS=openbsd GOARCH=arm64 go build -trimpath -o ombrine ./cmd/browser
+go run ./cmd/mkicons -xdg ~/.local/share -exec ombrine   # menu entry and icons
+```
+
+There are no sandboxed helper processes on the BSDs, so no GPU WebGL and
+no system video decoders (no H.264 or HEVC); VP8, VP9 and AV1 are
+decoded in Go. Sound goes through a PulseAudio-compatible server.
+
+[Superarch's orz package](https://superarch.org/packages/ombrine?tab=recipe)
+builds these targets and installs the binary with `share/` (desktop
+entry, icons, the metainfo and manual page from `debian/`, and the Noto
+color emoji font in `share/ombrine/fonts/`). Its checks are a quick way
+to test a build:
+
+```sh
+./ombrine -dump about:version          # prints the version
+./ombrine -dump file://$PWD/test.html  # page text, after its scripts ran
+./ombrine -headless -o page.png file://$PWD/test.html
+```
 
 ## Icons and the Linux desktop entry
 
@@ -241,9 +321,17 @@ You need:
 
 - Go (the version in `go.mod`), Python 3, `zip`, and a JDK 17 or later (only
   `javac` and `keytool` are used);
-- an Android SDK with exactly these packages, which the script checks for:
+- an Android SDK with these packages:
   - `build-tools;37.0.0` (`aapt2`, `d8`, `zipalign`, `apksigner`);
   - `platforms;android-37.0` (`android.jar`, used for compiling only).
+
+  Or no SDK at all, as [on a phone with Termux](#on-the-phone-itself-termux).
+  Each tool the SDK does not provide (all of them without `ANDROID_SDK`)
+  comes from elsewhere: `aapt2`, `d8` and `apksigner` from `PATH`;
+  `zipalign` is [`cmd/zipalign`](../cmd/zipalign), whose output for our
+  APKs is byte-identical to the SDK's; and `android.jar` comes from
+  Google's `platforms;android-37.0` archive, downloaded once and checked
+  against [`android/platform.lock`](../android/platform.lock).
 
   Install them with the SDK's `sdkmanager`:
 
@@ -328,6 +416,98 @@ never change once releases are published.
   users can check it. This key is separate from the release's
   `SHA256SUMS`, which is not signed (see [releasing.md](releasing.md)).
 
+### From Windows
+
+`android/build.sh` is a POSIX shell script and also needs `zip`,
+Python 3 and a JDK, so on Windows run it in
+[WSL](https://learn.microsoft.com/windows/wsl/install) (for example
+with Ubuntu), following the Linux instructions above inside WSL: install
+Go, the JDK and the SDK command-line tools there, not the Windows
+versions. To install the APK with `adb` from Windows, copy it out of WSL
+(`cp android/out/ombrine.apk /mnt/c/Users/$USER/Downloads/` — adjust
+the Windows user name) or use the Linux `adb` inside WSL. The same
+applies to `cmd/wasmdemo/build.sh`.
+
+### On the phone itself (Termux)
+
+An Android phone can build and install its own Ombrine, with no
+computer, in [Termux](https://termux.dev/) (a Linux terminal app). The
+build makes an APK for the phone's CPU, signed with the phone's own
+development key.
+Ombrine 1.0 builds this way; 0.6.0 and older need the SDK.
+The development key differs from the official APK key. Installations
+with different keys cannot update each other in place; export anything
+you need before uninstalling one to install the other.
+
+Once Termux is installed (step 1), `curl -fsSL https://ombrine.org/install.sh | sh`
+runs steps 2 to 4 for you: it updates Termux's packages (keeping your
+configuration files), gets or updates the source in `~/ombrine`, builds,
+and copies the APK to Downloads. By hand:
+
+1. Install Termux from [F-Droid](https://f-droid.org/packages/com.termux/)
+   or from its [GitHub releases](https://github.com/termux/termux-app/releases)
+   (the `arm64-v8a` APK). You can download it in Ombrine: tap the
+   finished download, then **Keep** and **Open anyway**, and allow
+   installs from Ombrine when Android asks (supported in 1.0; with
+   0.6.0, open it from the Files app). Termux targets an old Android
+   version on purpose, so Play Protect may say "Unsafe app blocked": tap
+   **More details**, then **Install anyway**.
+2. In Termux, upgrade first, then install the tools and get the source:
+
+   ```sh
+   pkg upgrade
+   pkg install git golang openjdk-21 python zip aapt2 d8 apksigner
+   termux-setup-storage
+   git clone https://github.com/ombrine/ombrine
+   cd ombrine
+   ```
+
+   Press Enter at the questions about configuration files, to keep the
+   current ones. Without the upgrade, `aapt2` can fail with `CANNOT LINK
+   EXECUTABLE`. `termux-setup-storage` asks for access to your files, for
+   step 4. If Termux's Go is older than the version in `go.mod`, run
+   `pkg upgrade` again.
+3. Build:
+
+   ```sh
+   sh android/build.sh
+   ```
+
+   In Termux the script builds only for the device's own CPU (`arm64-v8a`,
+   or `x86_64` on an x86 Chromebook or emulator). The first build also
+   downloads the Android platform (64 MiB, checked against
+   [`android/platform.lock`](../android/platform.lock), kept in
+   `~/.cache/ombrine/android`), the emoji font and Go modules. If Android
+   stops Termux during the Go build, limit Go's memory and threads, for
+   example `GOMEMLIMIT=2000MiB GOMAXPROCS=4 sh android/build.sh`.
+4. Install: copy the APK to Downloads,
+
+   ```sh
+   cp android/out/ombrine.apk ~/storage/downloads/
+   ```
+
+   then in the Files app open **Internal storage › Download ›
+   ombrine.apk** (the Downloads shortcut may not list a file copied
+   from Termux yet). Allow Files to install apps when Android asks. Play
+   Protect may offer to send the app to Google for a scan; **Install
+   without scanning** keeps it on the phone. Without `VERSION_NAME`, the
+   app is named after `git describe` (`0.6.0-9-ge83c2f324`, `-dirty` with
+   local changes), so you can tell which code it runs.
+
+**The signing key.** The phone signs with its development key
+(`~/.config/ombrine/android-dev.p12`, see [Signing](#signing)). Keep that
+file: later builds signed with it update the app in place, and history,
+passwords and settings are kept. Published releases are signed with the
+project's key, and Android refuses to update an app signed with one key
+with an APK signed with another (it says the app was not installed). So
+going from the official app to your own build, or back, means
+uninstalling first, which deletes the profile.
+
+A phone build is for running your own copy, not for checking a release:
+Termux's Go carries Termux's patches, and its JDK may be another version,
+so the APK is not byte-identical to a release built on a computer (see
+[Reproducibility](#reproducibility)).
+
 ### Reproducibility
 
 Go builds with `-trimpath -buildvcs=false -buildid=` and a pinned
@@ -370,11 +550,48 @@ other platforms remain `CGO_ENABLED=0`.
 
 You need:
 
-- a Mac running macOS with **Xcode** (no signing identity or paid
-  developer account is needed to build the unsigned `.ipa` or run in the
-  Simulator; minimum deployment target is iOS 15.0);
+- a Mac running macOS with **Xcode 15 or later** (no signing identity or
+  paid developer account is needed to build the unsigned `.ipa` or run in
+  the Simulator; minimum deployment target is iOS 15.0);
 - Go (the version in `go.mod`) and `python3` (for deterministic `.ipa`
   zip packaging).
+
+Xcode 15 is the minimum because the shell uses iOS 17 SDK APIs
+(`VTIsHardwareDecodeSupported` in `MediaService.swift`), behind
+availability checks. Pick the newest Xcode your macOS can run: Xcode 15.4
+needs macOS 14.0, Xcode 16.2 needs 14.5, and Xcode 26.6 needs 26.2 (the
+`LSMinimumSystemVersion` in the app's `Info.plist`). Xcode 15.4 on
+macOS 14 builds both the device and the simulator app; the 1.0 release
+IPA was built with Xcode 26.6. Release IPAs record the Xcode version in
+`BUILDINFO.txt` ([releasing.md](releasing.md#the-ios-ipa)).
+
+Xcode 15 and later no longer bundle the iOS Simulator runtime. Download
+it once; this needs network access but no Apple ID:
+
+```sh
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer  # if several are installed
+sudo xcodebuild -license accept && sudo xcodebuild -runFirstLaunch
+xcodebuild -downloadPlatform iOS          # about 7 GB
+xcrun simctl list runtimes
+```
+
+The Simulator renders with Metal on the Mac's GPU (on Intel Macs too, if
+the GPU supports Metal), so `MetalPresenter` runs as on a device.
+To try a build in a new simulator:
+
+```sh
+id=$(xcrun simctl create "Ombrine iPad" \
+  com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M2 \
+  com.apple.CoreSimulator.SimRuntime.iOS-17-5)   # see xcrun simctl list
+xcrun simctl boot "$id"
+open "$(xcode-select -p)/Applications/Simulator.app"
+xcrun simctl install "$id" ios/out/build/iphonesimulator/Ombrine.app
+xcrun simctl launch "$id" org.ombrine.browser
+```
+
+Open Simulator by its path as above: if Xcode was installed under
+another name (such as `Xcode_15.4.app`), `open -a Simulator` doesn't
+find it.
 
 Build:
 

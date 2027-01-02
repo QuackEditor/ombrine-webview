@@ -256,7 +256,7 @@ func (r bcRef) Navigate(from webapi.Host, raw string, replace bool) {
 	if err != nil || u == nil || strings.EqualFold(u.Scheme, "javascript") {
 		return
 	}
-	if err := navigationAllowed(src.url, u, true); err != nil {
+	if err := navigationAllowed(src.navInitiator(src.url), u, true); err != nil {
 		src.p.console("error", err.Error()+": "+redactURL(u))
 		return
 	}

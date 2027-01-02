@@ -16,7 +16,7 @@ import (
 // (tabproc/host; docs/tab-isolation.md). It lists the engine.Page
 // methods the UI calls on a tab's page; features that need the
 // in-process page itself (the inspector, the agent recorder, printing,
-// saving, translation, the accessibility tree, the context menu's
+// saving, the accessibility tree, the context menu's
 // image copy) get it from enginePage and are unavailable without one.
 type Page interface {
 	AgentGeneration() uint64

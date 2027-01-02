@@ -47,6 +47,9 @@ func (s *Stage2) Probes() []uint32 { return nil }
 // Available reports that helpers are unsupported.
 func Available(allowNoUserns bool) (Mode, string) { return 0, "not supported on this system" }
 
+// ReducedAvailable reports that helpers are unsupported.
+func ReducedAvailable() (Mode, string) { return 0, "not supported on this system" }
+
 // LandlockABIVersion returns 0.
 func LandlockABIVersion() int { return 0 }
 

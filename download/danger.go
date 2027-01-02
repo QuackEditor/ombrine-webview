@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"unicode"
 )
 
@@ -14,7 +15,7 @@ const (
 	// DangerNone: the file type is not known to be dangerous.
 	DangerNone Danger = iota
 	// DangerFile: dangerous file type, Chromium's "This type of file can
-	// harm your computer". The download needs the user's explicit Keep
+	// harm your device". The download needs the user's explicit Keep
 	// before it completes.
 	DangerFile
 )
@@ -151,7 +152,50 @@ func DangerOf(name string) Danger {
 // incomplete downloads. Ordinary archives such as zip are not included.
 func IsExecutable(name string) bool {
 	e := fileExt(name)
-	return dangerousExts[e] || openRefusedExts[e]
+	return dangerousExts[e] && !isInstallable(e) || openRefusedExts[e]
+}
+
+// installable holds the package types that the platform's own installer
+// takes (SetInstallable: apk on Android; none elsewhere). They stay
+// DangerFile: the Keep step, then a confirmation before Open. Open then
+// hands a confirmed file to the OS, where Android's package installer
+// requires its own per-app "install unknown apps" permission and shows
+// the app before it installs anything.
+var installable atomic.Pointer[map[string]bool]
+
+// SetInstallable sets the extensions (lower case, no dot) of downloads
+// that Open may hand to the system's package installer: the UI passes
+// platform.InstallableDownloadExts. Only Android package types that are
+// also DangerFile types are accepted (apk); anything else is ignored.
+func SetInstallable(exts ...string) {
+	m := map[string]bool{}
+	for _, e := range exts {
+		if e == "apk" {
+			m[e] = true
+		}
+	}
+	installable.Store(&m)
+}
+
+func isInstallable(ext string) bool {
+	m := installable.Load()
+	return m != nil && (*m)[ext]
+}
+
+// apkMIME is the declared type an installable APK may carry.
+const apkMIME = "application/vnd.android.package-archive"
+
+// installableOK reports whether a completed download may go to the OS
+// installer: an installable extension, a declared type that is the APK
+// type or not an executable type, and zip content (an APK is a zip).
+func installableOK(name, declared string, head []byte) bool {
+	if !isInstallable(fileExt(name)) {
+		return false
+	}
+	if d := normalizeMIME(declared); executableMIMEs[d] && d != apkMIME {
+		return false
+	}
+	return len(head) >= 4 && string(head[:4]) == "PK\x03\x04" && !executableMagic(name, head)
 }
 
 // executableMIMEs are declared types of programs, installers and

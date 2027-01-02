@@ -4,7 +4,9 @@ import (
 	"image"
 	"math"
 
+	"browser/css"
 	"browser/dom"
+	"browser/gfx"
 	"browser/internal/geom"
 )
 
@@ -12,12 +14,14 @@ import (
 // and whether its CSS/geometry allows presentation on a plain rectangular
 // hardware overlay behind the page (Android SurfaceView punch-through).
 type VideoLayerCandidate struct {
+	item       int // display-list index for the layer plan
 	Node       *dom.Node
 	Dst        image.Rectangle // object-fit destination rect in viewport device px
 	Clip       image.Rectangle // intersection of content box, ancestor clips and viewport in device px
 	Visible    bool            // !Clip.Empty() && Dst non-empty
 	InViewport bool            // moves with viewport (fixed/sticky) rather than scrolling layer 0
-	ClipFixed  bool            // an ancestor clip is viewport-dependent
+	ScrollClip image.Rectangle // content and scrolling clips before viewport clipping
+	FixedClip  image.Rectangle // viewport and viewport-dependent ancestor clips
 	Eligible   bool            // passes all CSS/geometry eligibility checks
 	Reason     string          // non-empty diagnostic reason when !Eligible
 }
@@ -40,7 +44,6 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 
 	var stack []int
 	var out []VideoLayerCandidate
-	var outIdx []int // display-list index of each entry in out (for later backdrop-filter check)
 	for i := range items {
 		it := &items[i]
 		switch it.kind {
@@ -61,48 +64,37 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			continue
 		}
 		cand := VideoLayerCandidate{
+			item:       i,
 			Node:       b.Node,
 			InViewport: spViewportDependent(it.sp),
-			ClipFixed:  clipViewportDependent(it.clip),
 		}
 		if !visible(b) {
 			cand.Reason = "visibility-hidden"
 			out = append(out, cand)
-			outIdx = append(outIdx, i)
 			continue
 		}
 		vidW, vidH := b.repl.vidW, b.repl.vidH
 		if !(vidW > 0 && vidH > 0) {
 			cand.Reason = "no-video-size"
 			out = append(out, cand)
-			outIdx = append(outIdx, i)
 			continue
 		}
 		cs := b.Style
 		if cs == nil {
 			cand.Reason = "no-style"
 			out = append(out, cand)
-			outIdx = append(outIdx, i)
 			continue
 		}
 		m := base.Mul(it.sp.paintMatrix(gen))
 		if !axisAligned(m) {
 			cand.Reason = "transform"
 			out = append(out, cand)
-			outIdx = append(outIdx, i)
 			continue
 		}
 		g := makeGeom(cs, borderRect(b), b.border, b.padding)
-		if !g.rContent.IsZero() {
-			cand.Reason = "border-radius"
-			out = append(out, cand)
-			outIdx = append(outIdx, i)
-			continue
-		}
 		if reason := effectDisqualifies(items, stack); reason != "" {
 			cand.Reason = reason
 			out = append(out, cand)
-			outIdx = append(outIdx, i)
 			continue
 		}
 		contentDev := m.TransformRect(g.content)
@@ -110,10 +102,11 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 		if !finiteRect(contentDev) || !finiteRect(dstDev) {
 			cand.Reason = "non-finite"
 			out = append(out, cand)
-			outIdx = append(outIdx, i)
 			continue
 		}
-		clipDev := contentDev.Intersect(vpRect)
+		// Intersect only clips that move together. The compositor must
+		// be able to reveal content outside the current viewport.
+		scrollClip, fixedClip := contentDev, vpRect
 		clipReason := ""
 		for c, n := it.clip, 0; c != nil; c, n = c.parent, n+1 {
 			if n > 256 {
@@ -122,10 +115,6 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			}
 			if c.path != nil {
 				clipReason = "clip-path"
-				break
-			}
-			if !c.radii.IsZero() {
-				clipReason = "rounded-clip"
 				break
 			}
 			mc := base.Mul(c.sp.paintMatrix(gen))
@@ -138,30 +127,39 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 				clipReason = "clip-non-finite"
 				break
 			}
-			clipDev = clipDev.Intersect(r)
+			if spViewportDependent(c.sp) {
+				fixedClip = fixedClip.Intersect(r)
+			} else {
+				scrollClip = scrollClip.Intersect(r)
+			}
 		}
 		if clipReason != "" {
 			cand.Reason = clipReason
 			out = append(out, cand)
-			outIdx = append(outIdx, i)
 			continue
 		}
 		cand.Dst = snapDeviceRect(dstDev)
-		cand.Clip = snapDeviceRect(clipDev).Intersect(image.Rect(0, 0, devW, devH))
+		cand.ScrollClip = snapDeviceRect(scrollClip)
+		cand.FixedClip = snapDeviceRect(fixedClip)
+		cand.Clip = cand.ScrollClip.Intersect(cand.FixedClip)
 		cand.Visible = !cand.Clip.Empty() && !cand.Dst.Empty()
 		cand.Eligible = true
 		out = append(out, cand)
-		outIdx = append(outIdx, i)
 	}
 
-	// Reject any eligible video covered by a later backdrop-filter item,
-	// since software backdrop-filter cannot read pixels from a hardware layer.
+	// Backdrop filters cannot sample a hardware surface. For small controls
+	// inside the video (e.g. a mute button), keep the control and forgo
+	// blurring the video behind it. Limit this to pure blur covering at
+	// most 5% in total. Use the full destination to avoid decoder switches
+	// as the video scrolls out of view.
 	for oi := range out {
 		if !out[oi].Eligible || !out[oi].Visible {
 			continue
 		}
 		cClip := out[oi].Clip
-		for j := outIdx[oi] + 1; j < len(items); j++ {
+		dst := out[oi].Dst
+		blurBudget := int64(dst.Dx()) * int64(dst.Dy()) / 20
+		for j := out[oi].item + 1; j < len(items); j++ {
 			it := &items[j]
 			if it.kind != dPush || !itemBackdrop(it) {
 				continue
@@ -169,6 +167,13 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 			mb := base.Mul(it.sp.paintMatrix(gen))
 			rb := snapDeviceRect(xformRect(mb, it.rect))
 			if rb.Overlaps(cClip) {
+				fs := it.box.Style.BackdropFilter
+				if rb.In(dst) && len(fs) == 1 && fs[0].Kind == css.FilterBlur {
+					blurBudget -= int64(rb.Dx()) * int64(rb.Dy())
+					if blurBudget >= 0 {
+						continue
+					}
+				}
 				out[oi].Eligible = false
 				out[oi].Reason = "overlay-backdrop-filter"
 				break
@@ -176,6 +181,40 @@ func (t *Tree) VideoLayerCandidates(dpr, sx, sy float64, devW, devH int) []Video
 		}
 	}
 	return out
+}
+
+// VideoPaintLayer identifies the layer that paints this video in the
+// current plan. Its clear must be replayed just before that layer.
+func (t *Tree) VideoPaintLayer(c VideoLayerCandidate) int {
+	if p := t.split.plan; p != nil && p.ok {
+		for i, in := range p.in {
+			if c.item < len(in) && in[c.item] {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// ContainsVideo reports whether this segment paints c.
+func (s ViewportSegment) ContainsVideo(c VideoLayerCandidate) bool {
+	return s.lo <= c.item && c.item < s.hi
+}
+
+// CaptureVideoClear freezes the clips used by paintReplaced. The surface
+// behind the page is rectangular, but the hole through lower layers need
+// not be. No layout or canvas state is shared with the compositor.
+func (t *Tree) CaptureVideoClear(c VideoLayerCandidate, canvas *gfx.Canvas, base geom.Matrix) gfx.ClearRegion {
+	it := &t.dl.items[c.item]
+	b := it.box
+	p := painter{t: t, c: canvas, base: base, gen: t.nextGen()}
+	canvas.Save()
+	p.applyClipChain(it.clip, nil)
+	canvas.SetTransform(p.world(it.sp))
+	p.clipContent(makeGeom(b.Style, borderRect(b), b.border, b.padding))
+	region := canvas.CaptureClear(c.Dst)
+	canvas.Restore()
+	return region
 }
 
 func effectDisqualifies(items []ditem, stack []int) string {

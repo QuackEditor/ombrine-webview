@@ -36,7 +36,6 @@
 package i18n
 
 import (
-	"embed"
 	"encoding/json"
 	"io/fs"
 	"path"
@@ -218,9 +217,6 @@ func Source(src string) string {
 	}
 	return src
 }
-
-//go:embed locales
-var localeFS embed.FS
 
 // Entry is one catalog entry: the English source it translates and the
 // translation.

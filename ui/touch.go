@@ -720,7 +720,6 @@ func (b *Browser) startFlingDone(vx, vy float64, done func(), scroll func(dx, dy
 	b.tch.flingFrame = make(chan struct{}, 1)
 	frameCh := b.tch.flingFrame
 	target := b.flingTargetInterval()
-	fallback := target + 4*time.Millisecond
 	stop := make(chan struct{})
 	b.tch.flingStop = stop
 	go func() {
@@ -731,6 +730,7 @@ func (b *Browser) startFlingDone(vx, vy float64, done func(), scroll func(dx, dy
 		last := start
 		var accX, accY float64
 		step := func(dt float64) bool {
+			target = b.flingTargetInterval() // the display may change its rate
 			if dt <= 0 || dt > 0.1 {
 				dt = target.Seconds()
 			}
@@ -756,7 +756,8 @@ func (b *Browser) startFlingDone(vx, vy float64, done func(), scroll func(dx, dy
 		if !step(target.Seconds()) {
 			return
 		}
-		tm := time.NewTimer(fallback)
+		fallback := func() time.Duration { return target + 4*time.Millisecond }
+		tm := time.NewTimer(fallback())
 		defer tm.Stop()
 		for {
 			select {
@@ -791,14 +792,14 @@ func (b *Browser) startFlingDone(vx, vy float64, done func(), scroll func(dx, dy
 				if !step(dt) {
 					return
 				}
-				tm.Reset(fallback)
+				tm.Reset(fallback())
 			case now := <-tm.C:
 				dt := now.Sub(last).Seconds()
 				last = now
 				if !step(dt) {
 					return
 				}
-				tm.Reset(fallback)
+				tm.Reset(fallback())
 			}
 		}
 	}()

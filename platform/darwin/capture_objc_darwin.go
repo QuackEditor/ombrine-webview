@@ -269,7 +269,7 @@ func doLoadCapture() (err error) {
 
 var (
 	blockMu    sync.Mutex
-	blockFns   = map[uintptr]func(a1, a2, a3 uintptr){}
+	blockFns   = map[uintptr]blockFn{}
 	blockNext  uintptr
 	blockDescs = map[string]*blockDescriptor{}
 	blockSigs  [][]byte // NUL-terminated signatures referenced by descriptors
@@ -282,6 +282,20 @@ var (
 // must not block. The registry entry goes away when the last copy of the
 // block is released.
 func newBlock(sig string, fn func(a1, a2, a3 uintptr)) (uintptr, error) {
+	return newBlockFn(sig, blockFn{fn: func(a1, a2, a3 uintptr) uintptr { fn(a1, a2, a3); return 0 }})
+}
+
+// blockFn is a block's Go side: fn's result is the block's (blocks that
+// return an object return it at +0: the caller keeps it alive), and
+// dispose runs once when the block is freed.
+type blockFn struct {
+	fn      func(a1, a2, a3 uintptr) uintptr
+	dispose func()
+}
+
+// newBlockFn is newBlock for a block that returns a value or holds
+// something to release.
+func newBlockFn(sig string, fn blockFn) (uintptr, error) {
 	if err := loadCapture(); err != nil {
 		return 0, err
 	}
@@ -308,6 +322,9 @@ func newBlock(sig string, fn func(a1, a2, a3 uintptr)) (uintptr, error) {
 		blockMu.Lock()
 		delete(blockFns, id)
 		blockMu.Unlock()
+		if fn.dispose != nil {
+			fn.dispose()
+		}
 		return 0, errors.New("darwin capture: _Block_copy failed")
 	}
 	return b, nil
@@ -320,16 +337,21 @@ func blockID(blk uintptr) uintptr {
 	return *(*uintptr)(audioPtr(blk + blockIDOffset))
 }
 
-// blockInvoke returns 0 for blocks that return an integer status
-// (MPRemoteCommandHandlerStatusSuccess); void blocks ignore it.
-func blockInvoke(blk, a1, a2, a3 uintptr) uintptr {
-	defer func() { recover() }()
+// blockInvoke returns the block's result: 0 for newBlock's, which is
+// MPRemoteCommandHandlerStatusSuccess for blocks that return a status
+// (void blocks ignore it).
+func blockInvoke(blk, a1, a2, a3 uintptr) (r uintptr) {
+	defer func() {
+		if recover() != nil {
+			r = 0
+		}
+	}()
 	id := blockID(blk)
 	blockMu.Lock()
 	fn := blockFns[id]
 	blockMu.Unlock()
-	if fn != nil {
-		fn(a1, a2, a3)
+	if fn.fn != nil {
+		return fn.fn(a1, a2, a3)
 	}
 	return 0
 }
@@ -340,8 +362,12 @@ func blockDispose(blk uintptr) {
 	defer func() { recover() }()
 	id := blockID(blk)
 	blockMu.Lock()
+	fn, ok := blockFns[id]
 	delete(blockFns, id)
 	blockMu.Unlock()
+	if ok && fn.dispose != nil {
+		fn.dispose()
+	}
 }
 
 // liveBlocks returns how many blocks are registered (tests).

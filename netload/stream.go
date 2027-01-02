@@ -290,7 +290,13 @@ func (s *Stream) Close() {
 // stream yields the rest, and the caller must Close it; the fetch
 // timeout keeps running until then.
 func (l *Loader) FetchStream(ctx context.Context, req Request) (*Response, *Stream, error) {
+	if l.InlineOnly && (req.URL == nil || req.URL.Scheme != "data" && req.URL.Scheme != "blob") {
+		return nil, nil, ErrInlineOnly
+	}
 	if !embeddedBuild && l.Remote != nil && remoteURL(req.URL) {
+		if err := l.checkWidget(req.Initiator, req.TopLevel, req.URL, req.Dest, false); err != nil {
+			return nil, nil, err
+		}
 		return l.Remote.FetchStream(ctx, &req)
 	}
 	req.stream = true

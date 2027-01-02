@@ -260,8 +260,10 @@ trailing-dot substitutions.
 ## AUTH-11: RTC network and privacy policy (P2)
 
 ICE candidates and server addresses obey address policy; proxied-only mode
-cannot open direct UDP or leak local DNS, and relay-only mode cannot publish
-direct candidates.
+cannot open direct UDP. TURN names use the browser resolver even through a
+proxy, which receives only policy-checked IPs; failed resolution refuses the
+server. TLS retains the hostname. Relay-only mode cannot publish direct
+candidates.
 
 **Boundary and attacker input.** STUN/TURN URLs, remote candidates and incoming
 connectivity checks cross network destination and local-address privacy
@@ -272,7 +274,7 @@ parsing and proxied TURN dialing. Paths: `rtc/ice/policy.go`,
 `rtc/ice/sock.go`, `rtc/ice/candidate.go`, `rtc/policy.go`.
 
 **Regression evidence.** `./rtc/ice`: `TestPolicyIPHandling`,
-`TestRemoteCandidatePolicy`, `TestSecProxiedOnlyTURNNoLocalDNSLeak`,
+`TestRemoteCandidatePolicy`, `TestSecProxiedOnlyTURNLocalResolution`,
 `TestSecProxiedOnlyAndRelayOnlyNoMDNS`, `TestNoAnswerOutOfScope`.
 
 **Limitations.** Virtual-network tests cover enforcement without real devices

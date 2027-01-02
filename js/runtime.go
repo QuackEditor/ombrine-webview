@@ -531,7 +531,7 @@ func (rt *Runtime) memWatchTick() {
 func (rt *Runtime) exitAPI() {
 	rt.apiDepth--
 	if rt.apiDepth == 0 {
-		if d := rt.debug; d != nil && d.live {
+		if d := rt.debug; debuggerEnabled && d != nil && d.live {
 			// Also finish entries abandoned by a host error or interrupt.
 			rt.finishDebugEntry(d)
 		}

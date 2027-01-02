@@ -2249,9 +2249,8 @@ Leftovers:
   that fell out of the log shows no rule. A rule on the netload
   BlockedError would be exact.
 - Linked stylesheets and nested rules remain read-only. Only simple
-  literal text labels can be edited. No DOM tree view beyond path and children, no
-  `$0` in the JavaScript input, single-line input only, no paste
-  protection beyond the warning line.
+  literal text labels can be edited. No `$0` in the JavaScript input,
+  single-line input only, no paste protection beyond the warning line.
 - Copy as cURL (inspectcurl.go): the loader's own Accept,
   Accept-Language, client hints, Sec-GPC and cached HTTP auth
   (Authorization from httpauth_fetch.go) are not in the command, since

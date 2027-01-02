@@ -11,6 +11,7 @@ import (
 	"math"
 	"mime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -57,6 +58,9 @@ type mediaSessionState struct {
 	hasPos         bool
 	dur, pos, rate float64
 	posAt          time.Time
+	// posPlaying: the state was "playing" when the position was last
+	// computed (MediaSession), so the time since posAt counts
+	posPlaying bool
 }
 
 type mediaMetadata struct {
@@ -268,7 +272,12 @@ func (w *Window) installMediaCapabilities(nav *Class) {
 			return w.RejectedPromise(TypeErr("Failed to execute '%s' on 'MediaCapabilities': The configuration dictionary has neither |video| nor |audio| specified.", name))
 		}
 		supported, smooth, powerEfficient := true, true, aud != nil && vid == nil
-		noPlat := w.noPlatformVideo() // hwvideo_policy.go: per-site answers
+		var noPlat bool
+		if decoding {
+			noPlat = w.noPlatformVideo()
+		} else {
+			noPlat = w.noPlatformVideoEncoding()
+		}
 		check := func(o *js.Object, video bool) {
 			if o == nil {
 				return
@@ -353,6 +362,58 @@ func (w *Window) installMediaCapabilities(nav *Class) {
 func mcLegacyVP9(e string) bool {
 	e = strings.TrimSpace(e)
 	return e == "vp9" || e == "vp9.0"
+}
+
+// sessionArtwork returns the http(s) artwork URLs, best first for the
+// OS controls (declared size nearest 512 px, a small image last; the
+// page's order otherwise), at most maxSessionArtwork.
+func (w *Window) sessionArtwork(art []map[string]string) []string {
+	type cand struct {
+		u     string
+		score int
+	}
+	var cs []cand
+	for _, a := range art {
+		if u, err := w.resolveURL(a["src"]); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			cs = append(cs, cand{u.String(), artworkScore(a["sizes"])})
+		}
+	}
+	slices.SortStableFunc(cs, func(a, b cand) int { return a.score - b.score })
+	var out []string
+	for _, c := range cs[:min(len(cs), maxSessionArtwork)] {
+		out = append(out, c.u)
+	}
+	return out
+}
+
+// artworkScore ranks a MediaImage's sizes for the OS controls (lower is
+// better): the largest declared side, nearest 512 px; under 256 px
+// after every larger one, a larger one before a smaller one as far
+// away; "any" (a vector image) as 512; none as 300.
+func artworkScore(sizes string) int {
+	side := 0
+	for _, f := range strings.Fields(strings.ToLower(sizes)) {
+		if f == "any" {
+			side = max(side, 512)
+			continue
+		}
+		wd, ht, ok := strings.Cut(f, "x")
+		a, err1 := strconv.Atoi(wd)
+		b, err2 := strconv.Atoi(ht)
+		if ok && err1 == nil && err2 == nil && a > 0 && b > 0 && a < 1<<20 && b < 1<<20 {
+			side = max(side, a, b)
+		}
+	}
+	if side == 0 {
+		side = 300
+	}
+	if side < 256 {
+		return 1<<20 + (256 - side)
+	}
+	if side > 512 {
+		return (side - 512) / 2 // downscaling looks better than upscaling
+	}
+	return 512 - side
 }
 
 func (w *Window) parseArtwork(c *Call, v js.Value) []map[string]string {
@@ -459,14 +520,7 @@ func (w *Window) MediaSession() MediaSessionInfo {
 			if md, ok := o.Host().(*mediaMetadata); ok {
 				hasMeta = true
 				info.Title, info.Artist, info.Album = clip(md.title, maxSessionText), clip(md.artist, maxSessionText), clip(md.album, maxSessionText)
-				for _, a := range md.artwork {
-					if len(info.Artwork) == maxSessionArtwork {
-						break
-					}
-					if u, err := w.resolveURL(a["src"]); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-						info.Artwork = append(info.Artwork, u.String())
-					}
-				}
+				info.Artwork = w.sessionArtwork(md.artwork)
 			}
 		}
 	}
@@ -478,7 +532,9 @@ func (w *Window) MediaSession() MediaSessionInfo {
 	case hasMeta && st.state != "none":
 		info.State = st.state // a page playing by other means (Web Audio)
 	default:
-		info.State = "none"
+		if st != nil {
+			st.foldPos(false) // the time stopped does not count
+		}
 		return MediaSessionInfo{State: "none"}
 	}
 	if st != nil && hasMeta && st.state != "none" {
@@ -501,12 +557,9 @@ func (w *Window) MediaSession() MediaSessionInfo {
 	slices.SortFunc(info.Actions, func(a, b string) int { return slices.Index(sessionActions, a) - slices.Index(sessionActions, b) })
 	switch {
 	case st != nil && st.hasPos:
+		st.foldPos(info.State == "playing")
 		info.HasPosition, info.Duration, info.Rate = true, st.dur, st.rate
-		info.Position = st.pos
-		if info.State == "playing" {
-			info.Position += time.Since(st.posAt).Seconds() * st.rate
-		}
-		info.Position = math.Max(0, math.Min(info.Position, info.Duration))
+		info.Position = math.Max(0, math.Min(st.pos, info.Duration))
 	case m != nil && !math.IsNaN(m.duration) && !math.IsInf(m.duration, 0) && m.duration > 0:
 		info.HasPosition, info.Duration, info.Rate = true, m.duration, m.rate
 		info.Position = math.Max(0, math.Min(m.position(), m.duration))
@@ -546,6 +599,30 @@ func clip(s string, n int) string {
 // default action to the active media element).
 func (w *Window) MediaSessionAction(action string) bool {
 	return w.MediaSessionActionAt(action, math.NaN())
+}
+
+// foldPos brings the setPositionState position to now and records
+// whether it advances from here: a page that sets the position once
+// and changes state later (a pause) keeps the time played since, while
+// the time paused or with no session does not count. MediaSession
+// calls it on every computation.
+func (st *mediaSessionState) foldPos(playing bool) {
+	now := time.Now()
+	if st.hasPos && st.posPlaying {
+		st.pos = math.Max(0, math.Min(st.pos+now.Sub(st.posAt).Seconds()*st.rate, st.dur))
+	}
+	st.posAt, st.posPlaying = now, playing
+}
+
+// HasMediaSessionHandler reports whether the page set a Media Session
+// handler for action.
+func (w *Window) HasMediaSessionHandler(action string) bool {
+	st := w.mediaSession
+	if st == nil {
+		return false
+	}
+	_, ok := st.handlers[action]
+	return ok
 }
 
 // MediaSessionActionAt is MediaSessionAction with the seekto action's

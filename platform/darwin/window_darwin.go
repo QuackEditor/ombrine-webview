@@ -141,7 +141,12 @@ func (w *Window) create(title string, cw, ch int, o ptypes.OpenOptions) error {
 	}
 	app.windows[view] = w
 	app.windows[delegate] = w
+	pending := app.pendingPackages
+	app.pendingPackages = nil
 	app.mu.Unlock()
+	for _, path := range pending {
+		w.q.push(ptypes.OpenURLEvent{Kind: ptypes.OpenPackage, Text: path})
+	}
 
 	tr := msg(class("NSTrackingArea"), "alloc")
 	tr = msg(tr, "initWithRect:options:owner:userInfo:", nsRect{},

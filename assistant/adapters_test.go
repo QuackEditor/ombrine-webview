@@ -824,3 +824,26 @@ func TestParseErrorBody(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAIMistralMixedContent(t *testing.T) {
+	o := OpenAIChat{}
+	resp := chatTestResponse(`data: {"choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"not an answer"}]}]}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":[{"type":"thinking"},{"type":"text","text":"NANO_"}]}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"SMOKE_OK"},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+`)
+	resp.Header.Set("Content-Type", "text/event-stream")
+	var got string
+	r, err := o.parse(resp, func(e Event) {
+		if e.Kind == EvText {
+			got += e.Text
+		}
+	})
+	if err != nil || got != "NANO_SMOKE_OK" || r.Stop != StopEnd {
+		t.Fatalf("streamed answer %q, err %v", got, err)
+	}
+}

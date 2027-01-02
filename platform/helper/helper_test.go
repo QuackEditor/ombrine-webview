@@ -73,8 +73,13 @@ func TestReadyEnvelope(t *testing.T) {
 		t.Errorf("payload %+v", p)
 	}
 	msg, _ = encodeReady(nil, Ready{Err: "boom"})
-	if r, err := decodeReady(msg, &p); err != nil || r.Err != "boom" {
+	if r, err := decodeReady(msg, &p); err != nil || r.Err != "boom" || r.Confine {
 		t.Errorf("error message: %+v %v", r, err)
+	}
+	// a refusal of the sandbox itself (stage 1) must survive the trip
+	msg, _ = encodeReady(nil, Ready{Err: "build root: operation not permitted", Confine: true})
+	if r, err := decodeReady(msg, nil); err != nil || !r.Confine {
+		t.Errorf("confine lost: %+v %v", r, err)
 	}
 	if _, err := encodeReady(42, Ready{}); err == nil {
 		t.Error("non-object payload accepted")

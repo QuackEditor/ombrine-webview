@@ -97,7 +97,8 @@ func (t *Tab) RefreshPermissions() {
 			t.perm.mu.Unlock()
 		}
 	}
-	t.captureRefresh() // capture.go
+	t.captureRefresh()  // capture.go
+	t.autoplayRefresh() // autoplay.go
 	t.perm.mu.Lock()
 	t.permChangedLocked()
 	t.perm.mu.Unlock()
@@ -111,6 +112,9 @@ func (t *Tab) sendPermState() {
 	if top, ok := t.topSite(); ok && t.o.PermState != nil {
 		st = t.o.PermState(top.Origin)
 		st.Origin = top.Origin
+	}
+	if top, ok := t.net.Docs.Top(); ok {
+		st.Autoplay = t.autoplayOf(top) // autoplay.go
 	}
 	t.permSeq++ // under stateMu, as for a document's head
 	st.Seq = t.permSeq
@@ -371,7 +375,7 @@ func (t *Tab) notifyEvent(tabID, id uint64, ev uint8) {
 		// The user's click: transient activation, as for an
 		// in-process page (window.focus, a new tab).
 		t.act.mu.Lock()
-		t.act.last, t.act.consumed = time.Now(), false
+		t.noteActivationLocked()
 		t.act.mu.Unlock()
 	}
 	t.mux.Notify(proto.KNotifyEvent, proto.NotifyEvent{ID: tabID, Event: ev}.Encode())

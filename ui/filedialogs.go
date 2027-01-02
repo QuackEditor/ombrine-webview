@@ -45,6 +45,7 @@ func (b *Browser) nativeFileDialogs() bool {
 
 // openMode is the state of an open-file request.
 type openMode struct {
+	purpose             string
 	verify              bool
 	multiple, directory bool
 	accept              []string
@@ -55,6 +56,8 @@ type openMode struct {
 
 func (o *openMode) baseTitle() string {
 	switch {
+	case o.purpose != "":
+		return o.purpose
 	case o.verify:
 		return i18n.T("updates.verify", "Verify a downloaded file")
 	case o.directory:
@@ -385,6 +388,27 @@ func acceptFilters(accept []string) []platform.FileFilter {
 
 // fileChooserConfigure adds the file chooser to a tab's engine config.
 func (b *Browser) fileChooserConfigure(t *tab, cfg *engine.Config) {
+	cfg.PickAppFile = func(icon bool, reply func(string)) {
+		t.postUser(func(b *Browser) {
+			if t != b.cur() || b.curPrivate() || b.dl.native || b.dl.save != nil {
+				return
+			}
+			if b.fullscreen {
+				b.escapeFullscreen()
+			}
+			o := &openMode{purpose: i18n.T("library.pick", "Choose an app package"), accept: []string{".ombrine"}}
+			if icon {
+				o.purpose = i18n.T("library.pick_icon", "Choose an app icon")
+				o.accept = []string{".png", ".jpg", ".jpeg"}
+			}
+			o.reply = func(paths []string) {
+				if len(paths) == 1 && b.cur() == t && !b.curPrivate() {
+					reply(paths[0])
+				}
+			}
+			b.queueDialog(saveQueued{req: download.SaveRequest{Dir: chooserDir()}, open: o})
+		})
+	}
 	cfg.PickRelease = func(reply func(string)) {
 		t.postUser(func(b *Browser) {
 			if t != b.cur() || b.dl.native || b.dl.save != nil {

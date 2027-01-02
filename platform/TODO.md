@@ -234,6 +234,11 @@ On real Windows run win.test.exe from an interactive session (SendInput
 tests skip when the window cannot be brought to the foreground).
 
 ### Known gaps (windows)
+- SMTC button delegate (mediacontrols_windows.go newSMTCDelegate): its
+  COM callbacks read the heap block without a reference of their own, so a
+  media key pressed while the window closes can race the final Release
+  (review 2026-12-30, not reproduced). Keep the delegate until process exit,
+  or take a reference in Invoke.
 - No TSF (Text Services Framework) integration: IMEs are used through IMM32
   (TSF's IMM32 compatibility layer on modern Windows); no reconversion
   (WM_IME_REQUEST/IMR_RECONVERTSTRING), no IME_COMPOSITIONSTRING clause /

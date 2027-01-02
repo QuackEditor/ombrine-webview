@@ -210,6 +210,10 @@ type Action struct {
 	Start  int     // SetSelection / SetCaret / ScrollToPoint x
 	End    int     // SetSelection / ScrollToPoint y
 	Number float64 // SetValue for range widgets
+	// Epoch: the tree epoch (DocState.Epoch) the node was read in; 0 for
+	// the mirror's epoch when the action is asked. An action for an
+	// older tree is dropped: a new document reuses node IDs.
+	Epoch uint64
 }
 
 // ActionKind is the type of an Action.

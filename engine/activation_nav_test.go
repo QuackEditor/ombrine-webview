@@ -42,7 +42,7 @@ b.onclick = () => { document.body.dataset.clicked = ua(); };
 	defer srv.Close()
 	other := httptest.NewServer(http.HandlerFunc(page))
 	defer other.Close()
-	tp := newTestPage(t, false, func(c *Config) { c.ScriptingEnabled = true })
+	tp := newTestPage(t, false, func(c *Config) { c.ScriptingEnabled = true; c.Profile = standardAutoplayProfile(t) })
 	attr := func(name string) string {
 		var v string
 		tp.do(func(d *Doc) {

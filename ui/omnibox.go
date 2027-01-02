@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/internal/widgetid"
 	"browser/netload"
 )
 
@@ -62,6 +63,7 @@ const ambiguousLookupTimeout = 400 * time.Millisecond
 var knownSchemes = map[string]bool{
 	"http": true, "https": true, "file": true, "data": true, "about": true,
 	"javascript": true, "view-source": true, "blob": true,
+	widgetid.Scheme: true, // widgets and games (docs/widgets.md)
 }
 
 // common generic TLDs; two-letter country codes are in ccTLDs.
@@ -135,6 +137,10 @@ func classifyInput(s, goos string) Classified {
 		return r
 	}, s))
 	c := Classified{Text: s}
+	if strings.EqualFold(s, "ombrine://apps") || strings.EqualFold(s, "ombrine://apps/") {
+		c.Kind, c.URL = InputURL, "about:apps"
+		return c
+	}
 	if s == "" {
 		c.Kind, c.URL = InputEmpty, "about:blank"
 		return c

@@ -61,8 +61,9 @@ const (
 	MemoryModerate = ptypes.MemoryModerate
 	MemoryCritical = ptypes.MemoryCritical
 
-	OpenURL    = ptypes.OpenURL
-	OpenSearch = ptypes.OpenSearch
+	OpenURL     = ptypes.OpenURL
+	OpenSearch  = ptypes.OpenSearch
+	OpenPackage = ptypes.OpenPackage
 
 	TextInputNone     = ptypes.TextInputNone
 	TextInputText     = ptypes.TextInputText
@@ -94,6 +95,16 @@ var ErrNoHostService = errors.New("platform: service not available here")
 func HasSharedDownloads() bool {
 	h := hostsvc.Get()
 	return h != nil && h.Publisher != nil
+}
+
+// InstallableDownloadExts lists the extensions (lower case, no dot) of
+// downloads that OpenFile may hand to the system's package installer:
+// apk on Android, none elsewhere.
+func InstallableDownloadExts() []string {
+	if h := hostsvc.Get(); h != nil {
+		return append([]string(nil), h.Installable...)
+	}
+	return nil
 }
 
 // PublishDownload copies the finished download at path into the system's

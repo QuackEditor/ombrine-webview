@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"browser/engine"
 	"browser/netload"
 	"browser/platform"
 	"browser/tabproc/proto"
@@ -73,6 +74,23 @@ func TestTabContextMenu(t *testing.T) {
 	right(10, 10)
 	if m := menu("the link"); m.LinkURL != srv.URL+"/next" || m.PageURL != srv.URL+"/" || m.FrameURL != srv.URL+"/" {
 		t.Errorf("link menu %+v", m)
+	} else {
+		ref := tab.MiscCall(proto.Misc{Op: "inspect", ID: m.ID}).Text
+		if ref == "" {
+			t.Fatal("missing menu element")
+		}
+		el, ok := tab.InspectDOM(t.Context(), engine.DOMQuery{Ref: ref})
+		if !ok || len(el.Path) == 0 || el.Path[len(el.Path)-1].Label != "a" || !el.Rendered || len(el.Style) == 0 {
+			t.Fatalf("missing link details: %+v", el)
+		}
+		tree, ok := tab.InspectDOM(t.Context(), engine.DOMQuery{})
+		if !ok || tree.Tree == nil || len(tree.Tree.Rows) == 0 {
+			t.Fatal("missing DOM tree")
+		}
+		found, ok := tab.InspectDOM(t.Context(), engine.DOMQuery{Selector: "a", Commit: tree.Commit})
+		if !ok || found.Ref != ref {
+			t.Fatal("selector and menu disagree")
+		}
 	}
 
 	right(10, 50)

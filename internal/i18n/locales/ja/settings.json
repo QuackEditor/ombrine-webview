@@ -310,6 +310,7 @@
   "settings.lists.in_minutes": {"en": "{n, plural, one {in # minute} other {in # minutes}}", "ja": "{n, plural, other {# 分後}}"},
   "settings.lists.in_hours": {"en": "{n, plural, one {in # hour} other {in # hours}}", "ja": "{n, plural, other {# 時間後}}"},
   "settings.lists.in_days": {"en": "{n, plural, one {in # day} other {in # days}}", "ja": "{n, plural, other {# 日後}}"},
+  "settings.gpu.apps": {"en": "Installed offline apps can use the GPU by default. Choose Off to keep them in software.", "ja": "インストール済みのオフラインアプリは既定で GPU を使用できます。ソフトウェア描画のみにするには「オフ」を選択します。"},
   "settings.gpu.desc": {"en": "3D graphics on web pages (WebGL) are drawn in software unless you let a site use the GPU. The GPU is faster, but it runs in a separate sandboxed process and lets a site learn more about your computer. Sites that may not use it only ever see the software renderer.", "ja": "サイトに GPU の使用を許可しない限り、ウェブページの 3D グラフィックス（WebGL）はソフトウェアで描画されます。GPU を使うと高速になりますが、別のサンドボックスプロセスで動作し、サイトがコンピュータに関するより多くの情報を取得できるようになります。許可されていないサイトにはソフトウェアレンダラーのみが表示されます。"},
   "settings.gpu.off": {"en": "Off: never use the GPU for 3D graphics", "ja": "オフ：3D グラフィックスに GPU を一切使用しない"},
   "settings.gpu.ask": {"en": "Ask per site: only the sites you allow (recommended)", "ja": "サイトごとに確認：許可したサイトのみ使用（推奨）"},

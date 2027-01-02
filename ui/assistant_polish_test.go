@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -204,6 +205,9 @@ func TestAssistantResizePanel(t *testing.T) {
 }
 
 func TestAssistantQuickActions(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	page := assistPageServer(t)
 	fm := &fakeModel{}
 	fm.steps = []func(string) string{
@@ -616,6 +620,9 @@ func TestMLFieldEditing(t *testing.T) {
 }
 
 func TestAssistantConfirmKeyboard(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	g := assistConfirmGuard
 	assistConfirmGuard = 50 * time.Millisecond
 	t.Cleanup(func() { assistConfirmGuard = g })
@@ -664,6 +671,9 @@ func TestAssistantConfirmKeyboard(t *testing.T) {
 // gates are skipped only in YOLO, the badge and the red agent bar show,
 // and a new chat ends it.
 func TestAssistantYoloMode(t *testing.T) {
+	if remoteTabsEnabled(false) {
+		t.Skip("tab-process mode: the agent/assistant cannot drive tab-process tabs yet")
+	}
 	page := assistPageServer(t)
 	fm := &fakeModel{}
 	nav := func(string) string {
@@ -894,4 +904,162 @@ func (h *tabsHarness) assistRunning() bool {
 	h.b.as.mu.Lock()
 	defer h.b.as.mu.Unlock()
 	return h.b.as.running
+}
+
+func TestAssistantCommitPendingWord(t *testing.T) {
+	var f mlField
+	f.set("Please keep the last ")
+	f.preedit = "word"
+	f.commitPreedit("word")
+	if f.text() != "Please keep the last word" || f.preedit != "" {
+		t.Fatalf("word not committed: %q", f.text())
+	}
+	if assistInputLineHeight(&painter{size: 26}) <= assistInputLineHeight(&painter{size: 13}) {
+		t.Fatal("larger text needs larger line height")
+	}
+}
+
+func TestDedicatedAITabPersistsAndRestores(t *testing.T) {
+	prof, err := profile.Open(profile.Options{Dir: t.TempDir(), CacheBytes: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prof.Close()
+	h := startTabs(t, Config{Profile: prof}, false)
+	h.on(func() {
+		b := h.b
+		s := readAssistSettings(prof.Prefs())
+		s.SaveChats = true
+		s.KeepYolo = true
+		if err := writeAssistSettings(prof.Prefs(), s); err != nil {
+			t.Error(err)
+			return
+		}
+		a := b.openAITab(nil)
+		if a == nil || a.ai == nil || b.as != a.ai || !b.as.open {
+			t.Error("AI tab not shown")
+			return
+		}
+		store, err := prof.Widgets()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		a.ai.draft = &appDraft{html: "<html>local source</html>", name: "Example"}
+		if err := a.ai.draft.save(store); err != nil {
+			t.Error(err)
+			return
+		}
+		a.ai.addItem(&chatItem{kind: chatUser, text: "a persisted question"})
+		a.ai.addItem(&chatItem{kind: chatTool, appPreview: true, title: "Open isolated HTML preview"})
+		a.ai.addItem(&chatItem{kind: chatAssistant, text: "a persisted answer"})
+		x := b.assistApp()
+		b.assistSaveChat(x, a.ai)
+		id := a.ai.savedID()
+		snap := b.sessionSnapshot()
+		if len(snap.Tabs) == 0 || snap.Tabs[snap.Active].AIChatID != id || id == "" {
+			t.Error("session missing AI chat reference")
+			return
+		}
+		other := b.openAITab(nil)
+		if other == nil || b.as == a.ai || len(b.as.chat) != 0 {
+			t.Error("tabs shared conversation state")
+			return
+		}
+		b.closeTab(b.tabIndex(a))
+		if _, ok := x.chatStore().Get(id); !ok {
+			t.Error("closing tab deleted history")
+			return
+		}
+		restored := b.newRestoredTab(snap.Tabs[snap.Active], b.defaultZoom())
+		b.switchTab(b.tabIndex(restored))
+		if restored.ai == nil || b.as != restored.ai || len(b.as.chat) != 4 || b.assistYolo() {
+			t.Error("transcript not restored or unsafe mode carried over")
+			return
+		}
+		if b.as.draft != nil || !b.as.chat[3].historyHint {
+			t.Error("reopened chat should explain how to edit the saved app")
+		}
+		b.assistSaveChat(x, b.as)
+		if chat, ok := x.chatStore().Get(id); !ok || len(chat.Items) != 3 || !chat.Items[1].Preview || chat.Items[2].Text != "a persisted answer" {
+			t.Error("history hint leaked into the saved conversation")
+		}
+	})
+}
+
+func TestPrivateDedicatedAITabNotPersisted(t *testing.T) {
+	previous := singleWindowPlatform
+	singleWindowPlatform = func() bool { return true }
+	t.Cleanup(func() { singleWindowPlatform = previous })
+	prof, err := profile.Open(profile.Options{Dir: t.TempDir(), CacheBytes: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prof.Close()
+	h := startTabs(t, Config{Profile: prof}, false)
+	h.on(func() {
+		b := h.b
+		s := readAssistSettings(prof.Prefs())
+		s.SaveChats = true
+		s.PrivateWindows = true
+		if err := writeAssistSettings(prof.Prefs(), s); err != nil {
+			t.Error(err)
+			return
+		}
+		if b.newPrivateTab("") == nil {
+			t.Error("could not open private tab")
+			return
+		}
+		a := b.openAITab(nil)
+		if a == nil || !a.priv || b.as != a.ai || b.assistSaveAllowed(s) || b.assistHistoryOffered() {
+			t.Error("private AI tab can be persisted or opened in regular mode")
+			return
+		}
+		a.ai.addItem(&chatItem{kind: chatUser, text: "private conversation"})
+		x := b.assistApp()
+		if x.chatStore().Count() != 0 {
+			t.Error("private conversation in store")
+		}
+		b.closeTab(b.tabIndex(a))
+		if b.as == a.ai && a.ai != nil {
+			t.Error("private conversation survived tab close")
+		}
+	})
+}
+
+func TestInlinePreviewRunsWithoutProfile(t *testing.T) {
+	h := startTabs(t, Config{}, false)
+	var p *engine.Page
+	h.on(func() {
+		b := h.b
+		if err := b.openAssistantPreview(`<!doctype html><html><body><script>document.body.setAttribute('data-smoke','OK')</script></body></html>`); err != nil {
+			t.Error(err)
+			return
+		}
+		p, _ = b.cur().page.(*engine.Page)
+		if !b.cur().htmlPreview || b.cur().url != "about:blank" {
+			t.Error("preview exposed as an ordinary URL")
+		}
+	})
+	if p == nil {
+		t.Fatal("preview page missing")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	for {
+		got, _ := p.AgentEval(ctx, `document.body.getAttribute('data-smoke')`, nil, 128)
+		if strings.Contains(got, "OK") {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("preview JavaScript did not run: %s", got)
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	p.Navigate("https://example.invalid/")
+	got, err := p.AgentEval(ctx, `document.body.getAttribute('data-smoke')`, nil, 128)
+	if err != nil || !strings.Contains(got, "OK") {
+		t.Fatalf("preview navigated away: %s %v", got, err)
+	}
 }

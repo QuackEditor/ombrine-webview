@@ -15,9 +15,8 @@ import (
 
 // The browser compiled to WebAssembly (GOOS=js GOARCH=wasm) runs in a web
 // page (cmd/wasmdemo): its window is the page's canvas (platform/web)
-// and its network the in-page sites below, the hosting page's own http
-// origin, and the WebSocket relay of browserGo.proxy (cmd/wsproxy) for
-// everything else. TLS and HTTP stay in the module.
+// with embedded sites in both modes. Standalone pages use host Fetch.
+// The server demo can instead run HTTP and TLS over its WebSocket relay.
 
 //go:embed webdemo
 var webDemo embed.FS
@@ -34,7 +33,11 @@ func init() {
 		Sites:      map[string]http.Handler{demoHost + ":80": http.FileServer(http.FS(sub))},
 		SameOrigin: true,
 	}
-	if p, ok := web.ProxyFromPage(); ok {
+	if cfg := js.Global().Get("browserGo"); cfg.Truthy() && cfg.Get("hostFetch").Truthy() {
+		standaloneWeb = true
+		n.SameOrigin = false
+		netload.UseHostFetch(demoHost)
+	} else if p, ok := web.ProxyFromPage(); ok {
 		n.Relay = p
 	}
 	netload.SetDialOverride(n.DialContext)

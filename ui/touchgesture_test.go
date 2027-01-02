@@ -79,8 +79,8 @@ func TestGesturePanAndFlingVelocity(t *testing.T) {
 			sum += x.DY
 		}
 	}
-	if sum != 200 { // the whole movement from the start point, no slop lost
-		t.Errorf("pan total %v, want 200", sum)
+	if sum != 192 { // the movement beyond the slop
+		t.Errorf("pan total %v, want 192", sum)
 	}
 	out := g.Feed(gev(platform.TouchEnd, 105, 0, gp(0, 100, y-10)))
 	if len(out) != 1 || out[0].Kind != gPanEnd {
@@ -181,4 +181,51 @@ func FuzzGestureRec(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A drag scrolls from the edge of the slop on, so its first step is as small
+// as the finger's and points the same way; inside the slop a touch stays a tap or a long press.
+func TestGesturePanStartsAtSlop(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		x, y           float64 // the move, from 100, 100
+		dx, dy         float64 // the first pan step
+		start          bool
+		startX, startY float64 // gPanStart's direction: the whole movement
+	}{
+		{"at the slop", 0, -8, 0, 0, false, 0, 0},
+		{"up", 0, -10, 0, 2, true, 0, 10},
+		{"down", 0, 11, 0, -3, true, 0, -11},
+		{"sideways", 13, 2, -5, 0, true, -13, -2},
+		{"diagonal", -12, -9, 4, 3, true, 12, 9},
+		{"one axis inside the slop", 7.5, -12, -2.5, 4, true, -7.5, 12},
+	} {
+		g := newGestureRec(8)
+		g.Feed(gev(platform.TouchStart, 0, 0, gp(0, 100, 100)))
+		out := g.Feed(gev(platform.TouchMove, 10, -1, gp(0, 100+tc.x, 100+tc.y)))
+		if !tc.start {
+			if len(out) != 0 {
+				t.Errorf("%s: %+v", tc.name, out)
+			}
+			if out = g.Feed(gev(platform.TouchEnd, 20, 0, gp(0, 100+tc.x, 100+tc.y))); len(out) != 1 || out[0].Kind != gTap {
+				t.Errorf("%s: end %+v, want a tap", tc.name, out)
+			}
+			g.Feed(gev(platform.TouchStart, 1000, 0, gp(0, 100, 100)))
+			g.Feed(gev(platform.TouchMove, 1010, -1, gp(0, 100+tc.x, 100+tc.y)))
+			if out = g.Tick(1500); len(out) != 1 || out[0].Kind != gLongPress {
+				t.Errorf("%s: held %+v, want a long press", tc.name, out)
+			}
+			continue
+		}
+		if len(out) != 2 || out[0].Kind != gPanStart || out[1].Kind != gPan {
+			t.Errorf("%s: %+v", tc.name, out)
+			continue
+		}
+		if s := out[0]; s.X != 100 || s.Y != 100 || s.DX != tc.startX || s.DY != tc.startY {
+			t.Errorf("%s: start %+v", tc.name, s)
+		}
+		if p := out[1]; p.DX != tc.dx || p.DY != tc.dy {
+			t.Errorf("%s: first step %v,%v, want %v,%v", tc.name, p.DX, p.DY, tc.dx, tc.dy)
+		}
+	}
 }

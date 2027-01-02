@@ -272,11 +272,24 @@ func accelLabel(shift bool, key string) string {
 	return ctrl + "+" + key
 }
 
+// accelAltLabel is a shortcut with the accelerator and Alt (Option on
+// macOS), as for the reader (Ctrl+Alt+R) and terminal (Ctrl+Alt+T).
+func accelAltLabel(key string) string {
+	if runtime.GOOS == "darwin" {
+		return "⌥⌘" + key
+	}
+	return i18n.T("common.key_ctrl", "Ctrl") + "+Alt+" + key
+}
+
 func (b *Browser) menuItems() []popItem {
 	items := []popItem{
 		{kind: itemAction, id: "newtab", label: i18n.T("menu.new_tab", "New tab"), hint: accelLabel(false, "T"), act: func() {
 			b.closePopup()
 			b.openNewTab() // newtab.go
+		}},
+		{kind: itemAction, id: "terminal", label: i18n.T("menu.terminal", "New terminal"), hint: accelAltLabel("T"), act: func() {
+			b.closePopup()
+			b.openTerminal()
 		}},
 	}
 	items = append(items, b.newWindowItems()...) // alwaysprivate.go: new window, private window, regular window
@@ -299,6 +312,7 @@ func (b *Browser) menuItems() []popItem {
 		}})
 	}
 	items = append(items, []popItem{
+		{kind: itemAction, id: "apps", label: i18n.T("internalpages_widgets.title", "App Library"), act: func() { b.closePopup(); b.openInternal("about:apps") }},
 		{kind: itemAction, id: "bookmarks", label: i18n.T("menu.bookmarks", "Bookmarks"), hint: accelLabel(true, "O"), act: func() {
 			b.closePopup()
 			b.openInternal("about:bookmarks")
@@ -336,6 +350,7 @@ func (b *Browser) menuItems() []popItem {
 			menuFind(b)
 		}})
 	}
+	items = append(items, b.aiTabMenu(func(f func()) func() { return func() { b.closePopup(); f() } })...)
 	items = append(items, popItem{kind: itemSep},
 		popItem{kind: itemAction, id: "welcome", label: i18n.T("menu.welcome", "Welcome and tour"), act: func() {
 			b.closePopup()

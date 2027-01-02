@@ -22,18 +22,22 @@ import (
 	"browser/engine"
 	"browser/gfx"
 	"browser/gfx/text"
+	"browser/internal/appcatalog"
 	"browser/internal/brand"
 	"browser/internal/geom"
 	"browser/internal/i18n"
 	"browser/internal/iosenv"
+	"browser/internal/widgetid"
 	"browser/netload"
 	"browser/platform"
+	"browser/platform/sandbox"
 	"browser/profile"
 	"browser/tabproc/host"
 )
 
 // Config configures the GUI browser.
 type Config struct {
+	AppCatalog    *appcatalog.Source
 	Width, Height int     // initial window size (px)
 	DPR           float64 // initial page zoom; <= 0: the display scale factor (platform.Scaler), else 1
 	Scripting     bool
@@ -41,7 +45,11 @@ type Config struct {
 	// Resolver checks ambiguous address-bar input (default: the profile's secure DNS policy, netload.HostLookup).
 	Resolver HostResolver
 	Home     string // initial URL ("" = about:blank)
-	Quiet    bool   // do not print console messages
+	// MoreTabs: further URLs from the command line (files as file:
+	// URLs), opened in tabs after Home's as a hand-off would open them
+	// (OpenExternal); Home's tab stays the active one.
+	MoreTabs []string
+	Quiet    bool // do not print console messages
 	// TabProcesses runs tabs in sandboxed tab processes (experimental,
 	// Linux, Windows and macOS: docs/tab-isolation.md; also
 	// BROWSER_TAB_PROCESS=1).
@@ -128,43 +136,49 @@ const (
 )
 
 type tab struct {
-	visit     siteVisit   // guarded by app.visits.mu
-	preview   image.Point // active responsive preview dimensions (device pixels)
-	dock      *inspectDock
-	page      Page
-	mu        sync.Mutex
-	snap      *image.RGBA // small snapshot of the page made when hidden (tab switcher; framemem.go)
-	shownAt   time.Time   // when switchTab showed the tab (framemem.go holdPage)
-	title     string
-	url       string
-	loading   bool
-	back      bool
-	fwd       bool
-	status    string
-	cursor    platform.Cursor
-	zoom      float64
-	typed     string // address-bar text being edited for this tab
-	editing   bool
-	loadStart time.Time
-	icon      image.Image // favicon (nil: none)
-	hung      bool        // page unresponsive notice shown (hang.go)
-	engURL    string      // last URL the engine asked to show (guarded by mu)
-	engSeq    uint64      // number of OnURL calls (guarded by mu)
-	engBack   bool        // last OnHistory state (guarded by mu; syncURL repairs a dropped post)
-	engFwd    bool
-	optSeq    uint64        // engSeq when the UI last showed a URL ahead of the engine (setAddrOptimistic)
-	dialog    *dialogState  // JavaScript dialog waiting for an answer (dialog.go)
-	unload    *tabUnload    // close waiting for the page's beforeunload (beforeunload.go)
-	print     *printPreview // print preview (print.go)
-	zoomSite  string        // site whose zoom the tab uses (settings.go)
-	zoomSet   bool
-	x         tabExt              // pinned, group, audio, memory saver, owning window (tabs_state.go)
-	js        tabJS               // temporary per-site JavaScript choices (jsbutton.go)
-	ctr       tabCtr              // container (containers.go)
-	priv      bool                // in-window private tab (privatetabs.go)
-	xl        *xlTab              // in-page translation (translate.go)
-	sec       tabSec              // the engine's security state of the shown URL (siteinfo.go)
-	vlayers   []engine.VideoLayer // guarded by mu (videolayer.go)
+	widgetBadge string // browser-owned label for an installed app
+	htmlPreview bool
+	draft       *appDraft   // isolated preview source, never serialized
+	ai          *assistWin  // tab-owned assistant; UI goroutine
+	visit       siteVisit   // guarded by app.visits.mu
+	preview     image.Point // active responsive preview dimensions (device pixels)
+	dock        *inspectDock
+	page        Page
+	mu          sync.Mutex
+	snap        *image.RGBA // small snapshot of the page made when hidden (tab switcher; framemem.go)
+	shownAt     time.Time   // when switchTab showed the tab (framemem.go holdPage)
+	title       string
+	url         string
+	loading     bool
+	back        bool
+	fwd         bool
+	status      string
+	cursor      platform.Cursor
+	zoom        float64
+	typed       string // address-bar text being edited for this tab
+	editing     bool
+	loadStart   time.Time
+	icon        image.Image // favicon (nil: none)
+	hung        bool        // page unresponsive notice shown (hang.go)
+	engURL      string      // last URL the engine asked to show (guarded by mu)
+	engSeq      uint64      // number of OnURL calls (guarded by mu)
+	engBack     bool        // last OnHistory state (guarded by mu; syncURL repairs a dropped post)
+	engFwd      bool
+	optSeq      uint64        // engSeq when the UI last showed a URL ahead of the engine (setAddrOptimistic)
+	dialog      *dialogState  // JavaScript dialog waiting for an answer (dialog.go)
+	unload      *tabUnload    // close waiting for the page's beforeunload (beforeunload.go)
+	print       *printPreview // print preview (print.go)
+	zoomSite    string        // site whose zoom the tab uses (settings.go)
+	zoomSet     bool
+	x           tabExt              // pinned, group, audio, memory saver, owning window (tabs_state.go)
+	js          tabJS               // temporary per-site JavaScript choices (jsbutton.go)
+	ctr         tabCtr              // container (containers.go)
+	priv        bool                // in-window private tab (privatetabs.go)
+	xl          *xlTab              // in-page translation (translate.go)
+	sec         tabSec              // the engine's security state of the shown URL (siteinfo.go)
+	vlayers     []engine.VideoLayer // guarded by mu (videolayer.go)
+
+	pendingPackage atomic.Pointer[string]
 
 	indPending bool                   // latest OnScrollIndicator waiting for next render (guarded by mu)
 	ind        engine.ScrollIndicator // guarded by mu
@@ -613,30 +627,116 @@ func (b *Browser) newTabWith(u string, sb engine.Sandbox) *tab {
 // newTabPage makes t's page: in a sandboxed tab process when they are
 // enabled (remotepage.go; if one cannot start, a page that says so,
 // never quietly one in this process), else in this process.
-func (b *Browser) newTabPage(t *tab) Page {
-	// Not yet for private tabs and sandboxed popups (their settings are
-	// not passed to a tab process yet).
-	if remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs())) && !t.priv && !t.x.sandbox.On {
-		cfg, _ := b.tabPageConfig(t)
-		p, err := newRemotePage(cfg, remoteTabNames(b.cfg.TabProcessNames)) // on an error, a page that says so
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
-		}
-		// Page.Navigate is browser-owned. Requests from content use
-		// NavigateFrom/NewTab instead, and cannot enter this handoff.
-		p.internalNavigate = func(u string) {
-			w := t.owner()
-			if w == nil || t.page != p {
-				return
+func (b *Browser) newTabPage(t *tab) Page { return b.newBoundTabPage(t, "") }
+
+func (b *Browser) newBoundTabPage(t *tab, id widgetid.ID) Page {
+	// Private tabs get their private profile and loader (tabProfile,
+	// tabLoader) as containers do; a sandboxed popup passes its flags
+	// (cfg.Sandbox: host.Options.Sandbox).
+	remote := remoteTabsEnabled(b.cfg.TabProcesses || tabProcessPref(b.mainPrefs()))
+	if remote {
+		// tabsandbox.go: the full sandbox, else the reduced one. If neither
+		// is available, show a failed tab. A refusal at start lowers the
+		// level (at most twice), then the tab is made again.
+		for range 3 {
+			level, why := tabSandbox()
+			if level == sandbox.None {
+				dropTabSpare()
+				return b.newUnavailableTabPage(t, id, why)
+			}
+			p, err := b.newRemoteTabPage(t, id)
+			if err == nil {
+				keepTabSpare(level) // tabspare.go: the next tab starts at once
+			}
+			if err == nil || !sandbox.Unavailable(err) {
+				return p
 			}
 			p.Close()
-			t.page = w.newInternalPage(t)
-			w.mediaTabGone(t) // the tab process's session goes
-			t.page.Navigate(u)
+			dropTabSpare()
+			tabSandboxRefused(level, err)
 		}
-		return p
+		_, why := tabSandbox()
+		return b.newUnavailableTabPage(t, id, why)
+	}
+	if !remote {
+		dropTabSpare() // tab processes turned off
 	}
 	return b.newEnginePage(t)
+}
+
+// newUnavailableTabPage keeps web content out of the browser process when
+// tab isolation was requested but the system cannot provide a sandbox.
+func (b *Browser) newUnavailableTabPage(t *tab, id widgetid.ID, why string) Page {
+	cfg, _ := b.tabPageConfig(t)
+	p := &remotePage{cfg: cfg, widget: id, w: cfg.Width, h: cfg.Height, visible: true}
+	b.bindInternalNavigation(t, p)
+	p.failed(fmt.Errorf("sandbox unavailable: %s", why))
+	return p
+}
+
+func (b *Browser) bindInternalNavigation(t *tab, p *remotePage) {
+	p.internalNavigate = func(u string) {
+		w := t.owner()
+		if w == nil || t.page != p {
+			return
+		}
+		p.Close()
+		if internalURL(u) {
+			t.page = w.newInternalPage(t)
+		} else {
+			t.page = w.newBoundTabPage(t, pageWidget(u))
+		}
+		w.mediaTabGone(t)
+		t.x.muteSent = 0
+		w.syncMute(t)
+		t.page.Navigate(u)
+	}
+}
+
+// newRemoteTabPage makes t's page in a tab process at the session's
+// level (tabSandboxLevel; on an error, a page that says so).
+func (b *Browser) newRemoteTabPage(t *tab, id widgetid.ID) (*remotePage, error) {
+	{
+		cfg, sw := b.tabPageConfig(t)
+		// muted from the start: syncMute only reaches it once started
+		if t.x.sessionStorage == nil || t.x.sessionStorageProfile != cfg.Profile {
+			t.x.sessionStorage = new(host.SessionStorage)
+			t.x.sessionStorageProfile = cfg.Profile
+		}
+		p, err := newBoundRemotePageWithSession(cfg, remoteTabNames(b.cfg.TabProcessNames), b.tabMuted(t), id, t.x.sessionStorage) // on an error, a page that says so
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "tab process: %v\n", err)
+			if sandbox.Unavailable(err) {
+				return p, err // the caller lowers the level and makes the tab again
+			}
+		}
+		b.inspectPageCreated(t, p)
+		sw.remote.Store(p) // tabsession.go: its back/forward list for the session
+		// Page.Navigate is browser-owned. Requests from content use
+		// NavigateFrom/NewTab instead, and cannot enter this handoff.
+		b.bindInternalNavigation(t, p)
+		if tab := p.current(); id != "" && tab != nil {
+			go func() {
+				<-tab.Done()
+				select {
+				case <-tab.WidgetInvalidated():
+				default:
+					return
+				}
+				t.postUser(func(w *Browser) {
+					if t.page != p || p.current() != tab {
+						return
+					}
+					u := "about:apps"
+					if _, ok := cfg.Loader.Widgets(id.Origin()); ok {
+						u = id.Origin() + "/"
+					}
+					p.internalNavigate(u)
+				})
+			}()
+		}
+		return p, err
+	}
 }
 
 func (b *Browser) newEnginePage(t *tab) *engine.Page { return b.newEnginePageWith(t, nil) }
@@ -653,8 +753,14 @@ func (b *Browser) newInternalPage(t *tab) *engine.Page {
 				if self == nil || t.page != Page(self) {
 					return
 				}
-				t.page = w.newTabPage(t)
+				var id widgetid.ID
+				if initiator == nil {
+					id = pageWidget(u)
+				}
+				t.page = w.newBoundTabPage(t, id)
 				self.Close()
+				t.x.muteSent = 0 // tabaudio.go: the new page is told
+				w.syncMute(t)
 				if rp, ok := t.page.(*remotePage); ok && initiator != nil && !searchPageURL(u) {
 					// A link of the internal page (search results come
 					// from the web): its authority, not the browser's.
@@ -696,11 +802,15 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 	visits := &b.app.visits
 	sw := &sessWatch{t: t, gen: gen} // tabsession.go: the tab's back/forward list for the session
 	cfg := engine.Config{
-		Width: pw, Height: ph, DPR: t.zoom, DisplayScale: b.cfg.DPR, MobileViewport: b.mobileViewport(), PhoneUI: b.phoneLayout(), // mobileviewport.go, phone_layout.go
+		AppCatalog: b.cfg.AppCatalog,
+		Width:      pw, Height: ph, DPR: t.zoom, DisplayScale: b.cfg.DPR, MobileViewport: b.mobileViewport(), PhoneUI: b.phoneLayout(), // mobileviewport.go, phone_layout.go
 		Loader: b.tabLoader(t), Profile: prof, Fonts: b.fonts, ScriptingEnabled: b.cfg.Scripting, Clipboard: b.pageClipboard(t), // containers.go
 		Primary: b.pagePrimary(t), ForcedDark: b.cfg.ForcedDark, Sandbox: t.x.sandbox, MediaPrefs: b.a11yp.media, MaxTouchPoints: b.touchPoints(),
 		PrefersDark: b.pagesPreferDark(), // theme.go
-		Screen:      screenOf(t),         // screen.go
+		// a replaced page (internal page, web page, restarted tab process)
+		// is not activated: start it with the window's focus (pointerlock.go)
+		WindowBlurred: b.pl.unfocused,
+		Screen:        screenOf(t), // screen.go
 		OnFrame: func(img *image.RGBA, dirty image.Rectangle) {
 			if t.x.pageGen.Load() != gen {
 				return // a replaced (discarded) page
@@ -747,6 +857,17 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 				t.icon = img
 				if !b.isTabPrivate(t) {
 					b.rememberFavicon(t.url, img) // bookmarkbar.go
+				}
+				b.dirtyCh = true
+			})
+		},
+		// A page in a tab process: the same, with the document's URL from
+		// the broker's record, which the host bound to the icon.
+		OnRemoteFavicon: func(u string, img image.Image) {
+			t.post(func(b *Browser) {
+				t.icon = img
+				if !b.isTabPrivate(t) {
+					b.rememberFavicon(u, img)
 				}
 				b.dirtyCh = true
 			})
@@ -837,6 +958,29 @@ func (b *Browser) tabPageConfig(t *tab) (engine.Config, *sessWatch) {
 	cfg.WebProfile = b.cfg.WebProfile
 	// videolayer.go: hardware video layers (Android)
 	b.videoLayerConfigure(t, &cfg)
+	if tabProcessBuild && !cfg.PhoneUI && cfg.Profile != nil && cfg.ScriptingEnabled && !t.priv && !t.x.sandbox.On {
+		cfg.RunWidgetTile = widgetTileRunner(cfg.Profile, cfg.Loader)
+	}
+	if cfg.Profile != nil && !cfg.Profile.Private() && !t.priv && !t.x.sandbox.On {
+		cfg.TakeAppPackage = func() string {
+			if path := t.pendingPackage.Swap(nil); path != nil {
+				return *path
+			}
+			return ""
+		}
+		cfg.OpenAppEditor = func(id widgetid.ID) {
+			t.postUser(func(w *Browser) {
+				if w.cur() != t || w.curPrivate() || (t.url != "about:apps" && !strings.HasPrefix(t.url, "about:apps?")) {
+					return
+				}
+				if id == "" {
+					w.openAITab(nil)
+				} else {
+					w.editAppDraft(t, id)
+				}
+			})
+		}
+	}
 	return cfg, sw
 }
 
@@ -849,6 +993,10 @@ func (b *Browser) closeTab(i int) {
 	// owns its address edit and fullscreen state.
 	if len(b.tabs) == 1 && iosenv.Active() {
 		b.loadNewTabPage(b.newTab(""))
+	}
+	if t.ai != nil {
+		b.stopAssistWin(t.ai)
+		t.ai = nil
 	}
 	backgroundPlaceholder := i != b.active && t.x.disc != nil && !t.priv
 	if len(b.tabs) == 1 && b.prof != nil && b.prof.Persistent() {
@@ -958,6 +1106,10 @@ func (b *Browser) navigateInput(t *tab, text string) {
 		u := c.URL
 		if c.Kind == InputSearch {
 			u = b.searchFor(c.Text)
+		}
+		if u == terminalURL {
+			b.showTerminal(t)
+			return
 		}
 		if b.redirectToContainer(t, u) { // containers.go: a site assigned to a container
 			return
@@ -1537,6 +1689,8 @@ func (b *Browser) handleMouse(e platform.MouseEvent) {
 			b.togglePopup(popupMenu)
 		case btn == "downloads":
 			b.toggleDownloadsBubble() // downloads.go
+		case btn == "apps":
+			b.openInternal("about:apps")
 		case btn == "assistant":
 			b.toggleAssistant() // assistant_panel.go
 		case btn == "siteinfo":
@@ -1650,6 +1804,12 @@ func (b *Browser) handleKey(e platform.KeyEvent) {
 		return
 	}
 	t := b.cur()
+	// A terminal tab receives nearly every key; only a small set of
+	// browser-level shortcuts is reserved (terminalReservedKey).
+	if t != nil && !b.addrFocus && t.dialog == nil && t.print == nil && terminalPageOf(t) != nil && !terminalReservedKey(e) {
+		t.page.SendInput(e)
+		return
+	}
 	if t != nil && t.dialog != nil && !b.addrFocus && !(e.Key == "Escape" && b.fullscreen) && b.dialogKey(t, e) {
 		return
 	}
@@ -1747,6 +1907,8 @@ func (b *Browser) shortcut(e platform.KeyEvent) bool {
 		b.focusAddress()
 	case ctrl && key == "q":
 		b.app.quitAll() // every window (windows.go)
+	case ctrl && alt && !shift && key == "t":
+		b.openTerminal() // terminal.go
 	case ctrl && key == "t":
 		b.openNewTab() // newtab.go
 	case ctrl && key == "w":

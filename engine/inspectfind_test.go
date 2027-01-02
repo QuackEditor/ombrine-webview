@@ -45,7 +45,8 @@ func TestInspectFindLatestSelection(t *testing.T) {
 	_, tp, resume := inspectPendingFind(t)
 	ipAct(tp, formWith("op", "find"), map[string]string{"sel": "#second"}, "")
 	resume()
-	waitText(t, tp, "latest search", "p#second")
+	// The tree already lists both labels before either search completes.
+	waitText(t, tp, "selected element editor", "Inline CSS")
 	tp.do(func(d *Doc) {
 		if s := d.ds.ipage.insp; s.find != nil || s.snap.El == nil || s.snap.El.Label != "p#second" {
 			t.Error("retired search changed the selection")
@@ -89,5 +90,8 @@ func TestInspectFindTimeout(t *testing.T) {
 		}
 	})
 	ipAct(tp, formWith("op", "find"), map[string]string{"sel": "#second"}, "")
-	waitText(t, tp, "new search after timeout", "p#second")
+	tp.waitFor("new search after timeout", func(d *Doc) bool {
+		e := d.ds.ipage.insp.snap.El
+		return e != nil && e.Label == "p#second"
+	})
 }

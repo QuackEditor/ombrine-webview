@@ -200,6 +200,9 @@ func netPartition(req *Request, target *url.URL) string {
 }
 
 func (l *Loader) credentialsAllowed(req *Request, target *url.URL) bool {
+	if requestWidget(req.Initiator, req.TopLevel) != "" {
+		return false
+	}
 	switch req.Credentials {
 	case CredentialsOmit:
 		return false
@@ -423,6 +426,19 @@ func (l *Loader) fetchHTTP(ctx context.Context, req *Request, limit int64) (*Res
 			// for the next target, so a later hop never carries more than
 			// an earlier one (Chromium: URLRequest::Redirect).
 			referrer = referrerAfterHop(ref)
+			// The widget policy on every hop (widget.go). A redirect is
+			// never the browser's own intent, so a hop of a typed
+			// navigation is judged as coming from the redirecting URL.
+			hopInit := req.Initiator
+			if hopInit == nil {
+				hopInit = cur
+			}
+			if err := l.checkWidget(hopInit, req.TopLevel, next, req.Dest, false); err != nil {
+				if h.stream != nil {
+					h.stream.Close()
+				}
+				return nil, err
+			}
 			if req.CheckRedirect != nil {
 				if err := req.CheckRedirect(&RedirectHop{From: cur, URL: next, Status: h.status, Header: h.header,
 					Method: method, Index: redirects + 1, ReferrerPolicy: req.ReferrerPolicy}); err != nil {
@@ -769,6 +785,9 @@ func (l *Loader) httpHop(ctx context.Context, req *Request, u *url.URL, earlier 
 	return h, nil
 }
 
+// hostFetch is installed at startup only by the standalone WebAssembly page.
+var hostFetch func(*http.Request, netClass) (*http.Response, error)
+
 // doShared sends hreq for a request of network class class in network
 // partition part (credentialed or not: anon), trying the connection pools
 // of stricter classes first (transportClasses); every pool is the
@@ -776,6 +795,11 @@ func (l *Loader) httpHop(ctx context.Context, req *Request, u *url.URL, earlier 
 func (l *Loader) doShared(hreq *http.Request, class netClass, part string, anon bool, h2 h2Profile, ua string, u *url.URL, body []byte) (*http.Response, error) {
 	if l.client != nil {
 		return l.client.Do(hreq)
+	}
+	if hostFetch != nil {
+		if resp, err := hostFetch(hreq, class); err != http.ErrSkipAltProtocol {
+			return resp, err
+		}
 	}
 	classes := l.transportClasses(class, u.Hostname())
 	for i, c := range classes {

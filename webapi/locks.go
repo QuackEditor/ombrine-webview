@@ -12,6 +12,7 @@ package webapi
 // navigator.locks are absent from insecure contexts.
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -46,6 +47,7 @@ type lockManager struct {
 // lockClient is one window's view of its origin's manager (the host of
 // navigator.locks).
 type lockClient struct {
+	notify  func(*lockReq, byte)
 	w       *Window
 	id      string
 	mgr     *lockManager // set on first use (guarded by lockManagers.mu)
@@ -57,8 +59,10 @@ type lockClient struct {
 
 // lockReq is a lock request; once granted it is the held lock.
 type lockReq struct {
-	name, mode string
-	client     *lockClient
+	remoteCancel func()
+	remoteDone   bool
+	name, mode   string
+	client       *lockClient
 	// guarded by lockManagers.mu
 	granted, released bool
 	// owner loop only
@@ -104,6 +108,9 @@ func (w *Window) lockManagerFor(c *Call, cl *lockClient) *lockManager {
 	org := w.effOrigin()
 	if org.IsOpaque() {
 		c.DOMError("SecurityError", "Access to the Locks API is denied in this context.")
+	}
+	if w.opts.Coordination != nil {
+		return nil
 	}
 	lockManagers.mu.Lock()
 	defer lockManagers.mu.Unlock()
@@ -181,6 +188,42 @@ func (w *Window) lockRequest(c *Call, cl *lockClient) js.Value {
 	p, resolve, reject := w.NewPromise()
 	req := &lockReq{name: name, mode: mode, client: cl, cb: cb, resolve: resolve, reject: reject}
 
+	if w.opts.Coordination != nil {
+		cancel, err := w.opts.Coordination.Lock(name, mode, ifAvailable, steal, func(code byte) {
+			w.Post("locks", func() {
+				if req.remoteDone {
+					return
+				}
+				req.granted = code == 1
+				if code == 3 {
+					req.release()
+					req.stolen = true
+					req.reject(w.ErrorValue(DOMErr("AbortError", "Lock stolen")))
+					return
+				}
+				value := js.Undefined
+				if code == 2 {
+					value = js.Null
+				}
+				w.runLockCallback(req, value)
+			})
+		})
+		if err != nil {
+			c.DOMError("QuotaExceededError", err.Error())
+		}
+		stop := context.AfterFunc(w.ctx, cancel)
+		req.remoteCancel = func() { stop(); cancel() }
+		if signal != nil {
+			signal.AddAlgorithm(func() {
+				if !req.granted && !req.remoteDone {
+					req.release()
+					reject(signal.Reason)
+				}
+			})
+		}
+		return p.Value()
+	}
+
 	lockManagers.mu.Lock()
 	if cl.dead {
 		lockManagers.mu.Unlock()
@@ -224,6 +267,10 @@ func (w *Window) lockRequest(c *Call, cl *lockClient) js.Value {
 
 	for _, h := range stolen {
 		h := h
+		if h.client.notify != nil {
+			h.client.notify(h, 3)
+			continue
+		}
 		h.client.w.Post("locks", func() {
 			h.stolen = true
 			h.reject(h.client.w.ErrorValue(DOMErr("AbortError", "Lock broken by another request with the 'steal' option.")))
@@ -364,12 +411,21 @@ func (m *lockManager) process(name string) []*lockReq {
 func deliverGrants(grants []*lockReq) {
 	for _, r := range grants {
 		r := r
+		if r.client.notify != nil {
+			r.client.notify(r, 1)
+			continue
+		}
 		r.client.w.Post("locks", func() { r.client.w.runLockCallback(r, js.Undefined) })
 	}
 }
 
 // release releases a held lock (no-op if stolen or already released).
 func (r *lockReq) release() {
+	if r.remoteCancel != nil {
+		r.remoteDone = true
+		r.remoteCancel()
+		return
+	}
 	lockManagers.mu.Lock()
 	m := r.client.mgr
 	var grants []*lockReq
@@ -469,14 +525,14 @@ func (w *Window) runLockCallback(r *lockReq, lock js.Value) {
 		cl.helper = v
 	}
 	ful := w.Func("", 1, func(c *Call) js.Value {
-		if granted {
+		if granted || r.remoteCancel != nil {
 			r.release()
 		}
 		r.resolve(c.Arg(0))
 		return js.Undefined
 	})
 	fail := w.Func("", 1, func(c *Call) js.Value {
-		if granted {
+		if granted || r.remoteCancel != nil {
 			r.release()
 		}
 		r.reject(c.Arg(0))
@@ -491,18 +547,28 @@ func (w *Window) lockQuery(c *Call, cl *lockClient) js.Value {
 	mgr := w.lockManagerFor(c, cl)
 	type info struct{ name, mode, client string }
 	var held, pending []info
-	lockManagers.mu.Lock()
-	for _, h := range mgr.held {
-		held = append(held, info{h.name, h.mode, h.client.id})
-	}
-	for _, n := range mgr.names {
-		for _, r := range mgr.queues[n] {
-			if !r.client.dead {
-				pending = append(pending, info{r.name, r.mode, r.client.id})
+	if w.opts.Coordination != nil {
+		h, p := w.opts.Coordination.Query()
+		for _, x := range h {
+			held = append(held, info{x.Name, x.Mode, x.Client})
+		}
+		for _, x := range p {
+			pending = append(pending, info{x.Name, x.Mode, x.Client})
+		}
+	} else {
+		lockManagers.mu.Lock()
+		for _, h := range mgr.held {
+			held = append(held, info{h.name, h.mode, h.client.id})
+		}
+		for _, n := range mgr.names {
+			for _, r := range mgr.queues[n] {
+				if !r.client.dead {
+					pending = append(pending, info{r.name, r.mode, r.client.id})
+				}
 			}
 		}
+		lockManagers.mu.Unlock()
 	}
-	lockManagers.mu.Unlock()
 	arr := func(list []info) js.Value {
 		vals := make([]js.Value, len(list))
 		for i, x := range list {

@@ -192,3 +192,13 @@ func TestAddressBarAmbiguousLookup(t *testing.T) {
 		t.Fatal("Ctrl+Q did not quit")
 	}
 }
+
+// A typed widget address opens the widget; it is not a host name.
+func TestClassifyWidgetURL(t *testing.T) {
+	for _, in := range []string{"app://k3vqm7xdprtuwyzbcefghjn4a5/", "app://k3vqm7xdprtuwyzbcefghjn4a5"} {
+		c := ClassifyInput(in)
+		if c.Kind != InputURL || c.URL != in {
+			t.Errorf("%q: %+v", in, c)
+		}
+	}
+}

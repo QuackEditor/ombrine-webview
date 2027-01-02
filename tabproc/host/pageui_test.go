@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"browser/internal/origin"
 	"browser/netload"
@@ -18,7 +19,7 @@ import (
 // initiator and no referrer, not its URL's authority.
 func TestOpaqueDownloadInitiator(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "sandbox")
+		w.Header().Set("Content-Security-Policy", "sandbox allow-downloads")
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte("opaque"))
 	}))
@@ -35,15 +36,17 @@ func TestOpaqueDownloadInitiator(t *testing.T) {
 	if doc, ok := n.Docs.Top(); !ok || doc.Origin != "" {
 		t.Fatal("expected an opaque document", doc)
 	}
-	got := 0
+	got := make(chan struct{}, 1)
 	tab := &Tab{net: n, o: Options{OnDownload: func(d Download) {
-		got++
+		defer func() { got <- struct{}{} }()
 		if !origin.FromURL(d.Initiator).IsOpaque() || !origin.FromURL(d.TopLevel).IsOpaque() || !d.NoReferrer || d.Origin != "null" {
 			t.Errorf("download from an opaque document: initiator %s, top %s, no referrer %v, origin %q", d.Initiator, d.TopLevel, d.NoReferrer, d.Origin)
 		}
 	}}}
 	tab.download(wire.Msg{Payload: proto.EncodeDownload(proto.Download{URL: srv.URL + "/secret", Initiator: srv.URL})})
-	if got != 1 {
+	select {
+	case <-got:
+	case <-time.After(time.Second):
 		t.Fatal("no download")
 	}
 }
@@ -96,8 +99,8 @@ func TestDownloadRequestShape(t *testing.T) {
 	if body != nil {
 		body.Close()
 	}
-	var got []Download
-	tab := &Tab{net: n, o: Options{OnDownload: func(d Download) { got = append(got, d) }}}
+	got := make(chan Download, 4)
+	tab := &Tab{net: n, o: Options{OnDownload: func(d Download) { got <- d }}}
 	send := func(d proto.Download) {
 		d.Initiator = u.String()
 		b := proto.EncodeDownload(d)
@@ -110,12 +113,23 @@ func TestDownloadRequestShape(t *testing.T) {
 	send(proto.Download{URL: "https://victim.example/api", Method: "PUT"})
 	send(proto.Download{URL: "https://victim.example/api", Body: []byte("x"), ContentType: "text/plain"})
 	send(proto.Download{URL: "https://user:pw@victim.example/f"})
-	if len(got) != 0 {
-		t.Fatalf("forwarded: %+v", got)
+	select {
+	case d := <-got:
+		t.Fatalf("forwarded: %+v", d)
+	case <-time.After(50 * time.Millisecond):
 	}
 	send(proto.Download{URL: "https://victim.example/f.zip"})
 	send(proto.Download{URL: "https://victim.example/form", Method: "POST", ContentType: "application/x-www-form-urlencoded", Body: []byte("a=1")})
-	if len(got) != 2 || got[1].Method != "POST" {
-		t.Fatalf("legitimate downloads: %+v", got)
+	post := false
+	for range 2 {
+		select {
+		case d := <-got:
+			post = post || d.Method == "POST"
+		case <-time.After(time.Second):
+			t.Fatal("missing legitimate download")
+		}
+	}
+	if !post {
+		t.Fatal("POST missing")
 	}
 }

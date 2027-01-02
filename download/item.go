@@ -70,7 +70,7 @@ type Warning int
 
 const (
 	WarnNone Warning = iota
-	// WarnDangerous: "This type of file can harm your computer"
+	// WarnDangerous: "This type of file can harm your device"
 	// (DangerOf).
 	WarnDangerous
 	// WarnInsecure: an http: download started from a secure (https:)

@@ -37,16 +37,27 @@ type Mirror struct {
 	id  TreeID
 	hub *Hub
 
-	mu      sync.RWMutex
-	nodes   map[NodeID]*Node
-	doc     DocState
-	originX float64 // window device px of the tree's viewport origin
-	originY float64
-	clip    geom.Rect // window device px the tree is visible in (empty: unknown)
-	gen     uint64
+	mu         sync.RWMutex
+	nodes      map[NodeID]*Node
+	doc        DocState
+	originX    float64 // window device px of the tree's viewport origin
+	originY    float64
+	clip       geom.Rect // window device px the tree is visible in (empty: unknown)
+	clipBounds bool
+	gen        uint64
 
 	handler atomic.Pointer[handlerBox]
+	updates atomic.Pointer[updateObserver]
 }
+
+// SetUpdateObserver observes source updates after publication. The observer
+// runs on the source goroutine and must not block. Used by the tab transport;
+// it must be installed before attaching the engine.
+func (m *Mirror) SetUpdateObserver(fn func(*Update)) {
+	m.updates.Store(&updateObserver{fn})
+}
+
+type updateObserver struct{ fn func(*Update) }
 
 type handlerBox struct {
 	h Handler
@@ -89,6 +100,15 @@ func (m *Mirror) SetOrigin(x, y float64, clip geom.Rect) {
 	m.mu.Unlock()
 }
 
+// SetBoundsClipping confines window rectangles to the browser-owned clip.
+// Remote sources enable it so resize and chrome layout changes take effect
+// immediately, even when the child stops sending updates.
+func (m *Mirror) SetBoundsClipping(on bool) {
+	m.mu.Lock()
+	m.clipBounds = on
+	m.mu.Unlock()
+}
+
 // Generation increases with every applied update.
 func (m *Mirror) Generation() uint64 {
 	m.mu.RLock()
@@ -104,6 +124,11 @@ func (m *Mirror) Apply(u *Update) {
 	if u == nil {
 		return
 	}
+	defer func() {
+		if o := m.updates.Load(); o != nil && o.fn != nil {
+			o.fn(u)
+		}
+	}()
 	var grafts []graft
 	m.mu.Lock()
 	if u.Reset || m.nodes == nil {
@@ -305,10 +330,20 @@ func (m *Mirror) toWindowLocked(r geom.Rect) geom.Rect {
 	if s <= 0 {
 		s = 1
 	}
-	return geom.Rect{
+	out := geom.Rect{
 		Min: geom.Pt(m.originX+(r.Min.X-m.doc.ScrollX)*s, m.originY+(r.Min.Y-m.doc.ScrollY)*s),
 		Max: geom.Pt(m.originX+(r.Max.X-m.doc.ScrollX)*s, m.originY+(r.Max.Y-m.doc.ScrollY)*s),
 	}
+	if m.clipBounds {
+		if m.clip.Empty() {
+			return geom.Rect{}
+		}
+		out.Min.X = max(m.clip.Min.X, min(m.clip.Max.X, out.Min.X))
+		out.Max.X = max(m.clip.Min.X, min(m.clip.Max.X, out.Max.X))
+		out.Min.Y = max(m.clip.Min.Y, min(m.clip.Max.Y, out.Min.Y))
+		out.Max.Y = max(m.clip.Min.Y, min(m.clip.Max.Y, out.Max.Y))
+	}
+	return out
 }
 
 // FromWindow maps a window device-pixel point to tree coordinates.

@@ -21,8 +21,9 @@ func TestRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := Init{W: 640, H: 480, DPR: 2, Scripting: true, Layout: l, MaxTouchPoints: 10, MobileViewport: true, PhoneUI: true}
-	if got, err := DecodeInit(in.Encode(), shm); err != nil || got != in {
+	in := Init{W: 640, H: 480, DPR: 2, Scripting: true, Layout: l, MaxTouchPoints: 10, MobileViewport: true, PhoneUI: true, Bench: true, Sandbox: true, SandboxAllow: "allow-scripts allow-popups",
+		Display: Display{PrefersDark: true, Contrast: "more"}}
+	if got, err := DecodeInit(in.Encode(), shm); err != nil || !reflect.DeepEqual(got, in) {
 		t.Fatalf("init: %+v %v", got, err)
 	}
 	if _, err := DecodeInit(in.Encode(), 1<<20); err == nil {
@@ -129,7 +130,11 @@ func FuzzDecoders(f *testing.F) {
 	f.Add(EncodeOpenTab(OpenTab{URL: "https://a/", Initiator: "https://b/"}))
 	f.Add(EncodeDownload(Download{URL: "https://a/f", Method: "POST", Body: []byte("x=1")}))
 	f.Add(PointerLock{On: true, Origin: "https://a"}.Encode())
+	f.Add(DocCookie{Doc: 1, URL: "https://a/p", Line: "k=v"}.Encode())
+	f.Add(EncodeCookieReply("a=1; b=2"))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		DecodeDocCookie(b)
+		DecodeCookieReply(b)
 		DecodePointerLock(b)
 		DecodeFrameGone(b)
 		DecodeProcName(b)
@@ -254,5 +259,17 @@ func TestFrameGone(t *testing.T) {
 		if _, err := DecodeFrameGone(append(b, 0)); err == nil {
 			t.Fatal("trailing byte accepted")
 		}
+	}
+}
+
+func TestPermStateAutoplay(t *testing.T) {
+	s := PermState{Origin: "https://a", Camera: DecisionBlock, Autoplay: AutoplayBlockAudio, Seq: 7}
+	got, err := DecodePermState(s.Encode())
+	if err != nil || got != s {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	s.Autoplay = AutoplayBlockAll + 1
+	if _, err := DecodePermState(s.Encode()); err == nil {
+		t.Fatal("an unknown autoplay setting decoded")
 	}
 }

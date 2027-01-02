@@ -228,6 +228,7 @@ func (b *Browser) tickTabs() {
 	b.vtabsTick() // vtabs.go: expand the collapsed list on hover
 	b.tickMemorySaver()
 	b.tickMemGovernor() // memgovernor.go
+	b.tickTabBudget()   // tabbudget.go
 	b.syncAllMute()
 	if b.tx.toast != "" && time.Now().After(b.tx.toastTill) {
 		b.tx.toast = ""

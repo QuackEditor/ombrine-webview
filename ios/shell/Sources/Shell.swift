@@ -36,7 +36,7 @@ final class Shell {
     private var socket: WireSocket?
     private var started = false
     private var seq: UInt32 = 0
-    private var lastConfig: Data?
+    private(set) var lastConfig: Data?
     private var lifecycleState: UInt32?
     private var queuedIntents: [Data] = []
     private var lastResyncTime: TimeInterval = 0
@@ -61,6 +61,9 @@ final class Shell {
         },
         resync: { [weak self] in
             self?.requestResync()
+        },
+        rateChanged: { [weak self] in
+            DispatchQueue.main.async { self?.viewController?.sendCurrentConfig() }
         }
     )
 

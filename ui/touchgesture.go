@@ -14,7 +14,8 @@ import (
 //   - tap: one finger down and up without moving past the slop and
 //     before the long-press delay;
 //   - long press: one finger held still for longPressMS (Tick);
-//   - pan: one finger moving past the slop, then its deltas; at the
+//   - pan: one finger moving past the slop, then its deltas from the
+//     edge of the slop on (the slop itself is not scrolled); at the
 //     end its release velocity (least squares over the last
 //     velocityWindowMS), for a fling;
 //   - pinch: two fingers; the change of their distance (scale factor
@@ -157,8 +158,13 @@ func (g *gestureRec) Feed(e platform.TouchEvent) []gesture {
 		g.addSample(e.Time, a.X, a.Y)
 		if !g.panning && !g.consumed && (math.Abs(a.X-g.x0) > g.slop || math.Abs(a.Y-g.y0) > g.slop) {
 			g.panning = true
-			g.lx, g.ly = g.x0, g.y0
 			adx, ady := math.Abs(a.X-g.x0), math.Abs(a.Y-g.y0)
+			// The slop is not scrolled: the page follows the finger from where
+			// it left the slop, instead of jumping by the whole slop at once.
+			// Both axes shrink alike, so the first step keeps its direction.
+			far := max(adx, ady)
+			g.lx = g.x0 + (a.X-g.x0)*g.slop/far
+			g.ly = g.y0 + (a.Y-g.y0)*g.slop/far
 			switch {
 			case ady >= 2*adx:
 				g.rail = railY

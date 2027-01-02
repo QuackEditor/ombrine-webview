@@ -178,6 +178,12 @@ func (p *Page) FontsChanged() {
 		for _, ds := range p.allDocs() {
 			ds.fontsChanged()
 		}
+		// Cached documents keep their layout until restored (bfcache.go).
+		for _, be := range p.bf.entries {
+			for _, ds := range bfTree(be.ds) {
+				ds.fontsChanged()
+			}
+		}
 	})
 }
 

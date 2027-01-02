@@ -80,7 +80,7 @@ final class MetalPresenter {
 
     private final class TickTarget: NSObject {
         weak var owner: MetalPresenter?
-        @objc func tick(_ link: CADisplayLink) { owner?.draw() }
+        @objc func tick(_ link: CADisplayLink) { owner?.tick(link) }
     }
 
     let layer = CAMetalLayer()
@@ -96,6 +96,10 @@ final class MetalPresenter {
     private(set) var failed = false
     var onPresented: (() -> Void)?
     var onFailure: (() -> Void)?
+    private(set) var rate = ScreenRate()
+    var onRate: (() -> Void)?
+    /// Whether the display link runs. It must not while nothing is drawn.
+    var ticking: Bool { displayLink.map { !$0.isPaused } ?? false }
 
     init?(parent: CALayer, retainMapping: @escaping (UInt32) -> (() -> Void)) {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -201,6 +205,11 @@ final class MetalPresenter {
         displayLink?.invalidate()
         displayLink = nil
         layer.removeFromSuperlayer()
+    }
+
+    private func tick(_ link: CADisplayLink) {
+        if rate.tick(interval: link.targetTimestamp - link.timestamp) { onRate?() }
+        draw()
     }
 
     private func draw() {

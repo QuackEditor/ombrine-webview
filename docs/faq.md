@@ -76,8 +76,11 @@ whose bounds checks and memory management prevent many memory errors.
 Native video codecs and GPU drivers remain exceptions. Be aware of
 its limits:
 
-- It runs as one process, with no operating-system sandbox around pages. A
-  serious bug could reach your files with your user's rights.
+- By default it runs as one process, with no operating-system sandbox
+  around pages. A serious bug could reach your files with your user's
+  rights. Running each tab in its own sandboxed process is an experiment
+  you can turn on (see
+  [Run each tab in a sandboxed process](privacy-security.md#run-each-tab-in-a-sandboxed-process)).
 - It's young, and has had far less testing and review than the big
   browsers.
 
@@ -104,6 +107,8 @@ No, by design. There's no extension store and no way to load extensions.
 The content blocker, password manager, reader view and the AI assistant
 are built in. See
 [No updater and no extensions, by design](#no-updater-and-no-extensions-by-design).
+(Ombrine does ship an extension that runs *it* inside Chrome: see
+[Browse while you browse](#how-can-i-run-a-browser-in-my-browser-so-i-can-browse-while-i-browse).)
 
 ### No updater and no extensions, by design
 
@@ -203,6 +208,39 @@ Yes. `ombrine -mcp` lets AI agents open and use pages through the Model
 Context Protocol, within the permissions you give. See
 [MCP server](mcp.md). The built-in [AI assistant](assistant.md) is off until
 you set up a model provider.
+
+### How can I run a browser in my browser, so I can browse while I browse?
+
+Two ways. Both run the real Ombrine engine, not a picture of a page.
+
+1. **A terminal tab.** Open a terminal with **☰ menu › New terminal**
+   (Ctrl+Alt+T) or by typing `about:terminal`, then start the text-mode
+   browser in it:
+
+   ```sh
+   ombrine -text https://example.org/
+   ```
+
+   Text mode lays pages out with the full engine, forms and JavaScript
+   included, but shows them as text. Because the graphical browser has
+   your profile open, this copy uses a temporary profile and saves
+   nothing. Terminal tabs work on Linux, macOS and Windows; on Windows
+   they need Windows 10 version 1809 or later. See
+   [Terminal in the browser](terminal.md) and [Text mode](text-mode.md).
+
+2. **The Ombrine extension for Chrome and Chromium.** This is the other
+   way round from the extensions Ombrine doesn't have: it puts Ombrine,
+   compiled to WebAssembly, inside a Chrome tab, with its own tabs,
+   toolbar and engine. Download `ombrine-V-chromium.zip` from
+   [GitHub Releases](https://github.com/ombrine/ombrine/releases) and
+   unpack it to a folder you keep. In Chrome, open `chrome://extensions`,
+   turn on **Developer mode**, click **Load unpacked** and choose that
+   folder. Then click **Ombrine** in the extensions menu, enter an HTTPS
+   address and allow access to that site. Chrome fetches the site for
+   Ombrine, without a relay and without your Chrome login cookies, and
+   Ombrine gets no access to your other tabs. Files on other hosts, such
+   as images and fonts, may be blocked. Nothing is saved when the tab
+   closes. See [Chromium extension](../cmd/wasmdemo/README.md#chromium-extension).
 
 ## Updates and data
 

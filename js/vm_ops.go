@@ -11,14 +11,39 @@ import (
 
 type privateName struct {
 	desc string
+	n    int32 // private names of its class: the first entry of an object sizes its list
+}
+
+// appendPriv adds a private element to o. The list is sized for the
+// class's private names at the first one (each instance gets them all).
+func (o *Object) appendPriv(e privEntry) {
+	x := o.ext()
+	if x.priv == nil {
+		x.priv = make([]privEntry, 0, min(max(int(e.name.n), 1), 64))
+	}
+	x.priv = append(x.priv, e)
+}
+
+// privName returns the private name an opGetPrivate/opPutPrivate/
+// opDefPrivate operand holds (internalVal of a *privateName).
+func privName(v Value) *privateName {
+	if v.kind != kindInternal {
+		return nil
+	}
+	pn, _ := (*(*any)(v.ref)).(*privateName)
+	return pn
 }
 
 func (o *Object) findPriv(pn *privateName) int {
 	if o.x == nil {
 		return -1
 	}
-	for i := range o.x.priv {
-		if o.x.priv[i].name == pn {
+	return privIndex(o.x.priv, pn)
+}
+
+func privIndex(priv []privEntry, pn *privateName) int {
+	for i := range priv {
+		if priv[i].name == pn {
 			return i
 		}
 	}
@@ -1538,7 +1563,7 @@ func (vm *vm) defPrivate(ov Value, pn *privateName, v Value) error {
 	if o.findPriv(pn) >= 0 {
 		return vm.rt.typeError("Cannot initialize %s twice on the same object", pn.desc)
 	}
-	o.ext().priv = append(o.ext().priv, privEntry{name: pn, value: v})
+	o.appendPriv(privEntry{name: pn, value: v})
 	return nil
 }
 
@@ -1550,10 +1575,10 @@ func (vm *vm) addPrivMethod(ov Value, pn *privateName, fn *Object, kind int32) e
 		if i >= 0 {
 			return vm.rt.typeError("Cannot initialize private methods of class twice on the same object")
 		}
-		o.ext().priv = append(o.ext().priv, privEntry{name: pn, value: fn.Value(), kind: 1})
+		o.appendPriv(privEntry{name: pn, value: fn.Value(), kind: 1})
 	default:
 		if i < 0 {
-			o.ext().priv = append(o.ext().priv, privEntry{name: pn, kind: 2})
+			o.appendPriv(privEntry{name: pn, kind: 2})
 			i = len(o.x.priv) - 1
 		} else if o.x.priv[i].kind != 2 {
 			return vm.rt.typeError("Cannot initialize private methods of class twice on the same object")

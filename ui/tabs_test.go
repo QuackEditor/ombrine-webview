@@ -455,6 +455,9 @@ func TestTabsHoverCard(t *testing.T) {
 // doc runs fn on t's current document.
 func doc(t *testing.T, tb *tab, fn func(d *engine.Doc)) {
 	t.Helper()
+	if enginePage(tb.page) == nil {
+		t.Skip("tab-process mode: no in-process engine page")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if !tb.page.Do(ctx, fn) {
@@ -480,7 +483,7 @@ func TestTabsMemorySaver(t *testing.T) {
 		byID(d, "c").SetChecked(true)
 		byID(d, "s").SetSelectedIndex(2)
 	})
-	enginePage(form.page).Eval("window.scrollTo(0, 1500)")
+	enginePageOrSkip(t, form.page).Eval("window.scrollTo(0, 1500)")
 	waitUntil(t, "scrolled", func() bool {
 		y := 0.0
 		doc(t, form, func(d *engine.Doc) { _, y = d.Scroll() })
@@ -656,7 +659,7 @@ func TestTabsWindows(t *testing.T) {
 	h.openTabs(srv, 1, 2)
 	var moved *tab
 	h.on(func() { moved = h.b.tabs[1] })
-	enginePage(moved.page).Eval("window.kept = 42")
+	enginePageOrSkip(t, moved.page).Eval("window.kept = 42")
 	h.on(func() { h.b.moveTabToNewWindow(moved) })
 	var nb *Browser
 	waitUntil(t, "second window", func() bool {
@@ -672,7 +675,7 @@ func TestTabsWindows(t *testing.T) {
 		t.Errorf("first window after move: %q", got)
 	}
 	// the page kept its state and its callbacks reach the new window
-	enginePage(moved.page).Eval("document.title = 'moved ' + window.kept")
+	enginePageOrSkip(t, moved.page).Eval("document.title = 'moved ' + window.kept")
 	waitUntil(t, "title in new window", func() bool {
 		s := ""
 		tabsOnUI(t, nb, func() { s = tabTitle(nb.cur()) })

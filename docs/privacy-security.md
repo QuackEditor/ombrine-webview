@@ -9,12 +9,14 @@ browser makes on its own, see [Privacy statement](privacy.md).
 
 ## Know the limits first
 
-- **Web pages aren't sandboxed.** All web pages run in one browser
-  process, without an operating system sandbox around them. On desktop, system video
-  codecs and GPU WebGL run in separate, sandboxed helper processes. A
-  bug in the browser could give a malicious page the same access to your
-  files as the browser has. Ombrine is written in memory-safe Go, which
-  rules out many classic exploits, but not all of them.
+- **Web pages aren't sandboxed by default.** All web pages run in one
+  browser process, without an operating system sandbox around them. On
+  desktop, system video codecs and GPU WebGL run in separate, sandboxed
+  helper processes. A bug in the browser could give a malicious page the
+  same access to your files as the browser has. Ombrine is written in
+  memory-safe Go, which rules out many classic exploits, but not all of
+  them. As an experiment, you can
+  [run each tab in its own sandboxed process](#run-each-tab-in-a-sandboxed-process).
 - **No extensions or sync in the desktop and mobile apps.** Blocking, passwords and passkeys are built
   in. To move your data, use
   [an encrypted backup](profiles-containers.md#back-up-and-restore-a-profile).
@@ -413,6 +415,10 @@ Details:
   private window lasts until the private windows close.
 - Headless runs (`-headless`, `-dump`, `-o`) and `-mcp` behave as Chrome
   does, whatever the setting (see [Command line](command-line.md)).
+- In a [tab process](#run-each-tab-in-a-sandboxed-process), the browser
+  also holds back a tab's sound until you click, type or touch in the
+  tab, or press play in the system's media controls, unless the setting
+  allows sound for the site.
 
 ### 3D graphics and the GPU
 
@@ -420,7 +426,8 @@ Ombrine draws 3D graphics on web pages (WebGL) in software by default, for
 every site. Software drawing is slower, but it reveals nothing about your
 graphics card and keeps graphics drivers out of reach of web pages. You can
 let a site use the GPU (your graphics card) instead. The GPU then runs in
-a separate, sandboxed helper process, never in the browser itself. Linux
+a separate, sandboxed helper process in single-process mode, or inside
+a tab process with the GPU policy. It never runs in the browser itself. Linux
 only for now; on other systems 3D graphics stay in software.
 
 **Settings › Site settings › 3D graphics (GPU)** has three choices:
@@ -514,6 +521,55 @@ sites you allow are allowed only until the private windows close.
 
 The `BROWSER_HWCODEC` environment variable overrides all of this (see
 [Command line](command-line.md)).
+
+### Run each tab in a sandboxed process
+
+This is an experiment, off by default. When you turn it on, each new tab
+runs its pages in a process of its own, inside the operating system's
+sandbox. Such a process can't open your files, reach the network or
+talk to other tabs. It asks the browser for everything, and the browser
+checks each request: which pages the tab may load, what it may read of
+other sites, its cookies, permissions, downloads and sound. If a bug
+lets a page take over its tab, the page is still shut in that process.
+
+To turn it on, open **Settings › Privacy and security** and check **Run
+each tab in its own sandboxed process**. It applies to tabs you open
+afterwards. On the desktop you can also start Ombrine with
+`-tab-process` (see [Command line](command-line.md)). It works on Linux,
+Windows, macOS and Android, not on iOS, where an app can only run as one
+process.
+
+What to expect:
+
+- Private windows, private tabs and sandboxed popups can use tab
+  processes.
+  The browser's own pages (settings, downloads, passwords, the new tab
+  page) stay in its process.
+- Saved passwords, passkeys, blob downloads, reader view, spelling,
+  translation and screen reader access work through browser services.
+  F12 opens a read-only Element inspector; the full DevTools panels
+  need single-process mode. Printing remains unavailable.
+- Calls use browser-owned network connections. Ordinary web tabs use
+  browser-owned IndexedDB, Cache API and sessionStorage. App processes
+  have separate storage limits (see [Apps and games](widgets.md#desktop-implementation)).
+- GPU and hardware video permissions select a process policy before
+  the page loads. Changing that policy replaces the process. A frame
+  in a hardware-capable process must be allowed every hardware capability
+  that process has, or it is refused. Strict processes can load any
+  frame that passes the usual network and framing checks. Cross-site
+  frames still share the tab's process.
+- Each tab process uses memory of its own, about 60 MB for a small
+  page.
+- On Linux the full sandbox needs user namespaces, which Ubuntu 23.10
+  and later allow only with an AppArmor profile; the `.deb` installs
+  one. Without them, tabs use a reduced sandbox without the GPU or
+  hardware video; with no sandbox at all (a kernel without Landlock),
+  web tabs show a start failure. See
+  [Troubleshooting](troubleshooting.md#web-tabs-cannot-start-on-this-system).
+- If a tab process can't start for another reason, the tab says so,
+  and **Reload** tries again.
+- If a tab process crashes, only that tab shows it: its last image,
+  dimmed, with the crash message. **Reload** starts a new process.
 
 ## Understand certificate errors
 

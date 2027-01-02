@@ -1,12 +1,70 @@
 {
   "schema": 1,
-  "issued": 1798434561,
-  "latest": "0.5.0",
-  "date": "2026-12-28",
-  "minimumSafe": "0.2.0",
+  "issued": 1798757828,
+  "latest": "1.0.0",
+  "date": "2027-01-01",
+  "minimumSafe": "1.0.0",
   "download": "https://ombrine.org/download.html",
-  "expires": "2027-01-27",
+  "expires": "2027-01-30",
   "releases": [
+    {
+      "version": "1.0.0",
+      "advisories": [
+        {
+          "id": "OM-2027-001",
+          "severity": "moderate",
+          "affectedFrom": "0.2.0",
+          "text": "With a proxy set, a page could make the proxy connect to this computer or the local network through a call's relay server."
+        },
+        {
+          "id": "OM-2027-002",
+          "severity": "low",
+          "affectedFrom": "0.1.0",
+          "text": "One IndexedDB write could make the browser run out of memory."
+        }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "advisories": [
+        {
+          "id": "OM-2026-006",
+          "severity": "low",
+          "affectedFrom": "0.1.0",
+          "text": "A page could stop a scrolled text box from painting."
+        },
+        {
+          "id": "OM-2026-007",
+          "severity": "moderate",
+          "affectedFrom": "0.1.0",
+          "text": "A site could make a request that left it and was redirected back look same-site, sending cookies meant only for same-site requests."
+        },
+        {
+          "id": "OM-2026-008",
+          "severity": "moderate",
+          "affectedFrom": "0.1.0",
+          "text": "Modules fetched ahead of time could be loaded over plain HTTP on pages that asked for HTTPS."
+        },
+        {
+          "id": "OM-2026-009",
+          "severity": "low",
+          "affectedFrom": "0.1.0",
+          "text": "A very long text box could keep a page busy on every keystroke."
+        },
+        {
+          "id": "OM-2026-010",
+          "severity": "low",
+          "affectedFrom": "0.5.0",
+          "text": "A huge string shown in the developer tools Console could keep the browser busy."
+        },
+        {
+          "id": "OM-2026-011",
+          "severity": "low",
+          "affectedFrom": "0.1.0",
+          "text": "A service worker record planted in the profile could run another site's script as the site's worker."
+        }
+      ]
+    },
     {
       "version": "0.5.0",
       "advisories": []
@@ -63,63 +121,68 @@
   "files": [
     {
       "name": "BUILDINFO.txt",
-      "size": 8369,
-      "sha256": "c479f3e2b2b238de33d36aa232521452862d829d459716c19b635084e7634624"
+      "size": 8695,
+      "sha256": "a81e4230f69c7da1158eec0922fc583012cc0eeba503c01b9f7e1a10c8ba9aea"
     },
     {
-      "name": "ombrine-0.5.0-android.apk",
-      "size": 68809513,
-      "sha256": "269ddf497cec2770fb4391db37cccf6fe43793723bbeb710a11181ae441f928e"
+      "name": "ombrine-1.0.0-android.apk",
+      "size": 71660397,
+      "sha256": "d7d848a0deeb0fdf6cdf4411e3c730146f97a6ba27354b2c29bbcb5331a0bb31"
     },
     {
-      "name": "ombrine-0.5.0-ios-unsigned.ipa",
-      "size": 44733727,
-      "sha256": "681999c8c2bf2090520d5ed23e5bd1e1468c021660fecd15695537c3b495d4d3"
+      "name": "ombrine-1.0.0-chromium.zip",
+      "size": 37108410,
+      "sha256": "5a31cda32b403936ef122d8aea628ee7710b9f8a5e7bdd5a0e628bdee3ffa5bf"
     },
     {
-      "name": "ombrine-0.5.0-linux-amd64-static.tar.gz",
-      "size": 36590797,
-      "sha256": "e0f4484b2e2c0c86b385a9c5661ce4efd6560ea5d100eac74aed8d8101e6b602"
+      "name": "ombrine-1.0.0-ios-unsigned.ipa",
+      "size": 46029806,
+      "sha256": "00828b551a60f6e6727108696f89a72dfcfc17ba8674e66e00b25e3d3dd0c2b5"
     },
     {
-      "name": "ombrine-0.5.0-linux-amd64.deb",
-      "size": 27824776,
-      "sha256": "6daeff006a8d4cc9c5209f5effdf733e1e71ae560d14cc1ac273376a261e349a"
+      "name": "ombrine-1.0.0-linux-amd64-static.tar.gz",
+      "size": 38024420,
+      "sha256": "3aa727ca6bbc7cb653bd4e9c9cff39756b994b109c705473364b81f586e84642"
     },
     {
-      "name": "ombrine-0.5.0-linux-amd64.tar.gz",
-      "size": 36977065,
-      "sha256": "f1cec6f956b02d01723e50ca59cc68340e82032c930a2610a85b3938531c7c3d"
+      "name": "ombrine-1.0.0-linux-amd64.deb",
+      "size": 28810256,
+      "sha256": "b726978cd98c061dbf18ff58b2993973797fa3378a70c6412d1eb0ba049bd33c"
     },
     {
-      "name": "ombrine-0.5.0-linux-arm64-static.tar.gz",
-      "size": 33545781,
-      "sha256": "0bcf81e2f75461468aba3b9f03dcc37814211a0eab439f99d1329888e71d1c15"
+      "name": "ombrine-1.0.0-linux-amd64.tar.gz",
+      "size": 38356756,
+      "sha256": "72ec16dfd232dc832448e81a4a6b94b31ee9d251365fe68b6221f0b2f055cdf5"
     },
     {
-      "name": "ombrine-0.5.0-linux-arm64.tar.gz",
-      "size": 33916067,
-      "sha256": "b623d8e79188ed334e4c8d3ee6612d272d1fd9a07d35b257fc35a8f2133ffdd2"
+      "name": "ombrine-1.0.0-linux-arm64-static.tar.gz",
+      "size": 34856606,
+      "sha256": "afff88ef6bb830959cb92bac0e61c3d8311a99d1added1e506432d82f64d0687"
     },
     {
-      "name": "ombrine-0.5.0-macos.zip",
-      "size": 71447173,
-      "sha256": "72fcd0bf823e9a41147e39ed4f948d72c774992aa4b538d05a0526c95d0ff8cf"
+      "name": "ombrine-1.0.0-linux-arm64.tar.gz",
+      "size": 35166250,
+      "sha256": "7c73479586df80342db6958eb688f039afca51d301cea692760d47148a6dffab"
     },
     {
-      "name": "ombrine-0.5.0-windows-amd64-setup.exe",
-      "size": 27345397,
-      "sha256": "d589005772dba2f4b3df8a267bf6f1694d3a117272e55ff5976b1792132b16ff"
+      "name": "ombrine-1.0.0-macos.zip",
+      "size": 74237441,
+      "sha256": "bdd4d1ac7364fce2c21869e5b7dd5eab4704c4360685e4c9c27cba8b77097be7"
     },
     {
-      "name": "ombrine-0.5.0-windows-amd64.zip",
-      "size": 38460953,
-      "sha256": "639f4c1d1b259b855c31ea5a0121ee0b9f1e5723ccdb3d416992def2b745000c"
+      "name": "ombrine-1.0.0-windows-amd64-setup.exe",
+      "size": 28341428,
+      "sha256": "29678efe37ba1726491a6a9bb436468ec94e0aa175fd9748713d37a141317afe"
     },
     {
-      "name": "ombrine-0.5.0-windows-arm64.zip",
-      "size": 35086754,
-      "sha256": "c0f2a155b41080285d170cee2f7f38611a72aad2182a2fa1f62b5df8b40ba8ed"
+      "name": "ombrine-1.0.0-windows-amd64.zip",
+      "size": 39802490,
+      "sha256": "a80e024dbf0f554a5d4adf5bd44e060b9c4e2bf07e85175c457e92971aba18b0"
+    },
+    {
+      "name": "ombrine-1.0.0-windows-arm64.zip",
+      "size": 36373088,
+      "sha256": "0d0b42e0d5e6b6215fa981ed01b9dcd86c5c18e0dbc887f999528d297e14e025"
     }
   ]
 }

@@ -613,12 +613,13 @@ func (t *translator) condBranch(whenTrue bool) int {
 				}
 			}
 			t.fwd = -1
-			return t.fuseIncBranch()
+			return t.fuseBranch()
 		}
 	}
 	s := t.slotOf(cond, ci)
 	if whenTrue {
-		return t.emit(opBrnz, s, 0, 0)
+		t.emit(opBrnz, s, 0, 0)
+		return t.fuseBranch()
 	}
 	return t.emit(opBrz, s, 0, 0)
 }
@@ -864,6 +865,9 @@ func (t *translator) run() (err error) {
 			t.stack = append(t.stack, cond)
 			if direct {
 				t.addFix(c, t.condBranch(true))
+				if c.kind == ckLoop {
+					t.fuseByteLoop(c.start)
+				}
 			} else {
 				skip := t.condBranch(false)
 				t.branch(c)

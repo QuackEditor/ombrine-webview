@@ -18,6 +18,15 @@ import (
 	"browser/tabproc/proto"
 )
 
+// OMBRINE_TEST_REDUCED=1 runs the sandboxed tests at the reduced level
+// (Landlock and seccomp without namespaces) where the full sandbox is
+// unavailable, as the browser does (ui/tabsandbox.go).
+func init() {
+	if os.Getenv("OMBRINE_TEST_REDUCED") == "1" {
+		testRequire = sandbox.Reduced
+	}
+}
+
 // killExternally ends the process as the kernel's out-of-memory killer
 // would.
 func killExternally(t *testing.T, pid int) {
@@ -59,6 +68,7 @@ func TestTabCost(t *testing.T) {
 		}
 		return "?"
 	}
+	t.Logf("sandbox: %+v", tab.Strength())
 	t.Logf("1280x800 tab: start %v, loaded+painted %v; Rss %s, Pss %s, Private_Dirty %s (shared frame memory counts when touched)",
 		started.Round(time.Millisecond), loaded.Round(time.Millisecond), field("Rss"), field("Pss"), field("Private_Dirty"))
 	// Hidden and trimmed, as a background tab.

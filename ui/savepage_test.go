@@ -32,7 +32,7 @@ func TestWriteSavedFilesStaysInFolder(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		os.Symlink(outside, filepath.Join(dir, folder, "link.png"))
 	}
-	n, err := writeSavedFiles(path, folder, sp)
+	written, err := writeSavedFiles(path, folder, sp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +40,13 @@ func TestWriteSavedFilesStaysInFolder(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		want = 2 // link.png is not a symlink on Windows
 	}
-	if n != want {
-		t.Errorf("wrote %d resources, want %d", n, want)
+	if len(written) != want {
+		t.Errorf("wrote %d resources, want %d", len(written), want)
+	}
+	for _, f := range written { // only what was written is returned, for the mark of the web
+		if filepath.Dir(f) != filepath.Join(dir, folder) {
+			t.Errorf("resource outside the folder: %s", f)
+		}
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, folder, "a.png")); string(b) != "A" {
 		t.Error("a.png")

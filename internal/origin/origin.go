@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 
 	"browser/internal/whatwgurl"
+	"browser/internal/widgetid"
 )
 
 // Origin is a tuple origin or an opaque origin.
@@ -53,6 +54,9 @@ func Tuple(scheme, host, port string) Origin {
 		return NewOpaqueFile()
 	}
 	host = strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
+	if scheme == widgetid.Scheme && (port != "" || !widgetid.Valid(host)) {
+		return NewOpaque() // a widget origin is app://<id>, nothing else
+	}
 	if port == defaultPort(scheme) {
 		port = ""
 	}
@@ -73,10 +77,11 @@ func defaultPort(scheme string) string {
 
 // HasTupleOrigin reports whether URLs of scheme get a tuple origin from
 // their own URL (as opposed to an opaque origin or, for blob:, the origin
-// of an inner URL).
+// of an inner URL). app: URLs have one (app://<id>, docs/widgets.md)
+// when their host is a valid widget ID.
 func HasTupleOrigin(scheme string) bool {
 	switch strings.ToLower(scheme) {
-	case "http", "https", "ws", "wss", "ftp":
+	case "http", "https", "ws", "wss", "ftp", widgetid.Scheme:
 		return true
 	}
 	return false
@@ -102,9 +107,17 @@ func FromURL(u *url.URL) Origin {
 		return Tuple(s, h, p)
 	case "file":
 		return NewOpaqueFile()
+	case widgetid.Scheme:
+		// A widget's origin is app://<id>, and only for a URL the URL
+		// parser accepts as a widget URL: a lower-case ID host, no port,
+		// no userinfo. Anything else is opaque.
+		if u.Opaque == "" && u.User == nil && u.Port() == "" && widgetid.Valid(u.Hostname()) && u.Host == u.Hostname() {
+			return Origin{scheme: widgetid.Scheme, host: u.Host}
+		}
+		return NewOpaque()
 	case "blob":
 		// The inner URL is parsed by the URL parser, once (no recursion:
-		// only http(s) inner URLs give a tuple origin).
+		// only http(s) and app: inner URLs give a tuple origin).
 		if inner := whatwgurl.BlobInner(u); inner != nil {
 			return FromURL(inner.NetURL())
 		}
@@ -120,7 +133,7 @@ func SameOriginURL(o Origin, u *url.URL) bool {
 		return false
 	}
 	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "ws", "wss", "ftp", "blob":
+	case "http", "https", "ws", "wss", "ftp", "blob", widgetid.Scheme:
 		return o.SameOrigin(FromURL(u))
 	}
 	return false

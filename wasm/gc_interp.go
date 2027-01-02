@@ -155,7 +155,7 @@ func packField(f *fieldType, v uint64) uint64 {
 
 func i31Of(v uint32) I31 { return I31(v & 0x7fffffff) }
 
-// gcOp executes one GC instruction.
+// gcOp handles the GC instructions that fall through fast.
 func (s *Store) gcOp(fc *fastCtx, inst *Instance, in *instr, r []uint64, rr []any, h []uint64) error {
 	a := int(in.a)
 	switch in.op {
@@ -181,41 +181,6 @@ func (s *Store) gcOp(fc *fastCtx, inst *Instance, in *instr, r []uint64, rr []an
 			clear(rr[a : a+len(d.fields)])
 		}
 		rr[a] = st
-	case opStructGet, opStructGetS, opStructGetU, opStructGetRef, opStructGetV128:
-		st, _ := rr[in.b].(*Struct)
-		if st == nil {
-			return trap(TrapNullDeref)
-		}
-		p := st.def.pos[in.c]
-		switch in.op {
-		case opStructGetRef:
-			rr[a] = st.refs[p]
-		case opStructGetV128:
-			r[a], h[a] = st.num[p], st.num[p+1]
-		case opStructGetS:
-			v := st.num[p]
-			if st.def.fields[in.c].packed == packedI8 {
-				r[a] = uint64(uint32(int32(int8(v))))
-			} else {
-				r[a] = uint64(uint32(int32(int16(v))))
-			}
-		default:
-			r[a] = st.num[p]
-		}
-	case opStructSet, opStructSetRef, opStructSetV128:
-		st, _ := rr[a].(*Struct)
-		if st == nil {
-			return trap(TrapNullDeref)
-		}
-		p := st.def.pos[in.c]
-		switch in.op {
-		case opStructSetRef:
-			st.refs[p] = rr[a+1]
-		case opStructSetV128:
-			st.num[p], st.num[p+1] = r[a+1], h[a+1]
-		default:
-			st.num[p] = packField(&st.def.fields[in.c], r[a+1])
-		}
 	case opArrayNew, opArrayNewDefault:
 		d := inst.module.defs[in.b]
 		var n uint64
@@ -297,48 +262,6 @@ func (s *Store) gcOp(fc *fastCtx, inst *Instance, in *instr, r []uint64, rr []an
 			copy(arr.r, seg[off:off+n])
 			rr[a] = arr
 		}
-	case opArrayGet, opArrayGetS, opArrayGetU, opArrayGetRef, opArrayGetV128:
-		arr, _ := rr[a].(*Array)
-		if arr == nil {
-			return trap(TrapNullDeref)
-		}
-		i := uint64(uint32(r[a+1]))
-		if i >= uint64(arr.Len()) {
-			return trap(TrapArrayOutOfBounds)
-		}
-		if in.op == opArrayGetRef {
-			rr[a] = arr.r[i]
-			break
-		}
-		rr[a] = nil
-		lo, hi := arr.getNum(i, in.op == opArrayGetS)
-		r[a] = lo
-		if in.op == opArrayGetV128 {
-			h[a] = hi
-		}
-	case opArraySet, opArraySetRef, opArraySetV128:
-		arr, _ := rr[a].(*Array)
-		if arr == nil {
-			return trap(TrapNullDeref)
-		}
-		i := uint64(uint32(r[a+1]))
-		if i >= uint64(arr.Len()) {
-			return trap(TrapArrayOutOfBounds)
-		}
-		switch in.op {
-		case opArraySetRef:
-			arr.r[i] = rr[a+2]
-		case opArraySetV128:
-			arr.setNum(i, r[a+2], h[a+2])
-		default:
-			arr.setNum(i, r[a+2], 0)
-		}
-	case opArrayLen:
-		arr, _ := rr[in.b].(*Array)
-		if arr == nil {
-			return trap(TrapNullDeref)
-		}
-		r[a] = uint64(arr.Len())
 	case opArrayFill:
 		arr, _ := rr[a].(*Array)
 		if arr == nil {
@@ -402,14 +325,6 @@ func (s *Store) gcOp(fc *fastCtx, inst *Instance, in *instr, r []uint64, rr []an
 				return trap(TrapElemSegmentOutOfBounds)
 			}
 			copy(arr.r[d:d+n], seg[so:so+n])
-		}
-	case opRefTest:
-		t := ValType(fc.brTable[in.c]) | ValType(fc.brTable[in.c+1])<<32
-		r[a] = b2u(refMatches(rr[in.b], t, inst.module.heapDef(t)))
-	case opRefCast:
-		t := ValType(fc.brTable[in.c]) | ValType(fc.brTable[in.c+1])<<32
-		if !refMatches(rr[a], t, inst.module.heapDef(t)) {
-			return trap(TrapCastFailure)
 		}
 	case opAnyConvertExtern:
 		v := rr[in.b]

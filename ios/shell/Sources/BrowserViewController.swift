@@ -189,11 +189,13 @@ final class BrowserViewController: UIViewController, UIDocumentPickerDelegate {
         let dark: UInt32 = (traitCollection.userInterfaceStyle == .dark) ? 1 : 0
         let orientation: Int = (view.bounds.width > view.bounds.height) ? 2 : 1
 
-        let key = "\(surfW)x\(surfH)|\(dpi1000)|\(fontScale1000)|\(dark)|\(screenW)x\(screenH)|\(inL),\(inT),\(inR),\(inB)|\(imePx)|\(orientation)"
+        let refresh = shell.presenter.refreshMilliHz
+
+        let key = "\(surfW)x\(surfH)|\(dpi1000)|\(fontScale1000)|\(dark)|\(screenW)x\(screenH)|\(inL),\(inT),\(inR),\(inB)|\(imePx)|\(orientation)|\(refresh)"
         if !force && key == lastSentConfigKey { return }
         lastSentConfigKey = key
 
-        let enc = WireEnc(capacity: 52)
+        let enc = WireEnc(capacity: 56)
         enc.i32(surfW)
             .i32(surfH)
             .i32(dpi1000)
@@ -204,6 +206,7 @@ final class BrowserViewController: UIViewController, UIDocumentPickerDelegate {
             .i32(inL).i32(inT).i32(inR).i32(inB)
             .i32(imePx)
             .i32(orientation)
+            .i32(refresh)
         shell.sendConfig(enc.done())
     }
 

@@ -2,7 +2,10 @@ package origin
 
 import (
 	"net/url"
+	"strings"
 	"testing"
+
+	"browser/internal/whatwgurl"
 )
 
 func mustParse(t *testing.T, s string) *url.URL {
@@ -112,5 +115,57 @@ func TestBlobInnerURLParser(t *testing.T) {
 		if got := FromURL(u).Serialize(); got != want {
 			t.Errorf("FromURL(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestWidgetOrigin(t *testing.T) {
+	const id = "k3vqm7xdprtuwyzbcefghjn4a5"
+	parse := func(s string) *url.URL {
+		t.Helper()
+		rec, ok := whatwgurl.Parse(s, nil)
+		if !ok {
+			t.Fatalf("parse %q", s)
+		}
+		return rec.NetURL()
+	}
+	a := FromURL(parse("app://" + id + "/index.html"))
+	b := FromURL(parse("APP://" + strings.ToUpper(id) + "/x/y.js?q#f"))
+	if a.IsOpaque() || !a.SameOrigin(b) || a.Serialize() != "app://"+id || a.Key() != a.Serialize() {
+		t.Fatalf("widget origins %v %v", a, b)
+	}
+	if !HasTupleOrigin("app") || !SameOriginURL(a, parse("app://"+id+"/other")) {
+		t.Fatal("same-origin URL check")
+	}
+	other := FromURL(parse("app://s" + strings.Repeat("a", 32) + "/"))
+	if other.SameOrigin(a) || other.IsOpaque() {
+		t.Fatal("two widgets share an origin")
+	}
+	blob := FromURL(parse("blob:app://" + id + "/2b9f1c0e-0000-4000-8000-000000000000"))
+	if !blob.SameOrigin(a) {
+		t.Fatalf("blob origin %v", blob)
+	}
+	// round trip through the serialization
+	if rt := FromURL(parse(a.Serialize())); !rt.SameOrigin(a) {
+		t.Fatal("serialization round trip")
+	}
+	// URLs the URL parser would refuse, built by hand, are opaque
+	for _, raw := range []string{"app://" + strings.ToUpper(id) + "/", "app://" + id + ":1/", "app://u@" + id + "/", "app://example.com/", "app:" + id} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		if o := FromURL(u); !o.IsOpaque() {
+			t.Errorf("%q has origin %v", raw, o)
+		}
+	}
+	if !Tuple("app", "example.com", "").IsOpaque() || !Tuple("app", id, "1").IsOpaque() {
+		t.Fatal("Tuple accepted a bad widget origin")
+	}
+	if Tuple("app", strings.ToUpper(id), "").Serialize() != "app://"+id {
+		t.Fatal("Tuple widget origin")
+	}
+	// a widget is never same-origin with a web page of the same "host"
+	if FromURL(parse("https://" + id + ".example/")).SameOrigin(a) {
+		t.Fatal("web origin matched a widget")
 	}
 }

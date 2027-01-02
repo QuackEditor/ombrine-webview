@@ -113,7 +113,9 @@ Validation on the Go side (`messages.go`):
 - CONFIG: sizes are 1..16384 and w×h ≤ 64 Mpx (invalid messages are
   dropped). An out-of-range dpi becomes 160 and an out-of-range font
   scale becomes 1. The optional refresh rate is ignored unless it is
-  30..240 Hz; a missing field leaves fling pacing at 60 Hz.
+  30..240 Hz; a missing field leaves fling pacing at 60 Hz. On iOS it
+  is the rate the display link runs at, sent again when it changes, and
+  0 while it is not known (before the first frames, or without Metal).
 - TOUCH: 1..10 pointers, and the action index must point at one of
   them. Coordinates are clamped and NaN becomes 0.
 - KEY: invalid code points become 0.
@@ -132,6 +134,8 @@ Validation on the Go side (`messages.go`):
 | 106 | CLIP_SET | str |
 | 107 | REQUEST | req u32, kind u32, flags u32, n u32, n × str (answered by REPLY) |
 | 108 | OPEN_URI | str (mailto, tel, sms, geo, market, http, https only) |
+| 123 | CHATGPT_LOGIN | str (Android-only, dedicated OpenAI OAuth activity) |
+| 124 | RESET_ASSISTANT_IME | empty (Android only, restart keyboard composition after touch Send consumes a pending word) |
 | 109 | SHARE | title str, text str |
 | 110 | NOTIFY | id u32, flags u32 (1 silent, 2 iOS download completion), title str, body str, source str |
 | 111 | NOTIFY_DONE | id u32 |
@@ -143,7 +147,7 @@ Validation on the Go side (`messages.go`):
 | 117 | VIDEO_LAYERS | count u32 (0..4), then count × { id u32 (non-zero, unique), dstX0 i32, dstY0 i32, dstX1 i32, dstY1 i32, clipX0 i32, clipY0 i32, clipX1 i32, clipY1 i32, flags u32 (bit 0: visible), z i32 }; the shell rejects the whole message on a bad count, length, zero or duplicate id, clamps coordinates, confines the clip to dst and the surface, and hides a layer whose dst or clip is empty. Sent only when the active tab's hardware video layers or their device-pixel geometry change. Each layer maps to a `SurfaceView` stacked behind `GoView` (`RGBA_8888`, `ZOrderMediaOverlay`) whose `Surface` is sent over Binder to `MediaService` so `MediaCodec` decodes directly to it while the page punches a transparent hole |
 | 118 | SECURE | on u32 (1 sets `WindowManager.LayoutParams.FLAG_SECURE`, 0 clears it): set while a private tab is active or visible in the tab switcher, hiding private content from screenshots and Android Recents |
 | 121 | DOWNLOADS | str (JSON, at most 16 KiB). Private bool and Count int for each manager. An iOS Checkpoint string acknowledges the matching suspend token after saving and does not change progress. Android also reads Failed bool, ID, Name, Progress, Title, Pause, Cancel, Stopped, Result, ResultName, Retry and RetryID strings and Percent int (-1 unknown). Empty actions are unavailable. Count zero removes ongoing progress. |
-| 122 | MEDIA_SESSION | state u32 (0 none: no controls, 1 paused, 2 playing), actions u32 (bit n: MEDIA_ACTION n is offered), hasPos u32, duration ms u32, position ms u32, rate×1000 i32, title str, artist str, album str (each at most 1 KiB). The OS media controls for the tab that played last: the shell keeps one `MediaSession` (active while state is not 0) and its `MediaStyle` notification (previous, play/pause, next), posted with PlaybackService's id so that it is that service's foreground notification while it runs; a paused session's notification can be swiped away until the page plays again. The browser sends a private tab's session with a generic title |
+| 122 | MEDIA_SESSION | state u32 (0 none: no controls, 1 paused, 2 playing), actions u32 (bit n: MEDIA_ACTION n is offered), hasPos u32, duration ms u32, position ms u32, rate×1000 i32, title str, artist str, album str (each at most 1 KiB), artwork mode u32 (0 unchanged, 1 none, 2 a new one follows), then for mode 2 the artwork bytes (a PNG the browser encoded, at most 512 px a side and 768 KiB; the shell decodes it with `BitmapFactory` after checking its size and shows it as `METADATA_KEY_ART` and the notification's large icon; the browser sends it only when it changes, and again after a state 0). The OS media controls for the tab that played last: the shell keeps one `MediaSession` (active while state is not 0) and its `MediaStyle` notification (previous, play/pause, next), posted with PlaybackService's id so that it is that service's foreground notification while it runs; a paused session's notification can be swiped away until the page plays again. The browser sends a private tab's session with a generic title |
 
 REQUEST kinds (the reply items):
 

@@ -5,13 +5,13 @@ It answers questions, summarizes or translates the page you are on, and,
 with your permission, operates the browser for you: it reads pages,
 clicks, types, opens pages and manages tabs.
 
-You choose the model provider: a cloud service with your own API key, or
-a model server running on your own computer.
+You can use a cloud provider with your own API key, a local model server,
+or [sign in with ChatGPT](chatgpt-signin.md) on an eligible plan.
 
 **The assistant is off until you set up a provider.** Ombrine sends
 nothing to any AI service before that. Once it is set up, a provider is
-contacted only when you send a message, use a quick action or press
-**Refresh models** in settings.
+contacted when you sign in, manage a connected account, send a message,
+use a quick action or refresh the model list.
 
 ## Set up a provider
 
@@ -82,6 +82,139 @@ which one is used.
 - Keys are never shown again after you save them, never written to the
   preferences file and never logged. They are sent only to the address of
   the provider you entered them for, never to a redirect target.
+
+## Build an offline app
+
+Choose **New AI tab** in the browser menu. Select a model that supports
+tools and describe what you want. For example, “Build a timer with big
+start, pause and reset buttons. Open a preview so I can try it.”
+
+1. Allow the preview if prompted. Try the controls in the new tab.
+2. Choose **Back to AI chat** from the preview menu to ask for a change.
+   Each new preview replaces the previous one in that chat.
+3. Choose **Save as new app** from the preview menu. The browser opens the
+   saved version. You can reopen or rename it in **App Library**.
+4. To revise a saved app, open it and choose **Edit app with AI**. When
+   you send the first message, the selected provider receives the app’s
+   source code. The editor does not include localStorage or IndexedDB
+   records. Try the revised preview, then choose **Update app**. You can
+   undo a revision in **App Library**. Undo restores files and tests
+   while keeping local progress.
+
+### Build a game from one prompt
+
+In a new AI tab, describe the controls, objective and one observable
+result. For example, “Build an offline space shooter with enemy waves,
+touch and keyboard controls, and a saved best score. Line up the first
+target so one shot scores a hit. Test that and open the game.”
+
+For larger games, the assistant can prepare files one at a time.
+**Prepare an app file** lists each completed file in the conversation.
+Ombrine checks staged JavaScript syntax and reports missing direct file
+references before running anything. Preparing files only changes the
+in-memory draft. In Ask mode you still approve testing and opening the
+preview separately. Return to the AI tab for those steps.
+
+If the connection drops, Ombrine can retry an interrupted tool response
+before it displays answer text or executes the tool. If **Retry** appears,
+use it in the same tab to continue with the completed files and test results.
+If you reach the step limit, choose **Continue** to resume that build.
+Starting another message, closing the tab or restarting discards unfinished
+work. Chat history does not restore partially built projects.
+
+### Test a draft before opening it
+
+In a new AI tab, try asking “Build a counter, click Add twice, check it
+shows 2, fix any errors and show me the working version.” In Ask mode,
+Ombrine asks before each test and again before opening a preview.
+
+Each test uses a disposable, offline copy. The model receives the title,
+an accessibility outline before and after each step, and any console
+errors captured during the check. It can request a final screenshot if
+the provider supports images. If the provider explicitly rejects image
+input, Ombrine retries the request once with the text report and leaves
+preview screenshots out for the rest of that run. It does not repeat the
+test. Test input goes only to the disposable copy. The preview you open
+starts fresh.
+
+The assistant can try up to three tests per message. Each test can use
+six steps, including clicks, arrow keys, Enter, Space and short waits.
+It can check for text in the title or accessibility outline. After the last
+input it allows up to one extra second for a delayed result unless the
+model chose an explicit wait. For games
+drawn on a canvas, ask it to inspect a screenshot as well. A passing
+check only covers the behavior exercised. You still choose when to save.
+
+### Reuse tests across updates
+
+Saving a tested preview keeps the three most recent distinct passing
+checks with that version, even with **Save chats** off. A reusable check
+needs expected text. Use selectors or keys for actions. Screen coordinates
+vary by device, so checks that use them run only once. The saved checks
+contain inputs and expected text. Screenshots and console output are omitted.
+
+Each time you approve a preview test during an edit, Ombrine also runs
+the saved checks on fresh copies of the proposed code. A failure reports
+the steps, expectation and observations to the model for repair. Opening
+a preview directly can skip testing. In that case the update menu warns
+you when saved tests have yet to pass.
+
+If you intentionally changed the behavior, **Update and reset saved tests**
+saves the revised code and clears the old checks for that version. Choose
+**Undo last change** to recover the previous code and checks together.
+
+### Continue editing
+
+For an imported offline app, open the app and choose **Make a copy to
+edit with AI** from the browser menu. This immediately saves a separate
+app in your library and opens its editor. The copy starts with the
+imported files and icon, its own version history and empty storage.
+Your existing drawings or other saved work stay in the original app.
+To keep working on the copy, open it and choose **Edit app with AI**.
+
+After a restart, open the saved app in **App Library**. The app can
+read progress it saved on this device. For example, a game can restore
+a high score if its code saves the score and reads it on startup.
+Choose **Edit app with AI** to continue. With **Save chats** enabled,
+saving an app or update links it to that conversation in the current
+container. Reopening the linked chat also opens the editor. It reads
+the installed code, including any version you restored. Sending your
+next message shares that code with your provider. Saved app data stays
+on the device.
+
+With **Save chats** off (the default), or if you deleted the chat,
+**Edit app with AI** starts a fresh conversation with the current code.
+Deleting the chat leaves the app and its version history intact.
+
+To revisit a checkpoint, open **App Library → Manage → Version history** and
+select **Restore** beside an older version. This creates a new version
+and keeps the app’s saved data. **Undo last change** reverses the restore.
+
+### Work with multiple files
+
+Use one AI tab per app. You can ask for separate files, for example
+“Keep the game logic in game.js and the controls in style.css. Change
+only the controls so I can play with one thumb.”
+
+An app can include index.html and up to 16 companion files totaling
+128 KiB including the HTML. Classic JavaScript, CSS, SVG, PNG, JPEG
+and WAV files are supported. Reference them directly from the HTML
+using relative paths in script, image or audio sources and stylesheet
+links. Nested references such as CSS imports and module imports are
+outside the preview’s scope. The expanded preview must fit in 256 KiB.
+
+The editor supplies text sources and binary filenames when you resume.
+It leaves the contents of separate binary assets on the device. Each
+edit can replace individual files, and omitted files stay in place.
+Saving groups all file changes and the associated checks into one
+version. Previews have no profile or network access. A private preview
+cannot be saved. Use the regular assistant panel for webpage actions
+and connected MCP tools.
+
+**AI history** reopens saved conversations when **Save chats** is
+enabled. Saved transcripts are local and unencrypted. They do not
+restore running tools, approvals or unsaved previews.
+Private chats stay in memory and never enter history.
 
 ## Use the panel
 
@@ -391,8 +524,9 @@ each chat in the profile folder after every answer. Then:
   its messages as context.
 - Its **×** deletes one chat. **Delete all saved chats** is at the end of
   the list, and **Delete saved chats** is in settings.
-- Only what the panel showed is saved, not the page contents sent to the
-  model. At most 100 chats are kept, **unencrypted**.
+- History stores the visible conversation and any linked app and container
+  identifiers. It omits hidden page and source context sent to the model.
+  At most 100 chats are kept, **unencrypted**.
 - Private windows never save chats or show the list.
 
 ## MCP servers

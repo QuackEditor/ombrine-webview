@@ -15,6 +15,24 @@
 	<string>{{.Executable}}</string>
 	<key>CFBundleIdentifier</key>
 	<string>{{.BundleID}}</string>
+	<key>CFBundleDocumentTypes</key>
+	<array><dict>
+		<key>CFBundleTypeName</key><string>Ombrine app package</string>
+		<key>CFBundleTypeRole</key><string>Viewer</string>
+		<key>LSHandlerRank</key><string>Owner</string>
+		<key>LSItemContentTypes</key><array><string>{{.BundleID}}.app-package</string></array>
+	</dict></array>
+	<key>UTExportedTypeDeclarations</key>
+	<array><dict>
+		<key>UTTypeIdentifier</key><string>{{.BundleID}}.app-package</string>
+		<key>UTTypeDescription</key><string>Ombrine app package</string>
+		<key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
+		<key>UTTypeTagSpecification</key>
+		<dict>
+			<key>public.filename-extension</key><array><string>ombrine</string></array>
+			<key>public.mime-type</key><string>application/x-ombrine</string>
+		</dict>
+	</dict></array>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleInfoDictionaryVersion</key>

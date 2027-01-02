@@ -1,0 +1,8 @@
+# The Android SDK platform android/build.sh compiles against when no SDK
+# provides it (Termux on a phone): Google's platforms;android-37.0 r02
+# archive, pinned by SHA-256, size and the SHA-256 of its android.jar.
+# The same archive sdkmanager installs ("platforms;android-37.0").
+# SHA-256  bytes  URL
+840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d 67281901 https://dl.google.com/android/repository/platform-37.0_r02.zip
+# android.jar
+bf1b4387cc7ca94fc6ef684f040d9d16fbf16248e181819f020736ea2053f177 43044472 android-37.0/android.jar

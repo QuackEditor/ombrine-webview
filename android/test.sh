@@ -6,7 +6,7 @@
 # Compiles android/shell/src against android.jar (Java 8 target), verifies
 # that every API > minSdk reference is guarded by Build.VERSION.SDK_INT
 # (including the checker's own self-tests), and runs the host-JDK unit tests
-# under android/shell/test/ and android/shell/tests/location/.
+# under android/shell/test/ and android/shell/tests/.
 set -eu
 
 export LC_ALL=C TZ=UTC
@@ -51,6 +51,13 @@ for f in $(find "$repo/android/shell/test" -name '*Test.java' | sort); do
   echo "run $name"
   java -ea -cp "$testclasses:$classes" "org.ombrine.browser.$name"
 done
+
+# Keep the Android doubles off the classpath of all other tests.
+echo "run surface handoff test"
+mkdir -p "$OUT/media"
+javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -cp "$classes:$AJ" \
+    -d "$OUT/media" "$repo"/android/shell/tests/media/*.java
+java -ea -cp "$OUT/media:$classes:$AJ" org.ombrine.browser.SurfaceHandoffTest
 
 echo "run location coordinator test"
 python3 "$repo/android/shell/tests/location/run.py" "$OUT/location"

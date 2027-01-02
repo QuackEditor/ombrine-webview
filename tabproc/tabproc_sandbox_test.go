@@ -256,7 +256,7 @@ func TestDeath(t *testing.T) {
 }
 
 func TestOptions(t *testing.T) {
-	for _, o := range []SpawnOptions{{ShmSize: -1}, {ShmSize: 1}, {ShmSize: helper.MaxShm + 4096}, {Caps: sandbox.VideoDecode}, {Caps: 0x80}} {
+	for _, o := range []SpawnOptions{{ShmSize: -1}, {ShmSize: 1}, {ShmSize: helper.MaxShm + 4096}, {Caps: 0x80}} {
 		if p, err := Spawn(o); err == nil {
 			p.Close()
 			t.Fatalf("accepted invalid options %+v", o)

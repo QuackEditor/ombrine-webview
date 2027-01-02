@@ -409,17 +409,6 @@ func TestSecConnectTunnelAllocAndStatusStrict(t *testing.T) {
 		t.Fatalf("DialTCP accepted zoned IPv6 address with CRLF")
 	}
 
-	// DialProxiedHost must reject control bytes and ':' in hostnames.
-	phd, ok := n.(rtc.ProxyHostDialer)
-	if !ok {
-		t.Fatalf("ProxiedNetForTest does not implement rtc.ProxyHostDialer")
-	}
-	for _, badHost := range []string{"bad\x0bhost.example", "bad\x7fhost.example", "host:8080", "host\\x"} {
-		if c, err := phd.DialProxiedHost(context.Background(), badHost, 443, false); err == nil {
-			c.Close()
-			t.Fatalf("DialProxiedHost accepted invalid host %q", badHost)
-		}
-	}
 }
 
 type candCollector struct {

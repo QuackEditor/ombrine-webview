@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"browser/engine"
+	"browser/platform"
+	"browser/profile"
+	"browser/tabproc/host"
 )
 
 // Tab-strip state and tab order.
@@ -19,9 +22,11 @@ import (
 // tabExt is the tab-strip state of a tab (pinned, group, audio, memory
 // saver, owning window).
 type tabExt struct {
-	host    atomic.Pointer[Browser] // window that owns the tab (windows.go)
-	pageGen atomic.Uint64           // bumped when the tab's page is replaced (discard.go)
-	sandbox engine.Sandbox          // sandbox of the top-level context (kept across a discard)
+	sessionStorage        *host.SessionStorage // retained when Memory Saver replaces the page
+	sessionStorageProfile *profile.Profile
+	host                  atomic.Pointer[Browser] // window that owns the tab (windows.go)
+	pageGen               atomic.Uint64           // bumped when the tab's page is replaced (discard.go)
+	sandbox               engine.Sandbox          // sandbox of the top-level context (kept across a discard)
 
 	pinned bool
 	group  *tabGroup
@@ -67,10 +72,11 @@ type tabStrip struct {
 	ovDirty bool
 	ovSize  image.Point // window size the overlays were laid out for
 
-	testLimit int // smaller window capacity in saturation tests
-	nextTrim  time.Time
-	lastCheck time.Time     // last memory-saver check
-	blink     time.Duration // caret blink phase of the tab overlays
+	testLimit  int // smaller window capacity in saturation tests
+	nextTrim   time.Time
+	lastCheck  time.Time     // last memory-saver check
+	lastBudget time.Time     // last tab process budget check (tabbudget.go)
+	blink      time.Duration // caret blink phase of the tab overlays
 
 	// checkEvery, discardAfter (tests): this window's memory-saver check
 	// interval and idle time, when > 0 (per window, so a browser left
@@ -317,6 +323,14 @@ func (b *Browser) tabActivated(old, t *tab) {
 	}
 	if t.x.disc != nil {
 		b.restoreDiscarded(t)
+	}
+	// Window focus events reach only the active tab (handle), and each
+	// document keeps the last one it saw: give the activated tab the
+	// window's current focus (pointerlock.go tracks it for every event).
+	// Also when old == t: closeTab, detachTab, adoptTab and session
+	// restore move b.active before switchTab, so old is already t.
+	if t.page != nil {
+		t.page.SendInput(platform.FocusEvent{Focused: !b.pl.unfocused})
 	}
 	if len(b.tabs) > liveTabTarget {
 		b.trimLiveTabs(now)

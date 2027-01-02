@@ -3,6 +3,7 @@ package kv
 import (
 	"bytes"
 	"encoding/binary"
+	"sync/atomic"
 )
 
 // Op and record type bytes (see doc.go).
@@ -33,13 +34,16 @@ type undo struct {
 
 // Txn is a write transaction. See the package documentation.
 type Txn struct {
-	s      *Store
-	done   bool
-	ops    []op
-	undo   []undo
-	size   int64 // encoded payload bytes of ops (without header and type byte)
-	delta  int64
-	putOps int
+	memory      *atomic.Int64
+	memoryBytes int64
+	memoryErr   error
+	s           *Store
+	done        bool
+	ops         []op
+	undo        []undo
+	size        int64 // encoded payload bytes of ops (without header and type byte)
+	delta       int64
+	putOps      int
 }
 
 // Begin starts a transaction. On a closed store the transaction is
@@ -78,6 +82,23 @@ func (o *op) encodedLen() int64 {
 	}
 }
 
+// SetMemoryBudget installs an optional shared budget before transaction work.
+func (t *Txn) SetMemoryBudget(b *atomic.Int64) { t.s.mu.Lock(); defer t.s.mu.Unlock(); t.memory = b }
+func (t *Txn) reserveMemory(n int64) bool {
+	if t.memory == nil {
+		return true
+	}
+	if t.memoryErr != nil {
+		return false
+	}
+	if t.memory.Add(n) > 32<<20 {
+		t.memory.Add(-n)
+		t.memoryErr = ErrTxnTooLarge
+		return false
+	}
+	t.memoryBytes += n
+	return true
+}
 func (t *Txn) usable() bool { return !t.done && !t.s.closed }
 
 func (t *Txn) addOp(o op) {
@@ -109,6 +130,13 @@ func (t *Txn) Put(k, v []byte) error {
 	if 1+t.size+addLen > 2*int64(s.opts.MaxRecordSize) {
 		return ErrTxnTooLarge
 	}
+	charge := int64(len(k) + len(v) + 256)
+	if old := s.t.get(k); old != nil {
+		charge += int64(len(old.val))
+	}
+	if !t.reserveMemory(charge) {
+		return ErrTxnTooLarge
+	}
 	kc := append(make([]byte, 0, len(k)), k...)
 	vc := cloneBytes(v)
 	s.seq++
@@ -132,6 +160,11 @@ func (t *Txn) Delete(k []byte) {
 	defer s.mu.Unlock()
 	if !t.usable() || len(k) > MaxKeySize {
 		return
+	}
+	if old := s.t.get(k); old != nil {
+		if !t.reserveMemory(int64(len(old.key) + len(old.val) + 256)) {
+			return
+		}
 	}
 	old, had := s.t.delete(k)
 	if !had {
@@ -163,10 +196,13 @@ func (t *Txn) DeleteRange(lo, hi []byte) {
 		if hi != nil && bytes.Compare(e.key, hi) >= 0 {
 			return false
 		}
+		if !t.reserveMemory(int64(len(e.key) + len(e.val) + 256)) {
+			return false
+		}
 		keys = append(keys, e.key)
 		return true
 	})
-	if len(keys) == 0 {
+	if t.memoryErr != nil || len(keys) == 0 {
 		return
 	}
 	var d int64
@@ -246,18 +282,20 @@ func (t *Txn) HasPut() bool {
 // Savepoint records the transaction's state so partial multi-key mutations can
 // be undone atomically via Restore without aborting the whole transaction.
 type Savepoint struct {
-	ops    int
-	undo   int
-	size   int64
-	delta  int64
-	putOps int
+	memoryBytes int64
+	memoryErr   error
+	ops         int
+	undo        int
+	size        int64
+	delta       int64
+	putOps      int
 }
 
 // Savepoint returns a mark that Restore can roll back to.
 func (t *Txn) Savepoint() Savepoint {
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
-	return Savepoint{ops: len(t.ops), undo: len(t.undo), size: t.size, delta: t.delta, putOps: t.putOps}
+	return Savepoint{memoryBytes: t.memoryBytes, memoryErr: t.memoryErr, ops: len(t.ops), undo: len(t.undo), size: t.size, delta: t.delta, putOps: t.putOps}
 }
 
 // Restore undoes every operation recorded after sp.
@@ -284,10 +322,19 @@ func (t *Txn) Restore(sp Savepoint) {
 	t.size = sp.size
 	t.delta = sp.delta
 	t.putOps = sp.putOps
+	if t.memory != nil {
+		t.memory.Add(sp.memoryBytes - t.memoryBytes)
+	}
+	t.memoryBytes = sp.memoryBytes
+	t.memoryErr = sp.memoryErr
 }
 
 // finish releases the transaction. Caller holds s.mu.
 func (t *Txn) finish() {
+	if t.memory != nil {
+		t.memory.Add(-t.memoryBytes)
+		t.memoryBytes = 0
+	}
 	t.done = true
 	t.ops = nil
 	t.undo = nil
@@ -335,6 +382,11 @@ func (t *Txn) Commit(sync bool) error {
 	defer s.mu.Unlock()
 	if t.done {
 		return ErrClosed
+	}
+	if t.memoryErr != nil {
+		err := t.memoryErr
+		t.rollback()
+		return err
 	}
 	if s.closed {
 		t.finish()

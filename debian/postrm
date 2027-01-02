@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+# The AppArmor profile postinst installed (only where AppArmor 4 is).
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    if [ -f /etc/apparmor.d/ombrine ]; then
+        if command -v apparmor_parser >/dev/null 2>&1 && [ -d /sys/kernel/security/apparmor ]; then
+            apparmor_parser -R /etc/apparmor.d/ombrine >/dev/null 2>&1 || true
+        fi
+        rm -f /etc/apparmor.d/ombrine
+    fi
+fi

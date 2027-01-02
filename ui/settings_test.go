@@ -179,6 +179,9 @@ func TestSmoothScrollLiveSetting(t *testing.T) {
 				pages = append(pages, enginePage(tb.page))
 			}
 		})
+		for _, p := range pages {
+			skipIfNoEnginePage(t, p)
+		}
 		if len(pages) == 0 {
 			return false
 		}

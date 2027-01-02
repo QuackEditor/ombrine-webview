@@ -95,10 +95,6 @@ func clipboardSettingsAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	RegisterSettingsSection(SettingsSection{ID: "clipboard", Title: "Clipboard", TitleMsg: i18n.M("settings.section.clipboard", "Clipboard"), Group: SettingsGroupSites, Order: 612,
 		Keywords: "clipboard paste read permission", Render: renderClipboardSettings, Action: clipboardSettingsAction})
 }

@@ -67,6 +67,7 @@ const (
 	KTouchSelection        // notify (tab to parent): TouchSelection; the touch selection's extent changed
 	KLongPressAck          // notify (tab to parent): LongPressAck, what a long press sent as input (EncodeLongPress) did
 	KContextImage          // stream call (parent to tab): a context menu ID; stream: ImageHead (8 bytes), then the RGBA rows
+	KWidgetStorage         // stream call (tab to parent): app storage operations (widget.go)
 	KAudioOutOpen          // call (tab to parent): AudioOutOpen; reply: AudioOutReady (audio.go)
 	KAudioOutData          // notify (tab to parent): AudioOutData, samples for a stream
 	KAudioOutCtl           // call (tab to parent): AudioOutCtl; reply: AudioOutState once done
@@ -76,18 +77,80 @@ const (
 	KSearchLocal           // notification (parent to tab): u64, the local record of a search page a history step returned to (search.go)
 	KMediaSession          // notification (tab to parent): MediaSession, for the OS media controls (mediasession.go)
 	KMediaAction           // notification (parent to tab): MediaAction, from the OS media controls (mediasession.go)
+	KMediaArtwork          // notification (tab to parent): the session's artwork, a PNG (empty: none; mediasession.go)
+	KCookieGet             // call (tab to parent): DocCookie; reply: the document's script-visible cookies (cookie.go)
+	KCookieSet             // call (tab to parent): DocCookie with Line; empty reply once stored (cookie.go)
+	KProceed               // call (tab to parent): Proceed; empty reply if the browser let the navigation through (neterr.go)
+	KRestore               // notify (parent to tab): Restore, a restored session history (restore.go)
+	KSessionHistory        // call (parent to tab): empty; reply Restore (Token 0), the tab's session history (restore.go)
+	KDisplay               // notify (parent to tab): Display, changed display preferences (display.go)
+	KUpload                // call (tab to parent): Upload, a piece of a request body sent ahead (upload.go)
+	KChooseFiles           // stream call (tab to parent): ChooseFiles; the stream carries the chosen files (filechooser.go)
+	KTextInput             // notify (tab to parent): TextInput, the focused editable for the input method (textinput.go)
+	KCaretRect             // notify (tab to parent): CaretRect, where the input method's windows go (textinput.go)
+	KSelectSheet           // notify (tab to parent): SelectSheet, a touch <select> list (sheet.go)
+	KPickerSheet           // notify (tab to parent): PickerSheet, a touch date/time/color picker (sheet.go)
+	KSheetDone             // notify (parent to tab): SheetDone, the user's choice in a sheet (sheet.go)
+	KWebSocket             // stream call (tab to parent): WebSocketOpen; the stream carries the handshake, then message records (websocket.go)
+	KWebSocketSend         // call (tab to parent): WebSocketSend, a bounded message chunk, answered once taken (websocket.go)
+	KWebStorage            // bounded operations on browser-owned storage and coordination
+	KStorageWatch          // document event stream
+	KLifecycle             // call: bounded busy/memory/activation snapshot
+	KConfirmClose          // call: beforeunload, browser requested
+	KStopScript            // call: interrupt outside page loop, reply after loop responds
+	KStopOOM               // notify: stop this page for memory
+	KDiscard               // call: discard safety snapshot
+	KDownloadBody          // stream call: browser pulls a transferred response
+	KPrivacyRules          // call: document-matched privacy policy, tab to browser
+	KPrivacyState          // call: JS state, browser to tab
+	KPick                  // call: browser picker operation
+	KReloadNotice          // notify: reload notice, tab to browser
+	KRefreshPrivacy        // notify: browser filter engine changed
+	KCredentials           // bounded browser credential service
+	KAccessibility         // notify: browser subscription / tab incremental update
+	KAccessibilityAction   // notify: browser action for a subscription and document epoch
+	KScreen
+	KSpell
+	KDrag
+	KDropFiles
+	KSavePDF
+	KDragText
+	KHardwarePolicy // bounded document hardware decision; no origin claims
+	KMisc
+	KBlob
+	KTranslateChanged
+	KBlobDocument
+	KRTC               // browser-owned ICE service
+	KInspectDOM        // call: bounded read-only DOM snapshot, selector or context menu ref
+	KMarkDOM           // notify: highlight or clear a DOM node
+	KBenchEval         // call (parent to tab): a benchmark script, answered with its result; only in a tab started with Init.Bench (bench.go)
+	KBenchLoop         // call (parent to tab): the page loop's thread ID in the tab's namespace (u32); only with Init.Bench
+	KAccessibilityText // call (parent to tab): bounded text geometry query
+	KPrint             // notify or stream call: print and save-page (print.go)
+	KFavicon           // notify (tab to parent): a decoded favicon with its document's client ID, PNG-bounded (favicon.go)
+	KHistory           // notify (tab to parent): the tab's current session history, Restore with Token 0 (restore.go)
 )
 
 // Command ops (KCommand).
 const (
-	CmdBack     = 1 + iota
-	CmdForward  // history
-	CmdGoTo     // N: history offset
-	CmdReload   //
-	CmdStop     //
-	CmdFind     // Str: query; Flags: FindBackward, FindNext, FindCase
-	CmdStopFind // Flags: FindSelect (select the active match)
-	CmdZoom     // F: device pixel ratio
+	CmdBack           = 1 + iota
+	CmdForward        // history
+	CmdGoTo           // N: history offset
+	CmdReload         //
+	CmdStop           //
+	CmdFind           // Str: query; Flags: FindBackward, FindNext, FindCase
+	CmdStopFind       // Flags: FindSelect (select the active match)
+	CmdZoom           // F: device pixel ratio
+	CmdRevealEditable // scroll the focused editable into view (a soft keyboard opened)
+	CmdAllowSelection // let the user select text the page made unselectable
+	CmdCaretBrowsing  // N: 1 on, 0 off
+	CmdReloadSetting  // Str: setting reason
+	CmdRefreshPassword
+	CmdDesktopSite
+	CmdReader
+	CmdPDFZoom
+	CmdRecheckSpelling
+	CmdSavePDF
 	cmdEnd
 )
 
@@ -229,10 +292,14 @@ const (
 // Init starts the page: viewport in device pixels, scale, scripting, and
 // the frame layout in the shared memory.
 type Init struct {
-	W, H      int
-	DPR       float64
-	Scripting bool
-	Layout    frames.Layout
+	UserAgent string // browser-selected fixed identity, never child-selected
+
+	Widget, Servers string // app ID and newline-separated approved origins
+	Online          bool
+	W, H            int
+	DPR             float64
+	Scripting       bool
+	Layout          frames.Layout
 	// Zone is the browser's IANA time zone name ("" keeps the tab's).
 	Zone string
 	// MaxTouchPoints: engine.Config.MaxTouchPoints (a touch screen).
@@ -240,7 +307,24 @@ type Init struct {
 	// MobileViewport, PhoneUI: engine.Config's (touch screens: the
 	// mobile layout viewport and pinch zoom; the phone chrome).
 	MobileViewport, PhoneUI bool
+	// Sheets: the browser shows touch form sheets (sheet.go) instead of
+	// the page's own <select> popup.
+	Sheets bool
+	// Display: the display and accessibility preferences (display.go).
+	Display Display
+	// Bench: a benchmark tab (cmd/perfbench, never the browser): it
+	// answers KBenchEval and runs with the benchmark's engine settings
+	// (no smooth wheel scrolling, long script time limit).
+	Bench bool
+	// Sandbox, SandboxAllow: a sandboxed popup's inherited sandboxing
+	// flags (engine.Config.Sandbox: the allow-* tokens). The browser
+	// enforces them on its side too (broker.Net.Popup).
+	Sandbox      bool
+	SandboxAllow string
 }
+
+// MaxSandboxAllow bounds Init.SandboxAllow.
+const MaxSandboxAllow = 1024
 
 // MaxZone bounds a time zone name.
 const MaxZone = 64
@@ -259,6 +343,19 @@ func (m Init) Encode() []byte {
 	w.U8(uint8(min(max(m.MaxTouchPoints, 0), platform.MaxTouchPoints)))
 	w.Bool(m.MobileViewport)
 	w.Bool(m.PhoneUI)
+	w.Bool(m.Sheets)
+	w.Str(m.Widget)
+	w.Bool(m.Online)
+	w.Str(m.Servers)
+	w.Str(clip(m.UserAgent, 4096))
+	w.Bool(m.Bench)
+	w.Bool(m.Sandbox)
+	allow := m.SandboxAllow
+	if len(allow) > MaxSandboxAllow {
+		allow = "" // never cut: a cut token could become a valid one
+	}
+	w.Str(allow)
+	m.Display.encode(&w)
 	m.Layout.Encode(&w) // last: DecodeLayout ends the message
 	return w.Out()
 }
@@ -267,9 +364,15 @@ func (m Init) Encode() []byte {
 func DecodeInit(b []byte, shm int64) (Init, error) {
 	r := wire.NewReader(b)
 	m := Init{W: int(r.U32()), H: int(r.U32()), DPR: r.F64(), Scripting: r.Bool(), Zone: r.Str(MaxZone), MaxTouchPoints: int(r.U8())}
-	m.MobileViewport, m.PhoneUI = r.Bool(), r.Bool()
+	m.MobileViewport, m.PhoneUI, m.Sheets = r.Bool(), r.Bool(), r.Bool()
+	m.Widget, m.Online, m.Servers = r.Str(33), r.Bool(), r.Str(8*270)
+	m.UserAgent = r.Str(4096)
+	m.Bench = r.Bool()
+	m.Sandbox, m.SandboxAllow = r.Bool(), r.Str(MaxSandboxAllow)
+	d, dok := decodeDisplay(r)
+	m.Display = d
 	l, err := frames.DecodeLayout(r, shm)
-	if err != nil || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H || m.MaxTouchPoints > platform.MaxTouchPoints {
+	if err != nil || !dok || !validSize(m.W, m.H, m.DPR) || l.W != m.W || l.H != m.H || m.MaxTouchPoints > platform.MaxTouchPoints {
 		return Init{}, ErrBad
 	}
 	m.Layout = l
@@ -356,9 +459,15 @@ func DecodeFrameAck(b []byte) (FrameAck, error) {
 // it is a claim: the browser's own record of the document (broker.Docs)
 // is the authority for the URL and the origin.
 type State struct {
-	Title   string
-	URL     string
-	Loading bool
+	GPUContexts                                                 uint8 // diagnostic only; conveys no browser authority
+	ReaderAvailable, ReaderActive, PDF, LayoutPending, TouchPan bool
+	PDFZoom                                                     float64
+	PreviewW, PreviewH                                          int
+	PreviewTouch                                                bool
+	Title                                                       string
+	HistoryClient                                               uint64 // broker document that produced Title, or zero
+	URL                                                         string
+	Loading                                                     bool
 	// CanBack, CanForward: the session history allows them.
 	CanBack, CanForward bool
 	Status              string // link URL under the pointer
@@ -380,6 +489,7 @@ func EncodeState(m State, seq uint64) []byte {
 	var w wire.Writer
 	w.U64(seq)
 	w.Str(clip(m.Title, maxTitle))
+	w.U64(m.HistoryClient)
 	w.Str(clip(m.URL, maxURL))
 	w.Bool(m.Loading)
 	w.Bool(m.CanBack)
@@ -389,15 +499,36 @@ func EncodeState(m State, seq uint64) []byte {
 	w.F64(m.Scale)
 	w.F64(m.MinScale)
 	w.F64(m.MaxScale)
+	w.Bool(m.ReaderAvailable)
+	w.Bool(m.ReaderActive)
+	w.Bool(m.PDF)
+	w.Bool(m.LayoutPending)
+	w.Bool(m.TouchPan)
+	w.F64(m.PDFZoom)
+	w.I64(int64(m.PreviewW))
+	w.I64(int64(m.PreviewH))
+	w.Bool(m.PreviewTouch)
+	w.U8(m.GPUContexts)
 	return w.Out()
 }
 
 func DecodeState(b []byte) (State, uint64, error) {
 	r := wire.NewReader(b)
 	seq := r.U64()
-	m := State{Title: r.Str(maxTitle), URL: r.Str(maxURL), Loading: r.Bool()}
+	m := State{Title: r.Str(maxTitle), HistoryClient: r.U64(), URL: r.Str(maxURL), Loading: r.Bool()}
 	m.CanBack, m.CanForward, m.Status, m.Cursor = r.Bool(), r.Bool(), r.Str(maxURL), r.U8()
 	m.Scale, m.MinScale, m.MaxScale = r.F64(), r.F64(), r.F64()
+	m.ReaderAvailable, m.ReaderActive, m.PDF, m.LayoutPending, m.TouchPan = r.Bool(), r.Bool(), r.Bool(), r.Bool(), r.Bool()
+	m.PDFZoom = r.F64()
+	pw, ph := r.I64(), r.I64()
+	m.PreviewW, m.PreviewH, m.PreviewTouch = int(pw), int(ph), r.Bool()
+	m.GPUContexts = r.U8()
+	if m.GPUContexts > 64 {
+		return State{}, 0, ErrBad
+	}
+	if !(m.PDFZoom >= 0 && m.PDFZoom <= 100) || pw < 0 || ph < 0 || pw > 16384 || ph > 16384 {
+		return State{}, 0, ErrBad
+	}
 	scaleOK := func(v float64) bool { return v >= 0 && v <= MaxPageScale } // false for NaN
 	if r.Done() != nil || m.Cursor >= maxCursor || !scaleOK(m.Scale) || !scaleOK(m.MinScale) || !scaleOK(m.MaxScale) || m.MinScale > m.MaxScale {
 		return State{}, 0, ErrBad
@@ -457,9 +588,17 @@ const (
 	inTSelCmd     // a command on the touch selection
 	inTSelClear   // the touch selection ends
 	inLongPress   // a long press, numbered: the tab answers with KLongPressAck
+	// textinput.go
+	inComposition // an input method's composition (preedit)
+	inTextEdit    // a soft keyboard's edit by offset
+	inFocus       // the window gained or lost the focus
 )
 
-const maxKeyText = 256
+const (
+	maxKeyText         = 256
+	maxCompositionText = 4 << 10 // an input method's preedit
+	maxEditOffset      = 1 << 30 // UTF-16 offsets of a soft keyboard's edits
+)
 
 // EncodeInput encodes the input events a tab accepts (mouse, wheel,
 // key); it returns nil for any other event.
@@ -497,6 +636,23 @@ func EncodeInput(ev platform.Event) []byte {
 		w.U32(uint32(e.Mods))
 		w.Bool(e.Down)
 		w.Bool(e.Repeat)
+	case platform.CompositionEvent:
+		if len(e.Text) > maxCompositionText || e.Cursor < 0 || e.Cursor > len(e.Text) {
+			return nil
+		}
+		w.U8(inComposition)
+		w.U8(uint8(e.Kind))
+		w.Str(e.Text)
+		w.U32(uint32(e.Cursor))
+	case platform.TextEditEvent:
+		w.U8(inTextEdit)
+		w.U8(uint8(e.Kind))
+		for _, v := range []int{e.Start, e.End, e.Before, e.After} {
+			w.U32(uint32(min(max(v, 0), maxEditOffset)))
+		}
+	case platform.FocusEvent:
+		w.U8(inFocus)
+		w.Bool(e.Focused)
 	default:
 		return nil
 	}
@@ -531,6 +687,28 @@ func DecodeInput(b []byte) (platform.Event, error) {
 		ev = e
 	case inKey:
 		ev = platform.KeyEvent{Key: r.Str(maxKeyText), Code: r.Str(maxKeyText), Text: r.Str(maxKeyText), Mods: platform.Mods(r.U32()), Down: r.Bool(), Repeat: r.Bool()}
+	case inComposition:
+		e := platform.CompositionEvent{Kind: platform.CompositionKind(r.U8()), Text: r.Str(maxCompositionText), Cursor: int(r.U32())}
+		if e.Kind > platform.CompositionEnd || e.Cursor < 0 || e.Cursor > len(e.Text) {
+			return nil, ErrBad
+		}
+		ev = e
+	case inTextEdit:
+		e := platform.TextEditEvent{Kind: platform.TextEditKind(r.U8())}
+		vs := [4]int{}
+		for i := range vs {
+			vs[i] = int(r.U32())
+			if vs[i] < 0 || vs[i] > maxEditOffset {
+				return nil, ErrBad
+			}
+		}
+		e.Start, e.End, e.Before, e.After = vs[0], vs[1], vs[2], vs[3]
+		if e.Kind > platform.TextEditFocusPrevious {
+			return nil, ErrBad
+		}
+		ev = e
+	case inFocus:
+		ev = platform.FocusEvent{Focused: r.Bool()}
 	default:
 		return nil, ErrBad
 	}
@@ -612,6 +790,14 @@ func EncodeRequest(q broker.NetRequest) []byte {
 		w.U8(0)
 	}
 	w.U64(uint64(q.Replaces))
+	if q.UpgradeInsecure {
+		w.U8(1)
+	} else {
+		w.U8(0)
+	}
+	w.U64(q.Upload)
+	w.Bool(q.Reload)
+	w.Bool(q.FormSubmit)
 	return w.Out()
 }
 
@@ -636,7 +822,17 @@ func DecodeRequest(b []byte) (broker.NetRequest, error) {
 		return broker.NetRequest{}, ErrBad
 	}
 	q.Replaces = broker.DocID(r.U64())
-	if r.Done() != nil {
+	switch r.U8() {
+	case 0:
+	case 1:
+		q.UpgradeInsecure = true
+	default:
+		return broker.NetRequest{}, ErrBad
+	}
+	q.Upload = r.U64()
+	q.Reload = r.Bool()
+	q.FormSubmit = r.Bool()
+	if r.Done() != nil || q.Upload != 0 && len(q.Body) != 0 {
 		return broker.NetRequest{}, ErrBad
 	}
 	return q, nil

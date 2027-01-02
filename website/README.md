@@ -40,12 +40,27 @@ Every page uses `website/templates/base.html`. The manual pages use
 Developer and internal documents (building, testing, internals,
 architecture, the security model and status, releasing) aren't rendered:
 links to them go to the files on GitHub. `docs/js-native-surface-review.md`
-is left out. Links in the manual to sites other than
-`github.com/ombrine` are written as their text followed by the address,
-without a link (see `allowedExternal`).
+is left out. Links to other sites are real links when they use https;
+an `http:` address is written as text followed by the address (see
+`externalAllowed`). Pages send no referrer. `docs/other-browsers.md`
+has no "On this page" box (`noTOC`).
 
 To add a chapter to the manual, add its name to `manual` in
 `cmd/mksite/site.go`.
+
+## Release facts for 1.0
+
+The pages describe 1.0.0, dated January 1, 2027. The signed release
+manifest and AltStore entries describe published artifacts. Update them
+only from the final release files: do not relabel old hashes, sizes,
+signatures or IPA metadata. The terminal installers select the manifest's
+latest version, which can lag the page text until publication.
+
+The shell installer builds from source in Termux. Its development key
+cannot update an official APK in place. The PowerShell installer uses
+the x64 setup or the arm64 ZIP. Both desktop installers compare size and
+SHA-256 with the website's release list; they do not verify its detached
+signature themselves. The browser's download verifier does.
 
 ## Settings
 
@@ -109,7 +124,8 @@ it does not distribute notarized AltStore PAL packages.
   carries the Content Security Policy
   `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'`.
 - No external requests: system fonts only, every image and style from
-  the site itself. Links go only to the site and to `github.com/ombrine`.
+  the site itself. Links may go to other sites over https, nothing a
+  page loads.
 - At most 60 KB of HTML and CSS per page, images excluded.
 - Every claim must come from `README.md`, `docs/`, `CHANGELOG.md` or the
   code.

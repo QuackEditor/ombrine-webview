@@ -173,6 +173,9 @@ func stageInputRect(st filterStage, outR, bound image.Rectangle, clamp bool) ima
 	case stageColorMatrix:
 		in = outR
 	case stageBlur:
+		if clamp {
+			return filter.BackdropBlurInputRect(outR, bound, st.sigma)
+		}
 		m := filter.BlurMargin(st.sigma)
 		in = outR.Inset(-m)
 	case stageDropShadow:
@@ -235,7 +238,11 @@ func runFilterStages(img *image.RGBA, outR image.Rectangle, stages []filterStage
 				cur = filter.ColorMatrix(cur, r, st.mat)
 			}
 		case stageBlur:
-			cur = filter.GaussianBlur(cur, r, st.sigma, st.sigma, edge)
+			if edge == filter.EdgeDuplicate {
+				cur = filter.BackdropBlur(cur, r, st.sigma)
+			} else {
+				cur = filter.GaussianBlur(cur, r, st.sigma, st.sigma, edge)
+			}
 		case stageDropShadow:
 			cur = filter.DropShadow(cur, r, st.dx, st.dy, st.sigma, st.col)
 		}

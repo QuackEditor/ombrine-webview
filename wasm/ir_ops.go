@@ -25,7 +25,7 @@ const (
 	opBrNonNull
 	opBrOnCast
 	opBrOnCastFail
-	// GC instructions handled by Store.gcOp (opGCFirst..opGCLast)
+	// GC instructions (opGCFirst..opGCLast)
 	opStructNew
 	opStructNewDefault
 	opStructGet
@@ -339,7 +339,7 @@ const (
 	opCount
 )
 
-// GC opcodes dispatched to Store.gcOp.
+// GC opcodes fall through to Store.gcOp unless handled in fast.
 const (
 	opGCFirst = opStructNew
 	opGCLast  = opRefEq

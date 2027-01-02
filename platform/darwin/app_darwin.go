@@ -18,7 +18,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -57,8 +59,9 @@ var app struct {
 	once       sync.Once
 	err        error
 
-	mu      sync.Mutex
-	windows map[uintptr]*Window // by NSView and by delegate object
+	mu              sync.Mutex
+	pendingPackages []string            // Finder can deliver documents before the first window
+	windows         map[uintptr]*Window // by NSView and by delegate object
 }
 
 // GUIAvailable reports whether this process can talk to the window
@@ -287,6 +290,7 @@ func defineClasses() error {
 		}
 		if _, err := defineClass("BrowserGoAppDelegate", "NSObject", []string{"NSApplicationDelegate"}, []method{
 			{"applicationShouldTerminate:", appShouldTerminate, "Q@:@"},
+			{"application:openFile:", appOpenFile, "B@:@@"},
 			{"applicationDidFinishLaunching:", appDidFinishLaunching, "v@:@"},
 			{"applicationShouldTerminateAfterLastWindowClosed:", appTerminateAfterLastWindow, "B@:@"},
 			{"themeChanged:", appThemeChanged, "v@:@"}, // theme_darwin.go
@@ -343,6 +347,32 @@ func appShouldTerminate(self, cmd, sender uintptr) (reply uint64) {
 		stopApp()
 	}
 	return 0
+}
+
+func appOpenFile(self, cmd, sender, filename uintptr) bool {
+	defer recoverCallback("application:openFile:")
+	path := goString(filename)
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".ombrine") {
+		return false
+	}
+	key := msg(sender, "keyWindow")
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	var target *Window
+	for _, w := range app.windows {
+		if target == nil || w.nswin == key {
+			target = w
+		}
+	}
+	if target == nil {
+		if len(app.pendingPackages) >= 16 {
+			return false
+		}
+		app.pendingPackages = append(app.pendingPackages, path)
+	} else {
+		target.q.push(ptypes.OpenURLEvent{Kind: ptypes.OpenPackage, Text: path})
+	}
+	return true
 }
 
 func appDidFinishLaunching(self, cmd, note uintptr) {

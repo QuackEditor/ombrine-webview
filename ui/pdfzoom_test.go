@@ -76,7 +76,7 @@ type pdfDocMetrics struct {
 func readPDFMetrics(t *testing.T, h *uiHarness) pdfDocMetrics {
 	t.Helper()
 	var p *engine.Page
-	h.call(func() { p = enginePage(h.b.cur().page) })
+	p = curEnginePageOrSkip(t, h.b)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var m pdfDocMetrics

@@ -2,5 +2,8 @@
   "settings.section.tab_processes": {"en": "Tab processes", "ko": "탭 프로세스"},
   "settings.tab_processes.keywords": {"en": "sandbox isolation process security experimental", "ko": "샌드박스 격리 프로세스 보안 실험"},
   "settings.tab_processes.on": {"en": "Run each tab in its own sandboxed process", "ko": "각 탭을 별도의 격리된 프로세스에서 실행"},
-  "settings.tab_processes.on_desc": {"en": "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet.", "ko": "실험 기능입니다. 페이지가 파일, 네트워크, 다른 탭에 직접 접근할 수 없게 됩니다. 지금부터 여는 탭에 적용되며 비공개 탭은 그대로 유지됩니다. 일부 기능은 아직 이런 탭에서 작동하지 않습니다."}
+  "settings.tab_processes.on_desc": {"en": "Experimental. A page then cannot reach your files, the network or other tabs directly. Applies to tabs opened from now on; private tabs stay as they are. Some features do not work in such tabs yet.", "ko": "실험 기능입니다. 페이지가 파일, 네트워크, 다른 탭에 직접 접근할 수 없게 됩니다. 지금부터 여는 탭에 적용되며 비공개 탭은 그대로 유지됩니다. 일부 기능은 아직 이런 탭에서 작동하지 않습니다."},
+  "settings.tab_processes.off_risk": {"en": "Without it, a flaw in a page could reach your saved passwords, cookies, files and other tabs, and a crash in one page can close the whole browser.", "ko": "이 기능이 없으면 페이지의 결함이 저장된 비밀번호, 쿠키, 파일과 다른 탭에 접근할 수 있으며, 한 페이지의 충돌로 브라우저 전체가 닫힐 수 있습니다."},
+  "settings.tab_processes.unavailable": {"en": "This system does not allow the sandbox, so web tabs cannot start ({why}).", "ko": "이 시스템에서는 샌드박스를 사용할 수 없어 웹 탭을 시작할 수 없습니다({why})."},
+  "settings.tab_processes.reduced": {"en": "This system does not allow the full sandbox, so tabs use a reduced one, without the GPU or hardware video ({why}). On Ubuntu, installing Ombrine from its .deb package allows the full sandbox.", "ko": "이 시스템에서는 전체 샌드박스를 사용할 수 없어 탭이 GPU와 하드웨어 동영상 없이 축소된 샌드박스를 사용합니다({why}). Ubuntu에서는 .deb 패키지로 Ombrine을 설치하면 전체 샌드박스를 사용할 수 있습니다."}
 }

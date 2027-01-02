@@ -268,3 +268,22 @@ func TestPhysicalProcs(t *testing.T) {
 		t.Errorf("cpuCounts = %d, %d", l, c)
 	}
 }
+
+func TestPressure(t *testing.T) {
+	for _, c := range []struct {
+		on, want, ok bool
+		gc, user     float64
+	}{
+		{false, false, false, 0.01, 0.02}, // too short a sample: undecided, keeps accumulating
+		{false, true, true, 0.2, 0.8},     // 20% > 10%: on
+		{true, true, true, 0.08, 0.92},    // 8%: between the thresholds, stays on
+		{false, false, true, 0.08, 0.92},  // and stays off
+		{true, false, true, 0.04, 0.96},   // 4% < 5%: off
+		{false, false, false, -1, 1},      // a counter went back: undecided
+	} {
+		got, ok := pressure(c.on, c.gc, c.user, 0.10, 0.05)
+		if got != c.want || ok != c.ok {
+			t.Errorf("pressure(%v, %v, %v) = %v, %v; want %v, %v", c.on, c.gc, c.user, got, ok, c.want, c.ok)
+		}
+	}
+}

@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"browser/platform"
 )
@@ -17,7 +20,17 @@ func (withdrawn) WithdrawPendingGrants(bool)    {}
 // A lock or fullscreen grant queued for the UI is not acted on once the
 // page withdrew it.
 func TestQueuedGrantWithdrawn(t *testing.T) {
-	h, lw := startLockUI(t, "about:blank")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<title>ready</title><body style="margin:0">
+<button style="width:200px;height:40px" onclick="document.body.requestPointerLock()">lock</button>
+<script>document.onpointerlockchange = () => {
+  document.title = document.pointerLockElement ? 'locked' : 'unlocked';
+};</script>`))
+	}))
+	t.Cleanup(srv.Close)
+	h, lw := startLockUI(t, srv.URL)
+	h.waitTitle("ready")
 	var full bool
 	h.call(func() {
 		tb := h.b.cur()
@@ -31,11 +44,56 @@ func TestQueuedGrantWithdrawn(t *testing.T) {
 	if lw.isLocked() || full {
 		t.Fatalf("locked %v, fullscreen %v", lw.isLocked(), full)
 	}
-	h.call(func() {
-		tb := h.b.cur()
-		h.b.pagePointerLock(tb, true, "https://a.example") // a page that keeps it
-	})
+	if remoteTabsEnabled(false) {
+		checkRemoteGrantWithdrawal(t, h, lw, srv.URL)
+	}
+	h.clickAt(50, int(chromeH)+20)
+	h.waitTitle("locked")
 	waitUntil(t, "the grab", lw.isLocked)
+}
+
+func checkRemoteGrantWithdrawal(t *testing.T, h *uiHarness, lw *lockWin, origin string) {
+	t.Helper()
+	var queued, wantedAfterEscape bool
+	h.call(func() {
+		b := h.b
+		p, ok := b.cur().page.(*remotePage)
+		if !ok {
+			return
+		}
+		b.runUserQ()
+		// Keep the UI in this call while the host handles the click and
+		// queues its grant. Escape then runs before the queued callback.
+		x, y := 50, b.ch+20
+		b.handle(platform.MouseEvent{X: x, Y: y, Kind: platform.MouseMove})
+		b.handle(platform.MouseEvent{X: x, Y: y, Kind: platform.MouseDown, Button: platform.ButtonLeft, Buttons: platform.ButtonsLeft})
+		b.handle(platform.MouseEvent{X: x, Y: y, Kind: platform.MouseUp, Button: platform.ButtonLeft})
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			b.userMu.Lock()
+			hasCallback := len(b.userQ) > 0
+			b.userMu.Unlock()
+			if hasCallback && p.PointerLockWanted(origin) {
+				queued = true
+				break
+			}
+		}
+		if queued {
+			b.handle(platform.KeyEvent{Key: "Escape", Down: true})
+			b.handle(platform.KeyEvent{Key: "Escape"})
+			wantedAfterEscape = p.PointerLockWanted(origin)
+			b.runUserQ()
+		}
+	})
+	if !queued || wantedAfterEscape {
+		t.Fatalf("grant queued: %v, still wanted after Escape: %v", queued, wantedAfterEscape)
+	}
+	h.waitTitle("unlocked")
+	lw.mu.Lock()
+	calls := lw.calls
+	lw.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("window received %d pointer lock calls for the withdrawn grant", calls)
+	}
 }
 
 // pending is a page with a grant on its way to the UI; Escape withdraws

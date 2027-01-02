@@ -24,7 +24,8 @@ import (
 // Hardware video policy (owner decision 2026-12-24): hardware and OS
 // video decoders and encoders (VA-API, V4L2, Media Foundation,
 // VideoToolbox: GPU drivers and OS codecs parsing untrusted video) are
-// allowed by default only on the sites that need them most; elsewhere
+// allowed by default on selected sites. Installed offline apps also get
+// platform decoding, subject to settings and availability. Elsewhere
 // the pure-Go decoders (VP8, VP9, AV1) and the Go VP8 encoder run. This
 // limits the attack surface while the sandboxed media helper is not
 // everywhere yet.
@@ -197,6 +198,7 @@ func SetHWVideoMode(ps *profile.PrefStore, m HWVideoMode) error {
 	hwvSetMu.Unlock()
 	if err == nil && changed {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -239,6 +241,7 @@ func SetHWVideoBuiltin(ps *profile.PrefStore, host string, active bool) error {
 	hwvSetMu.Unlock()
 	if err == nil {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -253,6 +256,7 @@ func RestoreHWVideoBuiltins(ps *profile.PrefStore) error {
 	hwvSetMu.Unlock()
 	if err == nil && had {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -365,6 +369,7 @@ func SetHWVideoPermission(ps *profile.PrefStore, site string, v profile.Toggle) 
 	}()
 	if err == nil && changed {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -387,6 +392,7 @@ func ClearHWVideoPermissions(ps *profile.PrefStore, site string) error {
 	hwvPermMu.Unlock()
 	if err == nil && had {
 		hwvPolicyChanged()
+		permissionsChanged(ps)
 	}
 	return err
 }
@@ -436,8 +442,8 @@ func hwvDecide(mode HWVideoMode, perm profile.Toggle, builtin bool) bool {
 // hwvAllowed decides for a document's host and site with the global
 // setting in global and the permissions in perms (any goroutine).
 func hwvAllowed(global, perms *profile.PrefStore, host, site string) bool {
-	if _, ok := HWVideoEnvOverride(); ok {
-		return true // BROWSER_HWCODEC alone decides (media/codec/video/hw)
+	if v, ok := HWVideoEnvOverride(); ok {
+		return v == "hardware"
 	}
 	set := loadHWVSettings(global)
 	switch set.Mode {
@@ -489,6 +495,16 @@ func (ds *docState) hwVideoAllowed() bool {
 	if ds == nil || ds.p == nil || ds.hwvInternal() {
 		return false
 	}
+	if f := ds.p.cfg.RemoteHardwarePolicy; f != nil {
+		_, decode, _ := f(ds.client)
+		return decode
+	}
+	if ds.offlineApp() {
+		if v, ok := HWVideoEnvOverride(); ok {
+			return v == "hardware"
+		}
+		return hwvDecide(HWVideoModeOf(ds.p.gpuGlobalPrefs()), HWVideoPermission(ds.p.prefStore(), ds.org.Serialize()), true)
+	}
 	return hwvAllowed(ds.p.gpuGlobalPrefs(), ds.p.prefStore(), ds.hwvHost(), ds.jsSite)
 }
 
@@ -500,6 +516,21 @@ func (h webHost) HardwareVideoAllowed() bool {
 		ds.p.hwv.top.Store(ds.topDoc())
 	}
 	return v
+}
+
+// HardwareVideoEncodingAllowed retains the ordinary site policy for
+// encoders. Offline app acceleration grants decoding only.
+func (h webHost) HardwareVideoEncodingAllowed() bool {
+	ds := h.ds
+	if ds == nil || ds.p == nil || ds.hwvInternal() {
+		return false
+	}
+	ds.p.hwv.top.Store(ds.topDoc())
+	if f := ds.p.cfg.RemoteHardwarePolicy; f != nil {
+		_, _, encode := f(ds.client)
+		return encode
+	}
+	return hwvAllowed(ds.p.gpuGlobalPrefs(), ds.p.prefStore(), ds.hwvHost(), ds.jsSite)
 }
 
 // HWVideoPrompt is the "needs hardware decoding" prompt for the UI
@@ -675,7 +706,17 @@ func (ds *docState) hwvRTCProbe() (pc.CodecProbe, func() bool) {
 		return nil, nil
 	}
 	global, perms, host, site, internal := ds.p.gpuGlobalPrefs(), ds.p.prefStore(), ds.hwvHost(), ds.jsSite, ds.hwvInternal()
-	allowed := func() bool { return !internal && hwvAllowed(global, perms, host, site) }
+	remote, client := ds.p.cfg.RemoteHardwarePolicy, ds.client
+	allowed := func() bool {
+		if internal {
+			return false
+		}
+		if remote != nil {
+			_, decode, _ := remote(client)
+			return decode
+		}
+		return hwvAllowed(global, perms, host, site)
+	}
 	probe := func(kind mstream.Kind, send bool) []string {
 		names := hwvRegistryCodecs(kind, send)
 		if kind != mstream.Video || allowed() {

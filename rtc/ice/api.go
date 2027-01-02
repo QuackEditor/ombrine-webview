@@ -145,6 +145,7 @@ const (
 	EventSelectedPair                     // Local, Remote
 	EventRoleConflict                     // Controlling (the new role)
 	EventWarning                          // Message: for the console (dropped candidates, policy refusals, no usable server)
+	EventServerError                      // URL, Message: ICE server could not be reached (701)
 )
 
 // Event is something the transport loop must act on.
@@ -156,6 +157,7 @@ type Event struct {
 	Local, Remote Candidate
 	Controlling   bool
 	Message       string
+	URL           string
 }
 
 // Stats are the agent's counters for getStats (candidate and pair stats).

@@ -150,6 +150,9 @@ func (p *Page) handleInput(ev platform.Event) {
 	defer p.platInputPost(ev)
 	switch e := ev.(type) {
 	case platform.FocusEvent:
+		if ds := p.cur; ds != nil && !ds.unloaded && len(ds.widgetTiles) > 0 {
+			ds.widgetInput(ev) // widget_tiles.go: a blur releases the pressed tile
+		}
 		p.windowBlurred = !e.Focused
 		if !e.Focused {
 			p.pointerLockLost() // pointerlock.go: the window lost focus
@@ -172,6 +175,9 @@ func (p *Page) handleInput(ev platform.Event) {
 	}
 	ds := p.cur
 	if ds == nil || ds.unloaded {
+		return
+	}
+	if len(ds.widgetTiles) > 0 && ds.widgetInput(ev) {
 		return
 	}
 	switch e := ev.(type) {

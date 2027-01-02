@@ -33,6 +33,8 @@ func TestTabUserFonts(t *testing.T) {
 		dir = filepath.Join(home, "Library", "Fonts")
 	case "windows":
 		t.Skip("Windows tabs do not get the user's fonts yet")
+	case "android":
+		t.Skip("Android has no per-user font directory (system fonts only, in one process too)")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

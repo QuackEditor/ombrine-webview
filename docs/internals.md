@@ -117,6 +117,14 @@ developer tools' source list. See [JavaScript limitations](../js/TODO.md).
 
 ### In the browser
 
+With tab processes enabled, F12 and **Inspect** open the read-only
+Element panel. DOM queries and hover highlights go to the child; the
+browser keeps references scoped to that process. Console evaluation,
+breakpoints, network and the other full DevTools panels described below
+require single-process mode. Reloading in a replacement process clears
+old element selections.
+
+
 - **about:inspect**: press F12 or Ctrl+Shift+I (⌘⌥I on macOS), or choose
   "Inspect" in a page's context menu. On desktop, drag the divider to
   resize the panel, press F12 again to close it or choose **Open in tab**.
@@ -151,8 +159,18 @@ developer tools' source list. See [JavaScript limitations](../js/TODO.md).
     start date and leaves out headers, cookies and bodies. The separate
     [copy as cURL and fetch commands](mcp.md#a-console-for-people-aboutinspect)
     can include credentials.
-  - **Element** finds nodes by CSS selector. Hover over a path or child
-    to highlight it. Edit inline CSS or toggle individual declarations.
+  - **Element** shows the DOM tree, 80 elements at a time. Use the arrows
+    to collapse or expand branches. The tree marks open and closed shadow
+    roots with `#shadow-root` and iframe documents with `#document`.
+    Slotted elements appear once, under their light DOM parent.
+    Hover over a row to highlight the element on the page. Select it to
+    inspect its attributes, layout and styles. Choose **‹ DOM** to return
+    to the tree. You can also search by CSS selector or right-click an
+    element on the page and choose **Inspect**. In a sandboxed tab, F12
+    opens this panel directly. The panel is read-only and shows attributes,
+    the box model and computed styles.
+
+    In a standard tab, edit inline CSS or toggle individual declarations.
     Matched rules show selector specificity and inheritable declarations
     from ancestors. For grid and flex containers, hover over the layout
     control to see the items and gaps.

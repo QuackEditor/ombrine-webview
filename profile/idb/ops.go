@@ -1,6 +1,7 @@
 package idb
 
 import (
+	"browser/internal/storageipc"
 	"bytes"
 	"encoding/binary"
 	"math"
@@ -81,9 +82,10 @@ func nextGen(n float64) float64 {
 
 // Record is a stored record.
 type Record struct {
-	Key        Key // index key for index sources, else the primary key
-	PrimaryKey Key
-	Value      []byte // nil for key-only reads
+	RemoteCursor uint64 `json:"cursor,omitempty"` // opaque transport cursor; zero for local backends
+	Key          Key    // index key for index sources, else the primary key
+	PrimaryKey   Key
+	Value        []byte // nil for key-only reads
 }
 
 // op prologue: lock, check the transaction may run operations.
@@ -142,17 +144,30 @@ func (t *Txn) setGen(st *StoreMeta, v float64) error {
 	return t.kvt.Put(genKey(st.ID), b[:])
 }
 
-func (t *Txn) indexKeys(ix *IndexMeta, value []byte) []Key {
-	if t.conn.codec == nil {
-		return nil
+// recordExtractor extracts the index keys of one record with one key
+// budget shared across its indexes; exhaustion is an error, never a
+// record without keys (an index missing entries, a stale entry left).
+func (t *Txn) recordExtractor() func([]byte, KeyPath, bool) ([]Key, error) {
+	if c, ok := t.conn.codec.(BudgetCodec); ok {
+		return c.NewKeyExtractor(nil)
 	}
-	return t.conn.codec.ExtractKeys(value, ix.KeyPath, ix.MultiEntry)
+	return func(value []byte, kp KeyPath, multi bool) ([]Key, error) {
+		if t.conn.codec == nil {
+			return nil, nil
+		}
+		return t.conn.codec.ExtractKeys(value, kp, multi), nil
+	}
 }
 
 // Put implements "store a record into an object store". key is nil when
 // the caller has none (in-line keys or a key generator). noOverwrite is
 // add(). It returns the record's key.
 func (t *Txn) Put(storeID int64, value []byte, key *Key, noOverwrite bool) (Key, error) {
+	if t.remote != nil {
+		v, err := t.remote.call("Put", storeID, value, key, noOverwrite)
+		return storageipc.Value[Key](v, 0), err
+	}
+
 	if err := t.begin(true); err != nil {
 		t.f.unlock()
 		return Key{}, err
@@ -200,21 +215,63 @@ func (t *Txn) Put(storeID int64, value []byte, key *Key, noOverwrite bool) (Key,
 	if len(dk) > kv.MaxKeySize {
 		return Key{}, errorf("DataError", "The key is too large.")
 	}
-	old, exists, _ := t.d.store.Get(dk)
+	old, exists, readErr := t.remoteRead(dk)
+	if readErr != nil {
+		return Key{}, errorf("QuotaExceededError", readErr.Error())
+	}
 	if exists && noOverwrite {
 		return Key{}, errorf("ConstraintError", "Key already exists in the object store.")
 	}
+	// Derived keys are transient staging, charged before copying or encoding.
+	var staged int64
+	defer func() {
+		if t.memoryBudget != nil {
+			t.memoryBudget.Add(-staged)
+		}
+	}()
+	reserve := func(n int) bool {
+		if t.memoryBudget != nil {
+			if t.memoryBudget.Add(int64(n)) > 32<<20 {
+				t.memoryBudget.Add(-int64(n))
+				return false
+			}
+			staged += int64(n)
+		}
+		return true
+	}
+	extract := func(value []byte, kp KeyPath, multi bool) ([]Key, error) {
+		if t.conn.codec == nil {
+			return nil, nil
+		}
+		return t.conn.codec.ExtractKeys(value, kp, multi), nil
+	}
+	if c, ok := t.conn.codec.(BudgetCodec); ok {
+		extract = c.NewKeyExtractor(reserve)
+	}
 	var newIdxKeys [][]byte
 	for _, ix := range st.Indexes {
-		keys := t.indexKeys(ix, value)
+		keys, e := extract(value, ix.KeyPath, ix.MultiEntry)
+		if e != nil {
+			return Key{}, e
+		}
 		for _, ik := range keys {
 			if !ik.Valid() {
 				continue
 			}
-			ek := indexEntry(ix.ID, ik, k)
-			if len(ek) > kv.MaxKeySize {
+			n := 9 + ik.EncodedLen() + k.EncodedLen()
+			if n > kv.MaxKeySize {
 				return Key{}, errorf("DataError", "The index key is too large.")
 			}
+			charge := n + 256
+			if ix.Unique {
+				// Conflict checking also encodes a prefix and copies/decodes the
+				// existing entry. Reserve that scratch space before the lookup.
+				charge += 7 * n
+			}
+			if !reserve(charge) {
+				return Key{}, errorf("QuotaExceededError", "Index key staging limit")
+			}
+			ek := k.AppendEncode(ik.AppendEncode(append(make([]byte, 0, n), indexPrefix(ix.ID)...)))
 			if ix.Unique && t.uniqueConflict(ix, ik, k) {
 				return Key{}, errorf("ConstraintError", "Unable to add key to index '"+ix.Name+"': at least one key does not satisfy the uniqueness requirements.")
 			}
@@ -233,7 +290,21 @@ func (t *Txn) Put(storeID int64, value []byte, key *Key, noOverwrite bool) (Key,
 		return Key{}, errorf("DataError", "The value is too large to be stored: "+e.Error())
 	}
 	if exists {
-		t.removeIndexEntries(st, k, old)
+		for _, ix := range st.Indexes {
+			keys, e := extract(old, ix.KeyPath, ix.MultiEntry)
+			if e != nil {
+				t.kvt.Restore(sp)
+				return Key{}, e
+			}
+			for _, ik := range keys {
+				n := 9 + ik.EncodedLen() + k.EncodedLen()
+				if n > kv.MaxKeySize || !reserve(n+256) {
+					t.kvt.Restore(sp)
+					return Key{}, errorf("QuotaExceededError", "Index cleanup staging limit")
+				}
+				t.kvt.Delete(k.AppendEncode(ik.AppendEncode(append(make([]byte, 0, n), indexPrefix(ix.ID)...))))
+			}
+		}
 	}
 	for _, ek := range newIdxKeys {
 		if e := t.kvt.Put(ek, nil); e != nil {
@@ -272,32 +343,44 @@ func (t *Txn) uniqueConflict(ix *IndexMeta, ik, pk Key) bool {
 	return conflict
 }
 
-func (t *Txn) removeIndexEntries(st *StoreMeta, pk Key, value []byte) {
+func (t *Txn) removeIndexEntries(st *StoreMeta, pk Key, value []byte) error {
+	extract := t.recordExtractor()
 	for _, ix := range st.Indexes {
-		for _, ik := range t.indexKeys(ix, value) {
+		keys, err := extract(value, ix.KeyPath, ix.MultiEntry)
+		if err != nil {
+			return err
+		}
+		for _, ik := range keys {
 			t.kvt.Delete(indexEntry(ix.ID, ik, pk))
 		}
 	}
+	return nil
 }
 
 // populateIndex fills a new index from the store's records (mu held).
 func (t *Txn) populateIndex(st *StoreMeta, ix *IndexMeta) error {
 	p := dataPrefix(st.ID)
-	var keys [][]byte
-	t.d.store.Ascend(p, prefixSuccessor(p), func(k []byte) bool {
-		keys = append(keys, bytes.Clone(k))
-		return true
-	})
+	keys, scanErr := t.operationKeys(p, prefixSuccessor(p))
+	if scanErr != nil {
+		return scanErr
+	}
 	for _, dk := range keys {
 		pk, ok := decodeDataKey(dk)
 		if !ok {
 			continue
 		}
-		v, ok, _ := t.d.store.Get(dk)
+		v, ok, readErr := t.remoteRead(dk)
+		if readErr != nil {
+			return errorf("QuotaExceededError", readErr.Error())
+		}
 		if !ok {
 			continue
 		}
-		for _, ik := range t.indexKeys(ix, v) {
+		keys, err := t.recordExtractor()(v, ix.KeyPath, ix.MultiEntry)
+		if err != nil {
+			return err
+		}
+		for _, ik := range keys {
 			if !ik.Valid() {
 				continue
 			}
@@ -321,6 +404,12 @@ func (t *Txn) populateIndex(st *StoreMeta, ix *IndexMeta) error {
 
 // Delete deletes the records of a store in r.
 func (t *Txn) Delete(storeID int64, r *KeyRange) error {
+	if t.remote != nil {
+		v, err := t.remote.call("Delete", storeID, r)
+		_ = v
+		return err
+	}
+
 	if err := t.begin(true); err != nil {
 		t.f.unlock()
 		return err
@@ -335,15 +424,23 @@ func (t *Txn) Delete(storeID int64, r *KeyRange) error {
 		t.kvt.DeleteRange(lo, hi)
 		return nil
 	}
-	var keys [][]byte
-	t.d.store.Ascend(lo, hi, func(k []byte) bool {
-		keys = append(keys, bytes.Clone(k))
-		return true
-	})
+	keys, scanErr := t.operationKeys(lo, hi)
+	if scanErr != nil {
+		return scanErr
+	}
+	sp := t.kvt.Savepoint()
 	for _, dk := range keys {
 		pk, ok := decodeDataKey(dk)
-		if v, has, _ := t.d.store.Get(dk); has && ok {
-			t.removeIndexEntries(st, pk, v)
+		v, has, readErr := t.remoteRead(dk)
+		if readErr != nil {
+			t.kvt.Restore(sp)
+			return errorf("QuotaExceededError", readErr.Error())
+		}
+		if has && ok {
+			if err := t.removeIndexEntries(st, pk, v); err != nil {
+				t.kvt.Restore(sp)
+				return err
+			}
 		}
 		t.kvt.Delete(dk)
 	}
@@ -352,6 +449,12 @@ func (t *Txn) Delete(storeID int64, r *KeyRange) error {
 
 // Clear deletes every record of a store (the key generator is kept).
 func (t *Txn) Clear(storeID int64) error {
+	if t.remote != nil {
+		v, err := t.remote.call("Clear", storeID)
+		_ = v
+		return err
+	}
+
 	if err := t.begin(true); err != nil {
 		t.f.unlock()
 		return err
@@ -379,6 +482,11 @@ type Source struct {
 // Get returns the first record of src in r (Key: the index key for an
 // index source). keyOnly skips the value.
 func (t *Txn) Get(src Source, r *KeyRange, keyOnly bool) (Record, bool, error) {
+	if t.remote != nil {
+		v, err := t.remote.call("Get", src, r, keyOnly)
+		return storageipc.Value[Record](v, 0), storageipc.Value[bool](v, 1), err
+	}
+
 	recs, err := t.GetAll(src, r, 1, Next, keyOnly)
 	if err != nil || len(recs) == 0 {
 		return Record{}, false, err
@@ -390,6 +498,30 @@ func (t *Txn) Get(src Source, r *KeyRange, keyOnly bool) (Record, bool, error) {
 // direction (unique directions return one record per index key: the one
 // with the lowest primary key).
 func (t *Txn) GetAll(src Source, r *KeyRange, count int, dir Direction, keyOnly bool) ([]Record, error) {
+	if t.remote != nil {
+		var out []Record
+		var pos *Record
+		size := 0
+		for count <= 0 || len(out) < count {
+			rec, ok, err := t.Iterate(src, dir, r, pos, 1, nil, nil, keyOnly)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				break
+			}
+			size += len(rec.Value) + 256
+			if size > 32<<20 || len(out) >= 10000 {
+				return nil, storageipc.ErrLimit
+			}
+			out = append(out, rec)
+			p := rec
+			p.Value = nil
+			pos = &p
+		}
+		return out, nil
+	}
+
 	if err := t.begin(false); err != nil {
 		t.f.unlock()
 		return nil, err
@@ -455,7 +587,7 @@ func (t *Txn) record(src Source, st *StoreMeta, k []byte, keyOnly bool) (Record,
 		}
 		rec.Key, rec.PrimaryKey = ik, pk
 		if !keyOnly {
-			v, ok, _ := t.d.store.Get(dataKey(st.ID, pk))
+			v, ok, _ := t.remoteRead(dataKey(st.ID, pk))
 			if !ok {
 				return rec, false
 			}
@@ -469,7 +601,7 @@ func (t *Txn) record(src Source, st *StoreMeta, k []byte, keyOnly bool) (Record,
 	}
 	rec.Key, rec.PrimaryKey = pk, pk
 	if !keyOnly {
-		v, ok, _ := t.d.store.Get(k)
+		v, ok, _ := t.remoteRead(k)
 		if !ok {
 			return rec, false
 		}
@@ -480,6 +612,11 @@ func (t *Txn) record(src Source, st *StoreMeta, k []byte, keyOnly bool) (Record,
 
 // Count counts the records of src in r.
 func (t *Txn) Count(src Source, r *KeyRange) (int, error) {
+	if t.remote != nil {
+		v, err := t.remote.call("Count", src, r)
+		return storageipc.Value[int](v, 0), err
+	}
+
 	if err := t.begin(false); err != nil {
 		t.f.unlock()
 		return 0, err
@@ -520,6 +657,11 @@ const (
 // (continuePrimaryKey) are optional targets for the first step. It
 // returns the new position, or ok=false when the cursor ran out.
 func (t *Txn) Iterate(src Source, dir Direction, r *KeyRange, pos *Record, count int, key, primaryKey *Key, keyOnly bool) (Record, bool, error) {
+	if t.remote != nil {
+		v, err := t.remote.call("Iterate", src, dir, r, pos, count, key, primaryKey, keyOnly)
+		return storageipc.Value[Record](v, 0), storageipc.Value[bool](v, 1), err
+	}
+
 	if err := t.begin(false); err != nil {
 		t.f.unlock()
 		return Record{}, false, err
@@ -676,4 +818,32 @@ func (t *Txn) iterate(src Source, dir Direction, r *KeyRange, pos *Record, count
 		key, primaryKey = nil, nil
 	}
 	return cur, true, nil
+}
+
+func (t *Txn) remoteRead(k []byte) ([]byte, bool, error) {
+	v, ok, e := t.d.store.GetBounded(k, t.readLimit)
+	if e != nil {
+		t.readError = e
+	}
+	return v, ok, e
+}
+
+// operationKeys bounds temporary key snapshots of remote mutation operations.
+func (t *Txn) operationKeys(lo, hi []byte) ([][]byte, error) {
+	var keys [][]byte
+	size := 0
+	overflow := false
+	t.d.store.Ascend(lo, hi, func(k []byte) bool {
+		size += len(k) + 32
+		if t.readLimit > 0 && (size > t.readLimit || len(keys) >= 10000) {
+			overflow = true
+			return false
+		}
+		keys = append(keys, bytes.Clone(k))
+		return true
+	})
+	if overflow {
+		return nil, errorf("QuotaExceededError", "The operation key snapshot is too large.")
+	}
+	return keys, nil
 }

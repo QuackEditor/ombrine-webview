@@ -284,3 +284,6 @@ func (p *process) Done() <-chan struct{} { return p.p.Done() }
 // Release unmaps the shared memory (the client calls it once no frame can
 // still read it).
 func (p *process) Release() { p.p.Unmap() }
+
+// TabPolicy shares the media helper policy with sandboxed tab processes.
+func TabPolicy() (*helper.Policy, error) { return policy(&helper.Flags{}) }

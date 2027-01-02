@@ -54,17 +54,20 @@ const (
 )
 
 type chatItem struct {
-	kind    chatKind
-	text    string
-	title   string
-	detail  string
-	summary string
-	callID  string
-	isErr   bool
-	running bool
-	done    bool // assistant text: the model call finished
-	retry   bool // error: the message can be retried (Retry button)
-	ver     int
+	appPreview    bool
+	historyHint   bool // transient guidance when reopening a transcript
+	kind          chatKind
+	text          string
+	title         string
+	detail        string
+	summary       string
+	callID        string
+	isErr         bool
+	running       bool
+	done          bool // assistant text: the model call finished
+	continueBuild bool
+	retry         bool // error: the message can be retried (Retry button)
+	ver           int
 	// key is the live item a paint snapshot copies (chatSnapshot): the
 	// identity of layout caches and copy buttons. nil in live items.
 	key *chatItem
@@ -102,6 +105,7 @@ type assistConfirm struct {
 // assistWin is a window's panel state (Browser.as). Fields are owned by
 // the UI goroutine except those under mu, which the run goroutine writes.
 type assistWin struct {
+	draft  *appDraft // latest generated version, UI goroutine only
 	x      *assistApp
 	open   bool
 	focus  bool
@@ -138,20 +142,25 @@ type assistWin struct {
 	md                 assistModeState // mode menu, YOLO, picker scroll (assistant_mode.go)
 	sel                assistSel       // chat text selection (assistant_select.go)
 
-	mu             sync.Mutex
-	chat           []*chatItem
-	ver            int
-	running        bool
-	touchedPrivate bool // true once any turn in this chat ran from a private tab
-	usage          assistant.Usage
-	conv           *assistant.Conversation
-	session        string
-	cancel         func()
-	runID          int
-	chatID         string          // saved chat id ("" until saved)
-	created        time.Time       // first message of the chat
-	label          string          // model label of the chat (saved chats)
-	pageSent       map[string]bool // hashes of the page contents sent in this chat
+	mu                        sync.Mutex
+	chat                      []*chatItem
+	ver                       int
+	running                   bool
+	touchedPrivate            bool // true once any turn in this chat ran from a private tab
+	usage                     assistant.Usage
+	conv                      *assistant.Conversation
+	retryPreview              *previewTurn // only while Retry is available
+	session                   string
+	cancel                    func()
+	runID                     int
+	restoreChat               bool            // load saved transcript on first activation
+	histOpenInTab             bool            // history opened by the browser menu
+	dedicated                 bool            // immutable after creation
+	savedProvider, savedModel string          // under mu
+	chatID                    string          // saved chat id ("" until saved)
+	created                   time.Time       // first message of the chat
+	label                     string          // model label of the chat (saved chats)
+	pageSent                  map[string]bool // hashes of the page contents sent in this chat
 	// streamBuf holds the text of streamItem, the answer being streamed
 	// (assistEvent; under mu)
 	streamBuf  strings.Builder
@@ -162,6 +171,7 @@ type assistWin struct {
 	img      *image.RGBA
 	lay      map[*chatItem]*itemLayout
 	layW     float64
+	layFont  float64
 	links    []linkRect
 	bold     text.Face
 	mono     text.Face
@@ -181,7 +191,7 @@ func (b *Browser) assistW() float64 {
 	if b.as == nil || !b.as.open || b.fullscreen {
 		return 0
 	}
-	if b.phoneLayout() {
+	if b.phoneLayout() || b.as.dedicated {
 		return b.uiW() // a full-width sheet over the page (phone_chrome.go assistPageDevW)
 	}
 	uw := b.uiW()
@@ -421,8 +431,27 @@ func (b *Browser) currentChoice() (modelChoice, bool) {
 	}
 	s := x.settings()
 	if c := b.as.choice; c.provider != "" {
-		if _, ok := s.Provider(c.provider); ok {
-			return c, true
+		if p, ok := s.Provider(c.provider); ok {
+			if p.Preset != assistant.ChatGPTPreset {
+				return c, true
+			}
+			for _, live := range x.modelChoices(s) {
+				if live.provider == c.provider && live.model == c.model {
+					return live, true
+				}
+			}
+		}
+	}
+	if b.as.dedicated {
+		b.as.mu.Lock()
+		pid, model := b.as.savedProvider, b.as.savedModel
+		b.as.mu.Unlock()
+		if pid != "" {
+			for _, c := range x.modelChoices(s) {
+				if c.provider == pid && c.model == model {
+					return c, true
+				}
+			}
 		}
 	}
 	return x.defaultChoice(s)
@@ -635,9 +664,14 @@ func (b *Browser) assistClick(l assistLayout, hit string, pt geom.Point) {
 		b.setAssistOpen(false)
 	case hit == "new":
 		if ok, _ := b.assistEnabled(); ok {
-			b.assistNewChat()
+			if b.as.dedicated {
+				b.openAITab(nil)
+			} else {
+				b.assistNewChat()
+			}
 		}
 	case hit == "history":
+		b.as.histOpenInTab = false
 		b.toggleAssistHistory()
 	case hit == "model":
 		b.as.picker = !b.as.picker
@@ -838,9 +872,11 @@ func (as *assistWin) hasTouchedPrivate() bool {
 }
 
 func (b *Browser) assistNewChat() {
+	b.as.draft = nil
 	b.assistStop()
 	b.as.mu.Lock()
 	b.as.chat = nil
+	b.as.retryPreview = nil
 	b.as.conv = nil
 	b.as.session = ""
 	b.as.usage = assistant.Usage{}
@@ -1041,10 +1077,7 @@ func (b *Browser) paintAssistPanel(img *image.RGBA) {
 	if c, have := b.currentChoice(); have && ok {
 		x := b.assistApp()
 		s := x.settings()
-		note := i18n.T("assistant_panel.privacy_note", "Messages and the pages the assistant reads go to {provider}", "provider", providerName(s, c.provider))
-		if h := providerHost(s, c.provider); h != "" {
-			note = i18n.T("assistant_panel.privacy_note_host", "Messages and the pages the assistant reads go to {provider} ({host})", "provider", providerName(s, c.provider), "host", h)
-		}
+		note := assistPrivacyNote(s, c.provider)
 		nw := l.note.W()
 		if !l.mode.Empty() {
 			nw = l.mode.Min.X - 6 - l.note.Min.X
@@ -1190,9 +1223,10 @@ type itemLayout struct {
 
 // itemLayoutFor lays out an item at width (cached per version).
 func (b *Browser) itemLayoutFor(p *painter, it *chatItem, ver int, width float64) *itemLayout {
-	if b.as.lay == nil || b.as.layW != width {
+	if b.as.lay == nil || b.as.layW != width || b.as.layFont != b.assistFontScale() {
 		b.as.lay = map[*chatItem]*itemLayout{}
 		b.as.layW = width
+		b.as.layFont = b.assistFontScale()
 	}
 	if l := b.as.lay[it.ident()]; l != nil && l.ver == ver {
 		return l
@@ -1305,9 +1339,18 @@ func boldSpans(ss []assistant.MDSpan) []assistant.MDSpan {
 	return out
 }
 
+func (b *Browser) assistFontScale() float64 {
+	f := b.a11yp.media.FontScale
+	if f < 0.5 || f > 4 {
+		return 1
+	}
+	return f
+}
+
 // wrapSpans breaks styled spans into lines at width.
 func (b *Browser) wrapSpans(p *painter, spans []assistant.MDSpan, width float64, face text.Face, size float64, col gfx.Paint) []layLine {
 	width = math.Max(width, 40)
+	size *= b.assistFontScale()
 	lh := math.Round(size * 1.45)
 	var out []layLine
 	cur := layLine{h: lh}
@@ -1408,6 +1451,7 @@ func (b *Browser) breakWord(f text.Face, size float64, w string, width float64) 
 
 // wrapRunes wraps preformatted text by characters.
 func (b *Browser) wrapRunes(p *painter, s string, width float64, f text.Face, size float64) []layLine {
+	size *= b.assistFontScale()
 	s = strings.ReplaceAll(s, "\t", "    ")
 	lh := math.Round(size * 1.5)
 	if s == "" {
@@ -1569,6 +1613,13 @@ func (b *Browser) paintEmptyChat(p *painter, l assistLayout) {
 		i18n.T("assistant_panel.empty_intro", "Ask a question, ask about the page you are on, or tell the assistant what to do in this window: “find the cheapest flight on this page”, “fill this form with my work address”."),
 		i18n.T("assistant_panel.empty_confirm", "It asks before clicking, typing or opening pages, and always before submitting forms, buying, downloading or uploading."),
 	}
+	if b.as.dedicated {
+		lines = []string{i18n.T("assistant_tab.intro", "Ask a question or describe an app to build. Try “Make a timer with start, pause and reset buttons.”"),
+			i18n.T("assistant_tab.preview", "Try the offline preview, then return to this chat to ask for changes.")}
+		if !b.curPrivate() {
+			lines = append(lines, i18n.T("assistant_tab.save", "Choose Save as new app in the preview menu to keep it in the App Library."))
+		}
+	}
 	for _, s := range lines {
 		for _, line := range b.wrapPlain(p, s, l.w-2*assistPad) {
 			p.text(line, assistPad, y+13, 0, colTextDim)
@@ -1658,6 +1709,9 @@ func (b *Browser) paintItem(p *painter, it *chatItem, lay *itemLayout, y, cy, wi
 	case it.kind == chatError && it.retry && last:
 		r := geom.RectXYWH(x0, ly+6, 0, 28)
 		retry := i18n.T("assistant_panel.retry", "Retry")
+		if it.continueBuild {
+			retry = i18n.T("common.continue", "Continue")
+		}
 		r.Max.X = r.Min.X + p.measure(retry) + 28
 		bg := colSurface
 		if b.as.hover == "retry" {

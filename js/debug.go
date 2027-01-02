@@ -189,10 +189,12 @@ var debugOpcode = func() (ops [numOps]int32) {
 	for pair, fused := range fusedOps {
 		ops[fused] = pair[0]
 	}
-	// All longer sequences recognized by multiFuse start with getlocal.
-	for op := opFLocalGetElem; op <= opFDecLocal; op++ {
+	// The longer sequences recognized by multiFuse start with getlocal, but
+	// for opFUpdArg.
+	for op := opFLocalGetElem; op <= opFUpdLocal; op++ {
 		ops[op] = opGetLocal
 	}
+	ops[opFUpdArg] = opGetArg
 	return
 }()
 

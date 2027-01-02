@@ -56,6 +56,10 @@ type WebSocketRequest struct {
 	UserAgent string
 	// DisableCompression disables offering RFC 7692 permessage-deflate.
 	DisableCompression bool
+	// OmitCredentials: no cookies are sent or stored (a document the
+	// browser treats as credentialless, e.g. an opaque one in a tab
+	// process).
+	OmitCredentials bool
 }
 
 // WebSocketConn is an open WebSocket connection after a successful
@@ -84,10 +88,9 @@ func wsErr(format string, a ...any) error {
 // DialWebSocket connects and performs the opening handshake. Cancel ctx
 // (or give it a deadline) to bound the whole connection setup.
 func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSocketConn, error) {
-	if embeddedBuild {
-		return nil, ErrBlockedByClient
+	if embeddedBuild || l.InlineOnly {
+		return nil, ErrInlineOnly
 	}
-
 	if l.Remote != nil {
 		return nil, ErrRemoteUnsupported
 	}
@@ -109,6 +112,9 @@ func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSo
 	u.Scheme = strings.ToLower(u.Scheme)
 	if u.Hostname() == "" {
 		return nil, ErrInvalidURL
+	}
+	if err := l.checkWidget(wr.Initiator, wr.TopLevel, u, DestEmpty, true); err != nil {
+		return nil, err // widget.go
 	}
 	if l.Blocker != nil {
 		br := Request{URL: u, Initiator: wr.Initiator, TopLevel: wr.TopLevel}
@@ -240,7 +246,7 @@ func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSo
 		cctx.SiteForCookies = wr.SiteForCookies
 	}
 	var ch string
-	if l.Jar != nil {
+	if l.Jar != nil && !wr.OmitCredentials && requestWidget(wr.Initiator, wr.TopLevel) == "" {
 		if j, ok := l.Jar.(*CookieJar); ok {
 			ch = j.CookieHeader(&httpURL, cctx)
 		} else if SameSite(&httpURL, cctx.SiteForCookies) {
@@ -348,7 +354,7 @@ func (l *Loader) DialWebSocket(ctx context.Context, wr WebSocketRequest) (*WebSo
 	if err != nil {
 		return nil, err
 	}
-	if l.Jar != nil {
+	if l.Jar != nil && !wr.OmitCredentials && requestWidget(wr.Initiator, wr.TopLevel) == "" {
 		if cks := responseCookies(resp.Header); len(cks) > 0 {
 			if j, ok := l.Jar.(*CookieJar); ok {
 				j.setCookiesGen(&httpURL, cks, cctx, cookieGen, true)

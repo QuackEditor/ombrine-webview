@@ -345,18 +345,22 @@ func (f *Func) compile() (*compiledFunc, error) {
 type fastCtx struct {
 	budget  int
 	globals []*Global
-	brTable []uint32
 	h       []uint64 // v128 high halves of the frame (nil if it has none)
 	err     error    // trap raised by fast
 
-	// Calls and returns between functions of one instance that use no
-	// reference or v128 slots run in fast too (others go to run): fast
-	// then switches cf and fp, and run picks the new frame up from here.
+	// Calls and returns between functions of one instance can run in fast
+	// when the stacks are large enough. On a frame change fast
+	// switches cf and fp, and run picks the new frame up from here.
 	s    *Store
 	inst *Instance
 	cf   *compiledFunc
 	fp   int
 	base int // len(s.frames) when run started (frames below are not run's)
+}
+
+// refs is only used by instructions in frames with reference slots.
+func (fc *fastCtx) refs() []any {
+	return fc.s.refs[fc.fp : fc.fp+fc.cf.frameSize]
 }
 
 func (fc *fastCtx) trap(pc int, c TrapCode) int {
@@ -406,7 +410,7 @@ func fast(fc *fastCtx, code []instr, pc int, r []uint64, mem []byte) int {
 			if i > in.c {
 				i = in.c
 			}
-			t := int(fc.brTable[int(in.b)+int(i)])
+			t := int(fc.cf.brTable[int(in.b)+int(i)])
 			if t < pc {
 				if fc.budget--; fc.budget <= 0 {
 					return t
@@ -1076,6 +1080,19 @@ func fast(fc *fastCtx, code []instr, pc int, r []uint64, mem []byte) int {
 				}
 				pc = int(in.c)
 			}
+		case opLoad8UBrNe:
+			ea := uint64(uint32(r[in.a])) + uint64(in.d)
+			if ea >= uint64(len(mem)) {
+				return fc.trap(pc, TrapMemoryOutOfBounds)
+			}
+			if uint32(mem[ea]) != uint32(r[in.b]) {
+				if int(in.c) < pc {
+					if fc.budget--; fc.budget <= 0 {
+						return int(in.c)
+					}
+				}
+				pc = int(in.c)
+			}
 		case opBrI32Ne:
 			if x, y := uint32(r[in.a]), uint32(r[in.b]); x != y {
 				if int(in.c) < pc {
@@ -1464,6 +1481,13 @@ func fast(fc *fastCtx, code []instr, pc int, r []uint64, mem []byte) int {
 			}
 			b := mem[ea : ea+2 : ea+2]
 			r[in.a] = uint64(int64(int16(uint16(b[0]) | uint16(b[1])<<8)))
+		case opLoad16UMasked:
+			ea := uint64(uint32(r[in.b]) + uint32(r[in.c]&r[in.d])<<1)
+			if ea+2 > uint64(len(mem)) {
+				return fc.trap(pc, TrapMemoryOutOfBounds)
+			}
+			b := mem[ea : ea+2 : ea+2]
+			r[in.a] = uint64(uint16(b[0]) | uint16(b[1])<<8)
 		case opLoad16UIdx:
 			ea := uint64(uint32(r[in.b&slotLow])+uint32(r[in.d])<<(in.b>>24)) + uint64(in.c)
 			if ea+2 > uint64(len(mem)) {
@@ -1620,10 +1644,117 @@ func fast(fc *fastCtx, code []instr, pc int, r []uint64, mem []byte) int {
 				return fc.trap(pc, TrapIntegerOverflow)
 			}
 			r[in.a] = uint64(uint32(int32(x)))
-		case opCall, opCallIndirect:
+		case opMovRef:
+			rr := fc.refs()
+			rr[in.a] = rr[in.b]
+		case opSelectRef:
+			if uint32(r[in.c]) == 0 {
+				rr := fc.refs()
+				rr[in.a] = rr[in.b]
+			}
+		case opGlobalGetRef:
+			fc.refs()[in.a] = fc.globals[in.b].ref
+		case opGlobalSetRef:
+			fc.globals[in.b].ref = fc.refs()[in.a]
+		case opRefNull:
+			fc.refs()[in.a] = nil
+		case opRefIsNull:
+			r[in.a] = b2u(fc.refs()[in.b] == nil)
+		case opRefFunc:
+			fc.refs()[in.a] = fc.inst.funcs[in.b]
+		case opRefAsNonNull:
+			if fc.refs()[in.a] == nil {
+				return fc.trap(pc, TrapNullDeref)
+			}
+		case opStructGet, opStructGetS, opStructGetU, opStructGetRef, opStructGetV128:
+			st, _ := fc.refs()[in.b].(*Struct)
+			if st == nil {
+				return fc.trap(pc, TrapNullDeref)
+			}
+			p := st.def.pos[in.c]
+			switch in.op {
+			case opStructGetRef:
+				fc.refs()[in.a] = st.refs[p]
+			case opStructGetV128:
+				r[in.a], fc.h[in.a] = st.num[p], st.num[p+1]
+			case opStructGetS:
+				v := st.num[p]
+				if st.def.fields[in.c].packed == packedI8 {
+					r[in.a] = uint64(uint32(int32(int8(v))))
+				} else {
+					r[in.a] = uint64(uint32(int32(int16(v))))
+				}
+			default:
+				r[in.a] = st.num[p]
+			}
+		case opStructSet, opStructSetRef, opStructSetV128:
+			st, _ := fc.refs()[in.a].(*Struct)
+			if st == nil {
+				return fc.trap(pc, TrapNullDeref)
+			}
+			p := st.def.pos[in.c]
+			switch in.op {
+			case opStructSetRef:
+				st.refs[p] = fc.refs()[in.a+1]
+			case opStructSetV128:
+				st.num[p], st.num[p+1] = r[in.a+1], fc.h[in.a+1]
+			default:
+				st.num[p] = packField(&st.def.fields[in.c], r[in.a+1])
+			}
+		case opArrayGet, opArrayGetS, opArrayGetU, opArrayGetRef, opArrayGetV128:
+			arr, _ := fc.refs()[in.a].(*Array)
+			if arr == nil {
+				return fc.trap(pc, TrapNullDeref)
+			}
+			i := uint64(uint32(r[in.a+1]))
+			if i >= uint64(arr.Len()) {
+				return fc.trap(pc, TrapArrayOutOfBounds)
+			}
+			if in.op == opArrayGetRef {
+				fc.refs()[in.a] = arr.r[i]
+				break
+			}
+			fc.refs()[in.a] = nil
+			lo, hi := arr.getNum(i, in.op == opArrayGetS)
+			r[in.a] = lo
+			if in.op == opArrayGetV128 {
+				fc.h[in.a] = hi
+			}
+		case opArraySet, opArraySetRef, opArraySetV128:
+			arr, _ := fc.refs()[in.a].(*Array)
+			if arr == nil {
+				return fc.trap(pc, TrapNullDeref)
+			}
+			i := uint64(uint32(r[in.a+1]))
+			if i >= uint64(arr.Len()) {
+				return fc.trap(pc, TrapArrayOutOfBounds)
+			}
+			switch in.op {
+			case opArraySetRef:
+				arr.r[i] = fc.refs()[in.a+2]
+			case opArraySetV128:
+				arr.setNum(i, r[in.a+2], fc.h[in.a+2])
+			default:
+				arr.setNum(i, r[in.a+2], 0)
+			}
+		case opArrayLen:
+			arr, _ := fc.refs()[in.b].(*Array)
+			if arr == nil {
+				return fc.trap(pc, TrapNullDeref)
+			}
+			r[in.a] = uint64(arr.Len())
+		case opRefTest:
+			t := ValType(fc.cf.brTable[in.c]) | ValType(fc.cf.brTable[in.c+1])<<32
+			r[in.a] = b2u(refMatches(fc.refs()[in.b], t, fc.inst.module.heapDef(t)))
+		case opRefCast:
+			t := ValType(fc.cf.brTable[in.c]) | ValType(fc.cf.brTable[in.c+1])<<32
+			if !refMatches(fc.refs()[in.a], t, fc.inst.module.heapDef(t)) {
+				return fc.trap(pc, TrapCastFailure)
+			}
+		case opCall, opCallIndirect, opCallRef:
 			// The common case of a call to a function of the same
 			// instance; anything else (host functions, other instances,
-			// untranslated callees, frames with references or v128 slots,
+			// untranslated callees, native intrinsics,
 			// a poll due, growth of the frame or value stacks, the depth
 			// limit, an indirect call that traps or needs a subtype check)
 			// is left to run.
@@ -1631,6 +1762,12 @@ func fast(fc *fastCtx, code []instr, pc int, r []uint64, mem []byte) int {
 			var callee *Func
 			if in.op == opCall {
 				callee = inst.funcs[in.b]
+			} else if in.op == opCallRef {
+				target := int(in.a) + len(inst.module.types[in.b].Params)
+				callee, _ = fc.refs()[target].(*Func)
+				if callee == nil {
+					return pc - 1
+				}
 			} else {
 				t := inst.tables[in.c]
 				i := uint64(uint32(r[int(in.a)+len(inst.module.types[in.b].Params)]))
@@ -1643,47 +1780,64 @@ func fast(fc *fastCtx, code []instr, pc int, r []uint64, mem []byte) int {
 				}
 			}
 			ccf := callee.cf
-			if ccf == nil || callee.inst != inst || ccf.usesRefs || ccf.native != nil || fc.budget <= 1 {
+			if ccf == nil || callee.inst != inst || ccf.native != nil || fc.budget <= 1 {
 				return pc - 1
 			}
 			n := len(s.frames)
 			nfp := fc.fp + int(in.a)
-			if n == cap(s.frames) || n-fc.base >= s.cfg.MaxCallDepth || n >= s.cfg.MaxCallDepth*4 || nfp+ccf.frameSize > len(s.stack) || ccf.usesV128 && nfp+ccf.frameSize > len(s.hi) {
+			if n == cap(s.frames) || n-fc.base >= s.cfg.MaxCallDepth || n >= s.cfg.MaxCallDepth*4 {
 				return pc - 1
+			}
+			end := nfp + ccf.frameSize
+			if end > len(s.stack) || ccf.usesV128 && end > len(s.hi) || ccf.usesRefs && end > len(s.refs) {
+				return pc - 1
+			}
+			// A fallback must still find the target in the caller's frame.
+			if in.op == opCallRef {
+				fc.refs()[int(in.a)+ccf.numParams] = nil
+			}
+			if ccf.usesRefs {
+				s.refsHW = max(s.refsHW, end)
+				clear(s.refs[nfp+ccf.numParams : end])
 			}
 			fc.budget--
 			s.frames = s.frames[:n+1]
 			s.frames[n] = frame{cf: fc.cf, inst: inst, pc: pc, fp: fc.fp}
-			st := s.stack[nfp : nfp+ccf.frameSize]
+			st := s.stack[nfp:end]
 			for i := ccf.numParams; i < ccf.numLocals; i++ {
 				st[i] = 0
 			}
-			var h []uint64
 			if ccf.usesV128 {
-				h = s.hi[nfp : nfp+ccf.frameSize]
+				h := s.hi[nfp:end]
 				for i := ccf.numParams; i < ccf.numLocals; i++ {
 					h[i] = 0
 				}
+				fc.h = h
+			} else if fc.cf.usesV128 {
+				fc.h = nil
 			}
-			fc.cf, fc.fp, fc.brTable, fc.h = ccf, nfp, ccf.brTable, h
+			fc.cf, fc.fp = ccf, nfp
 			code, r, pc = ccf.code, st, 0
 		case opReturn:
 			s, cf := fc.s, fc.cf
 			n := len(s.frames)
-			if n <= fc.base || cf.usesRefs {
+			if n <= fc.base {
 				return pc - 1
 			}
 			fr := &s.frames[n-1]
 			if fr.inst != fc.inst {
 				return pc - 1
 			}
+			if cf.usesRefs {
+				clear(fc.refs()[cf.numResults:])
+			}
 			ccf, rpc, fp := fr.cf, fr.pc, fr.fp
 			*fr = frame{}
 			s.frames = s.frames[:n-1]
-			fc.cf, fc.fp, fc.brTable = ccf, fp, ccf.brTable
+			fc.cf, fc.fp = ccf, fp
 			if ccf.usesV128 {
 				fc.h = s.hi[fp : fp+ccf.frameSize]
-			} else {
+			} else if cf.usesV128 {
 				fc.h = nil
 			}
 			code, r, pc = ccf.code, s.stack[fp:fp+ccf.frameSize], rpc
@@ -1709,6 +1863,30 @@ func fast(fc *fastCtx, code []instr, pc int, r []uint64, mem []byte) int {
 					}
 				}
 				pc = int(in.c)
+			}
+		case opCopyByteForward, opCopyByteBackward:
+			// Each iteration still polls on the back edge. Copy one byte
+			// at a time to preserve overlap and partial writes on a trap.
+			dst, src := uint32(r[in.a]), uint32(r[in.b])
+			if in.op == opCopyByteBackward {
+				dst--
+				src--
+			}
+			if uint64(src) >= uint64(len(mem)) || uint64(dst) >= uint64(len(mem)) {
+				return fc.trap(pc, TrapMemoryOutOfBounds)
+			}
+			mem[dst] = mem[src]
+			if in.op == opCopyByteForward {
+				dst++
+				src++
+			}
+			n := uint32(r[in.c]) - 1
+			r[in.a], r[in.b], r[in.c] = uint64(dst), uint64(src), uint64(n)
+			if n != 0 {
+				pc--
+				if fc.budget--; fc.budget <= 0 {
+					return pc
+				}
 			}
 		case opI32XorRotl:
 			x, k := uint32(r[in.b]), in.c&31
@@ -1860,7 +2038,7 @@ func fast(fc *fastCtx, code []instr, pc int, r []uint64, mem []byte) int {
 			h := fc.h
 			r[in.a], h[in.a] = v, v
 		case opV128Const:
-			p := fc.brTable[in.b : in.b+4 : in.b+4]
+			p := fc.cf.brTable[in.b : in.b+4 : in.b+4]
 			h := fc.h
 			r[in.a], h[in.a] = uint64(p[0])|uint64(p[1])<<32, uint64(p[2])|uint64(p[3])<<32
 		case opI32x4Splat, opF32x4Splat:
@@ -2188,7 +2366,7 @@ func (s *Store) run(f *Func, cf *compiledFunc, fp int) error {
 	var callee *Func
 	var exc *Exception // being thrown (see unwind below)
 	for {
-		fc.globals, fc.brTable, fc.h = inst.globals, cf.brTable, h
+		fc.globals, fc.h = inst.globals, h
 		fc.inst, fc.cf, fc.fp = inst, cf, fp
 		pc = fastSIMD(&fc, code, pc, r, mem)
 		if fc.cf != cf || fc.fp != fp {
@@ -2235,29 +2413,12 @@ func (s *Store) run(f *Func, cf *compiledFunc, fp int) error {
 		switch in.op {
 		case opUnreachable:
 			return trap(TrapUnreachable)
-		case opMovRef:
-			rr[in.a] = rr[in.b]
 		case opGlobalGetV128:
 			g := inst.globals[in.b]
 			r[in.a], h[in.a] = g.bits, g.hi
 		case opGlobalSetV128:
 			g := inst.globals[in.b]
 			g.bits, g.hi = r[in.a], h[in.a]
-		case opSelectRef:
-			if uint32(r[in.c]) == 0 {
-				rr[in.a] = rr[in.b]
-			}
-		case opGlobalGetRef:
-			rr[in.a] = inst.globals[in.b].ref
-		case opGlobalSetRef:
-			inst.globals[in.b].ref = rr[in.a]
-		case opRefNull:
-			rr[in.a] = nil
-		case opRefIsNull:
-			r[in.a] = b2u(rr[in.b] == nil)
-		case opRefFunc:
-			rr[in.a] = inst.funcs[in.b]
-
 		case opMemoryGrow:
 			if err := s.bulkPoll(&fc, inst, uint64(uint32(r[in.b]))+uint64(len(mem)>>16)); err != nil {
 				return err
@@ -2567,10 +2728,6 @@ func (s *Store) run(f *Func, cf *compiledFunc, fp int) error {
 				return trap(TrapRethrowNull)
 			}
 			goto unwind
-		case opRefAsNonNull:
-			if rr[in.a] == nil {
-				return trap(TrapNullDeref)
-			}
 		case opBrNull:
 			if rr[in.a] == nil {
 				if int(in.c) < pc {
