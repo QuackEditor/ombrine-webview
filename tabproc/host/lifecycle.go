@@ -48,27 +48,45 @@ func (t *Tab) Lifecycle() proto.Lifecycle {
 			}
 			t.life.mu.Lock()
 			t.life.pending = false
-			if err == nil {
+			switch {
+			case err == nil:
 				t.life.value = v
-				// Child claims can only stop their own process, never contribute to
-				// selection of an in-process governor victim.
-				if !v.Pressure {
-					t.life.pressureAt = time.Time{}
-				} else if t.life.pressureAt.IsZero() {
-					t.life.pressureAt = time.Now()
-					go t.Trim(true)
-				} else if v.Weight >= 64<<20 && time.Since(t.life.oomAt) > 30*time.Second && time.Since(t.life.pressureAt) >= 3*time.Second && (!t.life.visible || v.HardLimit && time.Since(t.life.pressureAt) >= 4*time.Second) {
-					t.life.oomAt = time.Now()
-					go t.StopOutOfMemory()
+				t.lifeEnforceLocked(v)
+			case t.life.value.Pressure:
+				// The tab reported pressure and no longer answers. That is
+				// not "no pressure": its last report stands, with the OS's
+				// figure in place of the weight it no longer reports.
+				if bytes, ok := t.ProcessMemory(); ok {
+					v := t.life.value
+					v.Weight = bytes
+					t.lifeEnforceLocked(v)
 				}
-			} else {
-				t.life.value = proto.Lifecycle{}
 			}
+			// A failed poll keeps the last report otherwise (Lifecycle
+			// shows it as none once it is stale).
 			t.life.mu.Unlock()
 		}()
 	}
 	t.life.mu.Unlock()
 	return v
+}
+
+// lifeEnforceLocked acts on a tab's report, the tab's own word for
+// whether it is under pressure, the OS's for the weight when the tab
+// stopped answering: trim a background tab that reports pressure, and
+// stop one that keeps reporting it with real weight.
+func (t *Tab) lifeEnforceLocked(v proto.Lifecycle) {
+	// Child claims can only stop their own process, never contribute to
+	// selection of an in-process governor victim.
+	if !v.Pressure {
+		t.life.pressureAt = time.Time{}
+	} else if t.life.pressureAt.IsZero() {
+		t.life.pressureAt = time.Now()
+		go t.Trim(true)
+	} else if v.Weight >= 64<<20 && time.Since(t.life.oomAt) > 30*time.Second && time.Since(t.life.pressureAt) >= 3*time.Second && (!t.life.visible || v.HardLimit && time.Since(t.life.pressureAt) >= 4*time.Second) {
+		t.life.oomAt = time.Now()
+		go t.StopOutOfMemory()
+	}
 }
 func (t *Tab) MayPromptOnClose() bool {
 	// Broker authority: an activation must have followed the current commit.
