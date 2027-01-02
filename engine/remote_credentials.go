@@ -38,7 +38,10 @@ func (ds *docState) remoteFillHint(f *dom.Node) (RemoteFillHint, bool) {
 		}, true
 	}
 	kind, tok := afFieldKind(f)
-	if f == fm.user || kind == afPassword || kind == afUsername || pkWantsWebAuthn(f) {
+	// As the in-process rows: saved logins for the form's own user name
+	// field (which it has only with a password field) or a password field,
+	// not for any field typed as a user name.
+	if f == fm.user || kind == afPassword || pkWantsWebAuthn(f) {
 		return RemoteFillHint{Kind: "login"}, true
 	}
 	if kind == afAddress && ds.p.afAddressesEnabled() && autocompleteField(f) != "off" {
@@ -71,7 +74,10 @@ func (p *Page) FillRemotePassword(client, id uint64, user, password string) {
 		if pw != nil && ds.afWritable(pw) {
 			ds.afSetValue(pw, password)
 		}
+		// As afFillLogin: a saved login was filled, so a password typed
+		// before is not a candidate to offer any more.
 		ds.af.filled = true
+		ds.af.cand = nil
 		p.afNotifyState()
 	})
 }
