@@ -175,6 +175,13 @@ func (t *Tab) accessibilityLoop(q <-chan []byte) {
 				continue
 			}
 			s.stale = 0
+			if !a.Enabled {
+				// The tab ended its publication (an update its transport
+				// could not carry): drop the subscription's tree, keep the tab.
+				s.mu.Unlock()
+				t.stopAccessibility()
+				continue
+			}
 			if a.Update == nil || a.Action != nil {
 				s.mu.Unlock()
 				t.fail(errors.New("host: invalid accessibility update rate"))

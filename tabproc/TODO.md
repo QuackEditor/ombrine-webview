@@ -111,9 +111,12 @@
   error page record (broker/failure.go) holds only the newest
   top-level navigation.
 - Accessibility now transports bounded incremental engine updates, actions,
-  and text geometry queries (TextQuerier.CharRects/OffsetAt). Accessibility
-  exceeding the transport budget currently ends the tab; a bounded
-  engine-side projection would preserve large pages.
+  and text geometry queries (TextQuerier.CharRects/OffsetAt). Strings are
+  cut to the transport's bound before an update is sent. An update the
+  transport still cannot carry (a publication of more than 4,096 nodes,
+  where the Mirror allows 400,000) now ends only the tab's accessibility:
+  the browser drops that subscription's tree and the page keeps running.
+  A bounded engine-side projection would keep large pages accessible.
 - CSP connect-src (fetch, WebSocket) is applied in the tab only; the
   broker could keep each document's policy and check it too.
 - Fetches of an opaque https document go to netload with about:blank

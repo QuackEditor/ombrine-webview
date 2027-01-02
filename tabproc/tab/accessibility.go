@@ -1,7 +1,10 @@
 package tab
 
 import (
+	"unicode/utf8"
+
 	"browser/a11y"
+	"browser/engine"
 	"browser/tabproc/proto"
 	"browser/tabproc/wire"
 )
@@ -75,17 +78,65 @@ func (t *tab) accessibility(m wire.Msg, r wire.Responder) {
 	mirror := a11y.NewHub().NewTree()
 	session := a.Session
 	mirror.SetUpdateObserver(func(u *a11y.Update) {
-		b := (proto.AX{Session: session, Epoch: mirror.Doc().Epoch, Update: u}).Encode()
+		b := (proto.AX{Session: session, Epoch: mirror.Doc().Epoch, Update: clipAXUpdate(u)}).Encode()
 		if b != nil {
 			if t.mux.Notify(proto.KAccessibility, b) != nil {
 				t.mux.Close()
 			}
-		} else {
-			// Never silently lose a delta. End the connection rather than publish
-			// a permanently inconsistent tree on the browser side.
-			t.mux.Close()
+			return
 		}
+		// An update the transport cannot carry (a tree of more than its
+		// node budget in one publication): never publish a partial delta,
+		// and never end the page for it. The tab's accessibility ends
+		// instead: the browser drops the subscription's tree.
+		t.endAccessibility(p, session)
 	})
 	t.axMirror = mirror
 	p.SetAccessibility(mirror)
+}
+
+// endAccessibility ends the page's accessibility publication after
+// session: the browser is told, and the engine stops maintaining the tree.
+func (t *tab) endAccessibility(p *engine.Page, session uint64) {
+	t.mu.Lock()
+	current := t.axSession == session
+	t.mu.Unlock()
+	if !current {
+		return
+	}
+	t.mux.Notify(proto.KAccessibility, (proto.AX{Session: session, Enabled: false}).Encode())
+	p.SetAccessibility(nil) // goroutine-safe: it posts to the page loop
+}
+
+// axString is the transport's bound on one accessibility string.
+const axString = proto.MaxAXString
+
+// clipAXUpdate returns u with its strings cut to the transport's bound at
+// a rune boundary (a long aria-label or text value must not make the
+// update unpublishable); the nodes are copied, the tree's own are not
+// touched.
+func clipAXUpdate(u *a11y.Update) *a11y.Update {
+	out := *u
+	out.Nodes = make([]a11y.Node, len(u.Nodes))
+	for i := range u.Nodes {
+		n := &u.Nodes[i]
+		out.Nodes[i] = *n
+		c := &out.Nodes[i]
+		c.Name, c.Description, c.Value = clipAXString(n.Name), clipAXString(n.Description), clipAXString(n.Value)
+		c.Placeholder, c.KeyShortcuts, c.Lang, c.URL = clipAXString(n.Placeholder), clipAXString(n.KeyShortcuts), clipAXString(n.Lang), clipAXString(n.URL)
+	}
+	out.Title = clipAXString(u.Title)
+	return &out
+}
+
+// clipAXString cuts s to at most axString bytes, at a rune boundary.
+func clipAXString(s string) string {
+	if len(s) <= axString {
+		return s
+	}
+	s = s[:axString]
+	for len(s) > 0 && !utf8.RuneStart(s[len(s)-1]) {
+		s = s[:len(s)-1]
+	}
+	return s
 }
