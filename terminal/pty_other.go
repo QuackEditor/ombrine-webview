@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build (!linux && !darwin) || ios
 
 package terminal
 
@@ -9,7 +9,7 @@ import (
 
 const closeWait = 600 * time.Millisecond
 
-var errUnsupported = errors.New("terminal: pseudo-terminals are only implemented on Linux in this experiment")
+var errUnsupported = errors.New("terminal: pseudo-terminals are only implemented on Linux and macOS in this experiment")
 
 type ptyProcess struct {
 	waitCh chan struct{}

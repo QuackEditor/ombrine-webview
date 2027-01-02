@@ -122,5 +122,7 @@
   "profile/lock_windows.go",
   "tabproc/host/procmem_windows.go",
   "tabproc/tab/procname_linux.go",
-  "terminal/pty_linux.go"
+  "terminal/pty_darwin.go",
+  "terminal/pty_linux.go",
+  "terminal/pty_unix.go"
 ]
