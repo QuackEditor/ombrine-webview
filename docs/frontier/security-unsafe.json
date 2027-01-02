@@ -124,5 +124,6 @@
   "tabproc/tab/procname_linux.go",
   "terminal/pty_darwin.go",
   "terminal/pty_linux.go",
-  "terminal/pty_unix.go"
+  "terminal/pty_unix.go",
+  "terminal/pty_windows.go"
 ]
