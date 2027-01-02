@@ -456,7 +456,7 @@ func (vm *vm) run() (Value, error) {
 	m.inNative = inNative
 	// A single host API call can run several independent JS callbacks
 	// (e.g. Promise reactions). A step belongs to this stack alone.
-	if d := vm.rt.debug; d != nil && d.live && len(vm.frames) == 0 {
+	if d := vm.rt.debug; debuggerEnabled && d != nil && d.live && len(vm.frames) == 0 {
 		vm.rt.finishDebugEntry(d)
 	}
 	return v, err
@@ -481,7 +481,7 @@ outer:
 		sp := vm.sp
 		for {
 			op := insns[pc]
-			if rt.dispatchHook {
+			if debuggerEnabled && rt.dispatchHook {
 				var stop bool
 				if op, stop = vm.dispatchHookStep(f, pc, sp, op); stop {
 					err = rt.checkInterrupt()
@@ -1996,7 +1996,7 @@ func (vm *vm) runSlow(op int32, err error) (Value, bool, error) {
 redispatch:
 	switch op {
 	case opDebugger:
-		if rt.debug != nil && (rt.debug.waiting || rt.tracing) {
+		if debuggerEnabled && rt.debug != nil && (rt.debug.waiting || rt.tracing) {
 			rt.debug.waiting = false
 			rt.setTracing(true)
 			vm.debugStep(f, pc)
@@ -4086,7 +4086,7 @@ throw:
 	// unwind to the nearest handler within this run invocation
 	f = &vm.frames[len(vm.frames)-1]
 	f.pc = int32(pc)
-	if rt.debug != nil {
+	if debuggerEnabled && rt.debug != nil {
 		err = vm.debugException(f, pc, err)
 	}
 	if isCatchable(err) {

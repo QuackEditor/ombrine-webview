@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 import (
@@ -122,10 +124,6 @@ type InspectCurl struct {
 }
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	channelPages["inspect"] = (*Page).inspectPage
 	viewKeys["inspect"] = map[string]bool{"tab": true, "view": true, "level": true, "q": true, "type": true,
 		"nq": true, "failed": true, "el": true, "req": true, "all": true, "sq": true, "tool": true}

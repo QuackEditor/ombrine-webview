@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 // During a pause the ordinary page-eval form is absent. A separate form

@@ -1,3 +1,5 @@
+//go:build !quack
+
 package engine
 
 // SelectInspectedElement selects ref in an already open inspector. The
