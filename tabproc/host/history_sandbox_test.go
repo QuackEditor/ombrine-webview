@@ -3,10 +3,12 @@
 package host
 
 import (
+	"fmt"
 	"image"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,9 +19,12 @@ import (
 
 // TestTabHistory: a tab process's top-level visits go to its profile's
 // browsing history with their titles, through server redirects (the
-// typed URL is recorded as redirected); a reload adds no visit.
+// typed URL is recorded as redirected); a reload of the document's own
+// URL adds no visit, and one to a History-API-swapped URL is recorded
+// (the tab's reload bit cannot vouch for it).
 func TestTabHistory(t *testing.T) {
 	skipUnavailable(t)
+	var newLoads atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/old":
@@ -36,7 +41,7 @@ func TestTabHistory(t *testing.T) {
 		case "/new":
 			w.Header().Set("Content-Type", "text/html")
 			if r.URL.RawQuery != "" {
-				w.Write([]byte(`<title>Reloaded page</title>`))
+				fmt.Fprintf(w, "<title>Reloaded page %d</title>", newLoads.Add(1))
 				return
 			}
 			w.Write([]byte(`<title>New page</title><script>history.replaceState(null, "", "/new?view=1")</script>`))
@@ -81,11 +86,23 @@ func TestTabHistory(t *testing.T) {
 	if last := v[len(v)-1]; last.URL != srv.URL+"/new" || last.Title != "New page" {
 		t.Fatalf("redirected visit: %+v", last)
 	}
+	// A reload of the document's own URL adds no visit (the entry
+	// exists). One to the URL the History API swapped in is recorded:
+	// the tab's reload bit is its own word, and only the broker's
+	// record of the committed document can vouch for a URL (unlike one
+	// process, which reloads with the engine's own knowledge).
 	n := len(prof.History().Visits())
 	tab.Command(proto.Command{Op: proto.CmdReload})
-	w.until(t, "reloaded", func(s proto.State, _ *image.RGBA) bool { return s.Title == "Reloaded page" && !s.Loading })
+	w.until(t, "reloaded", func(s proto.State, _ *image.RGBA) bool { return s.Title == "Reloaded page 1" && !s.Loading })
+	v = prof.History().Visits()
+	if len(v) != n+1 || v[len(v)-1].URL != srv.URL+"/new?view=1" {
+		t.Fatalf("reload of a replaceState URL: %d -> %d visits", n, len(v))
+	}
+	n = len(v)
+	tab.Command(proto.Command{Op: proto.CmdReload})
+	w.until(t, "reloaded again", func(s proto.State, _ *image.RGBA) bool { return s.Title == "Reloaded page 2" && !s.Loading })
 	if got := len(prof.History().Visits()); got != n {
-		t.Fatalf("reload added visits: %d -> %d", n, got)
+		t.Fatalf("same-URL reload added visits: %d -> %d", n, got)
 	}
 	if err := tab.RestoreHistory([]proto.RestoreEntry{{URL: srv.URL + "/restore"}}, 0, 0, 0); err != nil {
 		t.Fatal(err)
