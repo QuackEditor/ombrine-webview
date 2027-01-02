@@ -1994,9 +1994,17 @@ WebRTC and their browser settings. The hooks in `engine/quack.go` and
 packages. The build also skips optional device and permission APIs.
 Build the standalone browser without the tag.
 
-After merging upstream, run `go build -tags quack ./engine` and check that
-`go list -tags quack -deps ./engine` contains no browser/webgl, browser/wasm, browser/media or browser/rtc
-packages. Quack tests the exposed JavaScript APIs in its renderer process.
+Use upstream's `EmbeddedDocument`, focus, scroll, resize and font APIs.
+Quack uses `Page.AgentEval` to copy selections. Keep this path and normal
+exception stacks when disabling the inspector, debugger and profiler.
+`engine/quack_tools.go` supplies inert hooks for the inspector, terminal
+layout and offline game. The terminal tabs and text browser live outside
+the engine. Browser UI translations are omitted. Extension content and
+JavaScript internationalization are independent of those catalogs.
+
+The Check Quack WebView step in `.github/workflows/ci.yml` builds the
+tagged engine, checks its dependencies and tests the offline loader.
+Quack tests the exposed JavaScript APIs in its renderer process.
 
 Embedded pages also skip browser navigation, settings registration, persistent
 profiles, downloads, content filtering, workers, IndexedDB and Cache Storage.

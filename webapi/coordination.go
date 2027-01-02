@@ -2,8 +2,8 @@ package webapi
 
 import (
 	"browser/js"
-	"bytes"
 	"browser/profile/idb"
+	"bytes"
 	"errors"
 	"runtime"
 	"sync"
