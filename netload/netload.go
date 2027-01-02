@@ -614,6 +614,10 @@ func (l *Loader) Fetch(ctx context.Context, req Request) (*Response, error) {
 		return nil, ErrInlineOnly
 	}
 	if embeddedBuild {
+		// Reject non-local schemes before widget policy or remote delegation.
+		if req.URL != nil && !LocalScheme(strings.ToLower(req.URL.Scheme)) {
+			return nil, ErrBlockedByClient
+		}
 		return l.fetch(ctx, req)
 	}
 
@@ -657,11 +661,6 @@ func (l *Loader) fetch(ctx context.Context, req Request) (*Response, error) {
 		timeout = DefaultTimeout
 	}
 	scheme := strings.ToLower(req.URL.Scheme)
-	// Embedded pages may only consume in-memory resources. No remote
-	// delegation, filesystem handlers, or arbitrary registered schemes.
-	if Offline && !LocalScheme(scheme) {
-		return nil, ErrBlockedByClient
-	}
 	var cancel context.CancelFunc
 	var ft *fetchTimer // a navigation stream may become a download (download.go)
 	parent := ctx      // without the fetch timeout (HTTP authentication prompts)
