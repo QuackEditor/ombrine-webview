@@ -67,10 +67,6 @@ func notificationSettingsAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	RegisterSettingsSection(SettingsSection{ID: "notifications", Title: "Notifications", TitleMsg: i18n.M("settings.section.notifications", "Notifications"), Group: SettingsGroupSites,
 		Keywords: "notification permission toast alert", Order: 620,
 		Render: renderNotificationSettings, Action: notificationSettingsAction})

@@ -212,10 +212,6 @@ func httpsOnlyAction(c *SettingsContext, f url.Values) string {
 }
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	RegisterSettingsSection(SettingsSection{ID: "site-data", Title: "Cookies and site data", TitleMsg: i18n.M("settings.section.site_data", "Cookies and site data"), Group: "Privacy and security", Order: 205,
 		Render: renderSiteData, Action: siteDataAction})
 	RegisterSettingsSection(SettingsSection{ID: "https-only", Title: "HTTPS-Only mode", TitleMsg: i18n.M("settings.section.https_only", "HTTPS-Only mode"), Group: "Privacy and security", Order: 215,

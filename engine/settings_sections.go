@@ -121,6 +121,9 @@ var settingsReg struct {
 // RegisterSettingsSection adds s to about:settings (or replaces the
 // section with the same ID). Goroutine-safe; usually called from init.
 func RegisterSettingsSection(s SettingsSection) {
+	if embeddedBuild {
+		return
+	}
 	if !validSectionID(s.ID) || s.Render == nil {
 		return
 	}
@@ -340,10 +343,6 @@ func parseToggle(s string) profile.Toggle {
 }
 
 func init() {
-	if embeddedBuild {
-		return
-	}
-
 	RegisterSettingsSection(SettingsSection{ID: "appearance", Title: "Appearance", TitleMsg: i18n.M("settings.section.appearance", "Appearance"), Order: 100,
 		Render: func(c *SettingsContext) htmltemplate.HTML {
 			p := c.Prefs.Get()
