@@ -431,7 +431,7 @@ func TestPopupSandboxInheritance(t *testing.T) {
 	if frame.Origin == "" || !frame.DownloadsBlocked || !frame.ModalsBlocked {
 		t.Fatalf("frame lost the parent's sandbox policy: %+v", frame)
 	}
-		allow, ok := frame.PopupAllow(true, "allow-scripts allow-same-origin")
+	allow, ok := frame.PopupAllow(true, "allow-scripts allow-same-origin")
 	if !ok || allow != "allow-scripts allow-same-origin" {
 		t.Fatalf("inherited popup allowances = %q, allowed = %v", allow, ok)
 	}
