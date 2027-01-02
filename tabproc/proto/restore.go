@@ -29,11 +29,26 @@ const (
 
 // Encode encodes r, leaving out the entries farthest from the current
 // one until it fits a message; nil if even the current one alone does not.
+// An entry whose URL is longer than the protocol carries is left out as
+// well: the engine accepts longer URLs than a message can hold, and a
+// history published without such an entry is better than a tab failed
+// for an honest report. nil when that is the current entry.
 func (r Restore) Encode() []byte {
 	es, cur := r.Entries, r.Current
-	if cur < 0 || cur >= len(es) {
+	if cur < 0 || cur >= len(es) || len(es[cur].URL) > maxURL {
 		return nil
 	}
+	fits := make([]RestoreEntry, 0, len(es))
+	for i, e := range es {
+		if len(e.URL) > maxURL {
+			if i < cur {
+				cur--
+			}
+			continue
+		}
+		fits = append(fits, e)
+	}
+	es = fits
 	if len(es) > maxRestoreEntries {
 		lo := min(max(0, cur-maxRestoreEntries/2), len(es)-maxRestoreEntries)
 		es, cur = es[lo:lo+maxRestoreEntries], cur-lo
